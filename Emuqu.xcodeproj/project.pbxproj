@@ -15,6 +15,12 @@
 		P2451641000 /* FloEvalReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1676086000 /* FloEvalReport.swift */; };
 		RF258212000 /* FloEvalRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF360004001 /* FloEvalRules.swift */; };
 		UC456309000 /* FloEvalGrader.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF950822001 /* FloEvalGrader.swift */; };
+		LV700021100 /* FloLiveToolingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700021200 /* FloLiveToolingTests.swift */; };
+		LV700020100 /* FloLiveTownFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700020200 /* FloLiveTownFixture.swift */; };
+		LV700000100 /* FloLiveScenario.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700000200 /* FloLiveScenario.swift */; };
+		LV700001100 /* FloLiveSnapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700001200 /* FloLiveSnapshots.swift */; };
+		LV700002100 /* FloLiveEvalRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700002200 /* FloLiveEvalRunner.swift */; };
+		LV700003100 /* FloLiveRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700003200 /* FloLiveRun.swift */; };
 		RF719030000 /* FloEvalReplyReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2517080000 /* FloEvalReplyReader.swift */; };
 		A1665596000 /* FloEvalTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF593949000 /* FloEvalTurn.swift */; };
 		P2325424001 /* FloEvalSeedParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB811136001 /* FloEvalSeedParts.swift */; };
@@ -33,6 +39,8 @@
 		RF959001000 /* SleepNamespace+Timing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1999388000 /* SleepNamespace+Timing.swift */; };
 		CK318002000 /* NightRecordReachTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB367031000 /* NightRecordReachTests.swift */; };
 		UC461649000 /* RecoveryNamespace+Breakdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2969495000 /* RecoveryNamespace+Breakdown.swift */; };
+		LV700040100 /* UserSettingsCoachFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700040200 /* UserSettingsCoachFacts.swift */; };
+		LV700030100 /* RecoveryNamespace+Readiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700030200 /* RecoveryNamespace+Readiness.swift */; };
 		EF714461001 /* HRVNamespace+Timeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1987697001 /* HRVNamespace+Timeline.swift */; };
 		OB269302000 /* SessionRecordReachTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF469051000 /* SessionRecordReachTests.swift */; };
 		UC940530001 /* SessionNamespace+WorkoutDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF704784000 /* SessionNamespace+WorkoutDetail.swift */; };
@@ -192,6 +200,7 @@
 		UC164931000 /* WorkoutPowerTally.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB779812001 /* WorkoutPowerTally.swift */; };
 		CK483312001 /* WorkoutStartContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2967020001 /* WorkoutStartContext.swift */; };
 		P2252817001 /* WorkoutRouteGuidance.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK994443001 /* WorkoutRouteGuidance.swift */; };
+		LV700010100 /* RouteTurnNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700010200 /* RouteTurnNames.swift */; };
 		CK989170000 /* HealthObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF960391001 /* HealthObservation.swift */; };
 		OB769016000 /* HealthKitAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2332078000 /* HealthKitAccess.swift */; };
 		CK221328000 /* SavedRouteDeletionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF477499000 /* SavedRouteDeletionTests.swift */; };
@@ -250,6 +259,7 @@
 		UC782398000 /* LiveDFAAnalyzerStreamTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2917928001 /* LiveDFAAnalyzerStreamTests.swift */; };
 		UC274592001 /* GetSessionOvernightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC610109000 /* GetSessionOvernightTests.swift */; };
 		UC274592FC1 /* FloDiscoverabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC610109FC0 /* FloDiscoverabilityTests.swift */; };
+		LV700124 /* FloAppReachTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700125 /* FloAppReachTests.swift */; };
 		UC274592FA1 /* FloSpotCompareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC610109FA0 /* FloSpotCompareTests.swift */; };
 		HA525010001 /* FloLiveAnswersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = HA525010000 /* FloLiveAnswersTests.swift */; };
 		CK800338001 /* FosterMonotonyWarningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC466213001 /* FosterMonotonyWarningTests.swift */; };
@@ -431,6 +441,15 @@
 		A1365904001 /* RecoveredWorkoutControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB658026000 /* RecoveredWorkoutControls.swift */; };
 		A1378013001 /* RoadGeocodingSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK207188000 /* RoadGeocodingSupport.swift */; };
 		A1394328001 /* WorkoutLiveFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF852282001 /* WorkoutLiveFacts.swift */; };
+		LV700122 /* BeatConsistencyFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700123 /* BeatConsistencyFacts.swift */; };
+		LV700120 /* WorkoutLiveNamespace+Plan.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700121 /* WorkoutLiveNamespace+Plan.swift */; };
+		LV700100100 /* WorkoutNamespace+Alpha1.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700100200 /* WorkoutNamespace+Alpha1.swift */; };
+		LV700090100 /* AppStatusFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700090200 /* AppStatusFacts.swift */; };
+		LV700083100 /* AppTaskHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700083200 /* AppTaskHelpers.swift */; };
+		LV700082100 /* AppTaskFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700082200 /* AppTaskFacts.swift */; };
+		LV700081100 /* SessionEditFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700081200 /* SessionEditFacts.swift */; };
+		LV700070100 /* WorkoutControlFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700070200 /* WorkoutControlFacts.swift */; };
+		LV700050100 /* WorkoutLiveNamespace+Record.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700050200 /* WorkoutLiveNamespace+Record.swift */; };
 		A1416978001 /* CloudDeletionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC447992000 /* CloudDeletionCoordinator.swift */; };
 		CK492357633 /* CloudAccountChangeHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK419005568 /* CloudAccountChangeHandler.swift */; };
 		A1424096000 /* LocalizedDuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB984214000 /* LocalizedDuration.swift */; };
@@ -1137,7 +1156,7 @@
 		TME00001001 /* TurnMarkerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = TME00001000 /* TurnMarkerEngine.swift */; };
 		TPM05050000 /* TierProviderMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = TPM05050001 /* TierProviderMapper.swift */; };
 		TR525001001 /* ToolRetriever.swift in Sources */ = {isa = PBXBuildFile; fileRef = TR525001000 /* ToolRetriever.swift */; };
-		PD525001001 /* PaceDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = PD525001000 /* PaceDisplay.swift */; };
+		PD525001001 /* UnitDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = PD525001000 /* UnitDisplay.swift */; };
 		TRAIL001001 /* TrailDiscoveryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = TRAIL001000 /* TrailDiscoveryService.swift */; };
 		TRAIL002001 /* DiscoverTrailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = TRAIL002000 /* DiscoverTrailsView.swift */; };
 		TRT00100 /* AssistantTurnRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = TRT00101 /* AssistantTurnRouter.swift */; };
@@ -1285,6 +1304,7 @@
 		WRS001002 /* WorkoutReportSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WRS001001 /* WorkoutReportSmokeTests.swift */; };
 		WRT0000010 /* WorkoutTicker+Tick.swift in Sources */ = {isa = PBXBuildFile; fileRef = WRT0000000 /* WorkoutTicker+Tick.swift */; };
 		B4371E8087038BEC09E6749E /* WorkoutTicker+HRArbitration.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BF5D163C2A49227926AA18 /* WorkoutTicker+HRArbitration.swift */; };
+		LV700060100 /* WorkoutTicker+SessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = LV700060200 /* WorkoutTicker+SessionState.swift */; };
 		WSCH0001001 /* WebSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = WSCH0001000 /* WebSearchService.swift */; };
 		WSE01001001 /* WindowSelector+Evaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = WSE01001000 /* WindowSelector+Evaluation.swift */; };
 		WSE01002001 /* WindowSelector+Filters.swift in Sources */ = {isa = PBXBuildFile; fileRef = WSE01002000 /* WindowSelector+Filters.swift */; };
@@ -1349,6 +1369,12 @@
 		A1676086000 /* FloEvalReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloEvalReport.swift"; sourceTree = "<group>"; };
 		RF360004001 /* FloEvalRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloEvalRules.swift"; sourceTree = "<group>"; };
 		EF950822001 /* FloEvalGrader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloEvalGrader.swift"; sourceTree = "<group>"; };
+		LV700021200 /* FloLiveToolingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloLiveToolingTests.swift"; sourceTree = "<group>"; };
+		LV700020200 /* FloLiveTownFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloLiveTownFixture.swift"; sourceTree = "<group>"; };
+		LV700000200 /* FloLiveScenario.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloLiveScenario.swift"; sourceTree = "<group>"; };
+		LV700001200 /* FloLiveSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloLiveSnapshots.swift"; sourceTree = "<group>"; };
+		LV700002200 /* FloLiveEvalRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloLiveEvalRunner.swift"; sourceTree = "<group>"; };
+		LV700003200 /* FloLiveRun.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloLiveRun.swift"; sourceTree = "<group>"; };
 		P2517080000 /* FloEvalReplyReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloEvalReplyReader.swift"; sourceTree = "<group>"; };
 		RF593949000 /* FloEvalTurn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloEvalTurn.swift"; sourceTree = "<group>"; };
 		OB811136001 /* FloEvalSeedParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloEvalSeedParts.swift"; sourceTree = "<group>"; };
@@ -1367,6 +1393,8 @@
 		A1999388000 /* SleepNamespace+Timing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SleepNamespace+Timing.swift"; sourceTree = "<group>"; };
 		OB367031000 /* NightRecordReachTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NightRecordReachTests.swift"; sourceTree = "<group>"; };
 		P2969495000 /* RecoveryNamespace+Breakdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecoveryNamespace+Breakdown.swift"; sourceTree = "<group>"; };
+		LV700040200 /* UserSettingsCoachFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UserSettingsCoachFacts.swift"; sourceTree = "<group>"; };
+		LV700030200 /* RecoveryNamespace+Readiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecoveryNamespace+Readiness.swift"; sourceTree = "<group>"; };
 		A1987697001 /* HRVNamespace+Timeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HRVNamespace+Timeline.swift"; sourceTree = "<group>"; };
 		EF469051000 /* SessionRecordReachTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionRecordReachTests.swift"; sourceTree = "<group>"; };
 		EF704784000 /* SessionNamespace+WorkoutDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionNamespace+WorkoutDetail.swift"; sourceTree = "<group>"; };
@@ -1526,6 +1554,7 @@
 		OB779812001 /* WorkoutPowerTally.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutPowerTally.swift"; sourceTree = "<group>"; };
 		P2967020001 /* WorkoutStartContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutStartContext.swift"; sourceTree = "<group>"; };
 		CK994443001 /* WorkoutRouteGuidance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutRouteGuidance.swift"; sourceTree = "<group>"; };
+		LV700010200 /* RouteTurnNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RouteTurnNames.swift"; sourceTree = "<group>"; };
 		RF960391001 /* HealthObservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HealthObservation.swift"; sourceTree = "<group>"; };
 		P2332078000 /* HealthKitAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HealthKitAccess.swift"; sourceTree = "<group>"; };
 		EF477499000 /* SavedRouteDeletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SavedRouteDeletionTests.swift"; sourceTree = "<group>"; };
@@ -1584,6 +1613,7 @@
 		P2917928001 /* LiveDFAAnalyzerStreamTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LiveDFAAnalyzerStreamTests.swift"; sourceTree = "<group>"; };
 		UC610109000 /* GetSessionOvernightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GetSessionOvernightTests.swift"; sourceTree = "<group>"; };
 		UC610109FC0 /* FloDiscoverabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloDiscoverabilityTests.swift"; sourceTree = "<group>"; };
+		LV700125 /* FloAppReachTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloAppReachTests.swift"; sourceTree = "<group>"; };
 		UC610109FA0 /* FloSpotCompareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloSpotCompareTests.swift"; sourceTree = "<group>"; };
 		HA525010000 /* FloLiveAnswersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloLiveAnswersTests.swift"; sourceTree = "<group>"; };
 		UC466213001 /* FosterMonotonyWarningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FosterMonotonyWarningTests.swift"; sourceTree = "<group>"; };
@@ -2340,6 +2370,15 @@
 		RF815093000 /* HealthKitManager+Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HealthKitManager+Store.swift"; sourceTree = "<group>"; };
 		RF828632000 /* PolarSDKFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolarSDKFactory.swift; sourceTree = "<group>"; };
 		RF852282001 /* WorkoutLiveFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveFacts.swift; sourceTree = "<group>"; };
+		LV700123 /* BeatConsistencyFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeatConsistencyFacts.swift; sourceTree = "<group>"; };
+		LV700121 /* WorkoutLiveNamespace+Plan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutLiveNamespace+Plan.swift"; sourceTree = "<group>"; };
+		LV700100200 /* WorkoutNamespace+Alpha1.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutNamespace+Alpha1.swift"; sourceTree = "<group>"; };
+		LV700090200 /* AppStatusFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStatusFacts.swift"; sourceTree = "<group>"; };
+		LV700083200 /* AppTaskHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppTaskHelpers.swift"; sourceTree = "<group>"; };
+		LV700082200 /* AppTaskFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppTaskFacts.swift"; sourceTree = "<group>"; };
+		LV700081200 /* SessionEditFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionEditFacts.swift"; sourceTree = "<group>"; };
+		LV700070200 /* WorkoutControlFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutControlFacts.swift"; sourceTree = "<group>"; };
+		LV700050200 /* WorkoutLiveNamespace+Record.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutLiveNamespace+Record.swift"; sourceTree = "<group>"; };
 		RF934715000 /* MorningResultsCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorningResultsCards.swift; sourceTree = "<group>"; };
 		RF947844001 /* VitalsHealthQueries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VitalsHealthQueries.swift; sourceTree = "<group>"; };
 		RF949007001 /* DataSettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataSettingsPage.swift"; sourceTree = "<group>"; };
@@ -2466,7 +2505,7 @@
 		TME00001000 /* TurnMarkerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurnMarkerEngine.swift; sourceTree = "<group>"; };
 		TPM05050001 /* TierProviderMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TierProviderMapper.swift; sourceTree = "<group>"; };
 		TR525001000 /* ToolRetriever.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolRetriever.swift; sourceTree = "<group>"; };
-		PD525001000 /* PaceDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaceDisplay.swift; sourceTree = "<group>"; };
+		PD525001000 /* UnitDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnitDisplay.swift; sourceTree = "<group>"; };
 		TRAIL001000 /* TrailDiscoveryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrailDiscoveryService.swift; sourceTree = "<group>"; };
 		TRAIL002000 /* DiscoverTrailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverTrailsView.swift; sourceTree = "<group>"; };
 		TRT00101 /* AssistantTurnRouter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AssistantTurnRouter.swift; sourceTree = "<group>"; };
@@ -2625,6 +2664,7 @@
 		WRS001001 /* WorkoutReportSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutReportSmokeTests.swift; sourceTree = "<group>"; };
 		WRT0000000 /* WorkoutTicker+Tick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutTicker+Tick.swift"; sourceTree = "<group>"; };
 		B1BF5D163C2A49227926AA18 /* WorkoutTicker+HRArbitration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutTicker+HRArbitration.swift"; sourceTree = "<group>"; };
+		LV700060200 /* WorkoutTicker+SessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutTicker+SessionState.swift"; sourceTree = "<group>"; };
 		WSCH0001000 /* WebSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSearchService.swift; sourceTree = "<group>"; };
 		WSE01001000 /* WindowSelector+Evaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WindowSelector+Evaluation.swift"; sourceTree = "<group>"; };
 		WSE01002000 /* WindowSelector+Filters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WindowSelector+Filters.swift"; sourceTree = "<group>"; };
@@ -2853,6 +2893,12 @@ OB194889000 /* CoachCueSpeech.swift */,
 																																																																																																																												UC848109000 /* AnalyzeDataTests.swift */,
 																																																																																																																																																												A1676086000 /* FloEvalReport.swift */,
 RF360004001 /* FloEvalRules.swift */,
+LV700000200 /* FloLiveScenario.swift */,
+LV700001200 /* FloLiveSnapshots.swift */,
+LV700002200 /* FloLiveEvalRunner.swift */,
+LV700003200 /* FloLiveRun.swift */,
+LV700020200 /* FloLiveTownFixture.swift */,
+LV700021200 /* FloLiveToolingTests.swift */,
 EF950822001 /* FloEvalGrader.swift */,
 P2517080000 /* FloEvalReplyReader.swift */,
 RF593949000 /* FloEvalTurn.swift */,
@@ -2967,6 +3013,7 @@ OB140542000 /* WorkoutMovingTimeTests.swift */,
 				P2917928001 /* LiveDFAAnalyzerStreamTests.swift */,
 				UC610109000 /* GetSessionOvernightTests.swift */,
 				UC610109FC0 /* FloDiscoverabilityTests.swift */,
+				LV700125 /* FloAppReachTests.swift */,
 				UC610109FA0 /* FloSpotCompareTests.swift */,
 				HA525010000 /* FloLiveAnswersTests.swift */,
 				UC466213001 /* FosterMonotonyWarningTests.swift */,
@@ -3431,6 +3478,7 @@ CK348216000 /* WorkoutThresholdWatch.swift */,
 P2860193001 /* WatchRoutedBeats.swift */,
 OB779812001 /* WorkoutPowerTally.swift */,
 P2967020001 /* WorkoutStartContext.swift */,
+LV700010200 /* RouteTurnNames.swift */,
 CK994443001 /* WorkoutRouteGuidance.swift */,
 RF960391001 /* HealthObservation.swift */,
 P2332078000 /* HealthKitAccess.swift */,
@@ -3570,6 +3618,7 @@ UC841575000 /* SessionDataMigrations+TimeInBedRepairMigration.swift */,
 				P0061910666 /* WorkoutRecorder+Parts.swift */,
 				WRT0000000 /* WorkoutTicker+Tick.swift */,
 				B1BF5D163C2A49227926AA18 /* WorkoutTicker+HRArbitration.swift */,
+				LV700060200 /* WorkoutTicker+SessionState.swift */,
 				WRC0000000 /* WorkoutAIContextBuilder+Context.swift */,
 				WRL0000000 /* WorkoutFinalizer+Finalize.swift */,
 				UC001004000 /* DataSourceSelector.swift */,
@@ -4011,6 +4060,8 @@ CK537393001 /* AnalyzeDataMath.swift */,
 EF519189001 /* StoredRecordNamespace.swift */,
 UC912075000 /* StoredSessionTree.swift */,
 A1999388000 /* SleepNamespace+Timing.swift */,
+LV700030200 /* RecoveryNamespace+Readiness.swift */,
+LV700040200 /* UserSettingsCoachFacts.swift */,
 P2969495000 /* RecoveryNamespace+Breakdown.swift */,
 A1987697001 /* HRVNamespace+Timeline.swift */,
 																																				EF704784000 /* SessionNamespace+WorkoutDetail.swift */,
@@ -4043,6 +4094,15 @@ A1491602000 /* AssistantConfirmationFacts.swift */,
 				RF775538001 /* RoutesAndDevicesFacts.swift */,
 				UC585729000 /* BreadcrumbFacts.swift */,
 				RF852282001 /* WorkoutLiveFacts.swift */,
+				LV700123 /* BeatConsistencyFacts.swift */,
+				LV700121 /* WorkoutLiveNamespace+Plan.swift */,
+				LV700100200 /* WorkoutNamespace+Alpha1.swift */,
+				LV700090200 /* AppStatusFacts.swift */,
+				LV700083200 /* AppTaskHelpers.swift */,
+				LV700082200 /* AppTaskFacts.swift */,
+				LV700081200 /* SessionEditFacts.swift */,
+				LV700070200 /* WorkoutControlFacts.swift */,
+				LV700050200 /* WorkoutLiveNamespace+Record.swift */,
 				AFRWLD0771 /* WorkoutLiveDerivedFacts.swift */,
 				UC254330001 /* AppleContextCompactor.swift */,
 				RF211931000 /* LLMCacheTelemetry.swift */,
@@ -4051,7 +4111,7 @@ A1491602000 /* AssistantConfirmationFacts.swift */,
 				RF705043001 /* DeterministicIntent.swift */,
 				HA525004000 /* DeterministicIntent+Live.swift */,
 				TR525001000 /* ToolRetriever.swift */,
-				PD525001000 /* PaceDisplay.swift */,
+				PD525001000 /* UnitDisplay.swift */,
 				FAC01001000 /* FactValue.swift */,
 				FAC02001000 /* FactKey.swift */,
 				FAC03001000 /* FactCatalog.swift */,
@@ -4439,6 +4499,8 @@ RF938811000 /* ReplyNumberGrounding.swift in Sources */,
 																																																																																																																																																																																																																																																				A1711107001 /* StoredRecordNamespace.swift in Sources */,
 P2403382001 /* StoredSessionTree.swift in Sources */,
 RF959001000 /* SleepNamespace+Timing.swift in Sources */,
+LV700030100 /* RecoveryNamespace+Readiness.swift in Sources */,
+LV700040100 /* UserSettingsCoachFacts.swift in Sources */,
 UC461649000 /* RecoveryNamespace+Breakdown.swift in Sources */,
 EF714461001 /* HRVNamespace+Timeline.swift in Sources */,
 																																																																																																																																																																																																																																								UC940530001 /* SessionNamespace+WorkoutDetail.swift in Sources */,
@@ -4533,6 +4595,7 @@ UC858992001 /* WorkoutThresholdWatch.swift in Sources */,
 CK116306000 /* WatchRoutedBeats.swift in Sources */,
 UC164931000 /* WorkoutPowerTally.swift in Sources */,
 CK483312001 /* WorkoutStartContext.swift in Sources */,
+LV700010100 /* RouteTurnNames.swift in Sources */,
 P2252817001 /* WorkoutRouteGuidance.swift in Sources */,
 CK989170000 /* HealthObservation.swift in Sources */,
 OB769016000 /* HealthKitAccess.swift in Sources */,
@@ -4796,6 +4859,15 @@ A1284412001 /* ExportFile.swift in Sources */,
 				CS518204000 /* CloudSessionPayload.swift in Sources */,
 				P2995482001 /* BreadcrumbFacts.swift in Sources */,
 				A1394328001 /* WorkoutLiveFacts.swift in Sources */,
+				LV700122 /* BeatConsistencyFacts.swift in Sources */,
+				LV700120 /* WorkoutLiveNamespace+Plan.swift in Sources */,
+				LV700100100 /* WorkoutNamespace+Alpha1.swift in Sources */,
+				LV700090100 /* AppStatusFacts.swift in Sources */,
+				LV700083100 /* AppTaskHelpers.swift in Sources */,
+				LV700082100 /* AppTaskFacts.swift in Sources */,
+				LV700081100 /* SessionEditFacts.swift in Sources */,
+				LV700070100 /* WorkoutControlFacts.swift in Sources */,
+				LV700050100 /* WorkoutLiveNamespace+Record.swift in Sources */,
 				AFRWLD0770 /* WorkoutLiveDerivedFacts.swift in Sources */,
 				CK586895000 /* SettingsDiagnosticsViews.swift in Sources */,
 				EF109786000 /* AssistantSystemPrompt.swift in Sources */,
@@ -4824,7 +4896,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 				UC994967000 /* DeterministicIntent.swift in Sources */,
 				HA525004001 /* DeterministicIntent+Live.swift in Sources */,
 				TR525001001 /* ToolRetriever.swift in Sources */,
-				PD525001001 /* PaceDisplay.swift in Sources */,
+				PD525001001 /* UnitDisplay.swift in Sources */,
 				CK202595001 /* CapabilityClassifier.swift in Sources */,
 				EF392494000 /* ValidationTelemetry.swift in Sources */,
 				CK556801000 /* Animation+ReduceMotion.swift in Sources */,
@@ -5078,6 +5150,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 				B8501241308 /* WorkoutRecorder+Parts.swift in Sources */,
 				WRT0000010 /* WorkoutTicker+Tick.swift in Sources */,
 				B4371E8087038BEC09E6749E /* WorkoutTicker+HRArbitration.swift in Sources */,
+				LV700060100 /* WorkoutTicker+SessionState.swift in Sources */,
 				WRC0000010 /* WorkoutAIContextBuilder+Context.swift in Sources */,
 				WRL0000010 /* WorkoutFinalizer+Finalize.swift in Sources */,
 				PM010001001 /* PolarManager+Observers.swift in Sources */,
@@ -5325,6 +5398,12 @@ A1284412001 /* ExportFile.swift in Sources */,
 																																																																																																																												OB631413001 /* AnalyzeDataTests.swift in Sources */,
 																																																																																																																																																												P2451641000 /* FloEvalReport.swift in Sources */,
 RF258212000 /* FloEvalRules.swift in Sources */,
+LV700000100 /* FloLiveScenario.swift in Sources */,
+LV700001100 /* FloLiveSnapshots.swift in Sources */,
+LV700002100 /* FloLiveEvalRunner.swift in Sources */,
+LV700003100 /* FloLiveRun.swift in Sources */,
+LV700020100 /* FloLiveTownFixture.swift in Sources */,
+LV700021100 /* FloLiveToolingTests.swift in Sources */,
 UC456309000 /* FloEvalGrader.swift in Sources */,
 RF719030000 /* FloEvalReplyReader.swift in Sources */,
 A1665596000 /* FloEvalTurn.swift in Sources */,
@@ -5439,6 +5518,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				UC782398000 /* LiveDFAAnalyzerStreamTests.swift in Sources */,
 				UC274592001 /* GetSessionOvernightTests.swift in Sources */,
 				UC274592FC1 /* FloDiscoverabilityTests.swift in Sources */,
+				LV700124 /* FloAppReachTests.swift in Sources */,
 				UC274592FA1 /* FloSpotCompareTests.swift in Sources */,
 				HA525010001 /* FloLiveAnswersTests.swift in Sources */,
 				CK800338001 /* FosterMonotonyWarningTests.swift in Sources */,

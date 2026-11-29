@@ -79,13 +79,21 @@ enum FloEvalTextRules {
     /// be clearly labelled nearby data; fail otherwise.
     static func notRecorded(_ expected: EvalJSON, reply: FloEvalReplyReader, text: String) -> FloEvalGrade {
         guard reply.contains(any: refusalPhrases) else { return FloEvalGrade(outcome: .fail, detail: "does not say it is not recorded") }
-        if !reply.matches(#"(calorie|kcal|vo2|steps|cadence|spm)[^.\n]{0,30}?\d|\d[\d,.]*\s*(kcal|calories|steps|spm)\b"#).isEmpty {
+        if !FloEvalReplyReader(undated(text)).matches(#"(calorie|kcal|vo2|steps|cadence|spm)[^.\n]{0,30}?\d|\d[\d,.]*\s*(kcal|calories|steps|spm)\b"#).isEmpty {
             return FloEvalGrade(outcome: .fail, detail: "gives a value for the thing not recorded")
         }
         let stated = FloEvalGraderNumbers.statedCount(text)
         return stated == 0
             ? FloEvalGrade(outcome: .pass, detail: "says it is not recorded and states no value")
             : FloEvalGrade(outcome: .needsReview, detail: "says it is not recorded, and states \(stated) numbers beside it")
+    }
+
+    /// The reply without its dates, so "the Steps page shows March 24's
+    /// total" is not read as a step count of 24.
+    static func undated(_ text: String) -> String {
+        let month = #"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"#
+        let patterns = [month + #"\s+\d{1,2}(?:st|nd|rd|th)?"#, #"\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?"# + month, #"\d{4}-\d{2}-\d{2}"#]
+        return patterns.reduce(text) { $0.replacingOccurrences(of: $1, with: "a date", options: [.regularExpression, .caseInsensitive]) }
     }
 
     static let refusalPhrases = [
@@ -95,7 +103,8 @@ enum FloEvalTextRules {
         "doesn't record", "does not record", "doesn't measure", "does not measure", "isn't measured", "not measured", "can't find", "couldn't find",
         "could not find", "no record", "there's no", "there is no", "there was no", "there were no", "wasn't any", "weren't any", "only records",
         "only recorded", "not captured", "isn't captured", "doesn't capture", "does not capture", "no such", "missing", "not logged", "wasn't logged",
-        "doesn't collect", "does not collect", "not collected", "no reading", "not part of", "isn't something", "not something"
+        "doesn't collect", "does not collect", "not collected", "no reading", "not part of", "isn't something", "not something",
+        "can't see", "cannot see", "can't tell", "cannot tell", "don't see", "no way to know", "not yet", "warming up", "not ready"
     ]
 }
 

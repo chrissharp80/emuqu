@@ -129,9 +129,16 @@ enum OvernightArchive {
 
     /// Adds `session_type` to a record so a nap or quick reading is never
     /// mistaken for a night. Non-record values pass through unchanged.
+    /// The record with its session type, the day it is filed under (its
+    /// midpoint's, as by_date reads it) and the day the recording ended.
     static func labeled(_ value: FactValue, _ session: HRVSession) -> FactValue {
         guard case .record(var fields) = value else { return value }
+        let end = max(session.endDate ?? session.startDate, session.startDate)
+        let formatter = FactLocalDay.formatter()
         fields["session_type"] = .string(session.sessionType.rawValue)
+        fields["day"] = .string(formatter.string(from: session.startDate.addingTimeInterval(end.timeIntervalSince(session.startDate) / 2)))
+        fields["woke_on"] = .string(formatter.string(from: end))
+        if DemoSessionSeeder.isSampleData(session.tags) { fields["sample_data"] = .boolean(true) }
         return .record(fields)
     }
 
@@ -774,6 +781,10 @@ struct VitalsNamespace: FactNamespaceResolver {
 struct RecoveryNamespace: FactNamespaceResolver {
     let namespace = "recovery"
     let archive: SessionArchive
+    /// The user's settings; the breakdown says temperatures in their unit.
+    let settings: @Sendable () -> UserSettings
+    /// The training-load cache the Dashboard's live readiness reads.
+    let trainingMetrics: @MainActor @Sendable () -> TrainingMetrics?
 
     /// The recovery score plus the parallel signals the AI needs to caveat it.
     ///
@@ -844,7 +855,8 @@ struct RecoveryNamespace: FactNamespaceResolver {
             recoveryScoreByDateDateEntry,
             recoveryScoreRecentPeriodEntry,
             recoveryTrendPeriodEntry,
-            recoveryBreakdownByDateEntry
+            recoveryBreakdownByDateEntry,
+            recoveryReadinessLiveEntry
         ]
     }
 

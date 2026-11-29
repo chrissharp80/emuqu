@@ -25,12 +25,12 @@ import Foundation
 ///     `get_stored_record` returns any session as the app saved it, and
 ///     `analyze_data` computes averages, extremes, trends and comparisons
 ///     in the app instead of in the model's text)
-///   • up to 20 action tools (`allowedActionNames`, preserved verbatim —
+///   • up to 23 action tools (`allowedActionNames`, preserved verbatim —
 ///     write operations stay visible because their identity matters:
 ///     `assistant_email_compose` vs `assistant_contacts_add` are
 ///     different audit-trail events).
 ///
-/// Total: 44 at most, well inside every provider's tool cap.
+/// Total: 47 at most, well inside every provider's tool cap.
 @MainActor
 struct CompactToolRouter {
     let registry: FactResolverRegistry
@@ -108,7 +108,7 @@ struct CompactToolRouter {
             let elapsed = Date().timeIntervalSince(startedAt)
             let args = FactResolverRegistry.stringArgs(fromJSON: argsJSON)
             let projected = Self.projectedTools.contains(name) ? FactProjection.keep(fields: FactProjection.fieldNames(from: args["fields"]), in: raw) : raw
-            let value = PaceDisplay.annotate(projected, field: args["field"])
+            let value = UnitDisplay.annotate(projected, field: args["field"], units: await UnitDisplay.Units.current(from: registry))
             return registry.gatedReadResult(toolName: name, argsJSON: argsJSON, value: value, elapsed: elapsed)
         }
         // 2. Allowed action tools flow through the registry.
@@ -189,9 +189,11 @@ struct CompactToolRouter {
         holds far more than these tools name (heat acclimation, heart-rate recovery \
         trends, streaks, live coaching metrics, navigation steps and more): when no \
         tool below obviously fits, call find_data with a few words before you say \
-        the app can't do something. Every pace comes with a `…pace_display` field \
-        already in the user's units ("9:07 /mi"): say that one, never convert \
-        `…pace_sec_per_km` yourself.
+        the app can't do something. Every pace, distance, elevation and temperature \
+        comes with a `…_display` field already in the user's units ("9:07 /mi", \
+        "3.11 mi", "+0.7 °F"): say that one, never convert `…_sec_per_km`, `…_m` \
+        or `…_c` yourself. Every date comes with `…_weekday` and `…_days_ago`: \
+        name a day from those, never work a weekday out from the date.
         """
 
     // MARK: - Read tool catalog
@@ -255,12 +257,13 @@ struct CompactToolRouter {
         [
             // 3. get_recovery
             spec("get_recovery", """
-                Recovery score lookup. `which`: 'latest' (default), 'by_date', 'recent', 'week_summary', 'trend', 'breakdown'. Use 'trend' for 'am I improving over time?' — it returns the improving/stable/declining verdict + HRV & resting-HR slopes \
+                Recovery score lookup. `which`: 'latest' (default), 'by_date', 'recent', 'week_summary', 'trend', 'breakdown', 'readiness_now'. 'readiness_now' is the Dashboard hero's \
+                live readiness: this morning's score moved by today's training ('how ready am I now', 'should I train this evening'). Use 'trend' for 'am I improving over time?' — it returns the improving/stable/declining verdict + HRV & resting-HR slopes \
                 from the archive (no strap/reading needed). 'breakdown' (with `date`) is what made up that day's score: 'why was my score low on Feb 20'. \
                 For 'by_date' pass `date` as YYYY-MM-DD; for 'recent' and 'trend' pass `period` (7d / 14d / 30d / 60d / 90d / 180d / 365d / today / yesterday / last_week / this_week / last_month / last_quarter / last_year / \
                 all_time).
                 """, [
-                ("which", "'latest', 'by_date', 'recent', 'week_summary', 'trend', or 'breakdown'"),
+                ("which", "'latest', 'by_date', 'recent', 'week_summary', 'trend', 'breakdown', or 'readiness_now'"),
                 ("date", "YYYY-MM-DD"),
                 ("period", "7d / 14d / 30d / 60d / 90d / 180d / 365d / today / yesterday / last_week / this_week / last_month / last_quarter / last_year / all_time / 2026 (a year) / 2026-02 (a month) / 2026-02-20 (a day) / 2026-02-01..2026-02-28 (a range) / since_2026-02-01"),
                 fieldsOption
@@ -274,11 +277,12 @@ struct CompactToolRouter {
             spec("get_hrv", """
                 HRV and overnight heart rate (RMSSD, nadir, lowest, mean and max heart rate per night) lookup. `which`: 'latest' (default), 'by_date', 'recent', 'live_snapshot', 'window'. For 'by_date' pass `date`; \
                 for 'recent' pass `period`: it returns one record per night, so 'my lowest heart rate this week' or 'my nadir every night' is one call. \
-                'live_snapshot' returns the live recording state: phase, whether beats are still arriving, beat count, elapsed time and the last error ('is it still recording', 'did the strap drop'). 'window' \
+                'live_snapshot' returns the live recording state: phase, whether beats are still arriving, beat count, elapsed time, the strap's heart rate now and the last error ('is it still recording', 'did the strap drop'). 'window' \
                 returns the analysis-window classification (organized recovery, consolidated, etc.). 'timeline' (with `date`) is that night's heart rate and HRV through the night: 'my heart rate at 3am', \
-                'how did my heart rate go through the night'. 'readings' (with `date`) is every reading of that day, overnight, naps and quick readings: 'every reading that day'.
+                'how did my heart rate go through the night'. 'readings' (with `date`) is every reading of that day, overnight, naps and quick readings: 'every reading that day'. \
+                'beat_consistency' is the latest night's beat consistency against the user's own range, with the caveat to give alongside it.
                 """, [
-                ("which", "'latest', 'by_date', 'recent', 'live_snapshot', 'window', 'timeline', or 'readings'"),
+                ("which", "'latest', 'by_date', 'recent', 'live_snapshot', 'window', 'timeline', 'readings', or 'beat_consistency'"),
                 ("date", "YYYY-MM-DD"),
                 ("period", "7d / 14d / 30d / 90d / 180d / 365d / last_week / last_month / last_year / all_time / 2026 (a year) / 2026-02 (a month) / 2026-02-20 (a day) / 2026-02-01..2026-02-28 (a range) / since_2026-02-01"),
                 fieldsOption
@@ -298,8 +302,9 @@ struct CompactToolRouter {
             // 6. get_vitals
             spec("get_vitals", """
                 Overnight vitals (resting HR, respiratory rate, wrist temperature, SpO2). Pass `date` as YYYY-MM-DD for one night, or `period` for one record per night (resting heart rate this week); \
-                neither gives the latest night.
+                neither gives the latest night. `which`='hr_now' is the latest heart rate Apple Health holds, outside a workout.
                 """, [
+                ("which", "Optional: 'hr_now'"),
                 ("date", "YYYY-MM-DD"),
                 ("period", "7d / 14d / 30d / 90d / 180d / 365d / last_week / last_month / last_year / all_time / 2026 (a year) / 2026-02 (a month) / 2026-02-20 (a day) / 2026-02-01..2026-02-28 (a range) / since_2026-02-01"),
                 fieldsOption
@@ -324,7 +329,8 @@ struct CompactToolRouter {
     }
 
     private static let getWorkoutDescription = """
-        One recorded workout. `which` selects what to return. Records: 'by_date', 'by_id', 'by_ordinal', 'deep_dive' (every analysis figure in one record). Single values: 'feeling', 'feeling_note', 'hrr_1min', 'hrr_2min', \
+        One recorded workout. `which` selects what to return. Records: 'by_date', 'by_id', 'by_ordinal', 'deep_dive' (every analysis figure in one record), \
+        'alpha1_crossings' (every α1 threshold crossing with heart rate and pace, time in each α1 band, and the aerobic-threshold heart rate). Single values: 'feeling', 'feeling_note', 'hrr_1min', 'hrr_2min', \
         'power_avg', 'power_peak', 'power_normalized', 'power_tss', 'power_intensity', 'power_variability'. Every variant except 'by_ordinal' and 'segment_compare' picks its workout the same way: `date` (YYYY-MM-DD, any day back to \
         the first recording) reads the latest workout started that day; add `sport` for 'my run on March 3' when the day also had a walk, and `position` for 'the second workout that day' (1 = the first started). Or pass `id`, a \
         workout UUID, for one exact workout. Each record says workouts_that_day, position_that_day and other_workout_ids_that_day, so when a day had several you can read the others by id. 'by_ordinal' takes `n` (0 = the newest). \
@@ -372,8 +378,9 @@ struct CompactToolRouter {
             ], required: ["metric"]),
             // 11. get_user
             spec("get_user", """
-                User profile + settings. `field`: 'profile' (returns age, sex, max HR, RHR, LTHR, weight, FTP, VO2 max, etc.) or 'settings' (units, typical sleep, training break, comeback mode, etc.) or one specific key like 'max_hr', 'resting_hr', 'lthr', \
-                'weight_kg', 'biological_sex', 'age', 'cycling_ftp', 'running_ftp', 'vo2_max'.
+                User profile + settings. `field`: 'profile' (returns age, sex, max HR, RHR, LTHR, weight, FTP, VO2 max, etc.) or 'settings' (units, typical sleep, training break, comeback mode, training goal, \
+                peaking and intentional-overreach modes, which spoken alerts are on: coach alerts, check-ins, mile markers, turn alerts and recaps; reports, heat tracking, iCloud sync, voice) or one specific key like 'max_hr', 'resting_hr', 'lthr', \
+                'weight_kg', 'biological_sex', 'age', 'cycling_ftp', 'running_ftp', 'vo2_max', 'training_goal', 'turn_by_turn_alerts_enabled', 'heat_tracking_enabled'. Use the alert settings for 'why didn't you tell me about the turn'.
                 """, [
                 ("field", "'profile', 'settings', or a specific field name")
             ])
@@ -385,9 +392,10 @@ struct CompactToolRouter {
             // 12. get_app_state
             spec("get_app_state", """
                 Current app/device state. `aspect`: 'now' (date/time/timezone), 'devices' (Polar, foot pod, PM5, Zwift broadcast), 'settings' (toggles), \
-                'healthkit' (availability), 'capabilities' (barometer presence), 'version' (schema versions).
+                'healthkit' (availability), 'capabilities' (barometer presence), 'version' (schema versions), 'sync' (iCloud sync status), 'weather' (the weather where the user is now, \
+                outside a workout too), 'strap_recording' (whether a recording is waiting on the Polar strap).
                 """, [
-                ("aspect", "'now', 'devices', 'settings', 'healthkit', 'capabilities', or 'version'")
+                ("aspect", "'now', 'devices', 'settings', 'healthkit', 'capabilities', 'version', 'sync', 'weather', or 'strap_recording'")
             ], required: ["aspect"])
         ]
     }
@@ -397,9 +405,11 @@ struct CompactToolRouter {
             // 13. get_training_load
             spec("get_training_load", """
                 Training load + trajectory (ATL/CTL/TSB/TRIMP/ACWR). `which`: 'snapshot' (current values), 'trajectory' (the Load & Trajectory verdict: building/detraining/high-strain, ramp band + rate, form descriptor, monotony/strain), 'by_date', \
-                'recent', 'this_week', 'last_4_weeks', 'by_sport', 'recovery_hours_needed', 'days_until_fresh', 'days_until_atl_converges', 'projected_tsb', 'race_predictions', 'sport_baseline', 'pace_zones'. Pass `date`, `period`, `sport`, `daily_trimp`, \
+                'recent', 'this_week', 'last_4_weeks', 'by_sport', 'recovery_hours_needed', 'days_until_fresh', 'days_until_atl_converges', 'projected_tsb', 'race_predictions', 'sport_baseline', 'pace_zones', \
+                'atl_by_date' / 'ctl_by_date' / 'tsb_by_date' / 'trimp_by_date' (one value on `date`), 'project_from' and 'days_until_converged_from' (a what-if from `params`). Pass `date`, `period`, `sport`, `daily_trimp`, \
                 or `params` as needed. Coaching history: 'heat_acclimation' (how adapted the user is to training in heat, and what to do about it), 'workout_streak' (consecutive days with a workout), \
-                'workouts_this_week', 'hrr_trend_1min' / 'hrr_trend_2min' (average heart-rate recovery after workouts over `period`; rising = fitter).
+                'workouts_this_week', 'hrr_trend' (whether heart-rate recovery after workouts is rising or falling over `period`: rising = fitter), \
+                'aerobic_threshold_trend' (the α1 aerobic-threshold heart rate workout by workout over `period`), 'hrr_average_1min' / 'hrr_average_2min' (the average recovery over `period`).
                 """, [
                 ("which", "Variant — see description"),
                 ("date", "YYYY-MM-DD"),
@@ -418,7 +428,10 @@ struct CompactToolRouter {
                 ("field", "'algorithm_version' or 'history_recomputed'")
             ], required: ["field"]),
             // 15. get_breadcrumbs
-            spec("get_breadcrumbs", "GPS breadcrumb trail state. `field`: 'active', 'count', 'current_fix', 'derived_grade_percent', 'recent', 'recent_track', 'list(<period>)' (the trails in a period), 'by_date(<yyyy-MM-dd>)' (one day's trail).", [
+            spec("get_breadcrumbs", """
+                GPS breadcrumb trail state. `field`: 'active', 'count', 'current_fix', 'derived_grade_percent', 'recent', 'recent_track', 'list(<period>)' (the trails in a period), \
+                'by_date(<yyyy-MM-dd>)' (one day's trail), 'archive_summary' (how many trails are stored and their date range).
+                """, [
                 ("field", "Specific field — see description")
             ], required: ["field"])
         ]
@@ -456,11 +469,13 @@ struct CompactToolRouter {
                 'thresholds.active', 'thresholds.any_breaching', 'thresholds.breach_state', 'interval.active', 'interval.current_step', 'interval.next_step', 'route_topology', 'recognized_route', 'hr_drift_percent', \
                 'reverse_split_delta_sec_per_km', 'hrr_capture_status', 'units_preference', 'training_pace_zones', 'route_history_baseline', 'segment_lookback_at_current_position', \
                 'alpha1', 'alpha1_band', 'alpha1_status', 'elapsed_sec', 'distance_meters', 'cadence_spm', 'elevation_gain_meters', 'historical_baseline' (the user's usual pace and HR for this sport), \
-                'location.locality', 'location.compact_address'. **Coaching metrics:** 'grade_adjusted_pace_sec_per_km' (pace corrected for the hill, for 'am I really slower or is it the climb'), \
+                'location.locality', 'location.compact_address', 'location.road', 'location_bundle' (street, cross street, nearest intersection, speed, grade), 'active', \
+                'timeline(<seconds>)' (the last N seconds second by second). **Coaching metrics:** 'grade_adjusted_pace_sec_per_km' (pace corrected for the hill, for 'am I really slower or is it the climb'), \
                 'aerobic_decoupling_percent' (heart rate rising at the same pace: past ~5% the aerobic engine is tiring), 'cadence_drift_spm' (stride shortening with fatigue). \
                 **Same spot, earlier workouts: 'segment_lookback_at_current_position'** — the user's pace, HR, power, cadence and altitude at the exact spot they are on now, \
                 from each of their recent GPS workouts that passed within 50 m. Use it for 'how am I doing on this hill vs last time', 'was I faster here before', \
-                'what was my heart rate at this corner last week'. Answer with the numbers; never say you can't compare a spot.
+                'what was my heart rate at this corner last week'. Answer with the numbers; never say you can't compare a spot. \
+                The snapshot also carries interval_step (the plan step's target and the time or distance left in it) and alpha1_band_seconds_so_far (time in each α1 band this workout).
                 """, [
                 ("field", "Field name (default 'snapshot')")
             ])
@@ -471,10 +486,10 @@ struct CompactToolRouter {
         [
             // 19. get_assistant_state
             spec("get_assistant_state", """
-                Assistant memory/contacts state (read-only). `field`: 'memory_list' (all stored memory facts), 'memory_count', 'memory_auto_extract_enabled' (whether auto-memory is on), 'contacts_list' (saved contacts). To add/remove contacts or memories, \
-                use dedicated action tools.
+                Assistant memory/contacts state (read-only). `field`: 'memory_list' (all stored memory facts), 'memory_count', 'memory_auto_extract_enabled' (whether auto-memory is on), 'contacts_list' (saved contacts), \
+                'lists' (every list and note the user had you save, with their items: 'read me my song list'), 'lists_count'. To add/remove contacts or memories, use dedicated action tools.
                 """, [
-                ("field", "'memory_list', 'memory_count', 'memory_auto_extract_enabled', or 'contacts_list'")
+                ("field", "'memory_list', 'memory_count', 'memory_auto_extract_enabled', 'contacts_list', 'lists', or 'lists_count'")
             ], required: ["field"])
         ]
     }
@@ -484,9 +499,9 @@ struct CompactToolRouter {
             // 20. get_healthkit
             spec("get_healthkit", """
                 Apple Health reads that work outside a workout. `field`: 'heart_rate_latest' (most recent heart-rate sample in the last 24 hours, any source) or \
-                'today_activity' (today's steps, walking/running distance and flights climbed so far).
+                'today_activity' (today's steps, walking/running distance and flights climbed so far) or 'activity_week' (each of the last seven days: 'how many steps yesterday').
                 """, [
-                ("field", "'heart_rate_latest' or 'today_activity'")
+                ("field", "'heart_rate_latest', 'today_activity' or 'activity_week'")
             ], required: ["field"]),
             // 21. lookup_fact (universal fallback)
             spec("lookup_fact", """
@@ -537,12 +552,13 @@ struct CompactToolRouter {
             // 24. analyze_data (arithmetic the app computes)
             spec("analyze_data", analyzeDataDescription, [
                 ("metric", "A numeric field name from the records, e.g. rmssd_ms, overnight_nadir_hr_bpm, overnight_min_hr_bpm, total_sleep_minutes, deep_minutes, resting_heart_rate_bpm, score, distance_m, avg_pace_sec_per_km, load"),
-                ("op", "'summary' (default), 'trend', 'compare_dates' or 'compare_periods'"),
+                ("op", "'summary' (default), 'trend', 'compare_dates', 'compare_periods' or 'compare_tag'"),
                 ("period", "For summary and trend (default last_30d): 7d / 30d / 90d / this_week / last_month / all_time / 2026 (a year) / 2026-02 (a month) / 2026-02-01..2026-02-28 / since_2026-02-01"),
                 ("date_a", "For compare_dates: YYYY-MM-DD, or today / yesterday"),
                 ("date_b", "For compare_dates: YYYY-MM-DD, or today / yesterday"),
                 ("period_a", "For compare_periods: the first period, same forms as period"),
                 ("period_b", "For compare_periods: the second period, same forms as period"),
+                ("tag", "For compare_tag: a tag name, as get_tags lists them"),
                 ("sport", "Optional, workout metrics only: run, trail_run, walk, hike, bike, indoor_bike, treadmill, row, air_bike, crossfit")
             ], required: ["metric"])
         ]
@@ -551,12 +567,14 @@ struct CompactToolRouter {
     private static let analyzeDataDescription = """
         Averages, lowest/highest with dates, trends, compare two days or two periods, computed by the app: use this instead of computing yourself from listed records. `metric` is a field name from the \
         get_hrv, get_sleep, get_vitals, get_recovery or list_workouts records (overnight metrics give one value per day, the reading the by-date lookups pick; workout metrics one value per workout, `sport` keeps one sport). \
-        `op`: 'summary' over `period` returns n, mean, median, min, min_date, max, max_date, sum, stdev, first_date, last_date; 'trend' over `period` returns n, mean, slope_per_day, slope_per_week \
+        `op`: 'summary' over `period` returns n, mean, median, min, min_date, max, max_date, sum, stdev, first_date, last_date, normal_range_low and normal_range_high \
+        (mean ±1 SD, in log space for HRV: over last_60d, the band the Trends screen shades, for 'what's normal for me'); 'trend' over `period` returns n, mean, slope_per_day, slope_per_week \
         (least squares), first_date, first_value, last_date, last_value, change; 'compare_dates' with `date_a` and `date_b` ('tonight vs February 20') returns date_a, value_a, date_b, value_b, session_type_a / \
         session_type_b (only for a nap or quick reading), source_lookup_a, source_lookup_b, difference (b minus a), percent_change; 'compare_periods' with `period_a` and `period_b` ('this month vs last February') \
-        returns period_a and period_b (each: period, n, mean, min, min_date, max, max_date, first_date, last_date, source_lookup) plus difference (mean b minus mean a) and percent_change. Every answer also has \
+        returns period_a and period_b (each: period, n, mean, min, min_date, max, max_date, first_date, last_date, source_lookup) plus difference (mean b minus mean a) and percent_change; 'compare_tag' with `tag` over `period` (default last_90d; 'is my HRV lower after alcohol') \
+        returns with_tag and without_tag (each: n, mean, min, max and their dates) plus difference (mean with minus mean without) and percent_change (with against without): the way to answer any with-versus-without tag question. Every answer also has \
         metric, op, unit, sport, period and source_lookup (the lookup the values came from), values (date and value pairs, with session_type for a nap or quick reading, up to 31), dates_without_value (days \
-        with a recording but no value) and dates_without_recording (days of a short period with no overnight). A pace metric adds a *_pace_display beside each pace figure in the user's units: say that one. \
+        with a recording but no value) and dates_without_recording (days of a short period with no overnight). A pace metric adds a *_pace_display beside each figure, and a distance, elevation or temperature metric a *_display, in the user's units: say that one. \
         Quote these numbers as given; a missing figure says why.
         """
 
@@ -595,7 +613,10 @@ struct CompactToolRouter {
         "location_roads_ahead",
         "location_set_address",
         "directions_routeTo",
-        "directions_clear"
+        "directions_clear",
+        "workout_control",
+        "session_edit",
+        "app_task"
     ]
 
     // MARK: - Read-tool dispatch
@@ -664,8 +685,10 @@ struct CompactToolRouter {
             return await registry.resolveAsync("app.healthkit.heart_rate_latest")
         case "today_activity":
             return await registry.resolveAsync("app.healthkit.today_activity")
+        case "activity_week":
+            return await registry.resolveAsync("app.healthkit.activity_week")
         default:
-            return .missing(reason: .invalidParameter, detail: "get_healthkit field must be 'heart_rate_latest' or 'today_activity'")
+            return .missing(reason: .invalidParameter, detail: "get_healthkit field must be 'heart_rate_latest', 'today_activity' or 'activity_week'")
         }
     }
 }

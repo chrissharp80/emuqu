@@ -75,6 +75,13 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
         rec.merge(Self.zoneFields(s)) { current, _ in current }
         rec.merge(Self.racePredictionFields(s)) { current, _ in current }
         rec.merge(Self.groundAheadFields(s)) { current, _ in current }
+        rec.merge(Self.placeFields(s)) { current, _ in current }
+        rec.merge(Self.runSoFarFields(s)) { current, _ in current }
+        rec.merge(Self.sessionStateFields(s)) { current, _ in current }
+        rec.merge(Self.climbForecastFields(s)) { current, _ in current }
+        rec.merge(Self.routeAheadFields(s)) { current, _ in current }
+        rec.merge(Self.intervalStepFields(s)) { current, _ in current }
+        rec.merge(Self.alpha1BandFields(services.liveWorkoutBroker.currentSamples())) { current, _ in current }
         return .record(rec)
     }
 
@@ -315,13 +322,7 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
     private var workoutLiveSnapshotEntry: FactEntry {
         .fixed(
             key: "workout.live.snapshot",
-            description: """
-            Full live-workout state in one record: sport, elapsed, HR, pace, α1, distance, cadence, elevation gain, GPS position + heading + grade, units preference, strap status, plus today_atl/today_ctl/today_tsb and some forecasts. \
-            From the user's past GPS workouts, with or without a saved route: `climb_ahead_from_past_workouts` (the next climb this way, and `past_hr_rise_bpm`, what it did to their heart \
-            rate) and `this_spot_in_past_workouts` (their pace and HR here before); with `threshold_hr` these answer 'should I ease off before this hill'. \
-            Use this when answering any 'what's happening right now' question about the active workout. IMPORTANT for training load: `today_atl` / `today_ctl` / `today_tsb` are the CURRENT values the user sees on their Dashboard — those \
-            are the answer to 'what's my TSB/ATL/CTL'. `projected_tsb_tomorrow_steady_state` is a FORECAST for tomorrow after rest — NEVER quote it as the current TSB (doing so makes the number look like it swung).
-            """,
+            description: Self.snapshotDescription + " " + Self.planDescription,
             valueType: "Record"
         ) {
             self.snapshotRecord()
@@ -514,7 +515,7 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
         guard !matches.isEmpty else {
             return .missing(reason: .notRecorded, detail: "no past workouts passed within \(Int(radius))m of the current position")
         }
-        return .list(matches)
+        return .list(matches.map { Self.comparedWithNow($0, live: s) })
     }
 
     /// The shared segment lookup, leaving out the in-flight session by
@@ -528,7 +529,9 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
     private static let segmentLookbackDescription = """
     [ACTION-FREE] At the user's CURRENT live-workout GPS position, looks back across the 30 most recent finished GPS workouts and returns past pace + HR + power + cadence + altitude at that exact spot. Single call. Use when the \
     user asks 'how am I doing here vs last time' / 'what was my heart rate at this corner last Tuesday' / 'am I faster than I was on this hill before'. Returns a list of records: { date, sport, distance_to_point_m, offset_sec_at_point?, \
-    pace_sec_per_km_at_point?, hr_bpm_at_point?, power_watts_at_point?, cadence_spm_at_point?, altitude_m_at_point?, alpha1_at_point? }. Default radius 50 m; not user-tunable here (the live snapshot already knows where the user \
+    pace_sec_per_km_at_point?, hr_bpm_at_point?, power_watts_at_point?, cadence_spm_at_point?, altitude_m_at_point?, alpha1_at_point?, seconds_ahead_of_then?, hr_bpm_vs_then?, \
+    pace_sec_per_km_vs_then? }: the last three compare today with that pass (seconds_ahead_of_then is positive when today reached this spot sooner; the others are today minus then), so 'am I ahead of last time' is \
+    answered from them. Default radius 50 m; not user-tunable here (the live snapshot already knows where the user \
     is). Returns notRecorded when no GPS fix yet, no live workout active, or no past workout passed near the current position.
     """
 }

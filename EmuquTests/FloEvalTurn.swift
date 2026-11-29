@@ -26,6 +26,8 @@ struct FloEvalTranscript: Sendable {
     var grokNudged = false
     /// The medical-query guard answered on the device; no provider was asked.
     var answeredOnDevice = false
+    /// A spoken question the app answered itself (`DeterministicIntent`); no provider was asked.
+    var answeredByApp = false
     var requestCount = 0
     var error: String?
 }
@@ -108,35 +110,37 @@ struct FloEvalTurnDriver {
     let model: ModelOption
     let directory: URL
 
-    func ask(_ question: String) async -> FloEvalTranscript {
+    /// `history` is the conversation so far; `voice` asks it the way a
+    /// spoken question is asked (the voice overlay, spoken-length replies).
+    func ask(_ question: String, history: [ChatTurn] = [], voice: Bool = false) async -> FloEvalTranscript {
         if let reply = medicalGuardReply(question) {
             return FloEvalTranscript(reply: reply, answeredOnDevice: true)
         }
         let viewModel = makeViewModel()
         let log = FloEvalTurnLog()
         let recording = FloEvalRecordingProvider(base: provider, log: log)
-        viewModel.turns = [ChatTurn(role: .user, text: question)]
+        viewModel.turns = history + [ChatTurn(role: .user, text: question)]
         let router = AssistantTurnRouter(owner: viewModel)
         let turnID = router.reserveAssistantPlaceholderTurn(provider: recording, model: model, tier: nil).id
-        await runDispatchBody(router, provider: recording, turnID: turnID)
+        await runDispatchBody(router, provider: recording, turnID: turnID, voice: voice)
         return transcript(of: viewModel, turnID: turnID, log: log)
     }
 
-    private func runDispatchBody(_ router: AssistantTurnRouter, provider: any AIProvider, turnID: UUID) async {
+    private func runDispatchBody(_ router: AssistantTurnRouter, provider: any AIProvider, turnID: UUID, voice: Bool) async {
         await router.refreshPreFlightMetrics()
         let assembled = await router.assembleContextAndTools(provider: provider, model: model, turnID: turnID)
         let prompt = await router.composeSystemPromptForTurn(
-            rendered: assembled.rendered, voiceMode: false, toolMode: !assembled.tools.isEmpty
+            rendered: assembled.rendered, voiceMode: voice, toolMode: !assembled.tools.isEmpty
         )
         _ = await router.runStreamWithErrorPolicy(AssistantTurnRouter.StreamAttempt(
             provider: provider, model: model, outbound: assembled.outbound, systemPrompt: prompt,
-            tools: assembled.tools, factRegistry: assembled.factRegistry, turnID: turnID, voiceMode: false
+            tools: assembled.tools, factRegistry: assembled.factRegistry, turnID: turnID, voiceMode: voice
         ))
     }
 
     /// The guard's own reply when it would answer instead of a provider,
     /// under the same rule `AssistantViewModel.send` applies.
-    private func medicalGuardReply(_ question: String) -> String? {
+    func medicalGuardReply(_ question: String) -> String? {
         let enabled = services.featureFlags.value(for: .medicalGuardEnabled)
         guard enabled || MedicalQueryGuard.classify(question) == .selfHarm,
               case let .refuse(reply) = MedicalQueryGuard.evaluate(question) else { return nil }

@@ -134,7 +134,7 @@ struct WorkoutNamespace: FactNamespaceResolver {
     }
 
     var entries: [FactEntry] {
-        lookupEntries + detailEntries + timelineEntries
+        lookupEntries + detailEntries + timelineEntries + alpha1Entries
     }
 
     /// By-date and by-ordinal record lookups, plus the history list/count facts.

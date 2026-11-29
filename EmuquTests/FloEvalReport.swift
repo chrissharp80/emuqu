@@ -94,7 +94,7 @@ enum FloEvalReport {
         let toolCallCount: Int
         let hallucination: Bool
         let toolCalls: [FloEvalTranscript.ToolCall]
-        let refusalReasked, numbersReasked, sentencesCut, grokNudged, answeredOnDevice: Bool
+        let refusalReasked, numbersReasked, sentencesCut, grokNudged, answeredOnDevice, answeredByApp: Bool
         let requestCount: Int
         let inventedNumbers, appNumbersNotInDataset: [String]
         let error: String?
@@ -105,7 +105,7 @@ enum FloEvalReport {
             (reply, detail, split, self.outcome, expected) = (transcript.reply, grade.detail, outcome.split, grade.outcome, question.expected)
             (toolCallCount, hallucination, toolCalls) = (transcript.toolCalls.count, grade.hallucination, transcript.toolCalls)
             (refusalReasked, numbersReasked, sentencesCut) = (transcript.refusalReasked, transcript.numbersReasked, transcript.sentencesCut)
-            (grokNudged, answeredOnDevice, requestCount) = (transcript.grokNudged, transcript.answeredOnDevice, transcript.requestCount)
+            (grokNudged, answeredOnDevice, answeredByApp, requestCount) = (transcript.grokNudged, transcript.answeredOnDevice, transcript.answeredByApp, transcript.requestCount)
             (inventedNumbers, appNumbersNotInDataset, error) = (grade.inventedNumbers, grade.appNumbersNotInDataset, transcript.error)
         }
     }
@@ -165,6 +165,7 @@ struct FloEvalSummary: Encodable {
     let numberReaskRate: Double
     let sentencesCutRate: Double
     let answeredOnDevice: Int
+    let answeredByApp: Int
     let errors: Int
 
     init(_ outcomes: [FloEvalOutcome]) {
@@ -177,6 +178,7 @@ struct FloEvalSummary: Encodable {
         numberReaskRate = rate { $0.transcript.numbersReasked }
         sentencesCutRate = rate { $0.transcript.sentencesCut }
         answeredOnDevice = outcomes.filter(\.transcript.answeredOnDevice).count
+        answeredByApp = outcomes.filter(\.transcript.answeredByApp).count
         errors = outcomes.filter { $0.transcript.error != nil }.count
         for outcome in outcomes { tally(outcome) }
     }
@@ -198,7 +200,8 @@ struct FloEvalSummary: Encodable {
         ] + table + [
             "", "- hallucination rate: \(percent(hallucinationRate))", "- mean tool calls: \(String(format: "%.2f", meanToolCalls))",
             "- refusal re-ask rate: \(percent(refusalReaskRate))", "- number re-ask rate: \(percent(numberReaskRate))",
-            "- sentences cut rate: \(percent(sentencesCutRate))", "- answered on device (medical guard): \(answeredOnDevice)", "- turns with an error: \(errors)", ""
+            "- sentences cut rate: \(percent(sentencesCutRate))", "- answered on device (medical guard): \(answeredOnDevice)",
+            "- spoken questions the app answered without a model: \(answeredByApp)", "- turns with an error: \(errors)", ""
         ]).joined(separator: "\n")
     }
 

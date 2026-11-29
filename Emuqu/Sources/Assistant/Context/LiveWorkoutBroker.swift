@@ -54,7 +54,11 @@ final class LiveWorkoutBroker: Sendable {
     /// buffer is a copy-on-write array, so keeping it costs a reference.
     typealias SamplesProvider = @Sendable () -> [WorkoutSample]
 
-    private init() {}
+    /// The app publishes to `shared` through its container. A container built
+    /// for a test may hold a broker of its own
+    /// (`AppDependencies.Overrides.liveWorkoutBroker`), so one test's live
+    /// workout never reaches another's.
+    init() {}
 
     /// Called by WorkoutRecorder each tick while recording, on the main
     /// actor, where the samples provider can read the recorder's buffer.
