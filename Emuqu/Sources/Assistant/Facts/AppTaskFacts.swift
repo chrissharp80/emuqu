@@ -1,0 +1,118 @@
+import CoreLocation
+import Foundation
+
+// App tasks the coach does when the user asks, each through the path the
+// app's own screen takes: deleting a saved route (the Routes page, which
+// also stops a live workout following it), starting, ending or discarding a
+// Get Me Back trail (the Fitness tab card, with its safety disclaimer the
+// first time), importing a workout Apple Health has and Emuqu doesn't (the
+// import sheet), the recording left on the Polar strap (the Record tab's
+// Recover Data), and a PDF report attached to an email the user sends
+// themselves (the Send Report menu).
+struct AppTaskNamespace: FactNamespaceResolver {
+    let namespace = "app"
+    let services: FactServices
+
+    var entries: [FactEntry] {
+        [appTaskEntry]
+    }
+
+    static let appTaskDescription = """
+        [ACTION] Does an app task, ONLY when the user asks for it in this turn. `do`: \
+        'delete_route' with `name` (asks the user first); \
+        'start_trail' (Get Me Back: drops a pin here and records the way back; optional `label`), 'end_trail' (keeps it in their history), 'discard_trail' (deletes it, asks first); \
+        'list_health_imports' (workouts in Apple Health from the last 30 days that Emuqu doesn't have: from Strava, Garmin, another watch), 'import_health_workout' with `date` YYYY-MM-DD \
+        and optional `sport` (imports that one: heart rate, distance and route, no HRV or α1); \
+        'strap_status' (whether a recording is waiting on the Polar strap), 'download_strap_recording' (downloads it; the user then reviews and accepts it on the Record tab); \
+        'email_report' with `kind` 'recovery' (the latest night) or 'workout' (the latest workout): makes the PDF the Send Report menu makes and opens an email with it attached for the user to send. \
+        Returns what was done; say it in a few words, and never claim a step the result doesn't show.
+        """
+
+    private var appTaskEntry: FactEntry {
+        .actionAsync(
+            key: "app.task",
+            description: Self.appTaskDescription,
+            parameters: [
+                ActionParam("do", "The task — see description"),
+                ActionParam("name", "For delete_route: the saved route's name", required: false),
+                ActionParam("label", "For start_trail: an optional name for the trail", required: false),
+                ActionParam("date", "For import_health_workout: YYYY-MM-DD", required: false),
+                ActionParam("sport", "For import_health_workout: optional sport", required: false),
+                ActionParam("kind", "For email_report: 'recovery' or 'workout'", required: false)
+            ]
+        ) { args in await appTaskRun(args) }
+    }
+
+    @MainActor
+    private func appTaskRun(_ args: [String: String]) async -> FactValue {
+        switch args["do"]?.lowercased() {
+        case "delete_route": return deleteRoute(args["name"])
+        case "start_trail": return startTrail(args["label"])
+        case "end_trail": return endTrail()
+        case "discard_trail": return discardTrail()
+        case "list_health_imports": return await AppTaskHealthImport(services: services).appTaskHealthList()
+        case "import_health_workout": return await AppTaskHealthImport(services: services).appTaskHealthImportOne(date: args["date"], sport: args["sport"])
+        case "strap_status": return await AppTaskStrap(services: services).appTaskStrapStatus()
+        case "download_strap_recording": return await AppTaskStrap(services: services).appTaskStrapDownload()
+        case "email_report": return await AppTaskReport(services: services).appTaskReportEmail(kind: args["kind"])
+        default: return .missing(reason: .invalidParameter, detail: "unknown `do`; see the tool description")
+        }
+    }
+
+    private var confirmations: AssistantMemoryNamespace.DestructiveActionContext {
+        MainActor.assumeIsolated { .live(services) }
+    }
+
+    // MARK: - Routes
+
+    @MainActor
+    private func deleteRoute(_ raw: String?) -> FactValue {
+        guard let name = raw?.trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+            return .missing(reason: .invalidParameter, detail: "delete_route needs `name`")
+        }
+        let store = services.savedRouteStore
+        let matches = store.routes.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        guard matches.count == 1, let route = matches.first else {
+            return .missing(reason: .invalidParameter, detail: matches.isEmpty ? "no saved route is called \(name)" : "\(matches.count) saved routes are called \(name); rename one first")
+        }
+        let question = String(localized: "“\(route.name)” is removed from your routes, and the coach stops recognising it on your workouts. This can't be undone.", bundle: LanguageManager.appBundle)
+        if let ask = confirmations.gate(action: "app.task.delete_route", target: route.id.uuidString, question: question) { return ask }
+        guard store.remove(id: route.id) else { return .missing(reason: .internalError, detail: "the route could not be deleted; nothing changed") }
+        services.recorderBox.recorder?.forgetDeletedSavedRoute(route.id)
+        return .record(["done": .string("deleted the saved route"), "name": .string(route.name)])
+    }
+
+    // MARK: - Get Me Back
+
+    @MainActor
+    private func startTrail(_ label: String?) -> FactValue {
+        let recorder = services.breadcrumbRecorder
+        guard recorder.activeTrail == nil else { return .record(["done": .string("a Get Me Back trail is already recording")]) }
+        if !UserDefaults.standard.bool(forKey: FitnessTabView.getMeBackDisclaimerSeenKey) {
+            let disclaimer = FitnessTabView.getMeBackDisclaimer
+            if let ask = confirmations.gate(action: "app.task.start_trail", target: "first", question: disclaimer) { return ask }
+            UserDefaults.standard.set(true, forKey: FitnessTabView.getMeBackDisclaimerSeenKey)
+        }
+        recorder.engage(label: label)
+        return .record([
+            "done": .string(recorder.isEngaged ? "started Get Me Back: a pin is dropped here and the way back is being recorded" : "asked for location permission; Get Me Back starts once it is allowed"),
+            "how_to_follow": .string("the Fitness tab's Get Me Back card shows a compass arrow and the distance back to the start")
+        ])
+    }
+
+    @MainActor
+    private func endTrail() -> FactValue {
+        guard services.breadcrumbRecorder.activeTrail != nil else { return .missing(reason: .notRecorded, detail: "no Get Me Back trail is recording") }
+        guard services.breadcrumbRecorder.endAndArchive() else { return .missing(reason: .internalError, detail: "the trail could not be saved; it is still recording") }
+        return .record(["done": .string("ended the trail and kept it in the history")])
+    }
+
+    @MainActor
+    private func discardTrail() -> FactValue {
+        guard services.breadcrumbRecorder.activeTrail != nil else { return .missing(reason: .notRecorded, detail: "no Get Me Back trail is recording") }
+        let question = String(localized: "Discard this Get Me Back trail? It is deleted forever.", bundle: LanguageManager.appBundle)
+        if let ask = confirmations.gate(action: "app.task.discard_trail", target: "active", question: question) { return ask }
+        guard services.breadcrumbRecorder.clearTrail() else { return .missing(reason: .internalError, detail: "the trail could not be discarded") }
+        return .record(["done": .string("discarded the trail")])
+    }
+}

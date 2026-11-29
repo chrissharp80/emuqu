@@ -756,7 +756,7 @@ enum SegmentPointSampler {
         guard closestDist <= radius else { return nil }
         var rec: [String: FactValue] = [
             "id": .string(session.id.uuidString),
-            "date": .string(FactValue.localISO8601(session.startDate)),
+            "date": .date(session.startDate),
             "sport": .string(metadata.sport.rawValue),
             "distance_to_point_m": .double(closestDist)
         ]

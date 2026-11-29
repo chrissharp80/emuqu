@@ -32,7 +32,38 @@ struct FloEvalReplyReader {
         let minutes = matches(#"(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)\b"#).compactMap { Double($0[1]) }
         let colon = matches(#"(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])"#).compactMap { pair($0) }.flatMap { [$0 * 60 + $1, $0 + $1 / 60] }
         let long = matches(#"(\d{1,2}):(\d{2}):(\d{2})"#).compactMap(threeParts).map { $0 * 60 + $1 + $2 / 60 }
-        return compound + hours + minutes + colon + long
+        return compound + hours + minutes + colon + long + wordedMinutes + clockSpans
+    }
+
+    private static let numberWords: [String: Double] = [
+        "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20,
+        "twenty-five": 25, "thirty": 30, "forty": 40, "forty-five": 45, "fifty": 50
+    ]
+
+    /// Spelled durations: "an hour", "two hours", "an hour and a quarter",
+    /// "an hour and a half", "an hour and fifteen minutes", "half an hour".
+    private var wordedMinutes: [Double] {
+        let words = Self.numberWords
+        var out = matches(#"\b(a|an|one|two|three|four|five)\s+hours?(?:\s+and\s+(a quarter|a half|[a-z-]+\s+minutes?))?"#).compactMap { groups -> Double? in
+            guard let hours = words[groups[1]] else { return nil }
+            switch groups[2] {
+            case "": return hours * 60
+            case "a quarter": return hours * 60 + 15
+            case "a half": return hours * 60 + 30
+            default: return words[String(groups[2].split(separator: " ")[0])].map { hours * 60 + $0 }
+            }
+        }
+        if !matches(#"\bhalf an hour\b"#).isEmpty { out.append(30) }
+        return out
+    }
+
+    /// "from 1:10 PM to 2:25 PM": the minutes between two clock times.
+    private var clockSpans: [Double] {
+        matches(#"(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)?\s*(?:to|until|-|–)\s*(\d{1,2}):(\d{2})\s*(a\.?m\.?|p\.?m\.?)?"#).compactMap { groups in
+            guard let start = clock(hour: groups[1], minute: groups[2], marker: groups[3]),
+                  let end = clock(hour: groups[4], minute: groups[5], marker: groups[6]) else { return nil }
+            return end >= start ? end - start : end + 1_440 - start
+        }
     }
 
     /// Clock times as minutes after midnight, 12-hour times converted.

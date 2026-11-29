@@ -3,7 +3,8 @@ import XCTest
 
 /// Asks Flo every question of the held-out eval seed, through the app's own
 /// tool loop and a real provider, over the seed's dataset archived as the
-/// app's own sessions, and grades each reply deterministically.
+/// app's own sessions, and grades each reply deterministically. A live seed
+/// (`scenario.json`) runs the mid-run questions instead (`FloLiveEval`).
 ///
 /// Skipped unless `EMUQU_EVAL_DIR` names the seed folder and a provider key
 /// is set (`EMUQU_EVAL_GROK_KEY`, `EMUQU_EVAL_ANTHROPIC_KEY` or
@@ -16,6 +17,11 @@ final class FloAnswerEvalRunner: XCTestCase {
     func testFloAnswersTheEvalSeedQuestions() async throws {
         guard let config = FloEvalConfig.fromEnvironment() else {
             throw XCTSkip("Set EMUQU_EVAL_DIR and a provider key (EMUQU_EVAL_GROK_KEY, EMUQU_EVAL_ANTHROPIC_KEY or EMUQU_EVAL_OPENAI_KEY), or EMUQU_EVAL_DRY_RUN=1, to run the Flo answer eval.")
+        }
+        if FloLiveEval.isLiveSeed(config) {
+            let outcomes = try await FloLiveEval.run(config)
+            XCTAssertFalse(outcomes.isEmpty, "the live seed held no questions")
+            return
         }
         let world = try FloEvalWorld(config: config)
         defer { world.tearDown() }
@@ -95,13 +101,15 @@ final class FloEvalWorld {
     private var scope: AppDependencies.InstalledScope?
     let config: FloEvalConfig
 
-    init(config: FloEvalConfig) throws {
+    /// `configure` sets further overrides on the container before it is installed.
+    init(config: FloEvalConfig, configure: (AppDependencies) -> Void = { _ in }) throws {
         self.config = config
         directory = FileManager.default.temporaryDirectory.appendingPathComponent("FloEval-\(UUID().uuidString)", isDirectory: true)
         settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
         archive = SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true))
         baseline = BaselineTracker(baselineFile: directory.appendingPathComponent("HRVBaseline.json"))
         try installServices()
+        configure(dependencies)
         try useDatasetTimeZone()
         allowProvider()
         scope = AppDependencies.install(dependencies)

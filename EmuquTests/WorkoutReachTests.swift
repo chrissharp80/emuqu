@@ -214,7 +214,7 @@ final class WorkoutReachTests: XCTestCase {
         }
         XCTAssertEqual(items.count, 3)
         for item in items {
-            XCTAssertEqual(Set(record(item).keys), ["date", "id", "sport"])
+            XCTAssertEqual(Set(record(item).keys), ["date", "date_weekday", "date_days_ago", "id", "sport"], "the asked field, the identity, and the date's weekday and days ago")
         }
     }
 }

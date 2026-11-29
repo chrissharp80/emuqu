@@ -219,8 +219,8 @@ struct BreadcrumbNamespace: FactNamespaceResolver {
         let bucketCounts = recurrenceBuckets(archive)
         return .record([
             "total_trails": .integer(archive.count),
-            "earliest_date": .string(FactValue.localISO8601(dates.first ?? Date())),
-            "latest_date": .string(FactValue.localISO8601(dates.last ?? Date())),
+            "earliest_date": .date(dates.first ?? Date()),
+            "latest_date": .date(dates.last ?? Date()),
             "unique_buckets": .integer(bucketCounts.count),
             "buckets_meeting_recurrence_threshold": .integer(bucketCounts.values.filter { $0 >= 2 }.count),
             "median_trail_duration_seconds": .double(Statistics.median(trailDurations(archive)) ?? 0),

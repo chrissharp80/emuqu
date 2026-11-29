@@ -145,6 +145,7 @@ extension AssistantContext {
         let now = now ?? generatedAt
         var out: [String] = []
         if let line = todayLiveStateLine(now: now) { out.append(line) }
+        if let line = analysisLiveStateLine() { out.append(line) }
         if let line = unreadableLine { out.append(line) }
         if let y = yesterday, let td = y.timeDomain {
             let rec = y.recoveryScore.map { "\(RecoveryScoreCalculator.displayScore($0 * 10))/100" } ?? "—"
@@ -152,7 +153,7 @@ extension AssistantContext {
             out.append("\(label) recovery \(rec), HRV RMSSD \(formatNum(td.rmssd, 1))ms\(meanHRClause(td)).")
         }
         if liveWorkout != nil, let loc = ambientLocation {
-            let locBits = Self.ambientLocationBits(loc)
+            let locBits = Self.ambientLocationBits(loc, imperial: userProfile.unitsPreference == "imperial")
             if !locBits.isEmpty { out.append("📍 LOCATION: " + locBits.joined(separator: ", ")) }
         }
         return out.joined(separator: "\n")
@@ -171,7 +172,8 @@ extension AssistantContext {
     static func liveStateDayLabel(_ session: SessionSnapshot, now: Date) -> String {
         let wake = session.endDate ?? session.startDate
         let calendar = Calendar.current
-        let kind = session.sessionType == SessionType.overnight.rawValue ? "" : " (\(session.sessionType))"
+        let type = session.sessionType == SessionType.overnight.rawValue ? "" : " (\(session.sessionType))"
+        let kind = type + (session.tags.contains(DemoSessionSeeder.demoTagName) ? " (Emuqu sample data, not the user's own reading)" : "")
         if calendar.isDate(wake, inSameDayAs: now) { return "TODAY\(kind):" }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
            calendar.isDate(wake, inSameDayAs: yesterday) {
@@ -186,6 +188,21 @@ extension AssistantContext {
     }
 
     /// The latest session's one-liner, or nil when nothing has been recorded yet.
+    /// Emuqu's own read of the latest reading: the probable causes with their
+    /// confidence, the key findings, what to do, and the trend. Cloud tool
+    /// turns get no "Pre-computed analysis" section, so without this line
+    /// "why is my score low" had only the factor numbers to go on.
+    private func analysisLiveStateLine() -> String? {
+        guard let summary = analysisSummary else { return nil }
+        var parts = ["Why (Emuqu's analysis of that reading): \(summary.analysisTitle)."]
+        let causes = summary.probableCauses.prefix(3).map { "\($0.cause) (\($0.confidence.lowercased()) confidence): \($0.explanation)" }
+        if !causes.isEmpty { parts.append("Probable causes: " + causes.joined(separator: "; ") + ".") }
+        if !summary.keyFindings.isEmpty { parts.append("Findings: " + summary.keyFindings.prefix(3).joined(separator: "; ") + ".") }
+        if !summary.actionableSteps.isEmpty { parts.append("What to do: " + summary.actionableSteps.prefix(3).joined(separator: "; ") + ".") }
+        if !summary.trendInsight.isEmpty { parts.append("Trend: \(summary.trendInsight)") }
+        return parts.joined(separator: " ")
+    }
+
     private func todayLiveStateLine(now: Date) -> String? {
         guard let today else { return nil }
         var bits: [String] = [Self.liveStateDayLabel(today, now: now)]
@@ -207,8 +224,24 @@ extension AssistantContext {
         return bits.joined(separator: " ")
     }
 
-    private static func ambientLocationBits(_ loc: AmbientLocationSnapshot) -> [String] {
-        placeBits(loc) + motionBits(loc)
+    /// `imperial` says speed in mph and altitude in feet; otherwise km/h and metres.
+    private static func ambientLocationBits(_ loc: AmbientLocationSnapshot, imperial: Bool) -> [String] {
+        placeBits(loc) + motionBits(loc, imperial: imperial)
+    }
+
+    /// Speed in m/s and in the user's road unit.
+    static func speedText(_ metersPerSecond: Double, imperial: Bool) -> String {
+        imperial
+            ? String(format: "speed %.1f m/s (%.1f mph)", metersPerSecond, metersPerSecond * 3_600 / UnitConstants.metersPerMile)
+            : String(format: "speed %.1f m/s (%.1f km/h)", metersPerSecond, metersPerSecond * 3.6)
+    }
+
+    static func accuracyText(_ meters: Double, imperial: Bool) -> String {
+        imperial ? "GPS ±\(Int((meters * UnitConstants.feetPerMeter).rounded())) ft" : "GPS ±\(Int(meters.rounded()))m"
+    }
+
+    static func altitudeText(_ meters: Double, imperial: Bool) -> String {
+        imperial ? "alt \(Int((meters * UnitConstants.feetPerMeter).rounded())) ft" : "alt \(Int(meters.rounded()))m"
     }
 
     /// Where the user is, from the most specific name outward.
@@ -224,17 +257,15 @@ extension AssistantContext {
     }
 
     /// Heading, speed, altitude, fix quality, and how stale the fix is.
-    private static func motionBits(_ loc: AmbientLocationSnapshot) -> [String] {
+    private static func motionBits(_ loc: AmbientLocationSnapshot, imperial: Bool) -> [String] {
         var bits: [String] = []
         if let cardinal = loc.headingCardinal {
             let degrees = loc.headingDegrees.map { " (\(Int($0.rounded()))°)" } ?? ""
             bits.append("heading \(cardinal)\(degrees)")
         }
-        if let speed = loc.speedMS, speed >= 0 {
-            bits.append(String(format: "speed %.1f m/s (%.1f km/h)", speed, speed * 3.6))
-        }
-        if let alt = loc.altitudeMeters { bits.append("alt \(Int(alt.rounded()))m") }
-        if let acc = loc.accuracyMeters, acc > 0 { bits.append("GPS ±\(Int(acc.rounded()))m") }
+        if let speed = loc.speedMS, speed >= 0 { bits.append(speedText(speed, imperial: imperial)) }
+        if let alt = loc.altitudeMeters { bits.append(altitudeText(alt, imperial: imperial)) }
+        if let acc = loc.accuracyMeters, acc > 0 { bits.append(accuracyText(acc, imperial: imperial)) }
         if let age = loc.ageSeconds { bits.append("(\(age)s old)") }
         return bits
     }
@@ -248,8 +279,8 @@ extension AssistantContext {
     /// uses these strings VERBATIM — see the LOCATION RESOLUTION rule in
     /// `toolOverlay` — never "based on coordinate 39.78, -89.65".
     ///
-    /// Speed ships as m/s AND km/h, which saves the model some arithmetic:
-    /// m/s is the canonical scientific unit; pace is what runners think in.
+    /// Speed ships as m/s and in the user's road unit (km/h or mph), so the
+    /// model never converts it.
     private func liveWorkoutLocationLines(_ live: LiveWorkoutSnapshot) -> [String] {
         var locBits: [String] = []
         if let road = live.currentRoadName { locBits.append("on \(road)") }
@@ -261,10 +292,8 @@ extension AssistantContext {
             let degrees = live.currentHeadingDegrees.map { " (\(Int($0.rounded()))°)" } ?? ""
             locBits.append("heading \(cardinal)\(degrees)")
         }
-        if let speed = live.currentSpeedMS {
-            locBits.append("speed \(formatNum(speed, 1)) m/s (\(formatNum(speed * 3.6, 1)) km/h)")
-        }
-        if let acc = live.gpsAccuracyMeters { locBits.append("GPS ±\(Int(acc.rounded()))m") }
+        if let speed = live.currentSpeedMS { locBits.append(Self.speedText(speed, imperial: live.unitsPreference == "imperial")) }
+        if let acc = live.gpsAccuracyMeters { locBits.append(Self.accuracyText(acc, imperial: live.unitsPreference == "imperial")) }
         guard !locBits.isEmpty else { return [] }
         return ["📍 LIVE LOCATION: " + locBits.joined(separator: ", ")]
     }
@@ -414,7 +443,7 @@ extension AssistantContext {
 
     private func ambientLocationLines(includeAmbientLocation: Bool) -> [String] {
         guard includeAmbientLocation, let loc = ambientLocation else { return [] }
-        let locBits = Self.ambientLocationBits(loc)
+        let locBits = Self.ambientLocationBits(loc, imperial: userProfile.unitsPreference == "imperial")
         guard !locBits.isEmpty else { return [] }
         return ["📍 LOCATION: " + locBits.joined(separator: ", ")]
     }

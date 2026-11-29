@@ -19,8 +19,13 @@ struct HelpArticle: Identifiable {
 
     /// Flat text for search matching
     var searchableText: String {
-        let sectionText = sections.map(Self.plainText).joined(separator: " ")
-        return "\(title) \(summary) \(sectionText)".lowercased()
+        readableText.lowercased()
+    }
+
+    /// The article as one block of plain text: title, summary, then every
+    /// section, for the assistant to read back.
+    var readableText: String {
+        ([title, summary] + sections.map(Self.plainText).filter { !$0.isEmpty }).joined(separator: "\n")
     }
 
     /// The user-visible words of one section, flattened for search.

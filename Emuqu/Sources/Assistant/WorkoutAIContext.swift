@@ -434,6 +434,9 @@ struct WorkoutAIContext: Equatable {
         /// Compact human-readable label: "right", "left", "soft right",
         /// "soft left", "hard right", "hard left", "U-turn".
         let direction: String
+        /// The street the turn goes onto, from the road graph; nil when
+        /// unknown.
+        var ontoRoadName: String?
     }
 
     /// Factored for easy serialisation into an LLM system-prompt preamble.

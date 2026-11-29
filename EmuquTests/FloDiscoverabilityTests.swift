@@ -49,6 +49,24 @@ final class FloDiscoverabilityTests: XCTestCase {
         }
     }
 
+    /// A line in a description that ends in `\\` instead of `\` keeps a
+    /// backslash and a line break in what every model reads.
+    func testNoToolOrFactDescriptionCarriesABackslash() {
+        let registry = makeRegistry()
+        let tools = CompactToolRouter.schema(registry: registry).map { ($0.name, $0.description) }
+        let facts = registry.namespaces.flatMap(\.entries).map { entry -> (String, String) in
+            switch entry {
+            case let .fixed(key, description, _, _, _): (key, description)
+            case let .parameterized(pattern, _, description, _, _): (pattern, description)
+            case let .composite(key, description, _, _, _, _): (key, description)
+            case let .action(key, description, _, _, _): (key, description)
+            }
+        }
+        for (name, description) in tools + facts {
+            XCTAssertFalse(description.contains("\\"), "\(name)'s description carries a backslash")
+        }
+    }
+
     func testFindDataAndItsFallbackAreAlwaysOnTheToolList() {
         let names = CompactToolRouter.readTools().map(\.name)
         XCTAssertTrue(names.contains("find_data"))
@@ -90,7 +108,11 @@ final class FloDiscoverabilityTests: XCTestCase {
             ("grade adjusted pace", "workout.live.grade_adjusted_pace"),
             ("aerobic decoupling", "workout.live.aerobic_decoupling"),
             ("is it still recording", "hrv.live"),
-            ("how am I doing on this hill vs last time", "segment")
+            ("how am I doing on this hill vs last time", "segment"),
+            ("beat consistency", "beat_consistency"),
+            ("icloud sync", "app.sync"),
+            ("aerobic threshold trend", "alpha1_threshold_trend"),
+            ("recording waiting on the strap", "app.strap")
         ]
         for (query, expected) in cases {
             let value = await router.resolveTool(name: "find_data", argsJSON: #"{"query":"\#(query)"}"#)
@@ -169,16 +191,53 @@ final class FloDiscoverabilityTests: XCTestCase {
             "current_pace_sec_per_km": .double(340),
             "nested": .list([.record(["pace_sec_per_km_at_point": .double(300)])])
         ])
-        guard case let .record(fields) = PaceDisplay.annotate(record, units: .imperial) else { return XCTFail("expected a record") }
+        guard case let .record(fields) = UnitDisplay.annotate(record, units: .init(length: .imperial, temperature: .fahrenheit)) else { return XCTFail("expected a record") }
         XCTAssertEqual(text(fields["current_pace_display"]), "9:07 /mi")
         guard case let .list(items) = fields["nested"], case let .record(inner) = items.first else { return XCTFail("nested lost") }
         XCTAssertEqual(text(inner["pace_display_at_point"]), "8:03 /mi", "482.8 s/mi rounds to the nearest second")
-        guard case let .record(single) = PaceDisplay.annotate(.double(340), field: "pace_sec_per_km", units: .metric) else {
+        guard case let .record(single) = UnitDisplay.annotate(.double(340), field: "pace_sec_per_km", units: .init(length: .metric, temperature: .celsius)) else {
             return XCTFail("a bare pace becomes a record")
         }
         XCTAssertEqual(text(single["pace_display"]), "5:40 /km")
         guard case let .double(seconds) = single["pace_sec_per_km"] else { return XCTFail("the number is kept") }
         XCTAssertEqual(seconds, 340)
+    }
+
+    /// Distances, elevations and temperatures come in the user's units too,
+    /// and a training pace named without "pace_" still gets its display.
+    func testEveryDistanceElevationAndTemperatureComesInTheUsersUnits() {
+        let record: FactValue = .record([
+            "distance_m": .double(5_000), "elevation_gain_m": .double(100), "wrist_temperature_deviation_c": .double(0.5),
+            "weather_temperature_c": .double(20), "threshold_sec_per_km": .double(300), "reverse_split_delta_sec_per_km": .double(12)
+        ])
+        let imperial = UnitDisplay.Units(length: .imperial, temperature: .fahrenheit)
+        guard case let .record(fields) = UnitDisplay.annotate(record, units: imperial) else { return XCTFail("expected a record") }
+        XCTAssertEqual(text(fields["distance_display"]), imperial.length.formatDistance(meters: 5_000))
+        XCTAssertEqual(text(fields["elevation_gain_display"]), imperial.length.formatElevation(meters: 100))
+        XCTAssertEqual(text(fields["wrist_temperature_deviation_display"]), "+0.9 °F", "a deviation converts without the 32")
+        XCTAssertEqual(text(fields["weather_temperature_display"]), "68.0 °F")
+        XCTAssertEqual(text(fields["threshold_pace_display"]), "8:03 /mi")
+        XCTAssertNil(fields["reverse_split_delta_pace_display"], "a gap between paces is not a pace")
+        let metric = UnitDisplay.Units(length: .metric, temperature: .celsius)
+        guard case let .record(plain) = UnitDisplay.annotate(record, units: metric) else { return XCTFail("expected a record") }
+        XCTAssertEqual(text(plain["weather_temperature_display"]), "20.0 °C")
+        let summary = AnalyzeDataReport.analyzeDataWithUnitDisplay(.record(["mean": .double(5_000), "difference": .double(-1_000)]), metric: "distance_m", units: imperial)
+        guard case let .record(stats) = summary else { return XCTFail("expected a record") }
+        XCTAssertEqual(text(stats["mean_display"]), imperial.length.formatDistance(meters: 5_000))
+        XCTAssertEqual(text(stats["difference_display"]), imperial.length.formatDistance(meters: -1_000))
+    }
+
+    /// A date comes with its weekday and how many days ago it was, so a
+    /// model never works a weekday out from ISO text.
+    func testEveryDateComesWithItsWeekdayAndDaysAgo() throws {
+        let twoDaysAgo = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -2, to: Date()))
+        let units = UnitDisplay.Units(length: .metric, temperature: .celsius)
+        guard case let .record(fields) = UnitDisplay.annotate(.record(["date": .date(twoDaysAgo)]), units: units) else { return XCTFail("expected a record") }
+        let weekday = DateFormatter()
+        weekday.locale = Locale(identifier: "en_US_POSIX")
+        weekday.dateFormat = "EEEE"
+        XCTAssertEqual(text(fields["date_weekday"]), weekday.string(from: twoDaysAgo))
+        guard case .integer(2)? = fields["date_days_ago"] else { return XCTFail("two days ago, got \(String(describing: fields["date_days_ago"]))") }
     }
 
     private func text(_ value: FactValue?) -> String? {

@@ -61,6 +61,39 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertEqual(ungrounded("Adults typically need 7 to 9 hours of sleep. Your nadir was 53 bpm.", [lastNight]), [])
     }
 
+    /// Replies the check sent back in a simulated run although every number
+    /// in them was the data's: a thousands separator, a day in a date range,
+    /// a period label, a count of the nights returned, and paces with their
+    /// percent change.
+    func testCorrectRepliesTheCheckUsedToRejectPass() {
+        XCTAssertEqual(ungrounded("Its active time was 4,090 seconds.", [#"{"active_sec":4090}"#]), [])
+        XCTAssertEqual(ungrounded("Tu RMSSD fue 52,8 ms.", [#"{"rmssd_ms":52.8}"#]), [])
+        XCTAssertEqual(ungrounded("There were no workouts between January 19 and 25.", []), [])
+        XCTAssertEqual(ungrounded("HRV 52.8 ms, above your 30-day average of 44.9 ms.", [#"{"rmssd_ms":52.8,"mean":44.9}"#]), [])
+        let nights = "{\"value\":[" + Array(repeating: #"{"bedtime":"22:41"}"#, count: 26).joined(separator: ",") + "]}"
+        XCTAssertEqual(ungrounded("Your average bedtime across 26 nights was about 10:49 PM.", [nights]), [])
+        let runs = #"{"period_a":{"mean":333.65},"period_b":{"mean":318.75}}"#
+        XCTAssertEqual(ungrounded("Your runs averaged 8:33 /mi in March vs 8:57 /mi in December, about 4.5% faster.", [runs]), [])
+        XCTAssertEqual(ungrounded("Your pace was 9:07 /mi.", ["current pace 9:07 /mi"]), [], "a pace the data writes out grounds the same pace")
+    }
+
+    /// A spoken "about" rounds: "about 820 feet" from 818 ft is the data's,
+    /// "about 900 feet" is not, and an unmarked 820 keeps whole-foot precision.
+    func testAnApproximateRoundNumberGroundsAtItsRounding() {
+        let ahead = ["on Lighthouse Road, approaching Chapel Street in 818 ft"]
+        XCTAssertEqual(ungrounded("Chapel Street is in about 820 feet.", ahead), [])
+        XCTAssertEqual(ungrounded("Chapel Street is in about 900 feet.", ahead), ["900"])
+        XCTAssertEqual(ungrounded("Chapel Street is in 820 feet.", ahead), ["820"])
+    }
+
+    /// The same rules still catch what the data doesn't hold.
+    func testCountsAndPacesTheDataDoesNotHoldAreCaught() {
+        let nights = "{\"value\":[" + Array(repeating: #"{"bedtime":"22:41"}"#, count: 26).joined(separator: ",") + "]}"
+        XCTAssertEqual(ungrounded("You logged 27 nights.", [nights]), ["27"])
+        XCTAssertEqual(ungrounded("Your runs averaged 7:50 /mi.", [#"{"mean":318.75}"#]), ["7:50 /mi"])
+        XCTAssertEqual(ungrounded("It took 4,190 seconds.", [#"{"active_sec":4090}"#]), ["4,190"])
+    }
+
     func testOnlyTheSentencesStatingInventedNumbersAreCut() {
         let numbers = ReplyNumberGrounding.ungrounded(in: "Your nadir was 49 bpm. You slept well.", sources: [lastNight])
         XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: "Your nadir was 49 bpm. You slept well."), "You slept well.")

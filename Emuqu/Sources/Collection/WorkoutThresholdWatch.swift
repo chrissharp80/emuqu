@@ -15,6 +15,11 @@ struct WorkoutThresholdWatch {
         self.thresholds = thresholds
     }
 
+    /// An alert added mid-workout, beside the others, their breach counts kept.
+    mutating func add(_ threshold: WorkoutThreshold) {
+        thresholds.append(threshold)
+    }
+
     /// One tick of `threshold`: breached, inside the band, or not measurable
     /// this tick (which leaves its count as it was).
     mutating func record(_ threshold: WorkoutThreshold, breached: Bool?) {

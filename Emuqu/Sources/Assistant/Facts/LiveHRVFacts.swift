@@ -50,6 +50,10 @@ struct HRVLiveNamespace: FactNamespaceResolver {
         if let err = s.lastErrorDescription, !err.isEmpty {
             rec["last_error"] = .string(err)
         }
+        if let hr = s.heartRate, let at = s.heartRateAt {
+            rec["heart_rate_bpm"] = .integer(hr)
+            rec["heart_rate_age_sec"] = .integer(max(0, Int(s.snapshotAt.timeIntervalSince(at))))
+        }
         return .record(rec)
     }
 
@@ -83,7 +87,11 @@ struct HRVLiveNamespace: FactNamespaceResolver {
     private var hrvLiveSnapshotEntry: FactEntry {
         .fixed(
             key: "hrv.live.snapshot",
-            description: "Full live-recording state in one record: phase, phase_description, is_collecting, beat_count, elapsed_sec, session_started_at, last_error. Use this when answering any 'what's happening with my recording right now' question.",
+            description: """
+            Full live-recording state in one record: phase, phase_description, is_collecting, beat_count, elapsed_sec, session_started_at, last_error, and the strap's \
+            heart_rate_bpm with heart_rate_age_sec (how many seconds ago it came). Use this when answering any 'what's happening with my recording right now' or \
+            'what's my heart rate' during a reading.
+            """,
             valueType: "Record"
         ) {
             self.snapshotRecord()

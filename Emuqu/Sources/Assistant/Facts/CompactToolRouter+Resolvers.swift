@@ -69,7 +69,8 @@ extension CompactToolRouter {
             plain: [
                 "latest": "recovery.score.latest",
                 "today_full": "recovery.today.full",
-                "week_summary": "recovery.week.summary"
+                "week_summary": "recovery.week.summary",
+                "readiness_now": "recovery.readiness.live"
             ],
             parameterized: [
                 "by_date": .init("recovery.score.by_date", "date"),
@@ -95,7 +96,7 @@ extension CompactToolRouter {
         return await dispatch(
             which,
             tool: "get_hrv",
-            plain: ["latest": "hrv.latest", "live_snapshot": "hrv.live.snapshot"],
+            plain: ["latest": "hrv.latest", "live_snapshot": "hrv.live.snapshot", "beat_consistency": "hrv.beat_consistency.latest"],
             parameterized: Self.hrvRows,
             args: args
         )
@@ -111,6 +112,7 @@ extension CompactToolRouter {
 
     /// A period lists the nights, a date reads one, and neither reads the latest.
     func resolveVitals(args: [String: String]) async -> FactValue {
+        if args["which"] == "hr_now" { return await registry.resolveAsync("vitals.hr_now") }
         if let period = args["period"] { return await registry.resolveAsync("vitals.recent(\(period))") }
         if let date = args["date"] { return await registry.resolveAsync("vitals.by_date(\(date))") }
         return await registry.resolveAsync("vitals.latest")
@@ -149,7 +151,8 @@ extension CompactToolRouter {
         "power_intensity": "power.intensity_factor.by_date",
         "power_variability": "power.variability.by_date",
         "timeline": "timeline.by_date",
-        "deep_dive": "deep_dive.by_date"
+        "deep_dive": "deep_dive.by_date",
+        "alpha1_crossings": "alpha1_crossings.by_date"
     ]
 
     func resolveWorkout(args: [String: String]) async -> FactValue {
@@ -324,6 +327,7 @@ extension CompactToolRouter {
             ("lthr_is_user_set", "user.profile.lthr_is_user_set"),
             ("weight_kg", "user.profile.weight_kg"),
             ("cycling_ftp", "user.profile.cycling_ftp"),
+            ("running_ftp", "user.profile.running_ftp"),
             ("vo2_max", "user.profile.vo2_max"),
             ("vo2_max_is_override", "user.profile.vo2_max_is_override"),
             ("uses_healthkit_vo2max", "user.profile.uses_healthkit_vo2max"),
@@ -335,7 +339,7 @@ extension CompactToolRouter {
             ("on_training_break", "user.settings.on_training_break"),
             ("comeback_mode_active", "user.settings.comeback_mode_active"),
             ("comeback_mode_day_in_window", "user.settings.comeback_mode_day_in_window")
-        ]
+        ] + UserProfileNamespace.coachSettingBundleRows
     ]
 
     func resolveAppState(args: [String: String]) async -> FactValue {
@@ -388,6 +392,9 @@ extension CompactToolRouter {
     /// Aspects that answer with a single fact.
     private static let appStateSingletons: [String: String] = [
         "healthkit": "app.healthkit.available",
+        "sync": "app.sync.status",
+        "weather": "app.weather.now",
+        "strap_recording": "app.strap.recording",
         "capabilities": "app.capabilities.has_barometer",
         "version": "app.version.schema.workout_metadata"
     ]
@@ -438,8 +445,14 @@ extension CompactToolRouter {
         "projected_tsb": .init("training.projected_tsb", "daily_trimp"),
         "race_predictions": .init("training.race_predictions", "sport"),
         "sport_baseline": .init("training.sport_baseline", "sport"),
-        "hrr_trend_1min": .init("hrr.recent_avg_1min", "period"),
-        "hrr_trend_2min": .init("hrr.recent_avg_2min", "period")
+        "hrr_trend": .init("hrr.trend", "period"),
+        "aerobic_threshold_trend": .init("workout.alpha1_threshold_trend", "period"),
+        "hrr_trend_1min": .init("hrr.trend", "period"),
+        "hrr_trend_2min": .init("hrr.trend", "period"),
+        "hrr_average_1min": .init("hrr.recent_avg_1min", "period"),
+        "hrr_average_2min": .init("hrr.recent_avg_2min", "period"),
+        "project_from": .init("training.project_from", "params"),
+        "days_until_converged_from": .init("training.days_until_converged_from", "params")
     ]
 
     func resolveScoreMeta(args: [String: String]) async -> FactValue {
@@ -525,7 +538,9 @@ extension CompactToolRouter {
                 "memory_list": "assistant.memory.list",
                 "memory_count": "assistant.memory.count",
                 "memory_auto_extract_enabled": "assistant.memory.auto_extract_enabled",
-                "contacts_list": "assistant.contacts.list"
+                "contacts_list": "assistant.contacts.list",
+                "lists": "assistant.artifacts.list_all",
+                "lists_count": "assistant.artifacts.count"
             ],
             args: args
         )

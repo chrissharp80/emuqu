@@ -51,13 +51,30 @@ enum ReplyNumberGrounding {
 
     // MARK: - Sources
 
-    /// Every number in the sources, plus each JSON list field's sum and mean.
+    /// Every number in the sources, each pace written in them ("9:07 /mi"
+    /// as 547 seconds), and how many items each JSON list in them holds, so
+    /// "26 nights" grounds on a list of 26 nights. Sums and means of a list
+    /// are not added: the app computes those.
     static func groundingSourceValues(_ sources: [String]) -> [Double] {
         var values: [Double] = []
         for source in sources {
-            values += numbersInText(source)
+            values += numbersInText(source) + statedNumbers(inPacesOf: source) + groundingListCounts(inJSON: source)
         }
         return values
+    }
+
+    static func groundingListCounts(inJSON text: String) -> [Double] {
+        guard let first = text.first(where: { !$0.isWhitespace }), first == "{" || first == "[", let data = text.data(using: .utf8),
+              let object = attempt("ReplyNumberGrounding.listCounts", { try JSONSerialization.jsonObject(with: data) }) else { return [] }
+        return groundingListCounts(of: object)
+    }
+
+    private static func groundingListCounts(of object: Any) -> [Double] {
+        switch object {
+        case let list as [Any]: [Double(list.count)] + list.flatMap(groundingListCounts(of:))
+        case let record as [String: Any]: record.values.flatMap(groundingListCounts(of:))
+        default: []
+        }
     }
 
     /// A value in a source, not a piece of a clock time or a date: "12:44"
@@ -86,6 +103,7 @@ enum ReplyNumberGrounding {
         case "h", "hr", "hrs", "hour", "hours": [1, 1 / 60, 1 / 3600]
         case "min", "mins", "minute", "minutes": [1, 1 / 60, 60]
         case "%", "percent": [1, 100]
+        case "/mi": [1, UnitConstants.metersPerMile / 1_000]
         default: [1]
         }
     }

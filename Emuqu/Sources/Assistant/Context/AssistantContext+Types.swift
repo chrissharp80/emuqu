@@ -633,6 +633,19 @@ extension AssistantContext {
             /// Free-text label for the NEXT step, nil on the final step.
             let nextStepLabel: String?
             let isFinished: Bool
+            /// The step's planned distance, the metres covered since it
+            /// began and the metres left; nil for a step timed in seconds.
+            var stepDistanceMeters: Double?
+            var stepCoveredMeters: Double?
+            var stepRemainingMeters: Double?
+            /// What the step aims for: "zone", "hr_range", "pace" or
+            /// "effort", with the value its kind carries.
+            var targetKind: String?
+            var targetZone: Int?
+            var targetLowBPM: Int?
+            var targetHighBPM: Int?
+            var targetPaceSecPerKm: Int?
+            var targetEffort: String?
         }
 
         // --- From the user's past GPS workouts (`LivePlaceMemory`) ---
@@ -652,6 +665,19 @@ extension AssistantContext {
         /// True when `heartRate` is the Apple Watch's wrist HR, false when a
         /// strap measured it; nil without a heart rate or when not recorded.
         var heartRateFromWatch: Bool?
+
+        /// Whether the workout is paused, and whether auto-pause paused it;
+        /// nil in snapshots encoded before they were recorded.
+        var workoutPaused: Bool?
+        var workoutAutoPaused: Bool?
+        /// A rowing erg's live stroke rate, stroke count and drag factor;
+        /// nil off the erg.
+        var ergStrokeRateSPM: Double?
+        var ergStrokeCount: Int?
+        var ergDragFactor: Int?
+        /// What the spoken coach said lately, newest last, so "why did you
+        /// tell me to slow down" has the cue and the rule behind it.
+        var recentCoachCues: [LiveCoachCue] = []
         /// True when `peakHR` is the Apple Watch's wrist HR, false when a
         /// strap measured it; nil when not recorded.
         var peakHRFromWatch: Bool?
@@ -690,7 +716,18 @@ extension AssistantContext {
         /// Last-error surface — populated when a recording stumbled. The
         /// AI can explain *why* a session is paused rather than guessing.
         let lastErrorDescription: String?
+        /// The strap's latest heart rate during the reading and when it came.
+        var heartRate: Int?
+        var heartRateAt: Date?
     }
+}
+
+/// One thing the spoken coach said during a workout: the words, the rule
+/// that said it and when.
+struct LiveCoachCue: Codable, Equatable {
+    let said: String
+    let ruleID: String
+    let saidAt: Date
 }
 
 // Climb and turn rows for `RouteTopologySnapshot`, declared in an extension so
@@ -715,5 +752,8 @@ extension AssistantContext.LiveWorkoutSnapshot.RouteTopologySnapshot {
         let distanceMeters: Double
         let bearingChangeDegrees: Double
         let direction: String
+        /// The street the turn goes onto; nil when unknown, and in values
+        /// encoded before it existed.
+        var ontoRoadName: String?
     }
 }

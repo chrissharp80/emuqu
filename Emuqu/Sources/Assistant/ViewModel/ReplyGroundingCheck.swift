@@ -10,7 +10,7 @@ enum ReplyGroundingCheck {
         return ChatTurn(role: .user, text: """
             Your reply stated numbers that are not in any data you were given this turn: \(listed). \
             Call the tools that hold them and answer again using only values the tools return \
-            (a difference or percent change of two returned values is fine). For an average, total, lowest or highest over several days, or a trend, \
+            (a difference or percent change is fine when the reply states both values it comes from; otherwise use a difference the tools return). For an average, total, lowest or highest over several days, or a trend, \
             call analyze_data and state its values instead of computing them. If the data does not have a value, say so instead of stating one. No preamble.
             """)
     }

@@ -8,6 +8,12 @@ import SwiftUI
 // than private so this extension can call them.
 
 extension FitnessTabView {
+    /// The safety note shown before the first Get Me Back trail, here and
+    /// when the coach starts one.
+    static var getMeBackDisclaimer: String {
+        String(localized: "This is an offline breadcrumb tool. The app drops a pin where you start, then captures your path so it can later point you back with a compass arrow. It's an aid to your awareness — not a replacement for proper navigation, search-and-rescue, or local emergency services. GPS accuracy varies (canopy, canyons, weather); the arrow may be wrong by tens of meters in poor conditions. In an emergency call your local emergency number or use iOS Emergency SOS.", bundle: LanguageManager.appBundle)
+    }
+
     // MARK: - Get Me Back card
     //
     // Entry point for the offline breadcrumb-trail mode.
@@ -34,7 +40,7 @@ extension FitnessTabView {
             Button(String(localized: "Cancel", bundle: LanguageManager.appBundle), role: .cancel) {}
             iUnderstandEngageButton
         } message: {
-            Text(String(localized: "This is an offline breadcrumb tool. The app drops a pin where you start, then captures your path so it can later point you back with a compass arrow. It's an aid to your awareness — not a replacement for proper navigation, search-and-rescue, or local emergency services. GPS accuracy varies (canopy, canyons, weather); the arrow may be wrong by tens of meters in poor conditions. In an emergency call your local emergency number or use iOS Emergency SOS.", bundle: LanguageManager.appBundle))
+            Text(Self.getMeBackDisclaimer)
         }
         .sheet(isPresented: $showGetMeBackSheet) {
             GetMeBackView()

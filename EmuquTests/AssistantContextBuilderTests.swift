@@ -335,6 +335,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         XCTAssertTrue(cloud.contains("recovery 81/100"), "must include today's recovery — got: \(cloud)")
         XCTAssertTrue(cloud.contains("RMSSD 48.0"), "must include today's HRV (the exact thing that failed) — got: \(cloud)")
         XCTAssertTrue(cloud.contains("sleep 7h0m"), "must include today's sleep — got: \(cloud)")
+        XCTAssertTrue(cloud.contains("Why (Emuqu's analysis of that reading)"), "cloud tool turns get Emuqu's own analysis of the reading — got: \(cloud)")
     }
 
     /// A night recorded five days ago must not be labelled "TODAY:" — the

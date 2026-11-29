@@ -180,7 +180,9 @@ extension WorkoutAIContextBuilder {
             altitudeAboveRouteMinMeters: max(0, loc.altitude - (altitudes.min() ?? 0)),
             steepestGradeAheadPercent: (climbsAhead.map(\.gradePercent) + [onClimb?.gradePercent].compactMap { $0 }).max(),
             metersToPeak: Self.metersToPeak(route: route, altitudes: altitudes, routeMax: routeMax, progress: progress),
-            turnsAhead: Self.computeUpcomingTurns(route: route, fromDistanceAlongMeters: progress.distanceAlongMeters)
+            turnsAhead: Self.computeUpcomingTurns(
+                route: route, fromDistanceAlongMeters: progress.distanceAlongMeters, roadNames: RouteTurnNames.names(for: route, roadGraph: services.roadGraphService)
+            )
         )
     }
 
@@ -244,10 +246,31 @@ extension WorkoutAIContextBuilder {
     /// enforced. The SHORTER count drives all index operations so
     /// a corrupt route (older saved data, partial decode) can't
     /// out-of-bounds-crash here on the workout-start tick path.
+    ///
+    /// `roadNames` (keyed by a turn's route point, `RouteTurnNames`) names
+    /// the street each turn goes onto, where it is known. A scan started
+    /// elsewhere on the route steps through other points, so a name is
+    /// matched to the turn within `turnNameMatchMeters` along the route.
     static func computeUpcomingTurns(
         route: Route,
-        fromDistanceAlongMeters startDistance: Double
+        fromDistanceAlongMeters startDistance: Double,
+        roadNames: [Int: String] = [:]
     ) -> [WorkoutAIContext.UpcomingTurn] {
+        let dists = route.cumulativeDistanceMeters
+        let named = roadNames.compactMap { index, name in dists.indices.contains(index) ? (dists[index], name) : nil }
+        return routeTurnSteps(route: route, fromDistanceAlongMeters: startDistance, limit: 5).map { step in
+            let along = dists[step.midIdx]
+            let name = named.filter { abs($0.0 - along) <= turnNameMatchMeters }.min { abs($0.0 - along) < abs($1.0 - along) }?.1
+            return Self.upcomingTurn(step, dists: dists, startDistance: startDistance, roadName: name)
+        }
+    }
+
+    /// How far along the route a named turn may sit from the turn it names.
+    static let turnNameMatchMeters: Double = 30
+
+    /// Every turn of the route past `startDistance`, up to `limit`: its
+    /// route point, the point ~15 m past it and the bearing change.
+    static func routeTurnSteps(route: Route, fromDistanceAlongMeters startDistance: Double, limit: Int) -> [(midIdx: Int, endIdx: Int, delta: Double)] {
         let pts = route.trackpoints
         let dists = route.cumulativeDistanceMeters
         let safeCount = min(pts.count, dists.count)
@@ -256,13 +279,13 @@ extension WorkoutAIContextBuilder {
               let rawStartIdx = dists.firstIndex(where: { $0 > startDistance }),
               rawStartIdx < safeCount
         else { return [] }
-        var turns: [WorkoutAIContext.UpcomingTurn] = []
+        var turns: [(midIdx: Int, endIdx: Int, delta: Double)] = []
         var i = rawStartIdx
-        while i < safeCount - 2, turns.count < 5 {
+        while i < safeCount - 2, turns.count < limit {
             guard let step = turnStep(from: i, pts: pts, dists: dists, safeCount: safeCount) else { break }
             if let join = route.segmentStart(in: (i + 1) ... step.endIdx) { i = join; continue }
             let isTurn = abs(step.delta) >= 30
-            if isTurn { turns.append(Self.upcomingTurn(step, dists: dists, startDistance: startDistance, label: WorkoutGeometry.turnLabel(deltaDegrees: step.delta))) }
+            if isTurn { turns.append(step) }
             i = isTurn ? step.endIdx : step.midIdx
         }
         return turns
@@ -272,12 +295,13 @@ extension WorkoutAIContextBuilder {
         _ step: (midIdx: Int, endIdx: Int, delta: Double),
         dists: [Double],
         startDistance: Double,
-        label: String
+        roadName: String?
     ) -> WorkoutAIContext.UpcomingTurn {
         WorkoutAIContext.UpcomingTurn(
             distanceMeters: max(0, dists[step.midIdx] - startDistance),
             bearingChangeDegrees: step.delta,
-            direction: label
+            direction: WorkoutGeometry.turnLabel(deltaDegrees: step.delta),
+            ontoRoadName: roadName
         )
     }
 
@@ -317,7 +341,7 @@ extension WorkoutAIContextBuilder {
             steepestGradeAheadPercent: topo.steepestGradeAheadPercent,
             metersToPeak: topo.metersToPeak,
             turnsAhead: topo.turnsAhead.map {
-                .init(distanceMeters: $0.distanceMeters, bearingChangeDegrees: $0.bearingChangeDegrees, direction: $0.direction)
+                .init(distanceMeters: $0.distanceMeters, bearingChangeDegrees: $0.bearingChangeDegrees, direction: $0.direction, ontoRoadName: $0.ontoRoadName)
             }
         )
     }

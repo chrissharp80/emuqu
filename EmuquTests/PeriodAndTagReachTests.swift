@@ -35,8 +35,8 @@ final class PeriodAndTagReachTests: XCTestCase {
 
     private var february: String { String(format: "%04d-02", year) }
 
-    private func analysis(at date: Date) -> HRVAnalysisResult {
-        let timeDomain = TimeDomainMetrics(meanRR: 1000, sdnn: 55, rmssd: 45, pnn50: 20, sdsd: 40, meanHR: 60, sdHR: 5, triangularIndex: 12)
+    private func analysis(at date: Date, rmssd: Double) -> HRVAnalysisResult {
+        let timeDomain = TimeDomainMetrics(meanRR: 1000, sdnn: 55, rmssd: rmssd, pnn50: 20, sdsd: 40, meanHR: 60, sdHR: 5, triangularIndex: 12)
         let nonlinear = NonlinearMetrics(sd1: 30, sd2: 60, sd1Sd2Ratio: 0.5, sampleEntropy: 1.5, approxEntropy: 1.3, dfaAlpha1: 0.9, dfaAlpha2: 0.8, dfaAlpha1R2: 0.95)
         var result = HRVAnalysisResult(
             windowStart: 0, windowEnd: 400, timeDomain: timeDomain,
@@ -53,13 +53,14 @@ final class PeriodAndTagReachTests: XCTestCase {
         session.state = .complete
         session.hrvDataQuality = .good
         session.recoveryScore = 7
-        session.analysisResult = analysis(at: start)
+        session.analysisResult = analysis(at: start, rmssd: tags.isEmpty ? 45 : 36)
         return session
     }
 
     /// Nights around February: one starting Jan 31 at 23:00 (its midpoint is
     /// Feb 1), Feb 10, one starting Feb 28 at 23:00 (filed under Mar 1) and
-    /// Mar 5. Only the first two are February's.
+    /// Mar 5. Only the first two are February's. The two tagged nights have
+    /// RMSSD 36, the others 45.
     private func makeRegistry(services: FactServices = FactServices(.current)) throws -> (FactResolverRegistry, [HRVSession]) {
         let archive = SessionArchive(directory: temporaryDirectory())
         let alcohol = ReadingTag(name: "Alcohol", colorHex: "#FF0000")
@@ -134,7 +135,10 @@ final class PeriodAndTagReachTests: XCTestCase {
         XCTAssertEqual(records.count, 2)
         for record in records {
             guard case .double(46) = record["overnight_min_hr_bpm"] else { return XCTFail("the asked field is kept, got \(record)") }
-            XCTAssertEqual(Set(record.keys), ["date", "session_type", "overnight_min_hr_bpm"], "only the field and the night's identity")
+            XCTAssertEqual(
+                Set(record.keys), ["date", "date_weekday", "date_days_ago", "day", "woke_on", "session_type", "overnight_min_hr_bpm"],
+                "only the field and the night's identity, the date with its weekday and days ago"
+            )
         }
     }
 
@@ -177,6 +181,109 @@ final class PeriodAndTagReachTests: XCTestCase {
         XCTAssertEqual(strings(tagged, "session_id"), [nights[2].id.uuidString, nights[0].id.uuidString], "every tagged night in the period, newest first")
         let counted = await registry.resolveAsync("tags.count_in_period(Alcohol,\(february))")
         guard case .integer(1) = counted else { return XCTFail("the count uses the same day rule, got \(counted)") }
+    }
+
+    // MARK: - With and without a tag
+
+    private func number(_ value: FactValue?) -> Double? {
+        switch value {
+        case let .double(number)?: number
+        case let .integer(number)?: Double(number)
+        default: nil
+        }
+    }
+
+    /// "Is my HRV lower after alcohol": the tagged nights against the rest,
+    /// computed by the app, not by reading a list of nights.
+    func testATagIsComparedWithTheNightsWithoutIt() async throws {
+        let (registry, _) = try makeRegistry()
+        let router = CompactToolRouter(registry: registry)
+        let args = #"{"metric":"rmssd_ms","op":"compare_tag","tag":"Alcohol","period":"\#(year)"}"#
+        guard case let .record(fields) = await router.resolveTool(name: "analyze_data", argsJSON: args) else { return XCTFail("expected a record") }
+        guard case let .record(with)? = fields["with_tag"], case let .record(without)? = fields["without_tag"] else {
+            return XCTFail("both sides are returned: \(fields)")
+        }
+        XCTAssertEqual(number(with["n"]), 2)
+        XCTAssertEqual(number(with["mean"]), 36)
+        XCTAssertEqual(number(without["n"]), 2)
+        XCTAssertEqual(number(without["mean"]), 45)
+        XCTAssertEqual(number(fields["difference"]), -9, "with minus without")
+        XCTAssertEqual(number(fields["percent_change"]), -20)
+        let missing = await router.resolveTool(name: "analyze_data", argsJSON: #"{"metric":"rmssd_ms","op":"compare_tag"}"#)
+        guard case .missing(.invalidParameter, _) = missing else { return XCTFail("a comparison needs a tag, got \(missing)") }
+    }
+
+    // MARK: - Normal range and help
+
+    /// The summary gives the normal range the Trends screen shades, in log
+    /// space for HRV, and the Help Center answers by its articles.
+    func testTheSummaryGivesTheNormalRangeAndTheHelpCenterIsSearchable() async throws {
+        let (registry, _) = try makeRegistry()
+        let router = CompactToolRouter(registry: registry)
+        guard case let .record(summary) = await router.resolveTool(name: "analyze_data", argsJSON: #"{"metric":"rmssd_ms","period":"\#(year)"}"#) else {
+            return XCTFail("a summary record")
+        }
+        let low = try XCTUnwrap(number(summary["normal_range_low"])), high = try XCTUnwrap(number(summary["normal_range_high"]))
+        XCTAssertLessThan(low, 40.2, "below the log-space mean of 36 and 45")
+        XCTAssertGreaterThan(high, 40.2)
+        XCTAssertEqual(low * high, 36 * 45, accuracy: 2, "symmetric in log space: low × high is the geometric mean squared")
+        let found = await registry.resolveAsync("app.help.search(get me back)")
+        guard case let .list(articles) = found, case let .record(first)? = articles.first else { return XCTFail("the Get Me Back article, got \(found)") }
+        XCTAssertTrue(strings([first], "title").first?.localizedCaseInsensitiveContains("get me back") == true || strings([first], "text").first?.lowercased().contains("get me back") == true)
+    }
+
+    // MARK: - Sample data
+
+    /// A demo night says so, so the coach never reads Emuqu's sample data as
+    /// the user's own.
+    func testADemoNightIsMarkedSampleData() async throws {
+        let archive = SessionArchive(directory: temporaryDirectory())
+        _ = try archive.archive(night(startingAt: date(month: 2, day: 10, hour: 1), tags: [DemoSessionSeeder.demoTag]), skipSameNightMerge: true)
+        _ = try archive.archive(night(startingAt: date(month: 2, day: 12, hour: 1)), skipSameNightMerge: true)
+        let registry = AppFactResolverFactory.build(archive: archive, settings: { UserSettings() }, services: FactServices(.current))
+        let records = items(await registry.resolveAsync("hrv.recent(\(february))"))
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records.filter { if case .boolean(true)? = $0["sample_data"] { true } else { false } }.count, 1, "only the demo night is marked")
+    }
+
+    // MARK: - Readiness, settings, recovery trend
+
+    /// The Dashboard hero's live readiness, the coach settings and the
+    /// heart-rate recovery trend each answer from a typed tool.
+    func testReadinessNowTheCoachSettingsAndTheRecoveryTrendAnswerFromTypedTools() async throws {
+        let (registry, _) = try makeRegistry()
+        let router = CompactToolRouter(registry: registry)
+        guard case let .record(readiness) = await router.resolveTool(name: "get_recovery", argsJSON: #"{"which":"readiness_now"}"#) else {
+            return XCTFail("readiness now is a record")
+        }
+        XCTAssertEqual(number(readiness["morning_recovery"]), 70, "the latest night's score, on the 0-100 scale")
+        XCTAssertNotNil(readiness["score"])
+        guard case let .record(settings) = await router.resolveTool(name: "get_user", argsJSON: #"{"field":"settings"}"#) else {
+            return XCTFail("the settings bundle is a record")
+        }
+        XCTAssertEqual(strings([settings], "training_goal"), ["maintain"])
+        for key in ["turn_by_turn_alerts_enabled", "mile_marker_alerts_enabled", "coach_alerts_enabled", "heat_tracking_enabled", "intentional_overreach_active"] {
+            guard case .boolean? = settings[key] else { return XCTFail("\(key) is in the settings bundle") }
+        }
+        let trend = await router.resolveTool(name: "get_training_load", argsJSON: #"{"which":"hrr_trend","period":"30d"}"#)
+        if case .missing(.invalidParameter, let detail) = trend { XCTFail("hrr_trend reaches the trend fact, got \(detail ?? "")") }
+    }
+
+    // MARK: - Which night a record is
+
+    /// A night that starts before midnight is named by the day it is filed
+    /// under and the day the user woke, not only its evening start.
+    func testANightSaysTheDayItIsFiledUnderAndTheDayTheUserWoke() async throws {
+        let (registry, nights) = try makeRegistry()
+        let records = items(await registry.resolveAsync("hrv.recent(\(february))"))
+        let first = try XCTUnwrap(records.first { record in
+            if case let .date(date) = record["date"] { return date == nights[0].startDate }
+            return false
+        })
+        XCTAssertEqual(strings([first], "day"), [iso(month: 2, day: 1)])
+        XCTAssertEqual(strings([first], "woke_on"), [iso(month: 2, day: 1)], "Jan 31 at 23:00 into Feb 1 at 07:00")
+        let description = registry.namespaces.flatMap(\.entries).first { $0.keyPattern == "hrv.recent($period)" }?.entryDescription ?? ""
+        XCTAssertTrue(description.contains("woke_on is the local day the recording ended"), "the description says what woke_on means")
     }
 
     // MARK: - Breadcrumbs by date

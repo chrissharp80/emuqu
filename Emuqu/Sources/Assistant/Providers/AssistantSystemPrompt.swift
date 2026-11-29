@@ -188,7 +188,7 @@ enum AssistantSystemPrompt {
         let units = imperial ? "miles, minutes per mile and feet" : "kilometers, minutes per kilometer and meters"
         let temperature = settings.temperatureUnit == .fahrenheit ? "°F" : "°C"
         let region = Locale.current.region?.identifier ?? "unknown"
-        return "# Units\nSpeak in \(units), and \(temperature); the data stores meters, km and °C, so convert. Region: \(region)."
+        return "# Units\nSpeak in \(units), and \(temperature); the data stores meters, km and °C; say each value's `…_display` field, which is already converted. Region: \(region)."
     }
 
     /// **Language override** — when the user explicitly opted into
@@ -383,7 +383,7 @@ enum AssistantSystemPrompt {
         - temperature: speak in **\(temperatureUnit)**
         - user_region: \(regionName) (\(region))
 
-        Convert any internal metric values (the data context uses meters / km / Celsius for storage consistency) to the user's units before reading them aloud or writing them. NEVER read raw metric numbers to a user whose units_system is "imperial". \
+        Tool results store meters / km / Celsius and add a `…_display` field in these units beside each distance, pace, elevation and temperature: say that one. Convert only a value that has none. NEVER read raw metric numbers to a user whose units_system is "imperial". \
         Example: if the data shows distance_meters: 8047, you say "5.0 miles" — not "8 kilometers" or "8047 meters".
         """
     }
