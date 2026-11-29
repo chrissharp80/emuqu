@@ -104,8 +104,7 @@ final class WindowSpanSufficiencyTests: XCTestCase {
         let cases: [(windowMs: Int64?, sessionSeconds: TimeInterval, sound: Bool)] = [
             (floorMs - 1, 4 * 3600, false),
             (floorMs, 4 * 3600, true),
-            (nil, 299, false),
-            (nil, 300, true)
+            (nil, 4 * 3600, true)
         ]
         for c in cases {
             var result = analysis(rmssd: 20)
@@ -146,7 +145,52 @@ final class WindowSpanSufficiencyTests: XCTestCase {
         XCTAssertNil(VitalsScoring.baselineMean([]))
     }
 
-    private func analysis(rmssd: Double) -> HRVAnalysisResult {
+    /// With no window the analysed span is the session: under 5 minutes is
+    /// insufficient, 5 minutes is not.
+    func testWithNoWindowTheSessionIsTheAnalysedSpan() {
+        var result = analysis(rmssd: 20)
+        result.isOrganizedRecovery = true
+        XCTAssertTrue(SessionAcceptanceService.isInsufficientData(result: result, baselineRmssd: 40, sessionDuration: 299))
+        XCTAssertFalse(SessionAcceptanceService.isInsufficientData(result: result, baselineRmssd: 40, sessionDuration: 300))
+    }
+
+    /// A night under overnight length stays out of the baseline on either
+    /// side of it, organized recovery or not. The display rule keeps the
+    /// below-baseline ones out, so admitting the rest would raise the mean.
+    func testAShortNightStaysOutOfTheBaselineOnEitherSideOfIt() {
+        for rmssd in [20.0, 80.0] {
+            var result = analysis(rmssd: rmssd)
+            result.isOrganizedRecovery = true
+            result.windowStartMs = 1_000
+            result.windowEndMs = 1_000 + floorMs
+            XCTAssertFalse(BaselineTracker.isStructurallySound(result: result, sessionDuration: 2 * 3600), "RMSSD \(rmssd)")
+            XCTAssertTrue(BaselineTracker.isStructurallySound(result: result, sessionDuration: 3 * 3600), "RMSSD \(rmssd)")
+        }
+    }
+
+    /// A whole-recording analysis noisier than the selector's 15% ceiling is
+    /// scored on the baseline and kept out of it, above or below it; at the
+    /// ceiling, and for a window, it is trusted as before.
+    func testANoisyWholeRecordingIsInsufficientAndStaysOutOfTheBaseline() {
+        for (artifacts, noisy) in [(15.0, false), (15.1, true)] {
+            for rmssd in [20.0, 80.0] {
+                var result = analysis(rmssd: rmssd, artifactPercentage: artifacts)
+                result.windowSelectionReason = HRVAnalysisResult.wholeRecordingReason
+                XCTAssertEqual(result.isNoisyWholeRecording, noisy, "\(artifacts)%")
+                XCTAssertEqual(BaselineTracker.isStructurallySound(result: result, sessionDuration: 8 * 3600), !noisy, "\(artifacts)% RMSSD \(rmssd)")
+                let quality = SessionAcceptanceService.classifyHRVQuality(
+                    result: result, sleepData: nil, baselineStats: nil,
+                    recordingStart: Date(timeIntervalSince1970: 0), recordingEnd: Date(timeIntervalSince1970: 8 * 3600)
+                ).dataQuality
+                XCTAssertEqual(quality == .insufficient, noisy, "\(artifacts)% RMSSD \(rmssd)")
+            }
+        }
+        var window = analysis(rmssd: 20, artifactPercentage: 40)
+        window.windowSelectionReason = "Manual selection at 50%"
+        XCTAssertFalse(window.isNoisyWholeRecording)
+    }
+
+    private func analysis(rmssd: Double, artifactPercentage: Double = 2) -> HRVAnalysisResult {
         HRVAnalysisResult(
             windowStart: 0, windowEnd: 600_000,
             timeDomain: TimeDomainMetrics(
@@ -159,7 +203,7 @@ final class WindowSpanSufficiencyTests: XCTestCase {
                 sampleEntropy: 1.5, approxEntropy: 1.2,
                 dfaAlpha1: 0.95, dfaAlpha2: 0.85, dfaAlpha1R2: 0.95
             ),
-            ansMetrics: nil, artifactPercentage: 2, cleanBeatCount: 500, analysisDate: Date()
+            ansMetrics: nil, artifactPercentage: artifactPercentage, cleanBeatCount: 500, analysisDate: Date()
         )
     }
 }

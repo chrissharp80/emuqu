@@ -26,7 +26,7 @@ extension WorkoutNamespace {
     }
 
     private func alpha1Crossings(_ date: String) -> FactValue {
-        withWorkout(date) { session in MainActor.assumeIsolated { alpha1Record(session) } }
+        withWorkout(date) { session in alpha1Record(session) }
     }
 
     @MainActor
@@ -67,7 +67,7 @@ extension WorkoutNamespace {
             aerobic-threshold heart rate is a sign of aerobic fitness improving. Use for 'is my aerobic threshold going up', 'what's my Zone 2 heart rate'.
             """,
             availability: { self.workoutAvailability() },
-            resolve: { param, _ in MainActor.assumeIsolated { self.alpha1ThresholdTrend(param) } }
+            resolve: { param, _ in self.alpha1ThresholdTrend(param) }
         )
     }
 

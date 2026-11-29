@@ -52,7 +52,7 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
     /// through the registry makes `workout.live.today_readiness`,
     /// `training.load.*`, and the Dashboard share one source of truth.
     func liveTrainingLoad() -> (atl: Double, ctl: Double, tsb: Double)? {
-        guard let load = MainActor.assumeIsolated({ TrainingLoadRegistry.live(from: services.trainingMetricsCache) }) else {
+        guard let load = TrainingLoadRegistry.live(from: services.trainingMetricsCache) else {
             return nil
         }
         return (load.atl, load.ctl, load.tsb)
@@ -520,7 +520,7 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
 
     /// The shared segment lookup, leaving out the in-flight session by
     /// start-date match.
-    private func lookbackMatches(near target: CLLocation, radius: Double, excluding activeStart: Date) -> [FactValue] {
+    nonisolated private func lookbackMatches(near target: CLLocation, radius: Double, excluding activeStart: Date) -> [FactValue] {
         SegmentPointSampler.matches(in: archive, near: target, radius: radius) {
             abs($0.date.timeIntervalSince(activeStart)) > 1.0
         }

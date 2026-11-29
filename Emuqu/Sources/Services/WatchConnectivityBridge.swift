@@ -594,6 +594,11 @@ final class WatchConnectivityBridge: NSObject {
     /// context, so a strap update mid-workout would replace the snapshot a
     /// relaunched Watch restores from.
     func pushStrapState(connected: Bool, deviceName: String?, batteryPercent: Int?) {
+        sendDualChannel(Self.strapStatePayload(connected: connected, deviceName: deviceName, batteryPercent: batteryPercent), label: "strapState")
+    }
+
+    /// The wire dictionary of one strap-state push.
+    static func strapStatePayload(connected: Bool, deviceName: String?, batteryPercent: Int?) -> [String: any Sendable] {
         var payload: [String: any Sendable] = [
             MessageKey.type.rawValue: MessageType.strapState.rawValue,
             MessageKey.strapConnected.rawValue: connected,
@@ -601,7 +606,7 @@ final class WatchConnectivityBridge: NSObject {
         ]
         if let deviceName { payload[MessageKey.strapDeviceName.rawValue] = deviceName }
         if let batteryPercent { payload[MessageKey.strapBatteryPct.rawValue] = batteryPercent }
-        sendDualChannel(payload, label: "strapState")
+        return payload
     }
 
     /// Queue-isolated transport. Running on `wcQueue`, never main.

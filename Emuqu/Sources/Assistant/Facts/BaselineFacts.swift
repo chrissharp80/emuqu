@@ -38,7 +38,7 @@ struct BaselineNamespace: FactNamespaceResolver {
     /// rule: a night begun 23:00 two evenings ago is 33 hours old at 08:00,
     /// so after a skipped night yesterday morning's deviation would be
     /// presented as today's.
-    static func lastNight(in all: [Sample], now: Date = AppClock.now, calendar: Calendar = .current) -> Sample? {
+    nonisolated static func lastNight(in all: [Sample], now: Date = AppClock.now, calendar: Calendar = .current) -> Sample? {
         guard let latest = all.last, calendar.isDate(latest.day, inSameDayAs: now) else { return nil }
         return latest
     }

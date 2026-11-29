@@ -171,7 +171,8 @@ extension WorkoutLiveNamespace {
         guard let routeName = s.recognizedRouteName, !routeName.isEmpty else {
             return self.missing("no recognized route bound to this workout")
         }
-        let candidates = await Task.detached(priority: .userInitiated) { self.routeHistorySessions(named: routeName) }.value
+        let archive = self.archive
+        let candidates = await Task.detached(priority: .userInitiated) { Self.routeHistorySessions(named: routeName, in: archive) }.value
         guard !candidates.isEmpty else {
             return self.missing("first run on this route — no prior history yet")
         }
@@ -184,8 +185,7 @@ extension WorkoutLiveNamespace {
     /// a mid-workout call never decodes the whole archive. Called off the
     /// main actor. Uses the lightweight retrieval path (skips rrSeries; still
     /// loads workoutMetadata with recognizedRouteName + samples).
-    private func routeHistorySessions(named routeName: String) -> [HRVSession] {
-        let archive = self.archive
+    nonisolated private static func routeHistorySessions(named routeName: String, in archive: SessionArchive) -> [HRVSession] {
         let recent = archive.store.entries
             .filter { $0.sessionType == .workout }
             .sorted { $0.date > $1.date }
@@ -201,12 +201,12 @@ extension WorkoutLiveNamespace {
     }
 
     /// Most recent workouts searched for prior runs of the current route.
-    private static let routeHistoryScanLimit = 120
+    nonisolated private static let routeHistoryScanLimit = 120
 
     /// A past workout ran the current route when its recognized route name
     /// matches ignoring case, the way the saved-route lookups match names.
     /// A workout with no recognized route never matches.
-    static func isSameRoute(_ recorded: String?, _ routeName: String) -> Bool {
+    nonisolated static func isSameRoute(_ recorded: String?, _ routeName: String) -> Bool {
         guard let recorded else { return false }
         return recorded.caseInsensitiveCompare(routeName) == .orderedSame
     }
@@ -445,12 +445,10 @@ extension WorkoutLiveNamespace {
     // so the NEXT tool call gets fresh data without
     // burning rate budget on this one.
     private func liveRoadContext(_ s: AssistantContext.LiveWorkoutSnapshot) -> RoadGeocodingService.RoadContext? {
-        MainActor.assumeIsolated {
-            let svc = services.roadGeocodingService
-            guard let lat = s.currentLatitude, let lon = s.currentLongitude else { return nil }
-            let here = CLLocation(latitude: lat, longitude: lon)
-            return svc.cachedIfCloseTo(here)
-        }
+        let svc = services.roadGeocodingService
+        guard let lat = s.currentLatitude, let lon = s.currentLongitude else { return nil }
+        let here = CLLocation(latitude: lat, longitude: lon)
+        return svc.cachedIfCloseTo(here)
     }
 
     private func addRoadFields(_ rec: inout [String: FactValue], road: RoadGeocodingService.RoadContext?) {

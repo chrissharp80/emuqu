@@ -5,7 +5,10 @@ import Foundation
 // "I felt a 2 this morning, sore", "rate yesterday's run a 4". Each is the
 // write the app's own screens make (`SessionArchive.update`), so the change
 // is saved, the screens refresh and iCloud sync uploads it, as from the
-// History, morning-results and workout-summary screens.
+// History, morning-results and workout-summary screens. Every edit asks the
+// user first (`DestructiveActionContext.gate`), with the session's date and
+// the value in the app's question: the model can be steered by what it read
+// into tagging, rating or annotating a night the user never mentioned.
 struct SessionEditNamespace: FactNamespaceResolver {
     let namespace = "session"
     let services: FactServices
@@ -14,16 +17,19 @@ struct SessionEditNamespace: FactNamespaceResolver {
         [sessionEditEntry]
     }
 
+    static let sessionEditDescription = """
+    [ACTION] Edits a recorded session, ONLY when the user asks in this turn. `which`: 'night' (default; the overnight reading) or 'workout'; `date` YYYY-MM-DD, or 'latest' \
+    (default). `do`: 'add_tag' / 'remove_tag' with `tag` (a tag name from get_tags 'list' or Settings; a new name is added to the user's custom tags), 'set_note' with \
+    `note` (replaces the session's note), 'set_feeling' with `feeling` 1–5 and, for a night rated 1 or 2, optional `feeling_tags` (comma-separated: infection, allergies, \
+    hangover, stomach, sore, tired, headache, stressed, down) or, for a workout, an optional `note`. Every edit changes nothing on the first call and returns \
+    status=confirmation_required with an ask_user question: ask it and end your reply; call again with the same arguments only if their next message is a plain yes. \
+    Returns what changed; say it in a few words.
+    """
+
     private var sessionEditEntry: FactEntry {
         .action(
             key: "session.edit",
-            description: """
-            [ACTION] Edits a recorded session, ONLY when the user asks in this turn. `which`: 'night' (default; the overnight reading) or 'workout'; `date` YYYY-MM-DD, or 'latest' \
-            (default). `do`: 'add_tag' / 'remove_tag' with `tag` (a tag name from get_tags 'list' or Settings; a new name is added to the user's custom tags), 'set_note' with \
-            `note` (replaces the session's note: the first call asks the user and changes nothing; call again only after a plain yes), 'set_feeling' with `feeling` 1–5 and, for a \
-            night rated 1 or 2, optional `feeling_tags` (comma-separated: infection, allergies, hangover, stomach, sore, tired, headache, stressed, down) or, for a workout, an \
-            optional `note`. Returns what changed; say it in a few words.
-            """,
+            description: Self.sessionEditDescription,
             parameters: [
                 ActionParam("do", "'add_tag', 'remove_tag', 'set_note' or 'set_feeling'"),
                 ActionParam("which", "'night' (default) or 'workout'", required: false),
@@ -32,8 +38,9 @@ struct SessionEditNamespace: FactNamespaceResolver {
                 ActionParam("note", "For set_note, or a workout feeling's note", required: false),
                 ActionParam("feeling", "For set_feeling: 1 (awful) to 5 (great)", required: false),
                 ActionParam("feeling_tags", "For a night's feeling of 1 or 2: comma-separated reasons", required: false)
-            ]
-        ) { args in MainActor.assumeIsolated { sessionEdit(args) } }
+            ],
+            writes: .confirmed
+        ) { args in sessionEdit(args) }
     }
 
     @MainActor
@@ -74,11 +81,26 @@ struct SessionEditNamespace: FactNamespaceResolver {
         guard adding || session.tags.contains(where: { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }) else {
             return .missing(reason: .notRecorded, detail: "that session has no '\(name)' tag")
         }
+        if adding, let known, session.tags.contains(where: { $0.id == known.id }) {
+            return ConfirmationAudit.unchanged("that session already has the '\(known.displayName)' tag")
+        }
+        if let ask = retagGate(session, adding: adding, name: name) { return ask }
         let tag = known ?? sessionEditNewTag(name)
         let tags = adding
-            ? (session.tags.contains { $0.id == tag.id } ? session.tags : session.tags + [tag])
+            ? session.tags + [tag]
             : session.tags.filter { $0.displayName.caseInsensitiveCompare(name) != .orderedSame }
         return sessionEditWrite(session, "tags \(adding ? "added" : "removed"): \(tag.displayName)") { $0.tags = tags }
+    }
+
+    /// Nil once the user has confirmed adding or removing the tag `name`.
+    @MainActor
+    private func retagGate(_ session: HRVSession, adding: Bool, name: String) -> FactValue? {
+        let day = Self.sessionDay(session)
+        let question = adding
+            ? String(localized: "Add the tag “\(name)” to your reading from \(day)?", bundle: LanguageManager.appBundle)
+            : String(localized: "Remove the tag “\(name)” from your reading from \(day)?", bundle: LanguageManager.appBundle)
+        let action = adding ? "session.edit.add_tag" : "session.edit.remove_tag"
+        return confirmations.gate(action: action, target: "\(session.id.uuidString) \(name.lowercased())", question: question)
     }
 
     /// A tag the user named that is not in their catalogue yet, saved there
@@ -95,13 +117,12 @@ struct SessionEditNamespace: FactNamespaceResolver {
     @MainActor
     private func sessionEditNote(_ session: HRVSession, _ raw: String?) -> FactValue {
         let note = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if let existing = session.notes, !existing.isEmpty, existing != note,
-           let ask = AssistantMemoryNamespace.DestructiveActionContext.live(services).gate(
-               action: "session.edit.set_note", target: "\(session.id.uuidString) \(note)",
-               question: String(localized: "Replace this note: “\(existing)”?", bundle: LanguageManager.appBundle)
-           ) {
-            return ask
-        }
+        let existing = session.notes ?? ""
+        guard note != existing else { return ConfirmationAudit.unchanged("that session already has this note") }
+        let question = existing.isEmpty
+            ? String(localized: "Save the note “\(note)” on your reading from \(Self.sessionDay(session))?", bundle: LanguageManager.appBundle)
+            : String(localized: "Replace this note: “\(existing)”?", bundle: LanguageManager.appBundle)
+        if let ask = confirmations.gate(action: "session.edit.set_note", target: "\(session.id.uuidString) \(note)", question: question) { return ask }
         return sessionEditWrite(session, note.isEmpty ? "note cleared" : "note saved") { $0.notes = note.isEmpty ? nil : note }
     }
 
@@ -111,6 +132,8 @@ struct SessionEditNamespace: FactNamespaceResolver {
             return .missing(reason: .invalidParameter, detail: "`feeling` must be 1 to 5")
         }
         let tags = value <= 2 ? (args["feeling_tags"] ?? "").split(separator: ",").compactMap { MorningFeelingTag(rawValue: $0.trimmingCharacters(in: .whitespaces).lowercased()) } : []
+        let target = "\(session.id.uuidString) \(value) \(tags.map(\.rawValue).joined(separator: ","))"
+        if let ask = feelingGate(session, value: value, target: target) { return ask }
         return sessionEditWrite(session, "morning feeling set to \(value)") { stored in
             stored.morningFeeling = value
             stored.morningFeelingTags = tags.isEmpty ? nil : tags
@@ -124,10 +147,25 @@ struct SessionEditNamespace: FactNamespaceResolver {
         }
         guard session.workoutMetadata != nil else { return .missing(reason: .notRecorded, detail: "that workout has no summary to rate") }
         let note = args["note"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let ask = feelingGate(session, value: value, target: "\(session.id.uuidString) \(value) \(note ?? "")") { return ask }
         return sessionEditWrite(session, "workout feeling set to \(value)") { stored in
             stored.workoutMetadata?.workoutFeeling = value
             stored.workoutMetadata?.workoutFeelingNote = note?.isEmpty == false ? note : nil
         }
+    }
+
+    /// Nil once the user has confirmed rating `session` `value` out of 5.
+    @MainActor
+    private func feelingGate(_ session: HRVSession, value: Int, target: String) -> FactValue? {
+        let question = String(localized: "Rate your reading from \(Self.sessionDay(session)) \(value) out of 5?", bundle: LanguageManager.appBundle)
+        return confirmations.gate(action: "session.edit.set_feeling", target: target, question: question)
+    }
+
+    private var confirmations: AssistantMemoryNamespace.DestructiveActionContext { .live(services) }
+
+    /// The session's day as the app's question names it, in the app's language.
+    static func sessionDay(_ session: HRVSession) -> String {
+        session.startDate.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(LanguageManager.appLocale))
     }
 
     /// The archive write the app's screens make; it posts the change and

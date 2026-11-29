@@ -76,22 +76,36 @@ final class FloAppReachTests: XCTestCase {
         return text
     }
 
+    /// A session edit the user asks for and then confirms: the first call
+    /// asks, the app shows the question under the reply, the user says yes,
+    /// and the same call runs.
+    @discardableResult
+    private func confirmedEdit(_ world: World, _ argsJSON: String) async -> FactValue {
+        let viewModel = world.viewModel
+        viewModel.turns = [ChatTurn(role: .user, text: "edit last night"), ChatTurn(role: .assistant, text: "…")]
+        let asked = await world.router.resolveTool(name: "session_edit", argsJSON: argsJSON)
+        XCTAssertEqual(status(asked), "confirmation_required", "edited without asking: \(asked)")
+        viewModel.actionConfirmations.showPending(in: &viewModel.turns, spokenReply: false)
+        viewModel.turns += [ChatTurn(role: .user, text: "yes"), ChatTurn(role: .assistant, text: "…")]
+        return await world.router.resolveTool(name: "session_edit", argsJSON: argsJSON)
+    }
+
     // MARK: - Editing a session
 
     func testSessionEditTagsANightAndTakesTheTagOffAgain() async throws {
         let world = world()
         _ = try world.archive.archive(night(endingDaysAgo: 0), skipSameNightMerge: true)
         let tag = try XCTUnwrap(ReadingTag.systemTags.first)
-        _ = await world.router.resolveTool(name: "session_edit", argsJSON: #"{"do":"add_tag","tag":"\#(tag.displayName)"}"#)
+        await confirmedEdit(world, #"{"do":"add_tag","tag":"\#(tag.displayName)"}"#)
         XCTAssertTrue(try stored(world.archive).tags.contains { $0.id == tag.id })
-        _ = await world.router.resolveTool(name: "session_edit", argsJSON: #"{"do":"remove_tag","tag":"\#(tag.displayName.uppercased())"}"#)
+        await confirmedEdit(world, #"{"do":"remove_tag","tag":"\#(tag.displayName.uppercased())"}"#)
         XCTAssertFalse(try stored(world.archive).tags.contains { $0.id == tag.id })
     }
 
     func testSessionEditAsksBeforeReplacingANote() async throws {
         let world = world()
         _ = try world.archive.archive(night(endingDaysAgo: 0), skipSameNightMerge: true)
-        _ = await world.router.resolveTool(name: "session_edit", argsJSON: #"{"do":"set_note","note":"slept at my parents'"}"#)
+        await confirmedEdit(world, #"{"do":"set_note","note":"slept at my parents'"}"#)
         XCTAssertEqual(try stored(world.archive).notes, "slept at my parents'")
         world.viewModel.turns = [ChatTurn(role: .user, text: "note that I had a late dinner")]
         let asked = await world.router.resolveTool(name: "session_edit", argsJSON: #"{"do":"set_note","note":"late dinner"}"#)
@@ -102,7 +116,7 @@ final class FloAppReachTests: XCTestCase {
     func testSessionEditSetsTheMorningFeelingWithItsReasons() async throws {
         let world = world()
         _ = try world.archive.archive(night(endingDaysAgo: 0), skipSameNightMerge: true)
-        _ = await world.router.resolveTool(name: "session_edit", argsJSON: #"{"do":"set_feeling","feeling":"2","feeling_tags":"sore, Tired, nonsense"}"#)
+        await confirmedEdit(world, #"{"do":"set_feeling","feeling":"2","feeling_tags":"sore, Tired, nonsense"}"#)
         let session = try stored(world.archive)
         XCTAssertEqual(session.morningFeeling, 2)
         XCTAssertEqual(session.morningFeelingTags, [.sore, .tired])

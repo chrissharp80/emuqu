@@ -227,14 +227,14 @@ final class AccessibilityAuditUITests: XCTestCase {
         _ = app.staticTexts.firstMatch.waitForExistence(timeout: UITestTiming.s(5))
 
         var issues: [String] = []
-        try app.performAccessibilityAudit(for: auditTypes) { issue in
+        try auditWhileFrontmost { issue in
             let element = issue.element?.debugDescription.split(separator: "\n").first.map(String.init) ?? "unknown element"
             issues.append("\(issue.auditType): \(issue.compactDescription) — \(element)")
             // `true` means "this closure handled it" — XCTest then suppresses
             // its own per-issue failure. That is what lets the budget check
             // below be the single thing that decides pass/fail.
             return true
-        }
+        } restarting: { issues = [] }
 
         let budget = Self.issueBudget[identifier] ?? 0
 
@@ -257,6 +257,33 @@ final class AccessibilityAuditUITests: XCTestCase {
             """,
             file: file, line: line
         )
+    }
+
+    /// Runs the audit with the app in front.
+    ///
+    /// The audit refuses to start while a SpringBoard alert owns the screen,
+    /// throwing "Invalid target app" (`com.apple.accessibilityAudit` -902).
+    /// The one such alert in these runs is the Apple Account sign-in prompt
+    /// (see `UITestSystemAlert`), which can come up between the tab switch
+    /// and the audit. So it is cancelled first, and an audit refused that way
+    /// is run again once the app is back in front. `restart` clears whatever
+    /// a refused attempt collected.
+    private func auditWhileFrontmost(
+        _ handler: @escaping (XCUIAccessibilityAuditIssue) -> Bool,
+        restarting restart: () -> Void
+    ) throws {
+        let attempts = 3
+        for attempt in 1 ... attempts {
+            UITestSystemAlert.dismissAppleAccountPrompt()
+            do {
+                try app.performAccessibilityAudit(for: auditTypes, handler)
+                return
+            } catch let error as NSError
+                where error.domain == "com.apple.accessibilityAudit" && error.code == -902 && attempt < attempts {
+                restart()
+                _ = app.wait(for: .runningForeground, timeout: UITestTiming.s(5))
+            }
+        }
     }
 
     func testDashboardTabPassesAccessibilityAudit() throws {

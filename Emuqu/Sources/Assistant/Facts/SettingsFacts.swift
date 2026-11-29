@@ -123,7 +123,7 @@ struct WebSearchNamespace: FactNamespaceResolver {
             // AssistantViewModel tool-use loop; `assumeIsolated`
             // satisfies the actor-isolation check on
             // `ProviderRegistry.activeProvider`.
-            let nativeSearch = MainActor.assumeIsolated { providerHasNativeSearch() }
+            let nativeSearch = providerHasNativeSearch()
             return .boolean(enabled && (hasTavilyKey || nativeSearch))
         }
     }
@@ -149,7 +149,8 @@ struct WebSearchNamespace: FactNamespaceResolver {
                 ActionParam("query", "The search query. Plain English, 3–12 words. Example: 'DFA alpha1 lactate threshold validation'."),
                 ActionParam("intent", "One of 'research', 'manufacturer', 'general'. Default 'research'.", required: false),
                 ActionParam("max_results", "How many results to return (1–10). Default 5. Use fewer for narrow questions, more for surveys.", required: false)
-            ]
+            ],
+            writes: .readOnly
         ) { args in await self.resolveWebSearch(args) }
     }
 

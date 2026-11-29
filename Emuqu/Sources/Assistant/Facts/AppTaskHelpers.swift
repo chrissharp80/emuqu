@@ -40,9 +40,23 @@ struct AppTaskHealthImport {
         guard onDay.count == 1, let candidate = onDay.first else {
             return .missing(reason: .invalidParameter, detail: onDay.isEmpty ? "no workout to import on \(date)" : "\(onDay.count) workouts on \(date); say which sport")
         }
+        if let ask = importUnconfirmed(candidate) { return ask }
         guard let session = await appTaskHealthImporter.session(for: candidate) else { return .missing(reason: .notRecorded, detail: "that workout is no longer in Apple Health") }
         if let failed = await appTaskHealthSave(session) { return failed }
         return .record(["done": .string("imported the workout"), "date": .date(candidate.startDate), "sport": .string(candidate.sport.rawValue), "source": .string(candidate.sourceName)])
+    }
+
+    /// The answer asking the user first, else nil once they confirmed
+    /// importing `candidate`: the date and sport the model passed may come
+    /// from what it read.
+    private func importUnconfirmed(_ candidate: HealthWorkoutImporter.Candidate) -> FactValue? {
+        let started = candidate.startDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(LanguageManager.appLocale))
+        let question = String(
+            localized: "Import the \(candidate.sport.displayName) from \(candidate.sourceName) on \(started) into your history?",
+            bundle: LanguageManager.appBundle
+        )
+        let confirmations = AssistantMemoryNamespace.DestructiveActionContext.live(services)
+        return confirmations.gate(action: "app.task.import_health_workout", target: candidate.id.uuidString, question: question)
     }
 
     /// Saved as the Apple Health import screen saves one; nil once saved.

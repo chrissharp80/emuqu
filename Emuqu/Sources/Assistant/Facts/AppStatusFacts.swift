@@ -21,7 +21,7 @@ struct AppStatusNamespace: FactNamespaceResolver {
             records_awaiting_key (sessions from another phone this one can't read yet), last_sync. Use for 'is my data backed up', 'did my phone sync'.
             """,
             valueType: "Record"
-        ) { MainActor.assumeIsolated { syncStatus() } }
+        ) { syncStatus() }
     }
 
     @MainActor

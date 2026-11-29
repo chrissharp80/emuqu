@@ -267,13 +267,22 @@ to something else; a memory wipe made this way can be undone with
 `assistant.memory.restore` until the app quits (the copy is held in memory
 only, and Settings' Forget and Delete All My Data drop it).
 
-The same confirmation guards writes whose content the model could have taken
-from what it read: adding a memory fact or a contact, setting an address and
-renaming a saved route change nothing on the first call unless every value
-they would save is in the user's own latest message
-(`DestructiveActionContext.gateUnlessUserStated`). Composing an email also
-requires `user_quote`. Tool results are marked in the prompt as data, not
-instructions.
+The same confirmation guards every write the model could be steered into:
+saving content the model supplied (a memory fact, a contact, an artifact, an
+address, a route name, a tag, a note, a rating, an imported workout), and
+removing, stopping or silencing something the user set up or recorded (a
+workout's alerts or spoken coach, a Get Me Back trail, the directions being
+followed). Each changes nothing on the first call, every time, whether or not
+the value appears in the user's message (`DestructiveActionContext.gate`).
+Every model-callable action declares which of its operations do this
+([`ActionWritePolicy`](../Emuqu/Sources/Assistant/Facts/ActionWritePolicy.swift)):
+an operation it does not declare is refused before it runs, and one declared
+as confirmed that reports a change without the confirmation step having run
+fails the debug build's assertion. The few that run without asking (pausing a
+workout, starting a trail, opening an email draft the user sends themselves)
+state why, and `ActionWritePolicyTests` lists them by name. Composing an
+email also requires `user_quote`. Tool results are marked in the prompt as
+data, not instructions.
 
 **Cache-hit telemetry.**
 [`LLMCacheTelemetry`](../Emuqu/Sources/Assistant/Facts/LLMCacheTelemetry.swift)

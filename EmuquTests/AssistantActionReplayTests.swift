@@ -156,6 +156,6 @@ private struct CountingEmailNamespace: FactNamespaceResolver {
 
     var entries: [FactEntry] {
         let counter = counter
-        return [.actionAsync(key: "assistant.email.compose", description: "test", parameters: []) { _ in counter.run() }]
+        return [.actionAsync(key: "assistant.email.compose", description: "test", parameters: [], writes: .uniform(.unconfirmed(reason: "test"))) { _ in counter.run() }]
     }
 }

@@ -752,7 +752,11 @@ final class StoreKitManager {
         }
     }
 
+    /// A UI-test run skips the lookup: on a simulator with no Apple Account
+    /// it raises the system's sign-in alert, which takes the app out of the
+    /// foreground the tests drive.
     private func verifyAppTransactionInBackground() {
+        guard !UITestLaunchArguments.isUITestRun else { return }
         Task.detached(priority: .utility) { [weak self] in
             guard await Self.verifyAppTransactionWithRetries() else { return }
             await self?.refreshStatus()

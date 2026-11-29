@@ -180,7 +180,7 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
             the AI assistant, and the science of each metric) for the user's words and returns the best two in full: title, summary and text. Use it for how-to and 'what is' \
             questions the app reference doesn't cover. Quote what the article says; don't add steps it doesn't give.
             """,
-            resolve: { query, _ in MainActor.assumeIsolated { Self.helpSearch(query) } }
+            resolve: { query, _ in Self.helpSearch(query) }
         )
     }
 

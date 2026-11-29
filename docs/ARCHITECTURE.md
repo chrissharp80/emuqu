@@ -36,12 +36,12 @@ Emuqu uses a **session-first flow** — the user picks a session type (Extended 
 3. **Composite Merging** = fill gaps in internal recording with streaming data
 
 **Verity Sense (Optical PPG):**
-1. **Offline PPI Recording** — survives BLE disconnects
-2. **Online PPI Streaming** — real-time data over BLE
+1. **Online PPI Streaming** — the night's only copy. The armband's internal recording is not armed overnight (`OvernightStreamingCoordinator` arms it for the H10 only), so the night is what the phone receives.
+2. When reconnecting gives up mid-night, the session pauses to save what was buffered (`handleReconnectExhaustedDuringOvernight`); the rest of the night is not recorded until the user taps Resume.
 3. Quality filter: PPI samples with error estimate >20ms are rejected
 4. Auto-disconnect after session to prevent battery drain
 
-Both devices are fully interchangeable — recording, fetch, recovery, and discard all route through unified methods.
+Fetch, recovery and discard route through the same methods for both devices; only the H10 holds a copy of the night that survives a disconnect.
 
 ### Data Source Selection
 
@@ -643,7 +643,7 @@ onset rule          = first 2 consecutive smoothed points below threshold (≤ 2
 - Rolling window: 7 days, minimum 3 samples, max 90 data points stored
 - Metrics: RMSSD, SDNN, meanHR, HF, LF, LF/HF, DFA α1, Stress Index, Readiness
 
-**Admission**: overnight sessions only (quick, nap, breathe and workout readings never enter), and only HRV-reliable, structurally sound ones.
+**Admission**: overnight sessions only (quick, nap, breathe and workout readings never enter), and only HRV-reliable, structurally sound ones (`BaselineTracker.isStructurallySound`): a window or session of at least 5 minutes, a session of at least 3 hours whichever side of the baseline it lands, and not a whole-recording analysis with more than 15% artifacts.
 
 **One slot per night**: slots are keyed by the night's wake date (`SleepSchedule.nightKey`), not the calendar day, so a night started at 23:30 and its 00:30 continuation share a slot. When a night has more than one reading, only one contributes:
 - A morning reading (ends inside its own night, no later than expected wake + 4 h) always beats a non-morning one
