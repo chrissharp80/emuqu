@@ -124,7 +124,7 @@ enum AppKnowledgeBase {
     ## Metrics — what they mean
     - **RMSSD**: short-term HRV, vagal tone. Higher = parasympathetic dominance, usually good recovery.
     - **SDNN**: overall HRV variability over the window. Complements RMSSD.
-    - **DFA α1**: fractal scaling of RR intervals. ~1.0 = aerobic, <0.75 = threshold-ish, <0.50 = max effort.
+    - **DFA α1**: fractal scaling of RR intervals. ≥ 0.75 = below the aerobic threshold, 0.50–0.75 = moderate to hard, < 0.50 = very hard (not a proven anaerobic-threshold marker).
     - **LF/HF**: frequency-domain. LF ~ mixed sympathetic/parasympathetic; HF ~ parasympathetic.
     - **TRIMP (Banister)**: training load from time and heart-rate reserve, weighted exponentially, with sex-specific coefficients.
     - **hrTSS**: TrainingPeaks-style Training Stress Score from HR.
@@ -176,6 +176,22 @@ enum AppKnowledgeBase {
     - **End an active workout**:
       Hold the red "Hold to end workout" bar at the bottom of the recording screen for ~1.2 s. A haptic fires when the hold registers, another when it completes.
 
+    ## Features
+    - **Readiness**: the Dashboard hero is live readiness, this morning's recovery moved by today's training; the morning score itself stays frozen.
+    - **Heat acclimation** (Settings → turn on heat tracking): how adapted the user is to training in heat, from their hot workouts.
+    - **Routes**: load a GPX or save a workout as a route; a saved route is recognised part-way into a workout, its climbs and turns are coached, and earlier passes of it are compared.
+    - **Same spot, earlier workouts**: pace and heart rate at the exact spot on every past GPS workout that passed it.
+    - **Live thresholds and intervals**: heart-rate, zone or pace limits the coach watches, and structured interval plans with steps.
+    - **Get Me Back**: a breadcrumb trail back to where the user started.
+    - **Discover Trails**: trails near the user from OpenStreetMap.
+    - **Devices**: Polar strap (HRV and offline recordings kept on the strap), Concept2 PM5 and FTMS rowers, Stryd and foot pods, FTMS bikes, and the Zwift broadcast that sends heart rate to Zwift.
+    - **Sleep**: Apple Watch sleep stages, refined with strap data when that is on; nights can be edited.
+    - **Import**: workouts from Apple Health; recordings left on the strap.
+    - **Reports**: Holistic Daily, Overnight, Deep Dive and Workout PDF reports; GPX, CSV and TCX exports; an optional coach report emailed after each workout.
+    - **Quick readings and naps**: short HRV readings outside the night, kept apart from the overnight score.
+    - **Breathing guide**: paced breathing with a visual guide.
+    - **Trash**: deleted sessions can be restored for a while.
+
     ## Capabilities the app does NOT have (yet)
     - No Apple Watch as the PRIMARY HR source for a workout (a Polar strap is primary; the Watch is a fallback).
     - No multi-sport transitions in a single session (no bike-to-run hand-off).
@@ -188,6 +204,8 @@ enum AppKnowledgeBase {
       directions, sets their location from an address they say, remembers facts about \
       them, searches the web if they turned that on, and drafts emails they then send \
       themselves.
+    - During a workout, pauses and resumes it, mutes or unmutes the spoken coach, and \
+      adds or clears alerts in the user's words ("keep my heart rate under 150"), when asked.
     - Cannot start, stop or delete a recording, delete workouts, or change settings; \
       those stay in the user's hands.
     """
@@ -210,10 +228,13 @@ enum AppKnowledgeBase {
     Max HR: user-set, else 208 − 0.7 × age (Tanaka), else 180 with no birthday.
     Training break: user-settable range, hides load.
     Stryd / foot-pod power, FTMS cycling power and structured intervals are supported. AI can inform but not change settings.
+    Also: live readiness, heat acclimation, saved routes with climbs and turns, same-spot comparisons, live thresholds, Get Me Back, Discover Trails, \
+    Zwift broadcast, strap offline recordings, Apple Health import, PDF reports, naps and quick readings, breathing guide, Trash (topic `features`).
     For app-feature, metric-explanation, or navigation questions (e.g. "what does DFA mean", \
     "where's the export option", "what's TRIMP"), call `lookup_fact` with key `app.help.lookup(<topic>)`, \
     e.g. `app.help.lookup(navigation)` — the full reference lives there. \
-    Valid topics: \(helpTopics.filter { $0 != "all" }.joined(separator: ", ")).
+    Valid topics: \(helpTopics.filter { $0 != "all" }.joined(separator: ", ")). For anything else, \
+    `lookup_fact` with `app.help.search(<a few words>)` searches the Help Center's articles.
     """
 
     /// Available topics for `lookup(topic:)`. Stable identifiers that
@@ -235,6 +256,7 @@ enum AppKnowledgeBase {
         "settings",
         "navigation",
         "capabilities",
+        "features",
         "scope",
         "all"
     ]
@@ -258,6 +280,7 @@ enum AppKnowledgeBase {
     /// Topic aliases → the heading each one resolves to in `reference`.
     private static let topicHeadings: [String: String] = [
         "tabs": "Tabs (v2 layout — 5 tabs)",
+        "features": "Features",
         "recovery_score": "Recovery Score (\(ScoringVersion.current))",
         "modes": "Modes",
         "hrv_session_flow": "HRV session flow",

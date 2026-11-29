@@ -34,7 +34,7 @@ extension CompactToolRouter {
         let sport = source == .workout ? Self.analyzeDataArg(args["sport"]) : nil
         let request = AnalyzeDataRequest(analyzeMetric: metric, analyzeSource: source, analyzeSport: sport)
         let value = await analyzeDataRun(Self.analyzeDataArg(args["op"]) ?? "summary", request: request, args: args)
-        return AnalyzeDataReport.analyzeDataWithPaceDisplay(value, metric: metric)
+        return AnalyzeDataReport.analyzeDataWithUnitDisplay(value, metric: metric, units: await UnitDisplay.Units.current(from: registry))
     }
 
     private func analyzeDataRun(_ op: String, request: AnalyzeDataRequest, args: [String: String]) async -> FactValue {
@@ -45,8 +45,10 @@ extension CompactToolRouter {
             return await analyzeDataCompareDates(request, args: args)
         case "compare_periods":
             return await analyzeDataComparePeriods(request, args: args)
+        case "compare_tag":
+            return await analyzeDataCompareTag(request, args: args)
         default:
-            return Self.analyzeDataInvalid("unknown op '\(op)': summary, trend, compare_dates or compare_periods")
+            return Self.analyzeDataInvalid("unknown op '\(op)': summary, trend, compare_dates, compare_periods or compare_tag")
         }
     }
 
@@ -59,8 +61,22 @@ extension CompactToolRouter {
         var fields = Self.analyzeDataHeader(request, op: op)
         fields["period"] = .string(period)
         fields["source_lookup"] = .string(series.analyzeSourceKey)
-        let stats = op == "trend" ? AnalyzeDataReport.analyzeDataTrendFields(series) : AnalyzeDataReport.analyzeDataSummaryFields(series)
+        var stats = op == "trend" ? AnalyzeDataReport.analyzeDataTrendFields(series) : AnalyzeDataReport.analyzeDataSummaryFields(series)
+        if op == "summary" { stats.merge(Self.analyzeDataNormalRange(series, metric: request.analyzeMetric)) { current, _ in current } }
         return .record(fields.merging(stats) { current, _ in current })
+    }
+
+    /// The normal range the Trends screen shades: mean ±1 SD, in log space
+    /// for HRV, which is log-normal. Over last_60d it is the Trends band.
+    private static func analyzeDataNormalRange(_ series: AnalyzeDataSeries, metric: String) -> [String: FactValue] {
+        let logScale = ["rmssd", "sdnn", "power"].contains(where: metric.contains)
+        let band = TrendsV2View.BaselineStats.from(series.analyzePoints.map(\.analyzeAmount), logScale: logScale)
+        guard band.hasData else { return [:] }
+        let places = AnalyzeDataMath.analyzeDataStatPlaces(series.analyzePoints.map(\.analyzeAmount))
+        return [
+            "normal_range_low": .double(AnalyzeDataMath.analyzeDataRounded(band.low, places: places)),
+            "normal_range_high": .double(AnalyzeDataMath.analyzeDataRounded(band.high, places: places))
+        ]
     }
 
     private func analyzeDataComparePeriods(_ request: AnalyzeDataRequest, args: [String: String]) async -> FactValue {
@@ -77,6 +93,35 @@ extension CompactToolRouter {
         fields["period_a"] = Self.analyzeDataPeriodSide(periodA, series: seriesA)
         fields["period_b"] = Self.analyzeDataPeriodSide(periodB, series: seriesB)
         return .record(fields.merging(AnalyzeDataReport.analyzeDataDifferenceFields(meanA, meanB, places: places)) { current, _ in current })
+    }
+
+    /// The metric on days carrying `tag` against the period's other days,
+    /// a tagged day being the day a tagged session is filed under.
+    private func analyzeDataCompareTag(_ request: AnalyzeDataRequest, args: [String: String]) async -> FactValue {
+        guard let tag = Self.analyzeDataArg(args["tag"]) else {
+            return Self.analyzeDataInvalid("op='compare_tag' requires 'tag', a tag name from get_tags")
+        }
+        let period = Self.analyzeDataArg(args["period"]) ?? "last_90d"
+        let series = await analyzeDataSeries(request, period: period)
+        if let failure = series.analyzeFailure { return failure }
+        let taggedKey = "tags.tagged_in_period(\(tag),\(period))"
+        let taggedDays = Set(AnalyzeDataReport.analyzeDataRecords(await registry.resolveAsync(taggedKey)).compactMap(Self.analyzeDataTaggedDay))
+        var withTag = series, withoutTag = series
+        withTag.analyzePoints = series.analyzePoints.filter { taggedDays.contains($0.analyzeDay) }
+        withoutTag.analyzePoints = series.analyzePoints.filter { !taggedDays.contains($0.analyzeDay) }
+        var fields = Self.analyzeDataHeader(request, op: "compare_tag")
+        fields["tag"] = .string(tag)
+        fields["tag_lookup"] = .string(taggedKey)
+        fields["with_tag"] = Self.analyzeDataPeriodSide(period, series: withTag)
+        fields["without_tag"] = Self.analyzeDataPeriodSide(period, series: withoutTag)
+        let means = [withoutTag, withTag].map { AnalyzeDataMath.analyzeDataMean($0.analyzePoints.map(\.analyzeAmount)) }
+        let places = AnalyzeDataMath.analyzeDataStatPlaces(series.analyzePoints.map(\.analyzeAmount))
+        return .record(fields.merging(AnalyzeDataReport.analyzeDataDifferenceFields(means[0], means[1], places: places)) { current, _ in current })
+    }
+
+    private static func analyzeDataTaggedDay(_ fields: [String: FactValue]) -> String? {
+        if case let .string(day)? = fields["date"] { return day }
+        return nil
     }
 
     private func analyzeDataCompareDates(_ request: AnalyzeDataRequest, args: [String: String]) async -> FactValue {

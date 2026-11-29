@@ -64,6 +64,33 @@ final class FloSpotCompareTests: XCTestCase {
         XCTAssertEqual(altitude, 180)
     }
 
+    /// Mid-walk at the hill, 280 s in at 150 bpm: the lookback says today is
+    /// 20 s ahead of the walk that reached it at 300 s, 10 bpm higher, and
+    /// names that walk's weekday, so the model states the gap and the day
+    /// instead of working them out.
+    func testTheLiveLookbackSaysHowTodayComparesAndOnWhichDayThePassWas() async throws {
+        let start = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -2, to: Date()))
+        let dependencies = AppDependencies()
+        let broker = LiveWorkoutBroker()
+        dependencies.overrides.liveWorkoutBroker = broker
+        let router = CompactToolRouter(registry: registry(with: [walkUpTheHill(start: start)], services: FactServices(dependencies)))
+        broker.publish(AssistantContext.LiveWorkoutSnapshot(
+            sport: "Walk", snapshotAt: Date(), sessionStartAt: Date().addingTimeInterval(-280), elapsedSeconds: 280, heartRate: 150, peakHR: 150, userMaxHR: 188,
+            beatCount: 600, distanceMeters: 400, stepCount: 500, cadenceStepsPerMin: 110, elevationGainMeters: 20,
+            alpha1: nil, alpha1Band: "—", alpha1Status: "warmup", alpha1FitQualityR2: nil, strapConnected: true, strapSilentSec: nil,
+            gpsFixCount: 28, gpsAccuracyMeters: 5, currentPaceSecPerKm: 700, currentSpeedMS: 1.4, powerWatts: nil, currentMETs: nil,
+            recentSplitPaces: [], currentLatitude: hill.latitude, currentLongitude: hill.longitude, currentAltitudeMeters: 180,
+            currentHeadingDegrees: 0, currentHeadingCardinal: "N", currentGradePercent: nil, unitsPreference: "metric", targetZone: nil
+        ))
+        defer { broker.clear() }
+        let value = await router.resolveTool(name: "get_workout_live", argsJSON: #"{"field":"segment_lookback_at_current_position"}"#)
+        guard case let .list(matches) = value, case let .record(pass)? = matches.first else { return XCTFail("expected the past pass, got \(value)") }
+        guard case .integer(20)? = pass["seconds_ahead_of_then"] else { return XCTFail("today is 20 s ahead, got \(String(describing: pass["seconds_ahead_of_then"]))") }
+        guard case .integer(10)? = pass["hr_bpm_vs_then"] else { return XCTFail("today is 10 bpm higher, got \(String(describing: pass["hr_bpm_vs_then"]))") }
+        guard case .integer(2)? = pass["date_days_ago"] else { return XCTFail("the pass was two days ago") }
+        XCTAssertNotNil(pass["date_weekday"])
+    }
+
     func testSegmentCompareSaysWhenNoWorkoutPassedThere() async {
         let start = Date(timeIntervalSince1970: 1_790_000_000)
         let router = CompactToolRouter(registry: registry(with: [walkUpTheHill(start: start)]))
@@ -334,12 +361,12 @@ final class FloSpotCompareTests: XCTestCase {
         return directory
     }
 
-    private func registry(with sessions: [HRVSession]) -> FactResolverRegistry {
+    private func registry(with sessions: [HRVSession], services: FactServices = FactServices(.current)) -> FactResolverRegistry {
         let archive = SessionArchive(directory: temporaryDirectory())
         for session in sessions {
             XCTAssertNoThrow(try archive.archive(session, skipSameNightMerge: true))
         }
-        return AppFactResolverFactory.build(archive: archive, settings: { UserSettings() }, services: FactServices(.current))
+        return AppFactResolverFactory.build(archive: archive, settings: { UserSettings() }, services: services)
     }
 
     /// A ten-minute walk north that passes the hill at minute five, with the

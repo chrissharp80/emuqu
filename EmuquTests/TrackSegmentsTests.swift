@@ -186,6 +186,22 @@ final class TrackSegmentsTests: XCTestCase {
         XCTAssertEqual(paceAtJoin, 300, accuracy: 10, "the pace stays inside its segment: 30 s per 100 m")
     }
 
+    /// Ten fixes east then ten north, 10 m a second: the pace round the
+    /// corner is 100 s/km along the path. The straight line between the
+    /// window's ends cuts the corner and would read about 40 % slower.
+    func testThePaceRoundACornerIsMeasuredAlongThePath() throws {
+        let perLon = UnitConstants.metersPerDegreeLatitude * cos(40 * Double.pi / 180)
+        let fixes = (0 ... 20).map { step -> CLLocation in
+            let east = Double(min(step, 10)) * 10, north = Double(max(step - 10, 0)) * 10
+            return CLLocation(
+                coordinate: CLLocationCoordinate2D(latitude: 40 + north / UnitConstants.metersPerDegreeLatitude, longitude: east / perLon),
+                altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSince1970: Double(step))
+            )
+        }
+        let pace = try XCTUnwrap(WorkoutGeometry.localPace(in: fixes, at: 10))
+        XCTAssertEqual(pace, 100, accuracy: 2)
+    }
+
     // MARK: - Beat series across a recording break
 
     /// 200 beats of 1 s, a two-hour hole, then 200 more: two merged

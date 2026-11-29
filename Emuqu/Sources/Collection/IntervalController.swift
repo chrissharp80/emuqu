@@ -39,6 +39,8 @@ final class IntervalController {
     /// first tick. Distance steps measure from here, not from the start of
     /// the workout.
     private var stepStartDistanceMeters: Double?
+    /// Metres covered since the current step began, as of the last tick.
+    private(set) var stepCoveredMeters: Double = 0
     /// Transition hook — fired with the NEW step whenever we advance.
     /// Upstream (WorkoutRecorder) wires this to the voice coach so each
     /// transition gets a gentle spoken cue.
@@ -60,6 +62,7 @@ final class IntervalController {
         currentStepIndex = flatSteps.isEmpty ? nil : 0
         stepElapsedSec = 0
         stepStartDistanceMeters = nil
+        stepCoveredMeters = 0
         isFinished = false
         if let first = flatSteps.first {
             onStepChange?(first, 1, flatSteps.count)
@@ -73,6 +76,7 @@ final class IntervalController {
         currentStepIndex = nil
         stepElapsedSec = 0
         stepStartDistanceMeters = nil
+        stepCoveredMeters = 0
         isFinished = false
     }
 
@@ -88,6 +92,7 @@ final class IntervalController {
         let stepStartDistance = stepStartDistanceMeters ?? totalDistanceMeters
         stepStartDistanceMeters = stepStartDistance
         let stepDistance = totalDistanceMeters - stepStartDistance
+        stepCoveredMeters = max(0, stepDistance)
         if Self.isComplete(step, elapsedSec: stepElapsedSec, stepDistanceMeters: stepDistance) {
             advance()
         }
@@ -151,6 +156,7 @@ final class IntervalController {
         currentStepIndex = next
         stepElapsedSec = 0
         stepStartDistanceMeters = nil
+        stepCoveredMeters = 0
         let step = flatSteps[next]
         onStepChange?(step, next + 1, flatSteps.count)
     }

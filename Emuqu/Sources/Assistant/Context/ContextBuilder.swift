@@ -48,8 +48,8 @@ enum ContextBuilder {
             userProfile: buildUserProfile(
                 settings: userSettings, customTagNames: customTagNames,
                 effectiveVO2Max: effectiveVO2Max(settings: userSettings, training: trainingContext)),
-            today: latestSession.flatMap { buildSessionSnapshot(session: $0, trainingFallback: trainingContext, liveLoad: liveLoadSnapshot) },
-            yesterday: yesterdaySession.flatMap { buildSessionSnapshot(session: $0, trainingFallback: nil, liveLoad: nil) },
+            today: latestSession.flatMap { buildSessionSnapshot(session: $0, trainingFallback: trainingContext, liveLoad: liveLoadSnapshot, temperatureUnit: userSettings.temperatureUnit) },
+            yesterday: yesterdaySession.flatMap { buildSessionSnapshot(session: $0, trainingFallback: nil, liveLoad: nil, temperatureUnit: userSettings.temperatureUnit) },
             yesterdayDiagnostic: diagnostic, recent: recentLiteSnapshots(recentSessions, liveLoad: liveLoadSnapshot, titles: titles),
             baselines: buildBaselineSnapshot(baseline: baseline, stats: baselineStats),
             trends7Day: trends7Day.map { buildTrendSnapshot(summary: $0, periodLabel: "7 Days") }, trends30Day: trends30Day.map { buildTrendSnapshot(summary: $0, periodLabel: "30 Days") },
@@ -428,14 +428,15 @@ extension ContextBuilder {
     private static func buildSessionSnapshot(
         session: HRVSession,
         trainingFallback: TrainingContext?,
-        liveLoad: TrainingLoadRegistry.TrainingLoad?
+        liveLoad: TrainingLoadRegistry.TrainingLoad?,
+        temperatureUnit: TemperatureUnit
     ) -> AssistantContext.SessionSnapshot {
         let result = session.analysisResult
         return AssistantContext.SessionSnapshot(
             id: session.id, startDate: session.startDate, endDate: session.endDate,
             sessionType: session.sessionType.rawValue,
             recoveryScore: session.recoveryScore, scoreTier: session.scoreBreakdown?.tier,
-            scoreFactors: scoreFactorSnapshots(session),
+            scoreFactors: scoreFactorSnapshots(session, temperatureUnit: temperatureUnit),
             scorePenalties: NarrativeLanguage.english { session.scoreBreakdown?.displayPenalties } ?? [],
             scoreMessage: englishScoreMessage(session, liveLoad: liveLoad),
             timeDomain: timeDomainSnapshot(result), frequencyDomain: frequencyDomainSnapshot(result),
@@ -537,12 +538,12 @@ extension ContextBuilder {
     }
 
     private static func scoreFactorSnapshots(
-        _ session: HRVSession
+        _ session: HRVSession, temperatureUnit: TemperatureUnit
     ) -> [AssistantContext.ScoreFactorSnapshot] {
         session.scoreBreakdown?.factors.map { f in
             .init(
                 label: f.label,
-                detail: NarrativeLanguage.english { f.displayDetail(temperatureUnit: .celsius) },
+                detail: NarrativeLanguage.english { f.displayDetail(temperatureUnit: temperatureUnit) },
                 score: f.score,
                 weight: f.weight,
                 impact: impactString(f.impact),

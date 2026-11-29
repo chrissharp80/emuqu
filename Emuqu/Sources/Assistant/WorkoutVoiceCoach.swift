@@ -32,6 +32,11 @@ final class WorkoutVoiceCoach {
         }
     }
 
+    /// The last `limit` cues the coach fired this workout, oldest first.
+    func recentCoachCues(limit: Int = 5) -> [LiveCoachCue] {
+        engine.history.suffix(limit).map { .init(said: $0.message, ruleID: $0.ruleID, saidAt: $0.firedAt) }
+    }
+
     // MARK: Dependencies
 
     private let engine: WorkoutTriggerEngine

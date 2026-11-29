@@ -27,8 +27,9 @@ extension RecoveryNamespace {
 
     /// The full stored breakdown, in English for the model: every factor
     /// with its detail line and impact, the penalties, and the gap between
-    /// the factors' weighted sum and the composite.
-    static func breakdownRecord(for session: HRVSession?) -> FactValue {
+    /// the factors' weighted sum and the composite. Temperatures are in
+    /// `temperatureUnit`, the user's.
+    static func breakdownRecord(for session: HRVSession?, temperatureUnit: TemperatureUnit) -> FactValue {
         guard let session else { return .missing(reason: .notRecorded, detail: "no overnight session matched") }
         guard let breakdown = session.scoreBreakdown else {
             return .missing(reason: .notRecorded, detail: "no score breakdown stored on this night (not scored, or scored before breakdowns were saved)")
@@ -37,7 +38,7 @@ extension RecoveryNamespace {
             "date": .date(session.startDate),
             "composite_score": .double(breakdown.compositeScore),
             "tier": .integer(breakdown.tier),
-            "factors": .list(breakdown.factors.map(factorRecord)),
+            "factors": .list(breakdown.factors.map { factorRecord($0, temperatureUnit: temperatureUnit) }),
             "penalties": .list(NarrativeLanguage.english { breakdown.displayPenalties }.map(FactValue.string)),
             "spo2_penalty_applied": .boolean(breakdown.spo2PenaltyApplied),
             "scoring_version": .string(breakdown.scoringVersion),
@@ -47,10 +48,10 @@ extension RecoveryNamespace {
         return OvernightArchive.labeled(.record(record), session)
     }
 
-    private static func factorRecord(_ factor: RecoveryScoreCalculator.ScoreFactor) -> FactValue {
+    private static func factorRecord(_ factor: RecoveryScoreCalculator.ScoreFactor, temperatureUnit: TemperatureUnit) -> FactValue {
         .record([
             "label": .string(factor.label),
-            "detail": .string(NarrativeLanguage.english { factor.displayDetail(temperatureUnit: .celsius) }),
+            "detail": .string(NarrativeLanguage.english { factor.displayDetail(temperatureUnit: temperatureUnit) }),
             "score": .double(factor.score),
             "weight": .double(factor.weight),
             "contribution": .double(factor.contribution),
@@ -71,7 +72,7 @@ extension RecoveryNamespace {
             """,
             availability: { OvernightArchive.availability(self.archive) },
             resolve: { param, _ in
-                Self.breakdownRecord(for: OvernightArchive.anyByDate(param, archive: self.archive, scoredOnly: true))
+                Self.breakdownRecord(for: OvernightArchive.anyByDate(param, archive: self.archive, scoredOnly: true), temperatureUnit: self.settings().temperatureUnit)
             }
         )
     }

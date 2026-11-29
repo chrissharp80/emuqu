@@ -45,17 +45,17 @@ enum WorkoutGeometry {
     /// short (under 5 m or 1 s) to carry a pace, or `closestIdx` is not an
     /// index of `track` (an empty track has none). The window stays inside
     /// the recorded segment holding `closestIdx` (`starts`), so no pace is
-    /// read across a join where nothing was recorded.
+    /// read across a join where nothing was recorded. The distance is the
+    /// path through the fixes, not the straight line between the window's
+    /// ends, which cuts a corner short and slows the pace.
     static func localPace(in track: [CLLocation], at closestIdx: Int, starts: [Int] = []) -> Double? {
         guard track.indices.contains(closestIdx),
               let segment = TrackSegments.ranges(count: track.count, starts: starts).first(where: { $0.contains(closestIdx) })
         else { return nil }
         let lo = max(segment.lowerBound, closestIdx - 5)
         let hi = min(segment.upperBound - 1, closestIdx + 5)
-        let localStart = track[lo]
-        let localEnd = track[hi]
-        let localDist = localEnd.distance(from: localStart)
-        let localDur = localEnd.timestamp.timeIntervalSince(localStart.timestamp)
+        let localDist = trackLengthMeters(Array(track[lo ... hi]))
+        let localDur = track[hi].timestamp.timeIntervalSince(track[lo].timestamp)
         return (localDist > 5 && localDur > 1)
             ? (localDur / (localDist / 1_000.0))
             : nil

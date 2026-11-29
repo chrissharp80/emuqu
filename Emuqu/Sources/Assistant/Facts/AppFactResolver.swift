@@ -195,8 +195,20 @@ enum AppFactResolverFactory {
         let registry = FactResolverRegistry()
         registerHealthNamespaces(on: registry, archive: archive, settings: settings, services: services)
         registerAppNamespaces(on: registry, archive: archive, settings: settings, services: services)
+        registerTaskNamespaces(on: registry, archive: archive, services: services)
         registry.register(CompositesNamespace())
         return registry
+    }
+
+    /// What the coach can do and read across the app's other screens: the
+    /// workout's controls, session edits, app tasks, app status and the
+    /// night's beat consistency.
+    private static func registerTaskNamespaces(on registry: FactResolverRegistry, archive: SessionArchive, services: FactServices) {
+        registry.register(WorkoutControlNamespace(services: services))
+        registry.register(SessionEditNamespace(services: services))
+        registry.register(AppTaskNamespace(services: services))
+        registry.register(AppStatusNamespace(services: services))
+        registry.register(BeatConsistencyNamespace(archive: archive, services: services))
     }
 
     /// The user's own recorded data: sessions, load, sleep, HRV, workouts.
@@ -214,7 +226,7 @@ enum AppFactResolverFactory {
         registry.register(SleepNamespace(services: services, archive: archive, settings: settings))
         registry.register(HRVNamespace(archive: archive))
         registry.register(VitalsNamespace(services: services, archive: archive))
-        registry.register(RecoveryNamespace(archive: archive))
+        registry.register(RecoveryNamespace(archive: archive, settings: settings, trainingMetrics: { services.trainingMetricsCache.current }))
         registry.register(BaselineNamespace(services: services, archive: archive))
         registry.register(WorkoutNamespace(services: services, archive: archive))
         registry.register(WorkoutLiveNamespace(services: services, archive: archive))
@@ -279,6 +291,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
         [
             userProfileEntries,
             userSettingsEntries,
+            coachSettingEntries,
             userProfileEntries2
         ]
         .flatMap { $0 }
@@ -300,6 +313,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
     private var userSettingsEntries: [FactEntry] {
         [
             userSettingsUnitsEntry,
+            userSettingsTemperatureUnitEntry,
             userSettingsTypicalSleepHoursEntry,
             userSettingsOnTrainingBreakEntry,
             // Comeback-mode + algorithm-version facts
@@ -396,6 +410,12 @@ struct UserProfileNamespace: FactNamespaceResolver {
     private var userSettingsUnitsEntry: FactEntry {
         .fixed(key: "user.settings.units", description: "Unit system for distances / paces / elevations ('metric' or 'imperial').", valueType: "String") {
             .string(UnitsPreferenceStore.current.resolved == .imperial ? "imperial" : "metric")
+        }
+    }
+
+    private var userSettingsTemperatureUnitEntry: FactEntry {
+        .fixed(key: "user.settings.temperature_unit", description: "Unit the user reads temperatures in ('celsius' or 'fahrenheit').", valueType: "String") {
+            .string(self.settings().temperatureUnit == .fahrenheit ? "fahrenheit" : "celsius")
         }
     }
 

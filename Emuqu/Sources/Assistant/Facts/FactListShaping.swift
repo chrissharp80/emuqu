@@ -21,7 +21,7 @@ import Foundation
 enum FactListShaping {
     /// Fields every projected item keeps, when it has them, so each one
     /// still says which night or session it is.
-    static let projectionIdentityFields = ["date", "session_type", "session_id", "id", "started_at"]
+    static let projectionIdentityFields = ["date", "day", "woke_on", "session_type", "session_id", "id", "started_at"]
 
     /// The key without its plain trailing tokens, and those tokens, when
     /// the key has a parameterised token followed by plain ones.

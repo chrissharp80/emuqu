@@ -2,10 +2,10 @@ import Foundation
 
 /// Keeps only the fields a read tool's caller asked for (`fields`), so a long
 /// period of nights or workouts stays small enough to return in one call.
-/// Each kept record still carries what identifies it: its date, its session
-/// type and its id.
+/// Each kept record still carries what identifies it: its date, the day it
+/// is filed under and woke on, its session type and its id.
 enum FactProjection {
-    static let identityFields: Set<String> = ["date", "session_type", "id"]
+    static let identityFields: Set<String> = ["date", "day", "woke_on", "session_type", "id"]
 
     /// The comma-separated field names in `raw`; none when it is absent or blank.
     static func fieldNames(from raw: String?) -> [String] {

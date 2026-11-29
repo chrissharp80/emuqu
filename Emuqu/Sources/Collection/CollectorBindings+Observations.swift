@@ -283,8 +283,20 @@ extension CollectorBindings {
     func publishLiveHRVSnapshotsToAssistant() {
         services.liveHRVBroker.registerProvider { [weak liveHRVMirror] in
             guard let liveHRVMirror, let mirror = Self.currentLiveHRVSnapshotMirror(of: liveHRVMirror) else { return nil }
-            return Self.liveSnapshot(from: mirror, now: Date())
+            return Self.liveSnapshot(from: mirror, strap: liveHRVMirror.strapLive.withLock { $0 }, now: Date())
         }
+        bindLiveHRVStrapMirror()
+    }
+
+    /// The strap's heart rate and streamed beat count into the live-HRV
+    /// mirror as they change, for "what's my heart rate" during a reading.
+    private func bindLiveHRVStrapMirror() {
+        ObservationLoop.observe(self, initial: true, read: { bindings in
+            (bindings.strapRecorder.linkState.currentHeartRate, bindings.strapRecorder.linkState.currentHeartRateAt,
+             bindings.streamingLifecycle.pausedBeatCount + bindings.strapStream.streamedRRCount)
+        }, onChange: { bindings, live in
+            bindings.liveHRVMirror.strapLive.withLock { $0 = LiveHRVMirror.StrapLive(heartRate: live.0, heartRateAt: live.1, streamedBeats: live.2) }
+        })
     }
 
     /// Read the mirror under its lock.
@@ -299,20 +311,26 @@ extension CollectorBindings {
 
     /// Clock-dependent fields are recomputed at READ time so the values
     /// reflect "now", not the moment the mirror was written.
-    nonisolated private static func liveSnapshot(
+    /// The beat count is the larger of the session's beat list and the
+    /// beats streamed so far: a quick reading fills the list only when it ends.
+    nonisolated static func liveSnapshot(
         from mirror: LiveHRVMirror.Snapshot,
+        strap: LiveHRVMirror.StrapLive,
         now: Date
     ) -> AssistantContext.LiveHRVSnapshot {
-        AssistantContext.LiveHRVSnapshot(
+        var snapshot = AssistantContext.LiveHRVSnapshot(
             phase: mirror.phaseLabel,
             phaseDescription: mirror.phaseDescription,
             isCollecting: mirror.isCollecting,
-            beatCount: mirror.beatCount,
+            beatCount: mirror.isCollecting ? max(mirror.beatCount, strap.streamedBeats) : mirror.beatCount,
             elapsedSeconds: mirror.sessionStartAt.map { Int(now.timeIntervalSince($0)) },
             sessionStartAt: mirror.sessionStartAt,
             snapshotAt: now,
             lastErrorDescription: mirror.lastErrorDescription
         )
+        snapshot.heartRate = strap.heartRate
+        snapshot.heartRateAt = strap.heartRateAt
+        return snapshot
     }
 
     /// Live-HRV mirror (refresh on every SessionState mutation) + resume banner

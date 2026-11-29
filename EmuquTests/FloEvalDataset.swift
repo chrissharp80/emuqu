@@ -79,6 +79,17 @@ struct FloEvalDataset: Decodable {
         let hrr60sBpm: Int?
         let trainingLoad: Double?
         let notes: String?
+
+        /// The snake-case strategy capitalises a letter after digits
+        /// (`hrr_60s_bpm` becomes `hrr60SBpm`, `avg_pace_s_per_500m`
+        /// becomes `avgPaceSPer500M`), so those keys are named as the
+        /// decoder sees them.
+        private enum CodingKeys: String, CodingKey {
+            case id, type, startLocal, durationS, distanceKm, avgHrBpm, maxHrBpm, elevationGainM, splits, weather, indoor
+            case feeling15, hrAtStopBpm, trainingLoad, notes
+            case hrr60sBpm = "hrr60SBpm"
+            case avgPaceSPer500m = "avgPaceSPer500M"
+        }
     }
 
     struct WorkoutSplit: Decodable {
@@ -165,6 +176,11 @@ enum EvalJSON: Sendable, Equatable {
 
     var string: String? {
         if case let .string(value) = self { return value }
+        return nil
+    }
+
+    var bool: Bool? {
+        if case let .bool(value) = self { return value }
         return nil
     }
 
