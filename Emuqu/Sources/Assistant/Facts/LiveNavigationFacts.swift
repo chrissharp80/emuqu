@@ -845,23 +845,19 @@ extension WorkoutLiveCoachingNamespace {
     private var workoutLiveIntervalCurrentStepEntry: FactEntry {
         .fixed(
             key: "workout.live.interval.current_step",
-            description: "Current interval step, with label, 1-based step number, total steps, elapsed seconds in this step, and (when duration-based) seconds remaining.",
+            description: """
+            Current interval step, with label, 1-based step number, total steps, elapsed seconds in this step, seconds remaining (timed step) or step_distance_remaining_m \
+            (distance step), and the target: target_kind with target_zone, target_low_bpm/target_high_bpm, target_pace_sec_per_km or target_effort.
+            """,
             valueType: "Record"
         ) {
-            guard let s = self.snapshot() else {
-                return .missing(reason: .notRecorded, detail: "no workout active")
-            }
-            guard let p = s.intervalProgress else {
-                return .missing(reason: .notRecorded, detail: "no interval plan bound")
-            }
-            return .record([
-                "step_number": .integer(p.currentStepNumber),
-                "total_steps": .integer(p.totalSteps),
-                "label": .string(p.currentStepLabel),
-                "elapsed_sec": .integer(p.stepElapsedSec),
-                "remaining_sec": .from(p.stepRemainingSec, detail: "distance-based step")
-            ])
+            self.intervalCurrentStepRecord()
         }
+    }
+
+    private func intervalCurrentStepRecord() -> FactValue {
+        guard let s = self.snapshot() else { return .missing(reason: .notRecorded, detail: "no workout active") }
+        return WorkoutLiveNamespace.intervalStepFields(s)["interval_step"] ?? .missing(reason: .notRecorded, detail: "no interval plan bound")
     }
 
     private var workoutLiveIntervalNextStepEntry: FactEntry {

@@ -213,31 +213,39 @@ extension AnalyzeDataReport {
     }
 }
 
-// MARK: - Pace in the user's units
+// MARK: - Figures in the user's units
 
 extension AnalyzeDataReport {
-    /// The figures that are a pace themselves (not a difference or a slope).
-    private static let analyzeDataPaceFigures: Set<String> = ["mean", "median", "min", "max", "first_value", "last_value", "value", "value_a", "value_b"]
+    /// The figures that are a value of the metric itself.
+    private static let analyzeDataValueFigures: Set<String> = ["mean", "median", "min", "max", "first_value", "last_value", "value", "value_a", "value_b"]
 
-    /// For a pace metric, each pace figure gains `<figure>_pace_display` in
-    /// the user's units, so the model never converts seconds per km itself.
-    static func analyzeDataWithPaceDisplay(_ value: FactValue, metric: String, units: UnitsPreference = UnitsPreferenceStore.current) -> FactValue {
-        guard PaceDisplay.isPaceKey(metric) else { return value }
+    /// For a pace, distance, elevation or temperature metric, each figure
+    /// gains `<figure>_pace_display` (pace) or `<figure>_display` in the
+    /// user's units, so the model never converts itself. A difference is
+    /// said too, except for pace, where a gap in seconds per km reads as a
+    /// pace.
+    static func analyzeDataWithUnitDisplay(_ value: FactValue, metric: String, units: UnitDisplay.Units) -> FactValue {
+        guard let measure = UnitDisplay.unitMeasure(of: metric) else { return value }
         switch value {
         case let .record(fields):
-            return .record(analyzeDataPaceFields(fields, metric: metric, units: units))
+            return .record(analyzeDataUnitFields(fields, measure: measure, metric: metric, units: units))
         case let .list(items):
-            return .list(items.map { analyzeDataWithPaceDisplay($0, metric: metric, units: units) })
+            return .list(items.map { analyzeDataWithUnitDisplay($0, metric: metric, units: units) })
         default:
             return value
         }
     }
 
-    private static func analyzeDataPaceFields(_ fields: [String: FactValue], metric: String, units: UnitsPreference) -> [String: FactValue] {
-        var out = fields.mapValues { analyzeDataWithPaceDisplay($0, metric: metric, units: units) }
-        for key in analyzeDataPaceFigures {
-            guard case let .double(seconds)? = fields[key], let display = units.formatPace(secondsPerMeter: seconds / 1_000) else { continue }
-            out["\(key)_pace_display"] = .string(display)
+    private static func analyzeDataUnitFields(_ fields: [String: FactValue], measure: UnitDisplay.UnitMeasure, metric: String, units: UnitDisplay.Units) -> [String: FactValue] {
+        var out = fields.mapValues { analyzeDataWithUnitDisplay($0, metric: metric, units: units) }
+        let suffix = measure == .unitPace ? "_pace_display" : "_display"
+        for key in analyzeDataValueFigures {
+            guard case let .double(number)? = fields[key], let display = UnitDisplay.unitDisplayFormatted(measure, number, units: units) else { continue }
+            out["\(key)\(suffix)"] = .string(display)
+        }
+        if measure != .unitPace, case let .double(gap)? = fields["difference"],
+           let display = UnitDisplay.unitDisplayFormatted(measure == .unitTemperature ? .unitTemperatureDeviation : measure, gap, units: units) {
+            out["difference_display"] = .string(display)
         }
         return out
     }

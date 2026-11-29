@@ -34,7 +34,8 @@ extension AssistantToolRunner {
         "assistant_contacts_add", "assistant_contacts_remove", "assistant_email_compose",
         "assistant_memory_add", "assistant_memory_remove", "assistant_memory_clear", "assistant_memory_restore",
         "assistant_artifacts_add", "assistant_artifacts_update_status",
-        "location_set_address", "directions_routeTo", "directions_clear"
+        "location_set_address", "directions_routeTo", "directions_clear",
+        "workout_control", "session_edit", "app_task"
     ]
 
     /// Whether `error` is the user's Stop: `CancellationError`, or

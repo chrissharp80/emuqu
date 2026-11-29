@@ -39,6 +39,18 @@ struct FactServices: Sendable {
     var heatAcclimationCache: HeatAcclimationCache { container.analysis.heatAcclimationCache }
     var liveHRVBroker: LiveHRVBroker { container.assistant.liveHRVBroker }
     var liveWorkoutBroker: LiveWorkoutBroker { container.assistant.liveWorkoutBroker }
+    /// The workout recorder, for the coach's workout controls.
+    @MainActor
+    var recorderBox: RecorderBox { container.app.recorderBox }
+    @MainActor
+    var baselineTracker: BaselineTracker { container.collection.baselineTracker }
+    @MainActor
+    var weatherService: WeatherService { container.location.weatherService }
+    @MainActor
+    var cloudKitSyncManager: CloudKitSyncManager { container.storage.cloudKitSyncManager }
+    @MainActor
+    var beatConsistencyPriorsCache: BeatConsistencyPriorsCache { container.analysis.beatConsistencyPriorsCache }
+    var featureFlags: FeatureFlags { container.app.featureFlags }
     @MainActor
     var providerConsentTracker: ProviderConsentTracker { container.providers.providerConsentTracker }
     @MainActor

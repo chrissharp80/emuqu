@@ -14,7 +14,9 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
             appHealthkitAvailableEntry,
             appHealthkitHeartRateLatestEntry,
             appHealthkitTodayActivityEntry,
-            appHelpLookupTopicEntry
+            appHealthkitActivityWeekEntry,
+            appHelpLookupTopicEntry,
+            appHelpSearchEntry
         ]
     }
 
@@ -97,6 +99,38 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
         ) { await self.resolveAppHealthkitTodayActivity() }
     }
 
+    /// The last seven days of steps, distance and flights, as the Fitness
+    /// tab's Daily Activity card shows them.
+    private var appHealthkitActivityWeekEntry: FactEntry {
+        .fixedAsync(
+            key: "app.healthkit.activity_week",
+            description: """
+            Steps, walking/running distance and flights climbed for each of the last seven days from Apple Health, newest first, as the Fitness tab's Daily Activity card shows them: \
+            'how many steps yesterday', 'my steps this week'. Each item: date (the day), step_count, walking_running_distance_meters, flights_climbed. A day Apple Health has nothing for is left out.
+            """,
+            valueType: "List"
+        ) { await self.resolveAppHealthkitActivityWeek() }
+    }
+
+    @MainActor private func resolveAppHealthkitActivityWeek() async -> FactValue {
+        guard services.healthKitManager.isHealthKitAvailable else {
+            return .missing(reason: .notRecorded, detail: "HealthKit not available on this device")
+        }
+        let days: [HealthKitManager.DailyActivity]? = await FactResolveTimeout.withTimeout(seconds: 5) {
+            await services.healthKitManager.vitals.fetchDailyActivity(days: 7)
+        }
+        let recorded = (days ?? []).filter { $0.stepCount > 0 || $0.distanceMeters > 0 || $0.flightsClimbed > 0 }
+        guard !recorded.isEmpty else {
+            return .missing(reason: .notRecorded, detail: "Apple Health returned no steps, distance or flights for the last seven days, or Emuqu can't read them; don't report 0 steps")
+        }
+        return .list(recorded.map { day in
+            .record([
+                "date": .date(day.date), "step_count": .integer(day.stepCount),
+                "walking_running_distance_meters": .double(day.distanceMeters), "flights_climbed": .integer(day.flightsClimbed)
+            ])
+        })
+    }
+
     @MainActor private func resolveAppHealthkitTodayActivity() async -> FactValue {
         guard services.healthKitManager.isHealthKitAvailable else {
             return .missing(reason: .notRecorded, detail: "HealthKit not available on this device")
@@ -136,6 +170,41 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
     // reference; this tool returns a section of the full
     // `AppKnowledgeBase.reference` when a question needs it, so turns that
     // never ask about the app don't pay for the whole manual.
+    /// The Help Center's articles, searched by the user's words.
+    private var appHelpSearchEntry: FactEntry {
+        .parameterized(
+            pattern: "app.help.search($query)",
+            paramExample: "get me back",
+            description: """
+            Searches the Help Center's articles (about fifty: data quality, the analysis window, split sleep, Get Me Back, iCloud sync, import and export, the breathing guide, \
+            the AI assistant, and the science of each metric) for the user's words and returns the best two in full: title, summary and text. Use it for how-to and 'what is' \
+            questions the app reference doesn't cover. Quote what the article says; don't add steps it doesn't give.
+            """,
+            resolve: { query, _ in MainActor.assumeIsolated { Self.helpSearch(query) } }
+        )
+    }
+
+    /// Words too common in the articles to tell them apart.
+    private static let helpSearchFillerWords: Set<String> = ["the", "and", "how", "what", "why", "does", "get", "can", "you", "your", "app", "for", "with", "about", "work", "use"]
+
+    @MainActor static func helpSearch(_ query: String) -> FactValue {
+        let phrase = query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = phrase.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 && !helpSearchFillerWords.contains($0) }
+        guard !phrase.isEmpty else { return .missing(reason: .invalidParameter, detail: "pass a few words to search the Help Center for") }
+        let scored = HelpContent.englishCategories().flatMap(\.articles).map { ($0, helpSearchScore($0, phrase: phrase, words: words)) }.filter { $0.1 > 0 }
+        let best = scored.sorted { $0.1 > $1.1 }.prefix(2).map(\.0)
+        guard !best.isEmpty else { return .missing(reason: .notRecorded, detail: "no Help Center article mentions \(query)") }
+        return .list(best.map { .record(["title": .string($0.title), "text": .string(String($0.readableText.prefix(3_000)))]) })
+    }
+
+    /// The whole phrase in the title counts most, then in the text, then
+    /// each word, a title word double.
+    private static func helpSearchScore(_ article: HelpArticle, phrase: String, words: [String]) -> Int {
+        let title = (article.title + " " + article.summary).lowercased(), text = article.searchableText
+        let phraseScore = (title.contains(phrase) ? 20 : 0) + (text.contains(phrase) ? 8 : 0)
+        return phraseScore + words.map { (title.contains($0) ? 2 : 0) + (text.contains($0) ? 1 : 0) }.reduce(0, +)
+    }
+
     private var appHelpLookupTopicEntry: FactEntry {
         .parameterized(
             pattern: "app.help.lookup($topic)",

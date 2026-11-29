@@ -14,6 +14,17 @@ final class LiveHRVMirror {
     /// goes through `withLock` and the compiler checks the Sendable fields.
     nonisolated let snapshot = OSAllocatedUnfairLock<Snapshot?>(initialState: nil)
 
+    /// The strap's heart rate and when it came, and the beats streamed this
+    /// reading (those before a pause plus the stream's own), written as the
+    /// strap sends them; the session state's beat list fills only at the end.
+    nonisolated let strapLive = OSAllocatedUnfairLock<StrapLive>(initialState: StrapLive())
+
+    struct StrapLive: Sendable {
+        var heartRate: Int?
+        var heartRateAt: Date?
+        var streamedBeats = 0
+    }
+
     /// Sendable inputs captured on MainActor; the broker provider
     /// recomputes `elapsedSeconds` / `snapshotAt` at read time (those
     /// are clock-derived and would go stale otherwise).

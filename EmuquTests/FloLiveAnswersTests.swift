@@ -155,6 +155,168 @@ final class FloLiveAnswersTests: XCTestCase {
         XCTAssertNil(DeterministicIntent.tryMatch("how am I doing on this hill compared to last time", in: matchContext(snapshot(heartRate: 150, paceSecPerKm: 340))))
     }
 
+    // MARK: - The live record
+
+    /// The one record the model reads mid-run says where the user is, what is
+    /// ahead on the route, the weather, and that the heart rate is the
+    /// Watch's once the strap goes silent; each distance and speed comes in
+    /// the user's units too.
+    func testTheLiveRecordSaysWhereTheUserIsWhatIsAheadAndWhichSensorTheHeartRateIsFrom() async throws {
+        var live = snapshot(heartRate: 171, paceSecPerKm: 393, grade: 4.5)
+        live.currentRoadName = "Lighthouse Road"
+        live.currentNearestCrossStreet = "Mill Street"
+        live.recognizedRouteName = "Harbor Loop"
+        live.heartRateFromWatch = true
+        live.routeTopology = .init(
+            climbsAhead: [.init(distanceToStartMeters: 200, lengthMeters: 1_000, gainMeters: 45, gradePercent: 4.5, roadName: "Lighthouse Road")],
+            totalAscentRemainingMeters: 45, peakAltitudeMeters: 55, altitudeAboveRouteMinMeters: 0, steepestGradeAheadPercent: 4.5,
+            metersToPeak: 1_200, turnsAhead: [.init(distanceMeters: 1_200, bearingChangeDegrees: -90, direction: "left")]
+        )
+        let (broker, services) = isolatedLive()
+        broker.publish(live)
+        let registry = AppFactResolverFactory.build(archive: SessionArchive(directory: temporaryDirectory()), settings: { UserSettings() }, services: services)
+        let value = await CompactToolRouter(registry: registry).resolveTool(name: "get_workout_live", argsJSON: #"{"field":"snapshot"}"#)
+        guard case let .record(fields) = value else { return XCTFail("expected the live record, got \(value)") }
+        XCTAssertEqual(text(fields["road"]), "Lighthouse Road")
+        XCTAssertEqual(text(fields["nearest_cross_street"]), "Mill Street")
+        XCTAssertEqual(text(fields["recognized_route"]), "Harbor Loop")
+        XCTAssertEqual(text(fields["hr_source"]), "watch")
+        guard case let .list(climbs)? = fields["climbs_ahead"], case let .record(climb)? = climbs.first else { return XCTFail("the climb ahead is named") }
+        XCTAssertEqual(text(climb["road"]), "Lighthouse Road")
+        XCTAssertNotNil(climb["distance_to_start_display"], "the climb's distance comes in the user's units")
+        XCTAssertNotNil(fields["distance_display"], "distance_meters comes in the user's units")
+        XCTAssertNotNil(fields["current_speed_display"], "speed comes in the user's units")
+        guard case let .list(splits)? = fields["recent_split_pace_displays"] else { return XCTFail("each split pace comes in the user's units") }
+        XCTAssertEqual(splits.count, 2)
+        guard case let .list(turns)? = fields["turns_ahead"], case let .record(turn)? = turns.first else { return XCTFail("the turn ahead is listed") }
+        XCTAssertNil(turn["onto"], "a turn whose street is unknown names none")
+        XCTAssertEqual(number(fields["average_pace_sec_per_km"]), 336, "840 s over 2.5 km")
+        XCTAssertEqual(number(fields["average_hr_bpm"]), 157, "2,200 beats over 14 minutes")
+        XCTAssertEqual(number(fields["hr_percent_of_max"]), 91, "171 of 188")
+    }
+
+    /// Paused, the erg's strokes, the heart-rate slope, what the spoken coach
+    /// said and whether the climb ahead will cross the limit all reach the
+    /// one record the model reads.
+    func testTheLiveRecordCarriesPauseErgSlopeCoachCuesAndTheClimbForecast() async throws {
+        var live = snapshot(heartRate: 160, paceSecPerKm: 400)
+        live.workoutPaused = true
+        live.workoutAutoPaused = false
+        live.ergStrokeRateSPM = 28
+        live.ergStrokeCount = 412
+        live.ergDragFactor = 118
+        live.recentHRSlopeBpm = 1.23
+        live.recentCoachCues = [LiveCoachCue(said: "Heart rate is drifting up.", ruleID: "hr.drift", saidAt: live.snapshotAt.addingTimeInterval(-30))]
+        live.historyClimbAhead = climbAhead(distance: 250, rise: 15)
+        live.thresholdHeartRate = 170
+        let (broker, services) = isolatedLive()
+        broker.publish(live)
+        let registry = AppFactResolverFactory.build(archive: SessionArchive(directory: temporaryDirectory()), settings: { UserSettings() }, services: services)
+        guard case let .record(fields) = await CompactToolRouter(registry: registry).resolveTool(name: "get_workout_live", argsJSON: "{}") else { return XCTFail("expected the live record") }
+        guard case .boolean(true)? = fields["paused"] else { return XCTFail("paused") }
+        XCTAssertEqual(number(fields["stroke_rate_spm"]), 28)
+        XCTAssertEqual(number(fields["stroke_count"]), 412)
+        XCTAssertEqual(number(fields["drag_factor"]), 118)
+        XCTAssertEqual(number(fields["split_sec_per_500m"]), 172, "500 m at 2.9 m/s")
+        XCTAssertEqual(number(fields["recent_hr_slope_bpm"]), 1.2)
+        guard case let .list(cues)? = fields["recent_coach_cues"], case let .record(cue)? = cues.first else { return XCTFail("the coach's last cue") }
+        XCTAssertEqual(text(cue["said"]), "Heart rate is drifting up.")
+        XCTAssertEqual(text(cue["rule"]), "hr.drift")
+        XCTAssertEqual(number(cue["seconds_ago"]), 30)
+        guard case let .record(forecast)? = fields["climb_forecast"] else { return XCTFail("160 bpm plus a 15 bpm climb crosses 170") }
+        XCTAssertEqual(number(forecast["predicted_hr_bpm"]), 175)
+        XCTAssertEqual(number(forecast["limit_bpm"]), 170)
+    }
+
+    private func number(_ value: FactValue?) -> Double? {
+        switch value {
+        case let .double(number)?: number
+        case let .integer(number)?: Double(number)
+        default: nil
+        }
+    }
+
+    // MARK: - Workout controls
+
+    /// The coach can pause, mute and add alerts only while a workout is
+    /// recording, and an alert added mid-workout joins the others.
+    func testWorkoutControlsNeedARecordingAndAnAddedAlertJoinsTheOthers() async throws {
+        let registry = AppFactResolverFactory.build(archive: SessionArchive(directory: temporaryDirectory()), settings: { UserSettings() }, services: FactServices(.current))
+        XCTAssertTrue(CompactToolRouter.schema(registry: registry).contains { $0.name == "workout_control" }, "the control is offered to the model")
+        let value = await CompactToolRouter(registry: registry).resolveTool(name: "workout_control", argsJSON: #"{"do":"pause"}"#)
+        if FactServices(.current).recorderBox.recorder.map({ if case .recording = $0.lifecycle.phase { true } else { false } }) != true {
+            guard case .missing(.notRecorded, _) = value else { return XCTFail("nothing to pause without a recording, got \(value)") }
+        }
+        let first = try XCTUnwrap(WorkoutThreshold.parsePlainText("keep my heart rate under 150"))
+        var watch = WorkoutThresholdWatch(thresholds: [first])
+        watch.record(first, breached: true)
+        let added = try XCTUnwrap(WorkoutThreshold.parsePlainText("tell me at 5 miles"))
+        watch.add(added)
+        XCTAssertEqual(watch.thresholds.map(\.id), [first.id, added.id])
+        XCTAssertEqual(watch.breachSec[first.id], 1, "adding an alert keeps the others' breach counts")
+    }
+
+    // MARK: - Turns by name
+
+    /// A route east along Harbor Street that turns north up Lighthouse Road:
+    /// the road graph names the street the turn goes onto, and the turns
+    /// ahead carry it.
+    func testATurnIsNamedByTheStreetItGoesOnto() async throws {
+        let base = CLLocationCoordinate2D(latitude: 36.5, longitude: -45.0)
+        let perLon = metersPerDegree * cos(base.latitude * .pi / 180)
+        func point(east: Double, north: Double) -> CLLocation {
+            CLLocation(
+                coordinate: CLLocationCoordinate2D(latitude: base.latitude + north / metersPerDegree, longitude: base.longitude + east / perLon),
+                altitude: 10, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSince1970: east + north)
+            )
+        }
+        let track = stride(from: 0.0, through: 300, by: 10).map { point(east: $0, north: 0) } + stride(from: 10.0, through: 300, by: 10).map { point(east: 300, north: $0) }
+        let route = Route.fromGPX(name: "corner", track: track)
+        let graph = RoadGraphService(overpass: OverpassClient(minRequestGap: 0, transport: Self.overpass(cornerAt: base, perLon: perLon)))
+        XCTAssertEqual(RouteTurnNames.names(for: route, roadGraph: graph), [:], "the names are looked up in the background")
+        var names: [Int: String] = [:]
+        let deadline = Date().addingTimeInterval(10)
+        while names.isEmpty, Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            names = RouteTurnNames.names(for: route, roadGraph: graph)
+        }
+        let turns = WorkoutAIContextBuilder.computeUpcomingTurns(route: route, fromDistanceAlongMeters: 0, roadNames: names)
+        XCTAssertTrue(turns.first?.direction.hasSuffix("left") == true, "a left turn, got \(String(describing: turns.first?.direction))")
+        XCTAssertEqual(turns.first?.ontoRoadName, "Lighthouse Road")
+    }
+
+    /// Harbor Street running east from `base` and Lighthouse Road running
+    /// north from 300 m along it, as the Overpass reply the road graph reads.
+    private static func overpass(cornerAt base: CLLocationCoordinate2D, perLon: Double) -> HTTPTransport {
+        let degreesNorth = 300 / UnitConstants.metersPerDegreeLatitude
+        let corner = (base.latitude, base.longitude + 300 / perLon)
+        let nodes: [(Int, Double, Double)] = [(1, base.latitude, base.longitude), (2, corner.0, corner.1), (3, corner.0 + degreesNorth, corner.1)]
+        let geometry = { (ids: [Int]) in ids.map { id in nodes.first { $0.0 == id }.map { #"{"lat":\#($0.1),"lon":\#($0.2)}"# } ?? "" }.joined(separator: ",") }
+        let ways = [
+            #"{"type":"way","id":11,"nodes":[1,2],"geometry":[\#(geometry([1, 2]))],"tags":{"highway":"residential","name":"Harbor Street"}}"#,
+            #"{"type":"way","id":12,"nodes":[2,3],"geometry":[\#(geometry([2, 3]))],"tags":{"highway":"residential","name":"Lighthouse Road"}}"#
+        ]
+        let points = nodes.map { #"{"type":"node","id":\#($0.0),"lat":\#($0.1),"lon":\#($0.2),"tags":{}}"# }
+        let body = Data(#"{"version":0.6,"elements":[\#((ways + points).joined(separator: ","))]}"#.utf8)
+        return HTTPTransport { request in
+            (body, HTTPURLResponse(url: request.url ?? URL(fileURLWithPath: "/"), statusCode: 200, httpVersion: nil, headerFields: nil) ?? URLResponse())
+        }
+    }
+
+    /// A broker of the test's own, in a container of its own, so no other
+    /// test's live workout reaches this one.
+    private func isolatedLive() -> (LiveWorkoutBroker, FactServices) {
+        let dependencies = AppDependencies()
+        let broker = LiveWorkoutBroker()
+        dependencies.overrides.liveWorkoutBroker = broker
+        return (broker, FactServices(dependencies))
+    }
+
+    private func text(_ value: FactValue?) -> String? {
+        if case let .string(text) = value { return text }
+        return nil
+    }
+
     // MARK: - The live memory, end to end
 
     func testTheLiveMemoryReadsHistoryOffTheMainActorAndFindsTheClimb() async throws {

@@ -13,7 +13,7 @@ enum AnalyzeDataSource: String, CaseIterable, Sendable {
     }
 
     /// Fields every record carries that are not a measurement.
-    private static let analyzeDataIdentityFields: Set<String> = ["date", "session_type", "id"]
+    private static let analyzeDataIdentityFields: Set<String> = ["date", "day", "woke_on", "session_type", "id"]
 
     var analyzeDataFieldNames: Set<String> {
         Set(analyzeDataRecordFields).subtracting(Self.analyzeDataIdentityFields)
