@@ -22,7 +22,7 @@ extension AssistantMemoryNamespace {
     }
 
     private func resolveAssistantContactsList() -> FactValue {
-        let contacts = MainActor.assumeIsolated { services.emailContactStore.contacts }
+        let contacts = services.emailContactStore.contacts
         if contacts.isEmpty {
             return .missing(reason: .notRecorded, detail: "user has no saved email contacts")
         }
@@ -50,7 +50,8 @@ extension AssistantMemoryNamespace {
                 ActionParam("email", "The contact's email address. Must contain '@' and a '.'."),
                 ActionParam("notes", "Optional one-line context ('training partner', 'PCP', 'wife'), at most 120 characters. Helps you describe contacts back to the user.", required: false),
                 ActionParam("user_quote", "The user's words from their latest message asking to save this contact, copied verbatim.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in self.resolveAssistantContactsAdd(args) }
     }
 
@@ -61,12 +62,10 @@ extension AssistantMemoryNamespace {
             return Self.userRequestRequired("add a contact")
         }
         let notes = args["notes"]
-        return MainActor.assumeIsolated {
-            Self.addContact(
-                name: name, email: email, notes: notes,
-                store: services.emailContactStore, context: .live(services)
-            )
-        }
+        return Self.addContact(
+            name: name, email: email, notes: notes,
+            store: services.emailContactStore, context: .live(services)
+        )
     }
 
     /// Adds the contact once the user, shown by the app every field that
@@ -156,7 +155,8 @@ extension AssistantMemoryNamespace {
             parameters: [
                 ActionParam("name", "Name of the contact to remove. Case-insensitive match against the stored name."),
                 ActionParam("user_quote", "The user's words from their latest message asking for the removal, copied verbatim.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in self.resolveAssistantContactsRemove(args) }
     }
 
@@ -169,9 +169,7 @@ extension AssistantMemoryNamespace {
         guard latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("remove a contact")
         }
-        return MainActor.assumeIsolated {
-            Self.removeContact(named: name, store: services.emailContactStore, context: .live(services))
-        }
+        return Self.removeContact(named: name, store: services.emailContactStore, context: .live(services))
     }
 
     /// Removes the one contact with this name once the user has confirmed
@@ -206,7 +204,8 @@ extension AssistantMemoryNamespace {
         .action(
             key: "assistant.email.compose",
             description: Self.assistantEmailComposeDescription,
-            parameters: Self.assistantEmailComposeParameters
+            parameters: Self.assistantEmailComposeParameters,
+            writes: .uniform(.unconfirmed(reason: "stages a draft in the Mail sheet; nothing is sent until the user taps Send"))
         ) { args in self.resolveAssistantEmailCompose(args) }
     }
 
@@ -290,7 +289,7 @@ extension AssistantMemoryNamespace {
     // can fail clean.
     private func resolveContacts(_ raw: String?) -> (resolved: [String], unknown: [String], ambiguous: [String]) {
         let arg = raw?.trimmingCharacters(in: .whitespaces) ?? ""
-        return MainActor.assumeIsolated { services.emailContactStore.resolveNames(arg) }
+        return services.emailContactStore.resolveNames(arg)
     }
 
     // Bail early if any name was unknown or ambiguous — the
@@ -336,16 +335,14 @@ extension AssistantMemoryNamespace {
     /// Stages the draft once per turn (`AssistantEmailBridge.stageOncePerTurn`);
     /// false when this turn already staged the same email.
     private func stageEmail(subject: String, body: String, to resolvedTo: [String], cc resolvedCC: [String]) -> Bool {
-        MainActor.assumeIsolated {
-            services.assistantEmailBridge.stageOncePerTurn(
-                AssistantEmailDraft(
-                    subject: subject,
-                    body: body,
-                    recipients: resolvedTo,
-                    ccRecipients: resolvedCC
-                )
+        services.assistantEmailBridge.stageOncePerTurn(
+            AssistantEmailDraft(
+                subject: subject,
+                body: body,
+                recipients: resolvedTo,
+                ccRecipients: resolvedCC
             )
-        }
+        )
     }
 
     private func stagedEmailRecord(

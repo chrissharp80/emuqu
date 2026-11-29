@@ -754,6 +754,16 @@ check "coremotion_handler_isolation/long_inline_handler" \
     "Emuqu/Sources/Collection/WorkoutPedometer.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutPedometer.swift');s=p.read_text();o='        pedometer.startUpdates(from: start) { @Sendable [weak self] data, error in';assert s.count(o)==1;p.write_text(s.replace(o,'        pedometer.startUpdates(from: start, withHandler: { data, _ in let pad = \"'+'x'*2100+'\"; _ = (data, pad) })\n'+o))"
 
+check "main_actor_assumptions/over_budget" \
+    "./scripts/check_main_actor_assumptions.sh" \
+    "Emuqu/Sources/Collection/WorkoutPedometer.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutPedometer.swift');s=p.read_text();o='        pedometer.startUpdates(from: start) { @Sendable [weak self] data, error in';assert s.count(o)==1;p.write_text(s.replace(o,'        MainActor.assumeIsolated { _ = start }\n'+o))"
+
+check "main_actor_assumptions/in_fact_catalog" \
+    "ASSUME_ISOLATED_BUDGET_FILE=<(echo 0) ./scripts/check_main_actor_assumptions.sh Emuqu/Sources/Assistant/Facts" \
+    "Emuqu/Sources/Assistant/Facts/WorkoutControlFacts.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/WorkoutControlFacts.swift');s=p.read_text();o='        ) { args in workoutControl(args) }';assert s.count(o)==1;p.write_text(s.replace(o,'        ) { args in MainActor.assumeIsolated { workoutControl(args) } }'))"
+
 check "hr_feed/qualified_feature_wait" \
     "./scripts/check_hr_feed_subscribes_on_link.sh" \
     "Emuqu/Sources/Collection/StrapHeartRateFeed.swift" \

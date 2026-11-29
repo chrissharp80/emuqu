@@ -7,7 +7,7 @@ PROJECT ?= Emuqu.xcodeproj
 # Package.resolved. Defined once, in scripts/lib/xcodebuild.sh.
 include scripts/lib/xcodebuild.sh
 
-.PHONY: unreached-advisories-guard coupling-budget file-names validation-ports release-build coremotion-isolation-guard hr-feed-link-guard science-register scoring-governance shared-root-guard explicit-deps-guard logger-self-reference-guard clean-build empty-range-guard leaked-mutations-guard eager-prompt-guard gates-wired-guard xcodebuild-pinned-guard snapshot-refs-guard ci-local ci-local-unit verify-gates sbom sbom-check no-phone-home strict-concurrency-enabled localization-orphan-guard perimeter-sync spec-conformance locale-format-guard lint lint-budget format test test-coverage debt-budget infoplist-guard sendable-guard sbom-guard log-redaction-guard localization-guard localization-bundle-guard localization-resolution-guard localization-orphan-guard localization-format-guard uitest-reset-guard skip-budget budget-monotonicity orphan-swift-guard fixed-font-budget thread-sanitizer copy-perimeter doc-links ci setup-hooks privacy-gates claims-gates localization-gates source-rules dependency-gates concurrency-gates build-gates test-hygiene debt-gates
+.PHONY: assume-isolated-budget unreached-advisories-guard coupling-budget file-names validation-ports release-build coremotion-isolation-guard hr-feed-link-guard science-register scoring-governance shared-root-guard explicit-deps-guard logger-self-reference-guard clean-build empty-range-guard leaked-mutations-guard eager-prompt-guard gates-wired-guard xcodebuild-pinned-guard snapshot-refs-guard ci-local ci-local-unit verify-gates sbom sbom-check no-phone-home strict-concurrency-enabled localization-orphan-guard perimeter-sync spec-conformance locale-format-guard lint lint-budget format test test-coverage debt-budget infoplist-guard sendable-guard sbom-guard log-redaction-guard localization-guard localization-bundle-guard localization-resolution-guard localization-orphan-guard localization-format-guard uitest-reset-guard skip-budget budget-monotonicity orphan-swift-guard fixed-font-budget thread-sanitizer copy-perimeter doc-links ci setup-hooks privacy-gates claims-gates localization-gates source-rules dependency-gates concurrency-gates build-gates test-hygiene debt-gates
 
 lint:
 	@swiftlint lint --config .swiftlint.yml
@@ -56,6 +56,10 @@ logger-self-reference-guard:
 # These two ran only as ci.yml steps, so a local `make ci` skipped them.
 coremotion-isolation-guard:
 	@./scripts/check_coremotion_handler_isolation.sh
+
+# MainActor.assumeIsolated: counted, and none in the fact catalog.
+assume-isolated-budget:
+	@./scripts/check_main_actor_assumptions.sh
 
 hr-feed-link-guard:
 	@./scripts/check_hr_feed_subscribes_on_link.sh
@@ -289,7 +293,7 @@ source-rules: logger-self-reference-guard coremotion-isolation-guard hr-feed-lin
 # Services are built in the composition root and handed to what uses them.
 dependency-gates: shared-root-guard explicit-deps-guard
 # The concurrency escapes stay on their allowlist; Swift 6 mode stays on.
-concurrency-gates: sendable-guard strict-concurrency-enabled
+concurrency-gates: sendable-guard strict-concurrency-enabled assume-isolated-budget
 # The build uses the pinned packages, the SBOM matches them, and every Swift
 # file is in a target.
 build-gates: xcodebuild-pinned-guard sbom-guard sbom-check unreached-advisories-guard orphan-swift-guard

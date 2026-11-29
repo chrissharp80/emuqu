@@ -59,7 +59,7 @@ final class FloDiscoverabilityTests: XCTestCase {
             case let .fixed(key, description, _, _, _): (key, description)
             case let .parameterized(pattern, _, description, _, _): (pattern, description)
             case let .composite(key, description, _, _, _, _): (key, description)
-            case let .action(key, description, _, _, _): (key, description)
+            case let .action(key, description, _, _, _, _): (key, description)
             }
         }
         for (name, description) in tools + facts {

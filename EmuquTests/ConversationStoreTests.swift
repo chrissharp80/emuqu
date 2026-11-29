@@ -394,10 +394,15 @@ final class ConversationStoreTests: XCTestCase {
         XCTAssertTrue(store.load().isEmpty)
 
         store.save(makeTurns(count: 2))
+        // Wait for the set-aside before polling `load()`. A `load()` that
+        // reads the undecodable file flags it as unseen, and one whose read
+        // lands just before the save moves the file aside raises that flag
+        // again after the save has cleared it, so the check below would see
+        // a stale flag on a file that already holds the new turns.
+        waitUntil("the undecodable history to be set aside") { (try? setAsideCopies().count) == 1 }
         waitForPersistedCount(store, 2)
 
-        let kept = try FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.contains("undecodable") }
+        let kept = try setAsideCopies()
         XCTAssertEqual(kept.count, 1, "A history the store couldn't decode must be kept")
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(kept.first)), corrupt)
         XCTAssertFalse(store.needsReloadFromDisk)

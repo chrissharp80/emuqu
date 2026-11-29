@@ -27,7 +27,7 @@ extension RecoveryNamespace {
               let score01 = session.recoveryScore ?? session.readinessScore else {
             return .missing(reason: .notRecorded, detail: "no scored overnight reading yet")
         }
-        let metrics = MainActor.assumeIsolated { trainingMetrics() }
+        let metrics = trainingMetrics()
         let live = LiveReadiness.compute(recoveryScore: score01 * 10, morningSession: session, liveMetrics: metrics, now: now)
         return .record(Self.readinessFields(live, session: session))
     }

@@ -237,8 +237,12 @@ enum UITestFind {
     /// and the onboarding suite do. `UITestLaunch.toMainUI` uses it only after
     /// it has checked that no gate is present, to wait out the first layout.
     ///
-    /// It can still raise on an element mid-transition — see `tapSafely` — but
-    /// assertion sites look at settled UI, which is where the distinction lies.
+    /// `isHittable` raises on an element mid-transition: a Settings row
+    /// sliding away under a pushed page, an onboarding step sliding in. Such
+    /// an element has a real frame inside the app, so the frame checks alone
+    /// let it through. Its frame is moving, though, so `isHittable` is asked
+    /// only once two snapshots agree on it (`isSettled`); a moving element
+    /// answers false and the caller's poll asks again.
     ///
     /// Existence, enablement and frame come from one `snapshot()`, which
     /// throws when the element is gone instead of recording a test failure.
@@ -246,11 +250,34 @@ enum UITestFind {
     /// `exists` and `isEnabled` (a row whose page was just pushed) fail the
     /// test with "No matches found".
     static func isSafelyHittable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        guard let snapshot = try? element.snapshot(), snapshot.isEnabled else { return false }
-        let frame = snapshot.frame
-        guard frame.width > 1, frame.height > 1 else { return false }
-        guard app.frame.intersects(frame) else { return false }
+        guard let snapshot = try? element.snapshot(), snapshot.isEnabled,
+              isLaidOut(snapshot.frame, in: app),
+              isSettled(element, at: snapshot.frame) else { return false }
         return element.isHittable
+    }
+
+    /// Whether an element that was on screen has gone from it: removed from
+    /// the hierarchy, moved out of the app, or covered once it stopped moving.
+    /// False while it is still moving, so a poll waits out the transition
+    /// rather than asking `isHittable` in the middle of it.
+    static func hasLeftScreen(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard let snapshot = try? element.snapshot(), isLaidOut(snapshot.frame, in: app) else { return true }
+        guard isSettled(element, at: snapshot.frame) else { return false }
+        return !element.isHittable
+    }
+
+    /// A real frame that overlaps the app.
+    private static func isLaidOut(_ frame: CGRect, in app: XCUIApplication) -> Bool {
+        frame.width > 1 && frame.height > 1 && app.frame.intersects(frame)
+    }
+
+    /// Whether `element` is still at `frame` a moment later. A snapshot of
+    /// an element that has gone throws, which reads as not settled.
+    private static func isSettled(_ element: XCUIElement, at frame: CGRect) -> Bool {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        guard let later = try? element.snapshot().frame else { return false }
+        return abs(later.minX - frame.minX) < 0.5 && abs(later.minY - frame.minY) < 0.5
+            && abs(later.width - frame.width) < 0.5 && abs(later.height - frame.height) < 0.5
     }
 
     /// Tap an element without ever asking XCTest whether it is hittable.
@@ -628,6 +655,37 @@ extension UITestLaunch {
     }
 }
 
+/// The simulator's Apple Account sign-in prompt.
+///
+/// The CI simulators are not signed in to an Apple Account, so when the app
+/// asks the App Store about its install SpringBoard puts "Sign in to Apple
+/// Account" over it, and again each time the app retries. XCTest's own
+/// interruption handler cancels it only on the next tap. Until then the app
+/// is not the frontmost process, and an accessibility audit fails with
+/// "Invalid target app". Cancelling it is what a user without an account does.
+@MainActor
+enum UITestSystemAlert {
+    /// Cancels the prompt if it is up. Returns whether it was.
+    @discardableResult
+    static func dismissAppleAccountPrompt() -> Bool {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = springboard.alerts
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Apple Account"))
+            .firstMatch
+        guard alert.exists else { return false }
+        // Only a button that closes the alert in place, never one that could
+        // take the app out of the foreground.
+        for title in ["Cancel", "Not Now", "OK"] {
+            let close = alert.buttons[title]
+            guard close.exists else { continue }
+            close.tap()
+            _ = alert.waitForNonExistence(timeout: UITestTiming.s(2))
+            return true
+        }
+        return false
+    }
+}
+
 /// Drives a freshly launched app past every first-run gate.
 ///
 /// Never treat `app.tabBars.firstMatch.exists` as "the main UI is up". It
@@ -711,6 +769,7 @@ enum UITestLaunch {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if isDone() { return }
+            UITestSystemAlert.dismissAppleAccountPrompt()
             if !dismissOneGate(app, gates: gates) {
                 // Nothing tappable yet — let the transition settle.
                 _ = app.staticTexts.firstMatch.waitForExistence(timeout: UITestTiming.s(1))

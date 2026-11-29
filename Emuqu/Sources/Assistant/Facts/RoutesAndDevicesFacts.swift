@@ -14,10 +14,9 @@ import Foundation
 // value — the registry can't read intent, so the prompt enforces it.
 //
 // SavedRouteStore is @MainActor (it is `@Observable` and publishes route
-// mutations to the Settings → My Routes view), so all
-// reads/writes hop through MainActor.assumeIsolated. Resolver dispatch
-// already runs on MainActor inside the assistant view-model loop, so
-// this is fine.
+// mutations to the Settings → My Routes view); the namespace and its
+// resolvers are main-actor isolated (`FactNamespaceResolver`), so the
+// compiler checks every read and write.
 //
 // Save-workout's implicit subject is the newest workout with a GPS
 // polyline: "save my last walk as Daily 1" means the one just finished,
@@ -30,13 +29,13 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
     let archive: SessionArchive
 
     private func currentRoutes() -> [SavedRoute] {
-        MainActor.assumeIsolated { services.savedRouteStore.routes }
+        services.savedRouteStore.routes
     }
 
     /// The answer while the saved-route library cannot be read: its list
     /// would read as empty and a change would not be saved. Nil when readable.
     private func libraryUnreadable() -> FactValue? {
-        let readable = MainActor.assumeIsolated { services.savedRouteStore.isLibraryReadable() }
+        let readable = services.savedRouteStore.isLibraryReadable()
         guard !readable else { return nil }
         return .missing(
             reason: .notRecorded,
@@ -140,7 +139,8 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
             parameters: [
                 ActionParam("current_name", "The exact current name of the saved route to rename (case-insensitive). Example: 'Daily 1'."),
                 ActionParam("new_name", "The new name the user has asked for. Example: 'Morning Loop'.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in self.resolveRoutesLibraryRename(args) }
     }
 
@@ -168,18 +168,14 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
     /// rename. A name the model took from what it read (a web page, a
     /// contact's notes) is shown to the user before it replaces theirs.
     private func renameUnconfirmed(_ target: SavedRoute, to new: String) -> FactValue? {
-        MainActor.assumeIsolated {
-            AssistantMemoryNamespace.DestructiveActionContext.live(services).gate(
-                action: "routes.library.rename", target: "\(target.id.uuidString) \(new)",
-                question: String(localized: "Rename your route “\(target.name)” to “\(new)”?", bundle: LanguageManager.appBundle)
-            )
-        }
+        AssistantMemoryNamespace.DestructiveActionContext.live(services).gate(
+            action: "routes.library.rename", target: "\(target.id.uuidString) \(new)",
+            question: String(localized: "Rename your route “\(target.name)” to “\(new)”?", bundle: LanguageManager.appBundle)
+        )
     }
 
     private func renamed(_ target: SavedRoute, to new: String) -> FactValue {
-        let saved = MainActor.assumeIsolated {
-            services.savedRouteStore.rename(id: target.id, to: new)
-        }
+        let saved = services.savedRouteStore.rename(id: target.id, to: new)
         guard saved else {
             return libraryUnreadable() ?? .missing(reason: .notRecorded, detail: "the rename could not be saved; nothing was changed")
         }
@@ -204,7 +200,8 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
             parameters: [
                 ActionParam("name", "The name the user has asked to save the route under. Example: 'Daily 1'."),
                 ActionParam("date", "Optional yyyy-MM-dd date of the workout to save. Omit (or pass empty string) to save the newest GPS workout among the 20 most recent.", required: false)
-            ]
+            ],
+            writes: .confirmed
         ) { args in self.resolveRoutesLibrarySaveWorkout(args) }
     }
 
@@ -220,12 +217,10 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         guard let found = firstSavableRoute(in: candidates, name: name) else {
             return .missing(reason: .invalidParameter, detail: "no GPS polyline on the matching workouts — indoor or no-fix sessions can't be saved as routes")
         }
-        return MainActor.assumeIsolated {
-            Self.saveWorkoutRoute(
-                found.route, workout: (found.entry.sessionId, found.entry.date),
-                store: services.savedRouteStore, context: .live(services)
-            )
-        }
+        return Self.saveWorkoutRoute(
+            found.route, workout: (found.entry.sessionId, found.entry.date),
+            store: services.savedRouteStore, context: .live(services)
+        )
     }
 
     /// Route names are shown in lists and read back into later prompts by
@@ -255,7 +250,7 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         let workoutDate = ISO8601DateFormatter().string(from: workout.date)
         if let existing = store.routes.first(where: { $0.encodedPolyline == route.encodedPolyline }) {
             return .record([
-                "status": .string("already_saved"), "id": .string(existing.id.uuidString),
+                "status": .string("already_saved"), "changed": .boolean(false), "id": .string(existing.id.uuidString),
                 "name": .string(existing.name), "from_workout_date": .string(workoutDate)
             ])
         }
@@ -300,7 +295,8 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
             description: Self.routesLibraryEngageDescription,
             parameters: [
                 ActionParam("name", "The exact name of the saved route to engage (case-insensitive). Match against the names returned by routes.library.list. Example: 'Daily 1', 'Saturday loop', 'Morning hill'.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in await self.resolveRoutesLibraryEngage(args) }
     }
 
@@ -327,6 +323,9 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         from userLoc: CLLocation
     ) async -> FactValue {
         if let unusable = Self.unusableRoute(saved) { return unusable }
+        let question = String(localized: "Follow your saved route “\(saved.name)” from here?", bundle: LanguageManager.appBundle)
+        let context = AssistantMemoryNamespace.DestructiveActionContext.live(services)
+        if let ask = context.gate(action: "routes.library.engage", target: saved.id.uuidString, question: question) { return ask }
         guard let result = await buildSyntheticRoute(saved, from: userLoc) else {
             return .missing(
                 reason: .notRecorded,
@@ -417,7 +416,8 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
     split updates (when `enableTurnMarkerUpdates` is on) fire on each detected turn. Direction is auto-inferred from the user's current position — the engine picks whichever end of the saved polyline the user is closer to, then \
     routes them toward the other end. Returns the route name, distance, estimated duration, step count, direction (forward / reverse), and a `has_unnamed_turns` flag (true when some turns lack OSM road names, e.g. on unnamed \
     footpaths or in regions like Japan / Korea where most residential streets aren't named). Use when the user says 'load my Saturday loop' / 'engage Daily 1' / 'follow my morning route'. Calls routes.library.list first if the \
-    user names a route you don't recognise.
+    user names a route you don't recognise. The first call engages nothing and returns status=confirmation_required with an ask_user question: ask it and end your reply; call \
+    again with the same name only if their next message is a plain yes.
     """
 }
 
@@ -495,17 +495,15 @@ struct AppDevicesNamespace: FactNamespaceResolver {
     let services: FactServices
 
     private func polar() -> PolarManager? {
-        MainActor.assumeIsolated { services.collectorBox.collector?.polarManager }
+        services.collectorBox.collector?.polarManager
     }
 
     /// The Polar manager only while a strap is linked. What it holds after a
     /// drop describes no connected device: the device type survives a
     /// mid-stream drop and the recording-hours counter survives every one.
     private func connectedPolar() -> PolarManager? {
-        MainActor.assumeIsolated {
-            guard let p = services.collectorBox.collector?.polarManager, p.linkState.connectionState == .connected else { return nil }
-            return p
-        }
+        guard let p = services.collectorBox.collector?.polarManager, p.linkState.connectionState == .connected else { return nil }
+        return p
     }
 
     var entries: [FactEntry] {
@@ -535,7 +533,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             valueType: "Bool"
         ) {
             guard let p = self.polar() else { return .boolean(false) }
-            return .boolean(MainActor.assumeIsolated { p.linkState.connectionState == .connected })
+            return .boolean(p.linkState.connectionState == .connected)
         }
     }
 
@@ -548,7 +546,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             guard let p = self.connectedPolar() else {
                 return .missing(reason: .notRecorded, detail: "no Polar connected")
             }
-            let lvl = MainActor.assumeIsolated { p.linkState.batteryLevel }
+            let lvl = p.linkState.batteryLevel
             return .from(lvl, detail: "battery never reported")
         }
     }
@@ -562,7 +560,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             guard let p = self.connectedPolar() else {
                 return .missing(reason: .notRecorded, detail: "no Polar connected")
             }
-            let h = MainActor.assumeIsolated { p.battery.hoursRecordedSinceBatteryChanged }
+            let h = p.battery.hoursRecordedSinceBatteryChanged
             return .double(h)
         }
     }
@@ -577,7 +575,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             valueType: "Double"
         ) {
             guard let p = self.connectedPolar(),
-                  let t = MainActor.assumeIsolated({ p.linkState.connectedDeviceType })
+                  let t = p.linkState.connectedDeviceType
             else {
                 return .missing(reason: .notRecorded, detail: "no Polar connected")
             }
@@ -591,7 +589,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             description: "Connected Polar device type: 'Polar H10' (chest strap) or 'Polar Verity Sense' (optical armband).",
             valueType: "String"
         ) {
-            guard let p = self.connectedPolar(), let t = MainActor.assumeIsolated({ p.linkState.connectedDeviceType }) else {
+            guard let p = self.connectedPolar(), let t = p.linkState.connectedDeviceType else {
                 return .missing(reason: .notRecorded, detail: "no Polar connected")
             }
             return .string(t.displayName)
@@ -607,7 +605,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             guard let p = self.connectedPolar() else {
                 return .missing(reason: .notRecorded, detail: "no Polar connected")
             }
-            let fw = MainActor.assumeIsolated { p.linkState.firmwareVersion }
+            let fw = p.linkState.firmwareVersion
             return .from(fw, detail: "firmware not yet read")
         }
     }
@@ -619,7 +617,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             valueType: "Int"
         ) {
             guard let p = self.polar() else { return .integer(0) }
-            return .integer(MainActor.assumeIsolated { p.pairings.knownDevices.count })
+            return .integer(p.pairings.knownDevices.count)
         }
     }
 
@@ -630,7 +628,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             description: "Whether a Stryd-style foot pod (or any FTMS-spec bike trainer) is currently connected over BLE. Source for running power and FTMS bike power.",
             valueType: "Bool"
         ) {
-            .boolean(MainActor.assumeIsolated { services.footPodManager.connectionState == .connected })
+            .boolean(services.footPodManager.connectionState == .connected)
         }
     }
 
@@ -640,7 +638,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             description: "Number of paired foot pods / FTMS devices in the user's library.",
             valueType: "Int"
         ) {
-            .integer(MainActor.assumeIsolated { services.footPodManager.knownDevices.count })
+            .integer(services.footPodManager.knownDevices.count)
         }
     }
 
@@ -656,19 +654,17 @@ struct AppDevicesNamespace: FactNamespaceResolver {
     }
 
     private func resolveAppDevicesFootPodSnapshot() -> FactValue {
-        MainActor.assumeIsolated {
-            let m = services.footPodManager
-            return .record([
-                "connection_state": .string(String(describing: m.connectionState)),
-                "is_connected": .boolean(m.connectionState == .connected),
-                "known_device_count": .integer(m.knownDevices.count),
-                "last_status_line": .string(m.lastStatusLine),
-                "instant_power_watts": .from(m.instantaneousPowerWatts),
-                "cadence_spm": .from(m.cadenceStepsPerMin),
-                "instant_speed_ms": .from(m.instantaneousSpeedMS),
-                "stride_length_m": .from(m.strideLengthMeters)
-            ])
-        }
+        let m = services.footPodManager
+        return .record([
+            "connection_state": .string(String(describing: m.connectionState)),
+            "is_connected": .boolean(m.connectionState == .connected),
+            "known_device_count": .integer(m.knownDevices.count),
+            "last_status_line": .string(m.lastStatusLine),
+            "instant_power_watts": .from(m.instantaneousPowerWatts),
+            "cadence_spm": .from(m.cadenceStepsPerMin),
+            "instant_speed_ms": .from(m.instantaneousSpeedMS),
+            "stride_length_m": .from(m.strideLengthMeters)
+        ])
     }
 
     // ── Concept2 PM5 rower ────────────────────────────────────
@@ -678,7 +674,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             description: "Whether a Concept2 PM5 rower is currently connected over BLE.",
             valueType: "Bool"
         ) {
-            .boolean(MainActor.assumeIsolated { services.concept2Manager.connectionState == .connected })
+            .boolean(services.concept2Manager.connectionState == .connected)
         }
     }
 
@@ -688,7 +684,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             description: "Number of paired Concept2 PM5 rowers in the user's library.",
             valueType: "Int"
         ) {
-            .integer(MainActor.assumeIsolated { services.concept2Manager.knownDevices.count })
+            .integer(services.concept2Manager.knownDevices.count)
         }
     }
 
@@ -699,7 +695,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             description: "Whether Emuqu is currently advertising itself as a BLE Heart Rate + Cycling Power peripheral so Zwift / TrainerRoad / Rouvy can pair to it. Off by default; gated on the Settings → Broadcast as BLE sensor toggle.",
             valueType: "Bool"
         ) {
-            .boolean(MainActor.assumeIsolated { services.zwiftPeripheralBroadcaster.isAdvertising })
+            .boolean(services.zwiftPeripheralBroadcaster.isAdvertising)
         }
     }
 
@@ -709,7 +705,7 @@ struct AppDevicesNamespace: FactNamespaceResolver {
             description: "How many BLE centrals (Zwift / TrainerRoad / etc.) are currently subscribed to the Emuqu broadcast.",
             valueType: "Int"
         ) {
-            .integer(MainActor.assumeIsolated { services.zwiftPeripheralBroadcaster.subscriberCount })
+            .integer(services.zwiftPeripheralBroadcaster.subscriberCount)
         }
     }
 }

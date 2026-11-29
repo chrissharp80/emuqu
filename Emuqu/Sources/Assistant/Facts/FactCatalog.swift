@@ -73,15 +73,23 @@ struct ActionParam: Sendable {
 ///     awaits SUSPEND the main actor instead of
 ///     blocking it.
 enum FactResolveBody: Sendable {
-    case sync(@Sendable () -> FactValue)
+    case sync(@MainActor @Sendable () -> FactValue)
     case awaitable(@MainActor @Sendable () async -> FactValue)
 }
 
 /// Execution body for an `.action` entry. Same split + same isolation
 /// rationale as `FactResolveBody` — see its doc comment.
 enum FactExecuteBody: Sendable {
-    case sync(@Sendable (_ args: [String: String]) -> FactValue)
+    case sync(@MainActor @Sendable (_ args: [String: String]) -> FactValue)
     case awaitable(@MainActor @Sendable (_ args: [String: String]) async -> FactValue)
+
+    @MainActor
+    func run(_ args: [String: String]) async -> FactValue {
+        switch self {
+        case .sync(let execute): execute(args)
+        case .awaitable(let execute): await execute(args)
+        }
+    }
 }
 
 enum FactEntry: Sendable {
@@ -100,7 +108,7 @@ enum FactEntry: Sendable {
         key: String,
         description: String,
         valueType: String,  // "Int", "Double", "Duration", "Date", etc.
-        availability: @Sendable () -> Availability,
+        availability: @MainActor @Sendable () -> Availability,
         body: FactResolveBody
     )
     /// Parameterized fact. The pattern string contains `$param`; when
@@ -114,8 +122,8 @@ enum FactEntry: Sendable {
         pattern: String,      // e.g. "session.by_date($date)"
         paramExample: String, // a sample argument, e.g. a calendar day as YYYY-MM-DD
         description: String,
-        availability: @Sendable () -> Availability,
-        resolve: @Sendable (_ param: String, _ tail: FactKey?) -> FactValue
+        availability: @MainActor @Sendable () -> Availability,
+        resolve: @MainActor @Sendable (_ param: String, _ tail: FactKey?) -> FactValue
     )
     /// Composite fact that aggregates multiple atomic facts. Its resolver
     /// receives a reference to the `FactResolverRegistry` so it can call
@@ -136,8 +144,8 @@ enum FactEntry: Sendable {
         description: String,
         valueType: String,     // usually "Record" or "List"
         dependencies: [String],
-        availability: @Sendable () -> Availability,
-        resolve: @Sendable (_ param: String?, _ registry: FactResolverRegistry) -> FactValue
+        availability: @MainActor @Sendable () -> Availability,
+        resolve: @MainActor @Sendable (_ param: String?, _ registry: FactResolverRegistry) -> FactValue
     )
 
     /// **Mutation tool.** Differs from the three read variants above in
@@ -170,7 +178,8 @@ enum FactEntry: Sendable {
         key: String,
         description: String,
         parameters: [ActionParam],
-        availability: @Sendable () -> Availability,
+        writes: ActionWritePolicy,
+        availability: @MainActor @Sendable () -> Availability,
         body: FactExecuteBody
     )
 
@@ -187,7 +196,7 @@ enum FactEntry: Sendable {
                 options: .regularExpression
             )
         case .composite(let key, _, _, _, _, _): key
-        case .action(let key, _, _, _, _): key
+        case .action(let key, _, _, _, _, _): key
         }
     }
 
@@ -206,7 +215,7 @@ enum FactEntry: Sendable {
         case .fixed(_, let description, _, _, _): description
         case .parameterized(_, _, let description, _, _): description
         case .composite(_, let description, _, _, _, _): description
-        case .action(_, let description, _, _, _): description
+        case .action(_, let description, _, _, _, _): description
         }
     }
 
@@ -219,12 +228,13 @@ enum FactEntry: Sendable {
 
     /// Evaluate availability. The schema builder uses this to decide
     /// whether to emit a tool for this entry.
+    @MainActor
     var currentAvailability: Availability {
         switch self {
         case .fixed(_, _, _, let a, _): a()
         case .parameterized(_, _, _, let a, _): a()
         case .composite(_, _, _, _, let a, _): a()
-        case .action(_, _, _, let a, _): a()
+        case .action(_, _, _, _, let a, _): a()
         }
     }
 
@@ -255,7 +265,7 @@ extension FactEntry {
         key: String,
         description: String,
         valueType: String,
-        resolve: @escaping @Sendable () -> FactValue
+        resolve: @escaping @MainActor @Sendable () -> FactValue
     ) -> FactEntry {
         .fixed(
             key: key,
@@ -274,8 +284,8 @@ extension FactEntry {
         key: String,
         description: String,
         valueType: String,
-        availability: @escaping @Sendable () -> Availability,
-        resolve: @escaping @Sendable () -> FactValue
+        availability: @escaping @MainActor @Sendable () -> Availability,
+        resolve: @escaping @MainActor @Sendable () -> FactValue
     ) -> FactEntry {
         .fixed(
             key: key,
@@ -311,7 +321,7 @@ extension FactEntry {
         pattern: String,
         paramExample: String,
         description: String,
-        resolve: @escaping @Sendable (_ param: String, _ tail: FactKey?) -> FactValue
+        resolve: @escaping @MainActor @Sendable (_ param: String, _ tail: FactKey?) -> FactValue
     ) -> FactEntry {
         .parameterized(
             pattern: pattern,
@@ -332,7 +342,7 @@ extension FactEntry {
         description: String,
         valueType: String = "Record",
         dependencies: [String],
-        resolve: @escaping @Sendable (_ param: String?, _ registry: FactResolverRegistry) -> FactValue
+        resolve: @escaping @MainActor @Sendable (_ param: String?, _ registry: FactResolverRegistry) -> FactValue
     ) -> FactEntry {
         .composite(
             key: key,
@@ -353,12 +363,14 @@ extension FactEntry {
         key: String,
         description: String,
         parameters: [ActionParam],
-        execute: @escaping @Sendable (_ args: [String: String]) -> FactValue
+        writes: ActionWritePolicy,
+        execute: @escaping @MainActor @Sendable (_ args: [String: String]) -> FactValue
     ) -> FactEntry {
         .action(
             key: key,
             description: description,
             parameters: parameters,
+            writes: writes,
             availability: { .alwaysAvailable },
             body: .sync(execute)
         )
@@ -372,12 +384,14 @@ extension FactEntry {
         key: String,
         description: String,
         parameters: [ActionParam],
+        writes: ActionWritePolicy,
         execute: @escaping @MainActor @Sendable (_ args: [String: String]) async -> FactValue
     ) -> FactEntry {
         .action(
             key: key,
             description: description,
             parameters: parameters,
+            writes: writes,
             availability: { .alwaysAvailable },
             body: .awaitable(execute)
         )
@@ -390,6 +404,7 @@ extension FactEntry {
 /// (e.g. interval workouts, nutrition) means implementing one of
 /// these, registering it on `AppFactResolver`, and you're done — both
 /// catalog and lookup are wired automatically.
+@MainActor
 protocol FactNamespaceResolver: Sendable {
     /// Leading namespace token, e.g. "session" or "user".
     var namespace: String { get }

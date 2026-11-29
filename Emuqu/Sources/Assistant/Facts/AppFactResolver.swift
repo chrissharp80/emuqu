@@ -20,8 +20,7 @@ import os
 // Fact resolution runs on the MainActor — `AssistantViewModel` is
 // @MainActor, the chat tool-dispatch path stays on it, and the AI
 // provider's tool_use callback hops back to main before invoking
-// `resolveTool`. That's why every `MainActor.assumeIsolated { ... }`
-// inside this file is safe: the caller is always already on main.
+// `resolveTool`.
 //
 // The tool path is ASYNC on the main actor.
 // `FactResolverRegistry.resolveTool` / `resolveAsync` (and
@@ -44,12 +43,9 @@ import os
 // (sleep, vitals, profile reads) arrive with real values. If the sync
 // walk ever lands on an undeclared async-only entry it returns
 // `FactEntry.syncPathUnavailable(key:)` (an `.internalError` missing
-// envelope) — it never blocks and never traps. If dispatch ever moves
-// off main (background thread, actor migration), the assumeIsolated
-// calls will start crashing under strict concurrency — at that point
-// convert TrainingMetricsCache / RoadGeocodingService snapshot reads
-// to nonisolated, OR pass pre-resolved snapshots into the resolvers
-// at build time.
+// envelope) — it never blocks and never traps. The registry, every
+// namespace (`FactNamespaceResolver`) and every resolver closure are
+// `@MainActor`, so a call from off the main actor does not compile.
 //
 // **Archive reads.** Fact resolvers read sessions through
 // `archive.retrieveLightweight(_:)` — the same
@@ -177,6 +173,7 @@ enum PeriodParser {
     }
 }
 
+@MainActor
 enum AppFactResolverFactory {
     /// Build a fully-populated registry from the archive, the settings and the
     /// services the caller hands in. Fact code reads those and never the
@@ -488,7 +485,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
                 return .from(override)
             }
             if self.settings().useHealthKitVO2Max,
-               let hk = MainActor.assumeIsolated({ services.trainingMetricsCache.snapshot() })?.vo2MaxLatest {
+               let hk = services.trainingMetricsCache.snapshot()?.vo2MaxLatest {
                 return .from(hk)
             }
             return .missing(reason: .notRecorded, detail: "no VO2max override and HealthKit estimate unavailable")
@@ -523,7 +520,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
     }
 
     private func resolveUserProfileVo2MaxTrend() -> FactValue {
-        guard let metrics = MainActor.assumeIsolated({ services.trainingMetricsCache.snapshot() }),
+        guard let metrics = services.trainingMetricsCache.snapshot(),
               let latest = metrics.vo2MaxLatest
         else {
             return .missing(reason: .notRecorded, detail: "no HealthKit VO2max samples")

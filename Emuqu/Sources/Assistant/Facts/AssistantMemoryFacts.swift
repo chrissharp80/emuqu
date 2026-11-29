@@ -74,7 +74,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
             description: "Whether the AI may save memory facts the user did not ask it to remember. When false, entries come only from the user tapping 'Remember this' or explicitly asking you to remember something (assistant.memory.add enforces this).",
             valueType: "Bool"
         ) {
-            .boolean(MainActor.assumeIsolated { services.userFactsStore.autoExtractEnabled })
+            .boolean(services.userFactsStore.autoExtractEnabled)
         }
     }
 
@@ -101,7 +101,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
                     "The user's words from their latest message asking you to remember this, copied verbatim. Required when auto-memory is off.",
                     required: false
                 )
-            ]
+            ],
+            writes: .confirmed
         ) { args in self.resolveAssistantMemoryAdd(args) }
     }
 
@@ -112,15 +113,11 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard text.count <= Self.maxFactLength else {
             return .missing(reason: .invalidParameter, detail: "text is \(text.count) characters; keep a memory fact to \(Self.maxFactLength) or fewer — shorten it and call again")
         }
-        let autoMemoryOn: Bool = MainActor.assumeIsolated {
-            services.userFactsStore.autoExtractEnabled
-        }
+        let autoMemoryOn: Bool = services.userFactsStore.autoExtractEnabled
         guard autoMemoryOn || latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("save a memory fact while auto-memory is off")
         }
-        return MainActor.assumeIsolated {
-            Self.saveMemoryFact(text, store: services.userFactsStore, context: .live(services))
-        }
+        return Self.saveMemoryFact(text, store: services.userFactsStore, context: .live(services))
     }
 
     /// Saves a fact once the user, shown its exact text by the app, confirmed
@@ -187,9 +184,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     /// at least three words and twelve characters: a fragment like "the"
     /// appears in almost any message and proves nothing.
     func latestUserMessageContains(_ quote: String?) -> Bool {
-        let latest: String? = MainActor.assumeIsolated {
-            services.assistantViewModel.turns.last { $0.role == .user }?.text
-        }
+        let latest: String? = services.assistantViewModel.turns.last { $0.role == .user }?.text
         return Self.isQuote(quote, from: latest)
     }
 
@@ -236,7 +231,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
             parameters: [
                 ActionParam("id", "Fact UUID (from assistant.memory.list)."),
                 ActionParam("user_quote", "The user's words from their latest message asking to forget this, copied verbatim.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in self.resolveAssistantMemoryRemove(args) }
     }
 
@@ -249,9 +245,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("remove a memory fact")
         }
-        return MainActor.assumeIsolated {
-            Self.removeMemoryFact(id: id, store: services.userFactsStore, context: .live(services))
-        }
+        return Self.removeMemoryFact(id: id, store: services.userFactsStore, context: .live(services))
     }
 
     private var assistantMemoryClearEntry: FactEntry {
@@ -265,7 +259,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
             """,
             parameters: [
                 ActionParam("user_quote", "The user's words from their latest message asking to clear memory, copied verbatim.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in clearAllMemory(userQuote: args["user_quote"]) }
     }
 
@@ -275,9 +270,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard latestUserMessageContains(userQuote) else {
             return Self.userRequestRequired("clear memory")
         }
-        return MainActor.assumeIsolated {
-            Self.clearAllMemory(store: services.userFactsStore, context: .live(services))
-        }
+        return Self.clearAllMemory(store: services.userFactsStore, context: .live(services))
     }
 
     private var assistantMemoryRestoreEntry: FactEntry {
@@ -290,7 +283,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
             """,
             parameters: [
                 ActionParam("user_quote", "The user's words from their latest message asking to restore memory, copied verbatim.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in restoreMemory(userQuote: args["user_quote"]) }
     }
 
@@ -298,9 +292,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard latestUserMessageContains(userQuote) else {
             return Self.userRequestRequired("restore memory")
         }
-        return MainActor.assumeIsolated {
-            Self.restoreClearedMemory(store: services.userFactsStore, context: .live(services))
-        }
+        return Self.restoreClearedMemory(store: services.userFactsStore, context: .live(services))
     }
 
     // MARK: artifacts.* — long-term memory tier. Bug list /
@@ -320,7 +312,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     }
 
     private func openArtifactCount() -> Int {
-        MainActor.assumeIsolated { services.assistantArtifactStore.artifacts.filter { $0.status == .open }.count }
+        services.assistantArtifactStore.artifacts.filter { $0.status == .open }.count
     }
 
     private var assistantArtifactsListEntry: FactEntry {
@@ -332,9 +324,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     }
 
     private func resolveAssistantArtifactsList() -> FactValue {
-        let items = MainActor.assumeIsolated {
-            services.assistantArtifactStore.list(includeResolved: false)
-        }
+        let items = services.assistantArtifactStore.list(includeResolved: false)
         if items.isEmpty {
             return .missing(reason: .notRecorded, detail: "no open artifacts")
         }
@@ -372,9 +362,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     }
 
     private func resolveAssistantArtifactsListAll() -> FactValue {
-        let items = MainActor.assumeIsolated {
-            services.assistantArtifactStore.list(includeResolved: true)
-        }
+        let items = services.assistantArtifactStore.list(includeResolved: true)
         if items.isEmpty {
             return .missing(reason: .notRecorded, detail: "no artifacts")
         }
@@ -394,7 +382,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
                     "Only to change an artifact saved earlier (a list that grew): its id from that save. The body replaces its text.",
                     required: false
                 )
-            ]
+            ],
+            writes: .confirmed
         ) { args in self.resolveAssistantArtifactsAdd(args) }
     }
 
@@ -409,12 +398,10 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("save an artifact")
         }
-        return MainActor.assumeIsolated {
-            let store = services.assistantArtifactStore
-            let context = DestructiveActionContext.live(services)
-            guard let idStr = args["id"], !idStr.isEmpty else { return Self.addArtifact(kind: kind, body: body, store: store, context: context) }
-            return Self.replaceArtifactBody(idStr, body: body, store: store, context: context)
-        }
+        let store = services.assistantArtifactStore
+        let context = DestructiveActionContext.live(services)
+        guard let idStr = args["id"], !idStr.isEmpty else { return Self.addArtifact(kind: kind, body: body, store: store, context: context) }
+        return Self.replaceArtifactBody(idStr, body: body, store: store, context: context)
     }
 
     /// The longest artifact text kept. `assistant.artifacts.list` reads every
@@ -533,7 +520,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
                 ActionParam("id", "Artifact UUID (from assistant.artifacts.list)."),
                 ActionParam("status", "'open' / 'resolved' / 'shipped' / 'archived'."),
                 ActionParam("user_quote", "The user's words from their latest message asking for the change, copied verbatim.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in self.resolveAssistantArtifactsUpdateStatus(args) }
     }
 
@@ -547,9 +535,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("change an artifact's status")
         }
-        return MainActor.assumeIsolated {
-            Self.updateArtifactStatus(id: id, status: status, store: services.assistantArtifactStore, context: .live(services))
-        }
+        return Self.updateArtifactStatus(id: id, status: status, store: services.assistantArtifactStore, context: .live(services))
     }
 
     /// The question the app shows before an artifact's status changes, in

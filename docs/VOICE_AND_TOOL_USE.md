@@ -404,7 +404,7 @@ GetMeBackView UI:
 **Score-architecture facts** — let the AI answer
 questions about the v3.oct2026 score change without inferring from
 indirect signals. Live-evaluated, no caching:
-- `score.algorithm.version` — `"v3.9.nov2026"`. Carries the description
+- `score.algorithm.version` — `"v3.10.nov2026"`. Carries the description
   of what changed and the citation behind it (Impellizzeri 2020/2021)
   so the AI has full context when the user asks.
 - `score.history.recomputed_under_v2` — Bool. False when an upgrading
@@ -623,10 +623,18 @@ but the contract is stricter:
 7. **What the model would save is confirmed first.** `assistant.memory.add`,
    `assistant.contacts.add`, `assistant.artifacts.add`,
    `assistant.artifacts.update_status`, `location.set_address`,
-   `routes.library.rename`, `routes.library.save_workout` and
-   `directions.routeTo` to a typed address change nothing on the first
-   call, and answer `confirmation_required` the same way, every time
-   (`DestructiveActionContext.gate`). The question names every field that
+   `routes.library.rename`, `routes.library.save_workout`,
+   `routes.library.engage`, every `session.edit`, `directions.routeTo` to a
+   typed address, `directions.clear`, `workout.control`'s `mute_coach`,
+   `add_alert` and `clear_alerts`, and `app.task`'s `end_trail` and
+   `import_health_workout` change nothing on the first call, and answer
+   `confirmation_required` the same way, every time
+   (`DestructiveActionContext.gate`). Each action declares this per
+   operation (`ActionWritePolicy`): an operation it does not declare is
+   refused before it runs, and the few that change something without asking
+   (pausing or resuming a workout, unmuting the coach, starting a trail,
+   downloading the strap's recording, opening a report email, routing to a
+   place the app holds) say why. The question names every field that
    will be stored (a contact's notes, an artifact's kind, the text a replace
    overwrites), and the request is bound to all of them and to the question
    itself, so a call with other content, or one whose question would read

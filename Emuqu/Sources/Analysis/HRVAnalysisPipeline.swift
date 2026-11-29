@@ -192,7 +192,7 @@ final class HRVAnalysisPipeline: Sendable {
         result.windowEndMs = series.points.last?.endMs ?? 0
         result.windowMeanHR = nil
         result.windowHRStability = nil
-        result.windowSelectionReason = "No consolidated recovery detected"
+        result.windowSelectionReason = HRVAnalysisResult.wholeRecordingReason
         result.windowRelativePosition = nil
         result.isConsolidated = false
         result.isOrganizedRecovery = false
@@ -483,4 +483,22 @@ final class HRVAnalysisPipeline: Sendable {
         )
     }
 
+}
+
+extension HRVAnalysisResult {
+    /// The selection reason of an analysis of the whole recording, which the
+    /// pipeline makes when the selector found no window
+    /// (`HRVAnalysisPipeline.analyzeFullSession`).
+    static let wholeRecordingReason = "No consolidated recovery detected"
+
+    /// Whether this analysis covers the whole recording rather than a window.
+    var analysedWholeRecording: Bool { windowSelectionReason == Self.wholeRecordingReason }
+
+    /// A whole-recording analysis noisier than any window the selector
+    /// accepts (`WindowSelector.Config.maxArtifactRate`). It is reached only
+    /// when no window of the recovery band passed that ceiling, so its RMSSD
+    /// mixes the noise that ruled them out with awake time.
+    var isNoisyWholeRecording: Bool {
+        analysedWholeRecording && artifactPercentage > WindowSelector.Config().maxArtifactRate * 100
+    }
 }

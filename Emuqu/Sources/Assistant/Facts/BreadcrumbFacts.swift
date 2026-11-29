@@ -263,7 +263,7 @@ struct BreadcrumbNamespace: FactNamespaceResolver {
     }
 
     private func resolveBreadcrumbCurrentFix() -> FactValue {
-        let trail = MainActor.assumeIsolated { services.breadcrumbRecorder.activeTrail }
+        let trail = services.breadcrumbRecorder.activeTrail
         guard let last = trail?.fixes.last else {
             return .missing(reason: .notRecorded, detail: "no active breadcrumb trail")
         }
@@ -297,7 +297,7 @@ struct BreadcrumbNamespace: FactNamespaceResolver {
     }
 
     private func resolveBreadcrumbRecentTrack() -> FactValue {
-        let trail = MainActor.assumeIsolated { services.breadcrumbRecorder.activeTrail }
+        let trail = services.breadcrumbRecorder.activeTrail
         let fixes = (trail?.fixes ?? []).suffix(20)
         guard fixes.count >= 2 else {
             return .missing(reason: .notRecorded, detail: "fewer than 2 breadcrumb fixes — start moving or engage Get Me Back")
@@ -317,7 +317,7 @@ struct BreadcrumbNamespace: FactNamespaceResolver {
     }
 
     private func resolveBreadcrumbDerivedGradePercent() -> FactValue {
-        let trail = MainActor.assumeIsolated { services.breadcrumbRecorder.activeTrail }
+        let trail = services.breadcrumbRecorder.activeTrail
         let fixes = trail?.fixes ?? []
         guard fixes.count >= 2 else {
             return .missing(reason: .notRecorded, detail: "need at least 2 fixes for a grade estimate")

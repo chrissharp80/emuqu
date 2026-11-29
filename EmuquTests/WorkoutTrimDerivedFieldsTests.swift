@@ -15,7 +15,7 @@ final class WorkoutTrimDerivedFieldsTests: XCTestCase {
         .appendingPathComponent("WorkoutTrimDerivedFieldsTests-\(UUID().uuidString)", isDirectory: true)
     private lazy var archive = SessionArchive(directory: directory)
     private lazy var collector = RRCollector.withoutCloudAcceptance(polarManager: PolarManager(), archive: archive)
-    private let start = Date().addingTimeInterval(-3 * 3600)
+    private let start = wholeSecondNow().addingTimeInterval(-3 * 3600)
 
     override func setUp() async throws {
         try await super.setUp()

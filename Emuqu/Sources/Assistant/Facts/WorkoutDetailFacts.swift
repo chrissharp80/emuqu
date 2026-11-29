@@ -198,7 +198,7 @@ extension WorkoutNamespace {
     /// other sport "no match" would claim an attempt that never happened.
     /// `snap.sport` is the sport's display name.
     private static func unsupportedSportRecord(_ snap: AssistantContext.LiveWorkoutSnapshot) -> FactValue? {
-        let supported = MainActor.assumeIsolated { RouteLibrary.supportedSports.map(\.displayName).sorted() }
+        let supported = RouteLibrary.supportedSports.map(\.displayName).sorted()
         guard !supported.contains(snap.sport) else { return nil }
         return .record([
             "status": .string("sport_not_supported"),
@@ -227,18 +227,10 @@ extension WorkoutNamespace {
     // `RouteLibrary.findMatch` itself; this fact reports the
     // gross library size so the AI can distinguish 'empty
     // library' from 'library has routes but none fit'.)
-    // `detectionTriggerMeters` and the saved-route store are on
-    // @MainActor types; the reads are wrapped in
-    // `MainActor.assumeIsolated` to satisfy Swift 6 strict
-    // concurrency.
     private func unmatchedRouteRecord(_ snap: AssistantContext.LiveWorkoutSnapshot) -> FactValue {
         let coveredMeters = snap.distanceMeters
-        let triggerMeters: Double = MainActor.assumeIsolated {
-            RouteLibrary.detectionTriggerMeters
-        }
-        let savedCount: Int = MainActor.assumeIsolated {
-            services.savedRouteStore.routes.count
-        }
+        let triggerMeters: Double = RouteLibrary.detectionTriggerMeters
+        let savedCount: Int = services.savedRouteStore.routes.count
         let (status, detail) = recognizerStatus(
             coveredMeters: coveredMeters,
             triggerMeters: triggerMeters,
@@ -387,7 +379,7 @@ extension WorkoutNamespace {
         ) {
             // `effectiveRunningFTP` is MainActor
             // (touches FTPAutoEstimator's UserDefaults cache).
-            let ftp = MainActor.assumeIsolated { services.settingsManager.settings.effectiveRunningFTP }
+            let ftp = services.settingsManager.settings.effectiveRunningFTP
             return .from(ftp, detail: "running FTP not set; no archived ≥20 min Stryd workout to auto-estimate from")
         }
     }
