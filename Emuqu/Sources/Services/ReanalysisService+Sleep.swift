@@ -335,10 +335,21 @@ extension ReanalysisService {
     /// lands over a later one.
     @discardableResult
     func updateSessionSleepBoundaries(sessionId: UUID, sleepData: SleepData, isUserAdjustment: Bool = false) -> Task<Bool, Never> {
+        updateSessionSleep(sessionId: sessionId, sleepData: sleepData, origin: isUserAdjustment ? .userEdit : .automatic)
+    }
+
+    /// Store Apple Health's night that the user re-pulled and accepted in the
+    /// sleep editor (`SleepBoundaryWrite.Origin.userRefresh`). False when it
+    /// was not written.
+    func refreshSessionSleepFromHealth(sessionId: UUID, sleepData: SleepData) -> Task<Bool, Never> {
+        updateSessionSleep(sessionId: sessionId, sleepData: sleepData, origin: .userRefresh)
+    }
+
+    private func updateSessionSleep(sessionId: UUID, sleepData: SleepData, origin: SleepBoundaryWrite.Origin) -> Task<Bool, Never> {
         let previous = pendingSleepEdit
         let edit = Task<Bool, Never> {
             _ = await previous?.value
-            return await self.runSleepBoundaryUpdate(sessionId: sessionId, sleepData: sleepData, isUserAdjustment: isUserAdjustment)
+            return await self.runSleepBoundaryUpdate(sessionId: sessionId, sleepData: sleepData, origin: origin)
         }
         pendingSleepEdit = edit
         return edit
@@ -349,8 +360,8 @@ extension ReanalysisService {
     /// in the archive, an automatic update that does not apply, inputs that
     /// kept changing, or an error (logged at `.error`). A recording folded
     /// into another night is that night (`SessionArchive.archivedId(of:)`).
-    private func runSleepBoundaryUpdate(sessionId: UUID, sleepData: SleepData, isUserAdjustment: Bool) async -> Bool {
-        guard let edit = SleepBoundaryWrite.Edit(sleepData: sleepData, isUserAdjustment: isUserAdjustment) else {
+    private func runSleepBoundaryUpdate(sessionId: UUID, sleepData: SleepData, origin: SleepBoundaryWrite.Origin) async -> Bool {
+        guard let edit = SleepBoundaryWrite.Edit(sleepData: sleepData, origin: origin) else {
             debugLog("[UpdateSleepBounds] Bailed: sleepStart or sleepEnd is nil")
             return false
         }
@@ -361,7 +372,7 @@ extension ReanalysisService {
                 return false
             }
             guard let landed = try await writeUntilCurrent(edit, from: read) else { return false }
-            reportSleepUpdate(landed.session, sleepData: sleepData, oldMinutes: landed.previous.sleepSnapshot?.nightSleepMinutes ?? 0, isUserAdjustment: isUserAdjustment)
+            reportSleepUpdate(landed.session, sleepData: sleepData, oldMinutes: landed.previous.sleepSnapshot?.nightSleepMinutes ?? 0, origin: origin)
             Task { await self.finishSleepWrite(from: landed.previous, to: landed.session) }
             return true
         } catch {
@@ -421,9 +432,9 @@ extension ReanalysisService {
     }
 
     private func reportSleepUpdate(
-        _ session: HRVSession, sleepData: SleepData, oldMinutes: Int, isUserAdjustment: Bool
+        _ session: HRVSession, sleepData: SleepData, oldMinutes: Int, origin: SleepBoundaryWrite.Origin
     ) {
-        debugLog("[ReanalysisService] Updated sleep data for session \(session.id.uuidString.prefix(8)): \(oldMinutes)min → \(sleepData.nightSleepMinutes)min\(isUserAdjustment ? " (user adjustment)" : "")")
+        debugLog("[ReanalysisService] Updated sleep data for session \(session.id.uuidString.prefix(8)): \(oldMinutes)min → \(sleepData.nightSleepMinutes)min (\(origin))")
         Task { @MainActor in self.onArchiveChanged() }
         let sessionToUpload = session
         queueUpload(sessionToUpload)

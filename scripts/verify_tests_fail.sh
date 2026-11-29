@@ -715,6 +715,18 @@ mutate "feed_reset_outside_a_session" "EmuquTests/StrapFeedHealthTests" \
     "Emuqu/Sources/Collection/StrapFeedHealth.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapFeedHealth.swift');s=p.read_text();o='        guard inputs.sessionActive,';assert s.count(o)==1;p.write_text(s.replace(o,'        guard true,'))"
 
+# Outside a session the strap is let go in the background so another app can
+# have it; holding it there is the app keeping the strap to itself.
+mutate "strap_kept_in_background_outside_a_session" "EmuquTests/StrapBackgroundReleaseTests" \
+    "Emuqu/Sources/Collection/PolarManager+Discovery.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/PolarManager+Discovery.swift');s=p.read_text();o='              deviceRecording.recordingState == .idle, deviceRecording.activeTransfer == nil else { return false }';assert s.count(o)==1;p.write_text(s.replace(o,'              deviceRecording.recordingState == .idle, deviceRecording.activeTransfer == nil, false else { return false }'))"
+
+# A refresh the user accepted in the sleep editor gated as an automatic update
+# is dropped whenever Apple's night is not longer, or the night was edited.
+mutate "accepted_sleep_refresh_gated_as_automatic" "EmuquTests/ReanalysisServiceTests" \
+    "Emuqu/Sources/Services/SleepBoundaryWrite.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SleepBoundaryWrite.swift');s=p.read_text();o='        case .userRefresh: belongsToRecording(edit.sleepData, session: session)';assert s.count(o)==1;p.write_text(s.replace(o,'        case .userRefresh: shouldApplyAutomaticUpdate(edit, to: session)'))"
+
 # Readiness from one link must not survive into the next.
 mutate "readiness_survives_a_lost_link" "EmuquTests/StrapReadinessTests" \
     "Emuqu/Sources/Collection/StrapReadiness.swift" \
@@ -1480,7 +1492,7 @@ mutate "exact_clear_takes_any_marker" "EmuquTests/StrapSessionOwnershipTests" "E
 mutate "sampler_stops_with_first_recording" "EmuquTests/StrapSessionOwnershipTests" "Emuqu/Sources/Utilities/SamplingHolders.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/SamplingHolders.swift');s=p.read_text();o='return holders.isEmpty';assert s.count(o)==1;p.write_text(s.replace(o,'return true'))"
 mutate "hrr_keeps_next_workouts_heart_rate" "EmuquTests/StrapSessionOwnershipTests" "Emuqu/Sources/Collection/WorkoutRecorder+Stop.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutRecorder+Stop.swift');s=p.read_text();o='guard let nextStart else { return samples }';assert s.count(o)==1;p.write_text(s.replace(o,'guard let nextStart, nextStart < stopDate else { return samples }'))"
 mutate "auto_refresh_recheck" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Collection/SleepRefreshPolicy.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SleepRefreshPolicy.swift');s=p.read_text();o='guard autoSleepRefreshAllowed(for: session) else { return false }';assert s.count(o)==1;p.write_text(s.replace(o,''))"
-mutate "auto_sleep_update_keeps_user_bounds" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Services/SleepBoundaryWrite.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SleepBoundaryWrite.swift');s=p.read_text();o='guard edit.isUserAdjustment || session.sleepUserAdjusted != true else {';assert s.count(o)==1;p.write_text(s.replace(o,'guard edit.isUserAdjustment || session.sleepUserAdjusted != false else {'))"
+mutate "auto_sleep_update_keeps_user_bounds" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Services/SleepBoundaryWrite.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SleepBoundaryWrite.swift');s=p.read_text();o='guard edit.origin != .automatic || session.sleepUserAdjusted != true else {';assert s.count(o)==1;p.write_text(s.replace(o,'guard edit.origin != .automatic || session.sleepUserAdjusted != false else {'))"
 mutate "merge_keeps_existing_user_sleep" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Storage/SessionMerger+UserContent.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/SessionMerger+UserContent.swift');s=p.read_text();o='if existing.sleepUserAdjusted == true { return onClock(existing, startingAt: clockStart) }';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 mutate "pull_keeps_local_user_sleep" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Storage/CloudKitSessionFreshness.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSessionFreshness.swift');s=p.read_text();o='return local.sleepUserAdjusted != true || remote.sleepUserAdjusted == true';assert s.count(o)==1;p.write_text(s.replace(o,'return local.sleepUserAdjusted != false || remote.sleepUserAdjusted == true'))"
 mutate "rewrite_upload_unstamped" "EmuquTests/CloudKitSyncManagerTests" "Emuqu/Sources/Storage/CloudKitSyncManager.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager.swift');s=p.read_text();o='await forceReuploadSession(session, stampingEdit: false)';assert s.count(o)==1;p.write_text(s.replace(o,'await forceReuploadSession(session, stampingEdit: true)'))"

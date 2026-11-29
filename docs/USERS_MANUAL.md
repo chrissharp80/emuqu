@@ -185,7 +185,7 @@ Tap **Adjust** on the Sleep Detail View (or **Edit sleep** in its options menu) 
 - **Long-press the timeline** to add sleep the recording missed. Sleep you add counts toward your total but has no stage detail (no deep or REM).
 - **Stage pills** (Deep, Light, REM, Asleep, Awake) recompute live as you drag.
 - The **Total Sleep** summary shows your adjusted total and a signed change from where you started (for example "+12m").
-- **Undo** steps back through your last 5 edits; **Reset** returns to where you started; **Refresh from Apple Health** pulls the latest sleep from Health and discards your current edits (it asks first when you have made any).
+- **Undo** steps back through your last 5 edits; **Reset** returns to where you started; **Refresh from Apple Health** pulls the latest sleep from Health and discards your current edits (it asks first when you have made any). Tap **Done** to keep Health's night: it replaces the stored sleep, and the night counts as unedited again, so later Health updates reach it.
 
 Tap **"Done"** to accept your adjustments or **"Cancel"** to discard them (it asks first when there is anything to lose, and the sheet cannot be swiped away then). **Saving an adjustment automatically rescores the session** — your recovery score updates to reflect the new sleep boundaries.
 
@@ -1800,6 +1800,7 @@ Recover sessions that have raw backups but aren't in the main archive.
 - **Disconnects during recording**: Check strap/band fit, ensure electrodes are moist (H10)
 - **No devices found**: H10 must be worn; Verity Sense must be turned on
 - **Removing a device**: Long press or swipe left on a known device to remove it
+- **Using the strap with another app**: When Emuqu goes to the background with no session running, it lets go of the strap, so Polar Flow or another app can connect to it. Emuqu connects again when you come back to it, and shows heart rate first while the rest of the strap's setup finishes. During a session Emuqu keeps the strap.
 
 ### Poor Signal Quality
 - High artifact percentage indicates poor signal

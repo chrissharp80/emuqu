@@ -15,6 +15,8 @@ import Foundation
 enum StrapPairingStore {
     private static let knownDevicesKey = UserDefaultsKeys.knownDevices
     private static let lastConnectedTimeKey = UserDefaultsKeys.lastConnectedTime
+    /// Device ID to CoreBluetooth identifier, for connecting heart rate first.
+    private static let peripheralIdsKey = "PolarManager.strapPeripheralIds"
     private static var defaults: UserDefaults { SharedUserDefaults.appGroup }
 
     /// Most recent first, and never listed twice.
@@ -67,12 +69,27 @@ enum StrapPairingStore {
         defaults.set(time.timeIntervalSince1970, forKey: lastConnectedTimeKey)
     }
 
+    /// The strap's CoreBluetooth identifier, as the SDK reported it on the
+    /// last link. iOS keeps it stable for this phone and strap, so the next
+    /// connect can subscribe to heart rate on it before the SDK has scanned.
+    static func peripheralId(for deviceId: String) -> UUID? {
+        (defaults.dictionary(forKey: peripheralIdsKey)?[deviceId] as? String).flatMap(UUID.init(uuidString:))
+    }
+
+    static func savePeripheralId(_ peripheralId: UUID, for deviceId: String) {
+        var ids = defaults.dictionary(forKey: peripheralIdsKey) as? [String: String] ?? [:]
+        guard ids[deviceId] != peripheralId.uuidString else { return }
+        ids[deviceId] = peripheralId.uuidString
+        defaults.set(ids, forKey: peripheralIdsKey)
+    }
+
     /// Every pairing, in every place one has been kept — for the UI tests'
     /// fresh-install reset, which must start with no strap paired.
     static func removeAll() {
         for store in [defaults, UserDefaults.standard] {
             store.removeObject(forKey: knownDevicesKey)
             store.removeObject(forKey: lastConnectedTimeKey)
+            store.removeObject(forKey: peripheralIdsKey)
         }
         UserDefaults.standard.removeObject(forKey: UserDefaultsKeys.legacyLastDeviceId)
     }

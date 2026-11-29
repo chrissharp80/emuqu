@@ -216,8 +216,10 @@ struct SleepDetailV2View: View {
     /// not granted, no sleep data for the window) — the
     /// editor surfaces a clear error in that case rather
     /// than silently no-op. A refreshed night accepted with Done and no
-    /// further edit (`onRefreshAccepted`) is stored, but not as a user
-    /// adjustment, so it doesn't lock the boundaries.
+    /// further edit (`onRefreshAccepted`) is stored as Apple Health's night
+    /// (`refreshSessionSleepFromHealth`): it replaces the stored sleep, even
+    /// one the user adjusted, and leaves the boundaries open to automatic
+    /// refreshes.
     private func sleepEditor(_ wrapped: SleepDataIdentified) -> some View {
         SleepTimelineEditorView(
             sleepData: wrapped.data,
@@ -230,12 +232,9 @@ struct SleepDetailV2View: View {
                 return await Self.refetchSleep(for: session, from: collector)
             },
             onRefreshAccepted: { [reanalysis = dependencies.collection.reanalysisService, session] fresh in
-                // Not a user adjustment, so false is mostly the automatic
-                // update declining a night no newer than the stored one (or
-                // one the user's own edit locks), not a failed write; it is
-                // not reported as a failure.
-                _ = reanalysis.updateSessionSleepBoundaries(sessionId: session.id, sleepData: fresh, isUserAdjustment: false)
-                editorSleepData = nil
+                let stored = await reanalysis.refreshSessionSleepFromHealth(sessionId: session.id, sleepData: fresh).value
+                if stored { editorSleepData = nil }
+                return stored
             }
         )
     }
@@ -246,7 +245,7 @@ struct SleepDetailV2View: View {
         let recordingEnd = session.endDate ?? session.startDate.addingTimeInterval(8 * 3600)
         do {
             return try await collector.healthKit.service.fetchNightSleep(
-                for: session.startDate, recordingEnd: recordingEnd, rrPoints: nil, nightAnchor: session.startDate
+                for: session.startDate, recordingEnd: recordingEnd, rrPoints: session.rrSeries?.points, nightAnchor: session.startDate
             )
         } catch {
             debugLog("[SleepDetail] HealthKit sleep refresh failed: \(error)", level: .warning)

@@ -145,6 +145,9 @@ struct EmuquApp: App {
     /// transition `handleScenePhaseChange` sees on arrival starts at
     /// `.inactive`; this remembers where it came from.
     @State private var returningFromBackground = false
+    /// The strap was let go on the way to the background and is connected
+    /// again on the way back.
+    @State private var strapReleasedForBackground = false
     @Environment(\.scenePhase) private var scenePhase
 
     // MARK: Launch diagnostics
@@ -436,6 +439,9 @@ struct EmuquApp: App {
         if newPhase == .background {
             returningFromBackground = true
             autoArchivePendingSession()
+            if !isRecordingInProgress, collector.polarManager.releaseStrapForBackground() {
+                strapReleasedForBackground = true
+            }
             AppDependencies.current.location.ambientLocationService.stop()
         }
         if newPhase == .active && oldPhase != .active {
@@ -455,6 +461,10 @@ struct EmuquApp: App {
     /// sync and re-checks the entitlement.
     private func resumeAfterBackground() {
         returningFromBackground = false
+        if strapReleasedForBackground {
+            strapReleasedForBackground = false
+            collector.polarManager.discovery.connectToLastDevice()
+        }
         resumeSyncOnForeground()
         recheckEntitlementOnForeground()
     }

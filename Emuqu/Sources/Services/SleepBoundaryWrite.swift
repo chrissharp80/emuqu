@@ -26,18 +26,42 @@ enum SleepBoundaryWrite {
         let sleepData: SleepData
         let sleepStart: Date
         let sleepEnd: Date
+        let origin: Origin
+
         /// A user's own edit: always applies, marks the sleep as adjusted and
         /// asks iCloud to upload the session again.
-        let isUserAdjustment: Bool
+        var isUserAdjustment: Bool { origin == .userEdit }
 
         /// Nil when the sleep has no start or no end.
-        init?(sleepData: SleepData, isUserAdjustment: Bool) {
+        init?(sleepData: SleepData, origin: Origin) {
             guard let start = sleepData.sleepStart, let end = sleepData.sleepEnd else { return nil }
             self.sleepData = sleepData
             sleepStart = start
             sleepEnd = end
-            self.isUserAdjustment = isUserAdjustment
+            self.origin = origin
         }
+
+        init?(sleepData: SleepData, isUserAdjustment: Bool) {
+            self.init(sleepData: sleepData, origin: isUserAdjustment ? .userEdit : .automatic)
+        }
+    }
+
+    /// Who asked for the edit, which decides whether it applies.
+    enum Origin: Sendable {
+        /// Fetched Apple Health sleep the app attaches on its own: applies
+        /// only when it brings more data and never over the user's edit
+        /// (`shouldApplyAutomaticUpdate`).
+        case automatic
+        /// The user's own timeline: always applies and marks the night as
+        /// adjusted.
+        case userEdit
+        /// Apple Health's night, re-pulled and accepted by the user in the
+        /// sleep editor: applies whenever it overlaps the recording, and
+        /// hands the night back to Apple Health by clearing the adjusted
+        /// mark, so later automatic refreshes reach it again.
+        case userRefresh
+
+        var requestsReupload: Bool { self != .automatic }
     }
 
     /// What the edit's re-score reads that the session does not hold.
@@ -72,7 +96,7 @@ enum SleepBoundaryWrite {
     /// Apply `edit`, decided on `read`, to the archived copy of `read`.
     static func write(_ edit: Edit, readFrom read: HRVSession, inputs: Inputs, to archive: SessionArchive) throws -> Outcome {
         logBoundaryUpdate(edit, on: read)
-        guard edit.isUserAdjustment || shouldApplyAutomaticUpdate(edit, to: read) else { return .declined }
+        guard applies(edit, to: read) else { return .declined }
         guard archive.store.exists(read.id) else {
             debugLog("[UpdateSleepBounds] Bailed: session \(read.id.uuidString.prefix(8)) not in archive")
             return .notArchived
@@ -80,7 +104,7 @@ enum SleepBoundaryWrite {
         // Uploaded again once written (`ReanalysisService.queueUpload`): asked for first.
         archive.noteReuploadIntent([read.id])
         var outcome = Outcome.written(read)
-        try archive.updateIfChanged(read.id, requestingReupload: edit.isUserAdjustment) { stored in
+        try archive.updateIfChanged(read.id, requestingReupload: edit.origin.requestsReupload) { stored in
             guard readIsCurrent(read, stored: stored) else {
                 outcome = .inputsChanged(stored)
                 return false
@@ -112,7 +136,7 @@ enum SleepBoundaryWrite {
     /// automatic refresh does (`SleepRefreshPolicy.applyAutoRefresh`); its
     /// scoring window did not move, so it is not scored again.
     static func apply(_ edit: Edit, to session: inout HRVSession, inputs: Inputs) {
-        guard edit.isUserAdjustment || session.sleepUserAdjusted != true else {
+        guard edit.origin != .automatic || session.sleepUserAdjusted != true else {
             SleepRefreshPolicy.applyPulledSleep(edit.sleepData, to: &session)
             return
         }
@@ -130,6 +154,29 @@ enum SleepBoundaryWrite {
         let endMs = MillisecondOffset.between(edit.sleepEnd, and: session.startDate, fallback: 0)
         let limit = ReanalysisService.recordingDurationMs(of: session)
         return (max(0, min(startMs, limit)), max(0, min(endMs, limit)))
+    }
+
+    /// Whether `edit` applies to `session`, by who asked for it (`Origin`).
+    /// A declined edit is logged.
+    static func applies(_ edit: Edit, to session: HRVSession) -> Bool {
+        let applies = switch edit.origin {
+        case .userEdit: true
+        case .userRefresh: belongsToRecording(edit.sleepData, session: session)
+        case .automatic: shouldApplyAutomaticUpdate(edit, to: session)
+        }
+        if !applies {
+            debugLog("[UpdateSleepBounds] Declined \(edit.origin) update for session \(session.id.uuidString.prefix(8)); nothing written")
+        }
+        return applies
+    }
+
+    private static func belongsToRecording(_ sleepData: SleepData, session: HRVSession) -> Bool {
+        let recordingEnd = session.endDate ?? session.startDate
+        guard sleepData.plausiblyBelongsToRecording(start: session.startDate, end: recordingEnd) else {
+            debugLog("[UpdateSleepBounds] Bailed: \(sleepData.nightSleepMinutes)m sleep window does not overlap the \(Int(recordingEnd.timeIntervalSince(session.startDate) / 60))m recording — implausible attach")
+            return false
+        }
+        return true
     }
 
     /// User adjustments (exclude/boundary changes) always apply. Automatic
@@ -152,11 +199,7 @@ enum SleepBoundaryWrite {
             debugLog("[UpdateSleepBounds] Bailed: session has user-adjusted sleep; auto update discarded")
             return false
         }
-        let recordingEnd = session.endDate ?? session.startDate
-        guard sleepData.plausiblyBelongsToRecording(start: session.startDate, end: recordingEnd) else {
-            debugLog("[UpdateSleepBounds] Bailed: \(sleepData.nightSleepMinutes)m sleep window does not overlap the \(Int(recordingEnd.timeIntervalSince(session.startDate) / 60))m recording — implausible auto attach")
-            return false
-        }
+        guard belongsToRecording(sleepData, session: session) else { return false }
         let offsets = clampedOffsets(of: edit, on: session)
         let storedDuration = (session.sleepEndMs ?? 0) - (session.sleepStartMs ?? 0)
         let snapshotMinutes = session.sleepSnapshot?.nightSleepMinutes ?? 0
@@ -182,8 +225,16 @@ enum SleepBoundaryWrite {
         }
         // Also update the frozen snapshot so history shows the complete data
         session.sleepSnapshot = edit.sleepData.keepingNapCredit(of: session.sleepSnapshot)
-        if edit.isUserAdjustment {
-            session.sleepUserAdjusted = true
+        markAdjusted(&session, by: edit.origin)
+    }
+
+    /// A user's edit marks the night adjusted; an accepted refresh hands it
+    /// back to Apple Health; an automatic update leaves the mark as it is.
+    private static func markAdjusted(_ session: inout HRVSession, by origin: Origin) {
+        switch origin {
+        case .userEdit: session.sleepUserAdjusted = true
+        case .userRefresh: session.sleepUserAdjusted = nil
+        case .automatic: break
         }
     }
 
@@ -220,6 +271,6 @@ enum SleepBoundaryWrite {
         let sleepData = edit.sleepData
         debugLog("[UpdateSleepBounds] session.startDate=\(session.startDate) sleepStart=\(edit.sleepStart) sleepEnd=\(edit.sleepEnd)")
         debugLog("[UpdateSleepBounds] newStartMs=\(newStartMs) newEndMs=\(newEndMs) oldStartMs=\(session.sleepStartMs ?? -1) oldEndMs=\(session.sleepEndMs ?? -1)")
-        debugLog("[UpdateSleepBounds] newData: totalMin=\(sleepData.totalSleepIncludingNapMinutes) nightMin=\(sleepData.nightSleepMinutes) segments=\(sleepData.segments.count) isUserAdj=\(edit.isUserAdjustment)")
+        debugLog("[UpdateSleepBounds] newData: totalMin=\(sleepData.totalSleepIncludingNapMinutes) nightMin=\(sleepData.nightSleepMinutes) segments=\(sleepData.segments.count) origin=\(edit.origin)")
     }
 }
