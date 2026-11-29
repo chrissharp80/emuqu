@@ -25,9 +25,10 @@ struct SleepTimelineEditorView: View {
     let onRefreshFromHealthKit: (() async -> SleepData?)?
     /// Called on Done when the user refreshed from Apple Health and made no
     /// edit after it, with the refreshed night, so the caller can store it as
-    /// a fresh snapshot rather than a user adjustment. When nil, such a
-    /// refresh is shown but not kept.
-    let onRefreshAccepted: ((SleepData) -> Void)?
+    /// Apple Health's night rather than a user adjustment. True once stored;
+    /// on false the editor stays open and says the night wasn't saved. When
+    /// nil, such a refresh is shown but not kept.
+    let onRefreshAccepted: ((SleepData) async -> Bool)?
 
     @Environment(\.dismiss) var dismiss
 
@@ -61,7 +62,7 @@ struct SleepTimelineEditorView: View {
         sleepData: SleepData,
         onSave: @escaping (SleepData) -> Void,
         onRefreshFromHealthKit: (() async -> SleepData?)? = nil,
-        onRefreshAccepted: ((SleepData) -> Void)? = nil
+        onRefreshAccepted: ((SleepData) async -> Bool)? = nil
     ) {
         self.sleepData = sleepData
         self.onSave = onSave
