@@ -137,3 +137,48 @@ final class StrapFeedHealthTests: XCTestCase {
         XCTAssertEqual(Health.resubscribeDelay(afterFailures: 1_000), 5)
     }
 }
+
+/// Outside a session the app lets go of the strap when it goes to the
+/// background, so another app can have it; a session or work on the strap keeps it.
+@MainActor
+final class StrapBackgroundReleaseTests: XCTestCase {
+    private let deviceId = "H10-BACKGROUND"
+
+    private func connectedManager(_ radio: FakeStrapRadio) -> PolarManager {
+        let manager = PolarManager()
+        manager.radio.radioForTesting = radio
+        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        manager.linkState.readiness.linkEstablished()
+        return manager
+    }
+
+    func testIdleStrapIsLetGoInTheBackground() {
+        let radio = FakeStrapRadio()
+        let manager = connectedManager(radio)
+        XCTAssertTrue(manager.releaseStrapForBackground())
+        XCTAssertTrue(radio.calls.contains(.disconnect(deviceId)))
+        XCTAssertEqual(manager.connectionState, .disconnected)
+    }
+
+    func testStrapIsKeptDuringASession() {
+        let radio = FakeStrapRadio()
+        let manager = connectedManager(radio)
+        manager.stream.prepareStreamingStateForTesting()
+        XCTAssertFalse(manager.releaseStrapForBackground())
+        XCTAssertFalse(radio.calls.contains(.disconnect(deviceId)))
+    }
+
+    func testStrapIsKeptWhileARecordingIsStopping() {
+        let radio = FakeStrapRadio()
+        let manager = connectedManager(radio)
+        manager.deviceRecording.recordingState = .stopping
+        XCTAssertFalse(manager.releaseStrapForBackground())
+        XCTAssertFalse(radio.calls.contains(.disconnect(deviceId)))
+    }
+
+    func testDisconnectedStrapHasNothingToLetGo() {
+        let manager = PolarManager()
+        manager.radio.radioForTesting = FakeStrapRadio()
+        XCTAssertFalse(manager.releaseStrapForBackground())
+    }
+}

@@ -31,6 +31,10 @@ import Foundation
 /// drop (idempotent in the SDK), stops for a lost pairing, and gives a session
 /// a bounded window before declaring the strap gone.
 ///
+/// Outside a session the app lets the strap go when it goes to the background
+/// (`PolarManager.releaseStrapForBackground`), so another app can have it, and
+/// connects again on the way back.
+///
 /// One per `PolarManager`, which holds it. Every task it starts captures it
 /// weakly, so an event or timer that fires after the manager is gone does
 /// nothing.
@@ -115,6 +119,7 @@ final class StrapLinkCoordinator {
         state.readiness.linkEstablished()
         runtime.linkedAt = Date()
         runtime.linkedPeripheralId = peripheralId
+        if let peripheralId { StrapPairingStore.savePeripheralId(peripheralId, for: deviceId) }
         state.feedStatus = .settingUp
         if restoredDuringSession {
             stream.streamingReconnectCount += 1
