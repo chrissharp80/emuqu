@@ -36,9 +36,9 @@ make setup-hooks
 
 The hook runs SwiftLint and SwiftFormat on the staged files. A SwiftLint error blocks the commit;
 SwiftFormat only reports whether the staged files drifted, because most of the
-tree does not yet conform to `.swiftformat`. `gates.yml` runs the script gates
-on every push to `main`, but nothing macOS-based does, so this hook is what
-catches a lint regression before it lands.
+tree does not yet conform to `.swiftformat`. CI runs SwiftLint too, in
+`ci.yml`'s macOS lint job on every push and pull request; the hook catches a
+lint regression before it is even committed.
 
 ## While you work
 

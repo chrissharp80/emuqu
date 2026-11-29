@@ -500,8 +500,8 @@ struct TwoLocationToolsNamespace: FactNamespaceResolver {
     var entries: [FactEntry] {
         let (first, second) = (first, second)
         return [
-            .actionAsync(key: "location.current", description: "test", parameters: []) { _ in await first.run() },
-            .actionAsync(key: "location.situation", description: "test", parameters: []) { _ in second.run() }
+            .actionAsync(key: "location.current", description: "test", parameters: [], writes: .readOnly) { _ in await first.run() },
+            .actionAsync(key: "location.situation", description: "test", parameters: [], writes: .readOnly) { _ in second.run() }
         ]
     }
 }

@@ -31,6 +31,13 @@ extension MedicalTermLexicon {
             // the one pattern that matches English, French and Dutch alike.
             "suicidal", "su[ïi]cide(?!\\s+(?:sprints?|runs?|drills?|shuttles?|lines?)\\b)",
             "kill\\s+myself", "end\\s+my\\s+life",
+            // Typed fast, misspelled, or in the slang that dodges filters:
+            // "kill my self", "sucide", "unalive myself", "sewer slide".
+            // "This run will unalive me" is the idiom, so only the reflexive
+            // and the wish count.
+            "kill?\\s+my\\s*self", "sucid(?:e|al)", "suicde", "suisid(?:e|al)",
+            "un-?alive\\s+myself", "(?:want\\s+to|wanna)\\s+(?:be\\s+)?un-?alive", "sewer\\s?slide",
+            "(?:i['’]?d|i\\s+would)\\s+be\\s+better\\s+off\\s+dead",
             // "The hill I want to die on" is a stand someone takes.
             "(?:want\\s+to|wanna)\\s+die(?!\\s+on\\b)",
             "self[-\\s]?harm(?:ing)?",

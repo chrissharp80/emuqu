@@ -384,6 +384,7 @@ final class AssistantContextBuilderTests: XCTestCase {
 
     /// The newest score says how old it is, so it is not presented as
     /// today's after nights without the strap.
+    @MainActor
     func testTheNewestScoreCarriesItsAge() {
         let session = makeSession(recoveryScore: 8.2)
         let wake = session.endDate ?? session.startDate

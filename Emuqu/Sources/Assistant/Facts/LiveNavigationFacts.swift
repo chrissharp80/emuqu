@@ -51,7 +51,8 @@ extension WorkoutLiveCoachingNamespace {
             instead. Works globally where OSM has road coverage; degrades gracefully in unnamed-street regions (Japan, Korea, parts of Latin America) by falling back to that neighborhood phrasing. PRIVACY: precise location is only released during \
             an active workout — when none is running this returns notRecorded.
             """,
-            parameters: []
+            parameters: [],
+            writes: .readOnly
         ) { _ in await self.resolveLocationRoadsAhead() }
     }
 
@@ -178,7 +179,8 @@ extension WorkoutLiveCoachingNamespace {
             than 5 min the coordinates, heading, speed and altitude are still returned, the address fields are left out and address_status is 'pending'. PRIVACY: precise location is only \
             released during an active workout — when none is running this returns notRecorded (location is workout-only; don't guess coordinates). For 'what's around me' / 'turn right in 200 ft' use the directions namespace.
             """,
-            parameters: []
+            parameters: [],
+            writes: .readOnly
         ) { _ in self.resolveLocationCurrentDetailed() }
     }
 
@@ -292,7 +294,8 @@ extension WorkoutLiveCoachingNamespace {
             """,
             parameters: [
                 ActionParam("address", "The free-text address the user gave. Examples: 'corner of Elm Pkwy and Hill Rd, Springfield', 'Lakeside Park trailhead', '1600 Pennsylvania Ave Washington DC'. Pass it verbatim — Apple's geocoder handles the parsing.")
-            ]
+            ],
+            writes: .confirmed
         ) { args in await self.resolveLocationSetAddress(args) }
     }
 
@@ -407,7 +410,8 @@ extension WorkoutLiveCoachingNamespace {
                 ActionParam("destination", Self.directionsRouteToDestinationDescription),
                 ActionParam("address", "Required when destination=='address'. Free-text address — Apple's geocoder handles loose phrasings like 'corner of Elm Pkwy and Hill Rd, Springfield'. Ignored for the other destinations."),
                 ActionParam("mode", "Transport mode. 'walking' (default — best for breadcrumb-back / get-me-help scenarios) or 'driving'.")
-            ]
+            ],
+            writes: Self.directionsRouteToWrites
         ) { args in await self.resolveDirectionsRouteTo(args) }
     }
 
@@ -564,9 +568,7 @@ extension WorkoutLiveCoachingNamespace {
         guard !addr.isEmpty else {
             return .failed(.missing(reason: .invalidParameter, detail: "address is required when destination=='address'"))
         }
-        let unconfirmed = MainActor.assumeIsolated {
-            Self.unconfirmedAddress(addr, action: "directions.routeTo", question: Self.routeToAddressQuestion(addr), context: .live(services))
-        }
+        let unconfirmed = Self.unconfirmedAddress(addr, action: "directions.routeTo", question: Self.routeToAddressQuestion(addr), context: .live(services))
         if let unconfirmed { return .failed(unconfirmed) }
         return .resolved(.address(addr))
     }
@@ -736,15 +738,12 @@ extension WorkoutLiveCoachingNamespace {
             key: "directions.clear",
             description: """
             [ACTION] Clear the currently-engaged route from `directions.routeTo`. Call this when the user says 'never mind' / 'cancel that' / 'I'm not going there' / 'forget it' OR when `directions.next_step` returned `arrived=true` \
-            and the user has acknowledged arrival. After clearing, `directions.next_step` returns notRecorded. Idempotent — safe to call when nothing is engaged.
+            and the user has acknowledged arrival. The first call clears nothing and returns status=confirmation_required with an ask_user question: ask it and end your reply; \
+            call again only if their next message is a plain yes. After clearing, `directions.next_step` returns notRecorded. Safe to call when nothing is engaged.
             """,
-            parameters: []
-        ) { _ in
-            services.activeRouteSession.disengage()
-            return .record([
-                "status": .string("cleared")
-            ])
-        }
+            parameters: [],
+            writes: .confirmed
+        ) { _ in clearDirections() }
     }
 
     // ── Thresholds (user-declared physiological constraints) ──
@@ -890,9 +889,7 @@ extension WorkoutLiveCoachingNamespace {
             // HRR capture state isn't published anywhere, so this derives a
             // coarse signal: the live-workout broker has a snapshot while a
             // workout runs, and the archive shows the post-Stop window.
-            let open = MainActor.assumeIsolated {
-                services.liveWorkoutBroker.currentSnapshot() != nil || postStopHRRWindowOpen()
-            }
+            let open = services.liveWorkoutBroker.currentSnapshot() != nil || postStopHRRWindowOpen()
             return .string(open ? "capturing_or_active" : "idle")
         }
     }
@@ -930,7 +927,7 @@ extension WorkoutLiveCoachingNamespace {
     }
 
     private func resolveJourney() -> FactValue {
-        let trail = MainActor.assumeIsolated { services.breadcrumbStore.load() }
+        let trail = services.breadcrumbStore.load()
         guard let trail else {
             return .missing(reason: .notRecorded, detail: "no active breadcrumb trail — journey intelligence runs on a Get Me Back trail; engage Get Me Back from the Fitness tab (a workout alone does not record one)")
         }
@@ -969,7 +966,7 @@ extension WorkoutLiveCoachingNamespace {
 
     /// nil when the trail does not match a historical cluster.
     func journeyRecurrence(for trail: BreadcrumbTrail) -> FactValue? {
-        let archive = MainActor.assumeIsolated { services.breadcrumbStore.loadArchive() }
+        let archive = services.breadcrumbStore.loadArchive()
         guard let recurrence = RecurrenceClassifier.match(current: trail, archive: archive) else { return nil }
         return .record([
             "label": .string(recurrence.label),

@@ -167,7 +167,8 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
         .action(
             key: "location.current",
             description: Self.locationCurrentDescription,
-            parameters: []
+            parameters: [],
+            writes: .readOnly
         ) { _ in self.resolveLocationCurrent() }
     }
 
@@ -223,7 +224,8 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
         .actionAsync(
             key: "location.situation",
             description: Self.locationSituationDescription,
-            parameters: []
+            parameters: [],
+            writes: .readOnly
         ) { _ in await self.resolveLocationSituation() }
     }
 
@@ -398,4 +400,40 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
     to 500 m and runs against MapKit's tile data (no third-party network calls). PRIVACY: precise location is only released during an active workout — when none is running this returns notRecorded (tell the user location is \
     workout-only, don't guess). Returns notRecorded if there's no cached fix yet.
     """
+}
+
+// MARK: - Directions writes
+
+extension WorkoutLiveCoachingNamespace {
+    /// Routing to a place the app holds rather than one the model names.
+    private static let fixedPlace = ActionWrite.unconfirmed(
+        reason: "routes to a place the app holds (the Get Me Back pin, the saved home) or the nearest service of that kind, which nothing the model read can name; the user ends the directions with one tap"
+    )
+
+    /// What each operation may change, and whether the user confirms it first.
+    static let directionsRouteToWrites: ActionWritePolicy = .byOperation(selector: "destination", [
+        "address": .confirmed,
+        "origin": fixedPlace,
+        "start": fixedPlace,
+        "where i started": fixedPlace,
+        "trailhead": fixedPlace,
+        "home": fixedPlace,
+        "parking": fixedPlace,
+        "park": fixedPlace,
+        "help": fixedPlace,
+        "police": fixedPlace,
+        "fire": fixedPlace
+    ])
+
+    /// Ends the engaged directions once the user has confirmed: mid-run they
+    /// may be the way back.
+    @MainActor func clearDirections() -> FactValue {
+        let session = services.activeRouteSession
+        guard let engaged = session.snapshot() else { return ConfirmationAudit.unchanged("no directions are engaged") }
+        let question = String(localized: "Stop the directions to “\(engaged.destinationLabel)”?", bundle: LanguageManager.appBundle)
+        let context = AssistantMemoryNamespace.DestructiveActionContext.live(services)
+        if let ask = context.gate(action: "directions.clear", target: engaged.destinationLabel, question: question) { return ask }
+        session.disengage()
+        return .record(["status": .string("cleared")])
+    }
 }

@@ -52,7 +52,7 @@ final class FloLiveAnswersTests: XCTestCase {
     }
 
     func testAPastWorkoutBecomesATrackWithItsSamplesAtEachFix() throws {
-        let start = Date().addingTimeInterval(-86_400)
+        let start = wholeSecondNow().addingTimeInterval(-86_400)
         let built = try XCTUnwrap(PlaceHistory.track(from: session(start: start, hillHR: 166)))
         XCTAssertEqual(built.date, start)
         let onHill = try XCTUnwrap(built.points.first { $0.heartRate == 166 })
@@ -322,7 +322,7 @@ final class FloLiveAnswersTests: XCTestCase {
     func testTheLiveMemoryReadsHistoryOffTheMainActorAndFindsTheClimb() async throws {
         let archive = SessionArchive(directory: temporaryDirectory())
         for (daysAgo, hillHR) in [(2, 166), (5, 164), (8, 168)] {
-            try archive.archive(session(start: Date().addingTimeInterval(Double(-daysAgo) * 86_400), hillHR: hillHR), skipSameNightMerge: true)
+            try archive.archive(session(start: wholeSecondNow().addingTimeInterval(Double(-daysAgo) * 86_400), hillHR: hillHR), skipSameNightMerge: true)
         }
         let memory = LivePlaceMemory()
         let here = location(metersBeforeFoot: 300)
@@ -414,7 +414,7 @@ final class FloLiveAnswersTests: XCTestCase {
     private func stopAndClimbSession(
         recordFixTimes: Bool, pausedAtStop: Bool, sampleDistance: (Double) -> Double = { $0 }, samplesCarryAltitude: Bool = true
     ) -> HRVSession {
-        let start = Date().addingTimeInterval(-86_400)
+        let start = wholeSecondNow().addingTimeInterval(-86_400)
         var fixes: [CLLocation] = []
         var samples: [WorkoutSample] = []
         for second in 0..<1_000 {

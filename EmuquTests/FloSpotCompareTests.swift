@@ -69,7 +69,7 @@ final class FloSpotCompareTests: XCTestCase {
     /// names that walk's weekday, so the model states the gap and the day
     /// instead of working them out.
     func testTheLiveLookbackSaysHowTodayComparesAndOnWhichDayThePassWas() async throws {
-        let start = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -2, to: Date()))
+        let start = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -2, to: wholeSecondNow()))
         let dependencies = AppDependencies()
         let broker = LiveWorkoutBroker()
         dependencies.overrides.liveWorkoutBroker = broker

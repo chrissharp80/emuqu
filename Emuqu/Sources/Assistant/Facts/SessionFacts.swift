@@ -245,7 +245,7 @@ struct SessionNamespace: FactNamespaceResolver {
     /// Walks `tail` down `record`, one field per step; with no tail, the whole
     /// record. Shared by the overnight record here and the workout record
     /// below.
-    static func field(of record: FactValue, tail: FactKey?) -> FactValue {
+    nonisolated static func field(of record: FactValue, tail: FactKey?) -> FactValue {
         guard let tail, case .record = record else { return record }
         let tokens = tail.tokens
         var cursor = record
@@ -376,7 +376,7 @@ extension SessionNamespace {
     /// Record keys are flat snake_case, so two tokens are first tried joined
     /// ("alpha1.mean" → "alpha1_mean"); then the token itself, then the
     /// conventional alias ("alpha1" → "alpha1_mean").
-    private static func fieldStep(_ dict: [String: FactValue], tokens: [FactKey.Token], at index: Int) -> (value: FactValue, tokensUsed: Int)? {
+    nonisolated private static func fieldStep(_ dict: [String: FactValue], tokens: [FactKey.Token], at index: Int) -> (value: FactValue, tokensUsed: Int)? {
         let name = tokens[index].name
         if index + 1 < tokens.count, let joined = dict[name + "_" + tokens[index + 1].name] {
             return (joined, 2)
@@ -535,7 +535,7 @@ struct TrainingLoadNamespace: FactNamespaceResolver {
         // numbers. See TrainingLoadRegistry.swift's header for the
         // surface→source map. Don't give this function its own
         // fallback chain: a local copy drifts from the dashboard's.
-        guard let load = MainActor.assumeIsolated({ TrainingLoadRegistry.live(from: services.trainingMetricsCache) }) else {
+        guard let load = TrainingLoadRegistry.live(from: services.trainingMetricsCache) else {
             return nil
         }
         return TrainingLoadState(atl: load.atl, ctl: load.ctl, tsb: load.tsb, acwr: load.acwr)
@@ -545,7 +545,7 @@ struct TrainingLoadNamespace: FactNamespaceResolver {
     /// `TrainingMetricsCache`'s cached range — available once the cache
     /// has been refreshed at least once (app foreground, dashboard open).
     func historicalAvailability() -> Availability {
-        guard let range = MainActor.assumeIsolated({ services.trainingMetricsCache.dataAvailabilityRange }) else {
+        guard let range = services.trainingMetricsCache.dataAvailabilityRange else {
             return .unavailable
         }
         return Availability(hasData: true, validRange: range, lastUpdated: range.upperBound)
@@ -681,7 +681,7 @@ struct TrainingLoadNamespace: FactNamespaceResolver {
                 guard let date = FactLocalDay.formatter().date(from: param) else {
                     return .missing(reason: .invalidParameter, detail: "expected yyyy-MM-dd, got '\(param)'")
                 }
-                guard let sample = MainActor.assumeIsolated({ services.trainingMetricsCache.sampleOn(date: date) }) else {
+                guard let sample = services.trainingMetricsCache.sampleOn(date: date) else {
                     return .missing(reason: .outOfRange, detail: "no training sample for \(param) — outside cached window or pre-data")
                 }
                 return Self.loadRecord(for: sample)
@@ -714,9 +714,7 @@ struct TrainingLoadNamespace: FactNamespaceResolver {
 
     /// Cached daily load samples inside `interval`, newest first.
     private func loadSamples(in interval: DateInterval) -> [TrainingMetricsCache.DaySample] {
-        MainActor.assumeIsolated {
-            services.trainingMetricsCache.samplesSince(interval.start)
-        }.filter { interval.containsBeforeEnd($0.date) }
+        services.trainingMetricsCache.samplesSince(interval.start).filter { interval.containsBeforeEnd($0.date) }
     }
 
     private var trainingLoadCtlByDateDateEntry: FactEntry {
@@ -817,7 +815,7 @@ struct TrainingLoadNamespace: FactNamespaceResolver {
     /// sample. Wrapped for reuse by the per-scalar by_date facts above.
     private func sampleOnDate(_ iso: String) -> TrainingMetricsCache.DaySample? {
         guard let date = FactLocalDay.formatter().date(from: iso) else { return nil }
-        return MainActor.assumeIsolated { services.trainingMetricsCache.sampleOn(date: date) }
+        return services.trainingMetricsCache.sampleOn(date: date)
     }
 }
 

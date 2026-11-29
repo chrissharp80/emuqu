@@ -118,9 +118,9 @@ final class SettingsNavigationUITests: XCTestCase {
 
         // The Settings root already has a navigation bar and text, so neither
         // proves anything moved. The tapped row leaving the screen does: it
-        // stops being hittable once a page is pushed (or a sheet covers it).
+        // slides away and leaves the hierarchy once a page is pushed.
         XCTAssertTrue(
-            waitUntil(UITestTiming.s(5)) { !UITestFind.isSafelyHittable(row, in: app) },
+            waitUntil(UITestTiming.s(5)) { UITestFind.hasLeftScreen(row, in: app) },
             "'\(identifier)' tap did not leave the Settings root — \(UITestFind.onScreen(app))",
             file: file, line: line
         )
@@ -136,9 +136,9 @@ final class SettingsNavigationUITests: XCTestCase {
     }
 
     /// Polls `condition` until it holds or `timeout` passes. Conditions ask
-    /// `UITestFind.isSafelyHittable`, never bare `isHittable`: this polls
-    /// mid-transition, exactly when `isHittable` raises on an element whose
-    /// frame has left the app.
+    /// `UITestFind.isSafelyHittable` or `hasLeftScreen`, never bare
+    /// `isHittable`: this polls mid-transition, exactly when `isHittable`
+    /// raises on an element that is still moving.
     private func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {

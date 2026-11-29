@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		OB139940001 /* ActionWritePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK631943000 /* ActionWritePolicyTests.swift */; };
+		P2697691001 /* WatchMessageRoundTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2336743001 /* WatchMessageRoundTripTests.swift */; };
+		CK977854001 /* ActionWritePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2418941001 /* ActionWritePolicy.swift */; };
 		OB631413001 /* AnalyzeDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC848109000 /* AnalyzeDataTests.swift */; };
 		UC318546001 /* CompactToolRouter+AnalyzeData.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2790612001 /* CompactToolRouter+AnalyzeData.swift */; };
 		UC999215001 /* AnalyzeDataReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2878173001 /* AnalyzeDataReport.swift */; };
@@ -1361,6 +1364,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		CK631943000 /* ActionWritePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ActionWritePolicyTests.swift"; sourceTree = "<group>"; };
+		P2336743001 /* WatchMessageRoundTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WatchMessageRoundTripTests.swift"; sourceTree = "<group>"; };
+		P2418941001 /* ActionWritePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ActionWritePolicy.swift"; sourceTree = "<group>"; };
 		UC848109000 /* AnalyzeDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalyzeDataTests.swift"; sourceTree = "<group>"; };
 		P2790612001 /* CompactToolRouter+AnalyzeData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CompactToolRouter+AnalyzeData.swift"; sourceTree = "<group>"; };
 		P2878173001 /* AnalyzeDataReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalyzeDataReport.swift"; sourceTree = "<group>"; };
@@ -2890,7 +2896,9 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																																																												UC848109000 /* AnalyzeDataTests.swift */,
+																																																																																																																																				CK631943000 /* ActionWritePolicyTests.swift */,
+P2336743001 /* WatchMessageRoundTripTests.swift */,
+UC848109000 /* AnalyzeDataTests.swift */,
 																																																																																																																																																												A1676086000 /* FloEvalReport.swift */,
 RF360004001 /* FloEvalRules.swift */,
 LV700000200 /* FloLiveScenario.swift */,
@@ -4053,7 +4061,8 @@ CK626775001 /* LocalizedDateFormat.swift */,
 		FAC00000999 /* Facts */ = {
 			isa = PBXGroup;
 			children = (
-																																																																P2790612001 /* CompactToolRouter+AnalyzeData.swift */,
+																																																																				P2418941001 /* ActionWritePolicy.swift */,
+P2790612001 /* CompactToolRouter+AnalyzeData.swift */,
 P2878173001 /* AnalyzeDataReport.swift */,
 OB649449001 /* AnalyzeDataSource.swift */,
 CK537393001 /* AnalyzeDataMath.swift */,
@@ -4487,7 +4496,8 @@ UC487394001 /* PurgeGate.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																												UC318546001 /* CompactToolRouter+AnalyzeData.swift in Sources */,
+																																																																																																																																																																																																																																																																																CK977854001 /* ActionWritePolicy.swift in Sources */,
+UC318546001 /* CompactToolRouter+AnalyzeData.swift in Sources */,
 UC999215001 /* AnalyzeDataReport.swift in Sources */,
 A1194465001 /* AnalyzeDataSource.swift in Sources */,
 CK411784001 /* AnalyzeDataMath.swift in Sources */,
@@ -5395,7 +5405,9 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																												OB631413001 /* AnalyzeDataTests.swift in Sources */,
+																																																																																																																																				OB139940001 /* ActionWritePolicyTests.swift in Sources */,
+P2697691001 /* WatchMessageRoundTripTests.swift in Sources */,
+OB631413001 /* AnalyzeDataTests.swift in Sources */,
 																																																																																																																																																												P2451641000 /* FloEvalReport.swift in Sources */,
 RF258212000 /* FloEvalRules.swift in Sources */,
 LV700000100 /* FloLiveScenario.swift in Sources */,

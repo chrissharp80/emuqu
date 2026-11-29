@@ -931,7 +931,7 @@ enum WindowSelectionReasonText {
 
     static func localized(_ stored: String) -> String? {
         let b = LanguageManager.appBundle
-        if stored == "No consolidated recovery detected" {
+        if stored == HRVAnalysisResult.wholeRecordingReason {
             return String(localized: "No consolidated recovery detected", bundle: b)
         }
         if stored.hasPrefix("Organized Recovery ("), let n = numbers(in: stored, valueAfter: "(RMSSD ") {

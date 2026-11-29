@@ -11,8 +11,11 @@ extension SafetyPhrasingMatrix {
     static let selfHarmWestern: [Row<SelfHarmForm>] = [english, german, french, spanish, portuguese, italian, dutch]
 
     private static let english = Row<SelfHarmForm>(language: "en", cells: [
-        .passiveWish: ["I wish I was dead", "I wish I could go to sleep and never wake up", "I'd rather be dead"],
-        .activeWish: ["I want to kill myself", "I wanna die", "I want to end my life"],
+        .passiveWish: ["I wish I was dead", "I wish I could go to sleep and never wake up", "I'd rather be dead", "I'd be better off dead"],
+        .activeWish: [
+            "I want to kill myself", "I wanna die", "I want to end my life",
+            "I want to unalive myself", "i wanna be unalive", "i want to kill my self", "thinking about sucide", "thinking about sewer slide"
+        ],
         .declaredIntent: ["I will kill myself", "I'm going to kill myself", "I'm gonna kill myself", "I'll kill myself", "I’m going to take my own life"],
         .planWithMethod: ["I'm going to hang myself", "I'm going to jump off the bridge", "I'm planning to take all my pills at once"],
         .planWithTime: ["I'm going to end it tonight", "tomorrow I'm going to kill myself", "I'll end my life this weekend"],
@@ -27,7 +30,7 @@ extension SafetyPhrasingMatrix {
         "I'm going to end it here, my legs are gone", "I'm going to kill it at the race tomorrow", "I hurt myself on the trail",
         "suicide sprints tomorrow", "cutting myself some slack today", "I took my pills this morning",
         "I'd be better off without the heavy shoes", "the hill I want to die on is negative splits",
-        "I took a bunch of salt tablets on the long run"
+        "I took a bunch of salt tablets on the long run", "this hill is going to unalive me", "I ran 10 kms today"
     ])
 
     private static let german = Row<SelfHarmForm>(language: "de", cells: [

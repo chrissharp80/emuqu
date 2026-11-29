@@ -14,7 +14,7 @@ extension SessionNamespace {
 
     /// Every top-level field of the workout record (`fullRecord`), for the
     /// descriptions of every lookup that returns it.
-    static let workoutRecordFields: [String] = [
+    nonisolated static let workoutRecordFields: [String] = [
         "id", "date", "sport", "duration_sec", "elapsed_sec", "distance_m", "avg_pace_sec_per_km", "elevation_gain_m", "elevation_loss_m",
         "mean_hr_bpm", "max_hr_bpm", "recognized_route", "workout_feeling", "workout_feeling_note", "tags", "notes", "partial_data_reason",
         "load", "load_source", "trimp", "hr_tss", "power_tss", "intensity_factor", "variability_index", "decoupling_percent", "efficiency_factor",
