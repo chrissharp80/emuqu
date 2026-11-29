@@ -304,6 +304,12 @@ jobs:
       - name: CoreMotion handler isolation
         run: ./scripts/check_coremotion_handler_isolation.sh
 
+      # `MainActor.assumeIsolated` traps when the caller is off the main
+      # actor and compiles cleanly anyway. The fact catalog holds none (its
+      # isolation is compiler-checked); everywhere else is a falling budget.
+      - name: MainActor.assumeIsolated budget
+        run: ./scripts/check_main_actor_assumptions.sh
+
       # SDK 8.x never reports a feature that becomes ready after its
       # ten-second check, so a heart-rate subscribe that waits for the report
       # can wait all session — 60 reconnects, 0 beats, one lost night of sleep.

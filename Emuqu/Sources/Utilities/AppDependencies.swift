@@ -51,8 +51,7 @@ struct AppDependencies: Sendable {
     /// The container in force: the live services, unless a test has put a
     /// substitute in force with `install(_:)`. It has no setter, so nothing
     /// replaces it without a scope that puts the previous one back. Reads
-    /// happen from any thread — the fact resolvers run off the main actor —
-    /// which is why the storage is a lock.
+    /// happen from any thread, which is why the storage is a lock.
     static var current: AppDependencies { storage.withLock { $0 } }
 
     /// Puts `container` in force until the returned scope's `end()`, which

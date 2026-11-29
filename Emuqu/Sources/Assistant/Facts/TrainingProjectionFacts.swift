@@ -54,7 +54,7 @@ extension TrainingLoadNamespace {
                 guard let cutoff = cal.date(byAdding: .day, value: -7, to: AppClock.now) else {
                     return .missing(reason: .internalError)
                 }
-                let samples = MainActor.assumeIsolated { services.trainingMetricsCache.samplesSince(cutoff) }
+                let samples = services.trainingMetricsCache.samplesSince(cutoff)
                 guard !samples.isEmpty else {
                     return .missing(reason: .notRecorded, detail: "cache cold — no daily samples")
                 }
@@ -81,9 +81,7 @@ extension TrainingLoadNamespace {
         guard let start = Calendar.current.date(byAdding: .day, value: -28, to: now) else {
             return .missing(reason: .internalError)
         }
-        let samples = MainActor.assumeIsolated {
-            services.trainingMetricsCache.samplesSince(start)
-        }
+        let samples = services.trainingMetricsCache.samplesSince(start)
         guard !samples.isEmpty else {
             return .missing(reason: .notRecorded, detail: "cache cold — no daily samples")
         }
@@ -179,7 +177,7 @@ extension TrainingLoadNamespace {
     /// prediction, and then only the newest `olderWorkoutScanLimit` of them:
     /// `training.race_predictions` resolves on the main actor, mid-workout
     /// too, and decoding a years-deep archive there stalls the recorder.
-    private func racePredictions(for sport: Sport) -> [Double: RaceTimePrediction.Prediction] {
+    nonisolated private func racePredictions(for sport: Sport) -> [Double: RaceTimePrediction.Prediction] {
         let workouts = archive.store.entries.filter { $0.sessionType == .workout }
         let cutoff = AppClock.now.addingTimeInterval(-RaceTimePrediction.recentWindowDays * 86_400)
         let recent = loadSessions(workouts.filter { $0.date >= cutoff })
@@ -191,9 +189,9 @@ extension TrainingLoadNamespace {
 
     /// Most workouts from before the 90-day window decoded for a prediction
     /// basis, newest first; the same bound the other archive scans use.
-    private static let olderWorkoutScanLimit = 120
+    nonisolated private static let olderWorkoutScanLimit = 120
 
-    private func loadSessions(_ entries: [SessionArchiveEntry]) -> [HRVSession] {
+    nonisolated private func loadSessions(_ entries: [SessionArchiveEntry]) -> [HRVSession] {
         entries.compactMap { archive.retrieveLightweightOrLog($0.sessionId) }
     }
 
@@ -217,7 +215,7 @@ extension TrainingLoadNamespace {
         ) { await Task.detached(priority: .userInitiated) { self.resolveTrainingPaceZones() }.value }
     }
 
-    private func resolveTrainingPaceZones() -> FactValue {
+    nonisolated private func resolveTrainingPaceZones() -> FactValue {
         let predictions = racePredictions(for: .run).mapValues(\.totalSec)
         guard let zones = TrainingPaceZones.from(racePredictions: predictions) else {
             return .missing(reason: .notRecorded, detail: "no 5K running basis in history")

@@ -462,7 +462,10 @@ final class BaselineTracker: @unchecked Sendable {
     ///
     /// Hence the split: **display stays asymmetric, aggregation is
     /// structural.** A four-minute window is not a baseline-quality
-    /// measurement whichever side of the mean it happens to land on.
+    /// measurement whichever side of the mean it happens to land on, and a
+    /// night under overnight length is not one either: the display rule
+    /// keeps the below-baseline short nights out, so admitting the others
+    /// would let in only the short nights that raise the mean.
     static func isStructurallySoundForBaseline(
         session: HRVSession,
         result: HRVAnalysisResult
@@ -471,16 +474,17 @@ final class BaselineTracker: @unchecked Sendable {
         return isStructurallySound(result: result, sessionDuration: sessionEnd.timeIntervalSince(session.startDate))
     }
 
-    /// The two structural tests of the insufficient-data rule
-    /// (`SessionAcceptanceService.isInsufficientData`), read the same way: the
-    /// analysed span — the window, or the whole session when the analysis
-    /// had none — must reach `forReliableWindowMs`, and a session without
-    /// organized recovery must reach overnight length.
+    /// Whether a reading can stand for a night in the baseline: the analysed
+    /// span — the window, or the whole session when the analysis had none —
+    /// reaches `forReliableWindowMs`, read as the insufficient-data rule
+    /// (`SessionAcceptanceService.isInsufficientData`) reads it; the session
+    /// reaches overnight length, organized recovery or not; and it is not a
+    /// whole-recording analysis noisier than any window the selector accepts.
     static func isStructurallySound(result: HRVAnalysisResult, sessionDuration: TimeInterval) -> Bool {
         let spanMs = SessionAcceptanceService.analysedSpanMs(of: result, sessionDuration: sessionDuration)
         guard spanMs >= HRVConstants.MinimumDuration.forReliableWindowMs else { return false }
-        return result.isOrganizedRecovery == true
-            || sessionDuration >= HRVConstants.MinimumDuration.forOvernightSessionSeconds
+        guard !result.isNoisyWholeRecording else { return false }
+        return sessionDuration >= HRVConstants.MinimumDuration.forOvernightSessionSeconds
     }
 
     /// - Parameters:
@@ -575,7 +579,7 @@ final class BaselineTracker: @unchecked Sendable {
             return false
         }
         guard Self.isStructurallySoundForBaseline(session: session, result: result) else {
-            debugLog("[Baseline] Skipping session \(session.id.uuidString.prefix(8)) — window too short or no organized recovery")
+            debugLog("[Baseline] Skipping session \(session.id.uuidString.prefix(8)) — window or night too short, or a noisy whole recording")
             return false
         }
         return !result.isEstimated(.sdnn)

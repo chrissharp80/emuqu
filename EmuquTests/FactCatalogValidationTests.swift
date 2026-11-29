@@ -21,6 +21,7 @@ import XCTest
 ///      trip it; a disk or HealthKit read still exceeds it.
 ///   6. Deterministic schema serialisation — same catalog, same bytes.
 ///      Cache stability depends on this.
+@MainActor
 final class FactCatalogValidationTests: XCTestCase {
     // Build a registry once per test against an in-memory archive. Tests
     // only touch schema shape, so the archive can be the shared singleton

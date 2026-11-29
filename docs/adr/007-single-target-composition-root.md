@@ -49,8 +49,8 @@ the `SessionReanalysisCoordinator` and the baseline tracker, archive signal
 and scoring context it shares with the recording collector, which the root
 builds in `AppDependencies+Reanalysis.swift`). Accessors resolve when they
 are read, so nothing is built before it is asked for. `AppDependencies.current`
-is the container in force, held behind a lock because fact resolvers read it
-off the main actor.
+is the container in force, held behind a lock because it is read from any
+thread (archive and analysis work off the main actor reads it too).
 
 *Only tests change the container in force.* `current` has no setter. The app
 runs on the live container `current` starts with and never replaces it. A

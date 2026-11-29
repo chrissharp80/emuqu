@@ -80,16 +80,14 @@ final class AmbientLocationService: NSObject, @unchecked Sendable {
     /// foreground stream OR a forwarded fix from
     /// `WorkoutLocationManager` / `BreadcrumbRecorder`. Read via the
     /// `cachedLocation()` accessor which applies the freshness
-    /// window. Mutated under `lock` so it's safe to read from the
-    /// background queues that AI fact actions run on.
+    /// window. Mutated under `lock` so it's safe to read from any
+    /// thread.
     private var _latestLocation: CLLocation?
     /// Thread-safe mirror of `RoadGeocodingService.current`.
     /// The service itself is `@MainActor`, but its resolved-address
-    /// output is needed from background contexts (`ContextBuilder`, AI
-    /// fact resolvers, telemetry). Pushed here on every successful
-    /// `publishContext` so reads stay nonisolated and don't trap on
-    /// `MainActor.assumeIsolated` from a Swift Concurrency thread
-    /// (a real crash, not a hypothetical).
+    /// output is needed from background contexts (`ContextBuilder`,
+    /// telemetry). Pushed here on every successful `publishContext` so
+    /// reads stay nonisolated.
     private var _latestRoadContext: RoadGeocodingService.RoadContext?
 
     /// Updates are never paused automatically. iOS pauses a stream it judges

@@ -437,7 +437,7 @@ final class RRDataImporterTests: XCTestCase {
         XCTAssertEqual(measured.markingEstimate("55.1 ms", for: .sdnn), "55.1 ms")
     }
 
-    func testEstimatedMetricsStayOutOfTheAssistantsHRVRecord() throws {
+    @MainActor func testEstimatedMetricsStayOutOfTheAssistantsHRVRecord() throws {
         let old = try XCTUnwrap(importer.parseEliteHRVSummary(Self.eliteOldFormat, fileName: "e.csv").sessions.first)
         let session = importer.createAnalyzedSession(from: old, originalFileName: "e.csv")
         guard case .record(let fields) = HRVNamespace.hrvRecord(for: session) else {

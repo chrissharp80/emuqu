@@ -30,6 +30,7 @@ extension AssistantMemoryNamespace {
         /// nil when the user's latest message confirms this request; otherwise
         /// the result telling the model to ask the user first.
         func gate(action: String, target: String, question: String) -> FactValue? {
+            ConfirmationAudit.current?.record()
             switch confirmations.evaluate(action: action, target: target, question: question, turns: turns, now: now) {
             case .confirmed:
                 return nil
@@ -68,7 +69,7 @@ extension AssistantMemoryNamespace {
     static func clearAllMemory(store: UserFactsStore, context: DestructiveActionContext) -> FactValue {
         let count = store.facts.count
         guard store.hasAnythingToForget else {
-            return .record(["cleared": .boolean(false), "count_before": .integer(0), "note": .string("no saved memory facts — nothing to clear")])
+            return ConfirmationAudit.unchanged("no saved memory facts — nothing to clear", ["cleared": .boolean(false), "count_before": .integer(0)])
         }
         let question = count > 0
             ? String(localized: "Delete all \(count) saved memory facts?", bundle: LanguageManager.appBundle)

@@ -59,7 +59,7 @@ final class FloLiveToolingTests: XCTestCase {
     }
 
     private func pass(_ town: FloLiveTownFixture, rows: [FloLiveScenario.Row], daysAgo: Int) throws -> HRVSession {
-        let start = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date()))
+        let start = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -daysAgo, to: wholeSecondNow()))
         var session = HRVSession(startDate: start, tags: [], sessionType: .workout)
         session.endDate = start.addingTimeInterval(Double(rows.last?.t ?? 0))
         session.state = .complete

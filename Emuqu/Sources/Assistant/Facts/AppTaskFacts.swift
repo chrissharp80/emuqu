@@ -20,13 +20,26 @@ struct AppTaskNamespace: FactNamespaceResolver {
     static let appTaskDescription = """
         [ACTION] Does an app task, ONLY when the user asks for it in this turn. `do`: \
         'delete_route' with `name` (asks the user first); \
-        'start_trail' (Get Me Back: drops a pin here and records the way back; optional `label`), 'end_trail' (keeps it in their history), 'discard_trail' (deletes it, asks first); \
+        'start_trail' (Get Me Back: drops a pin here and records the way back; optional `label`), 'end_trail' (keeps it in their history; asks first), 'discard_trail' (deletes it, asks first); \
         'list_health_imports' (workouts in Apple Health from the last 30 days that Emuqu doesn't have: from Strava, Garmin, another watch), 'import_health_workout' with `date` YYYY-MM-DD \
-        and optional `sport` (imports that one: heart rate, distance and route, no HRV or α1); \
+        and optional `sport` (imports that one: heart rate, distance and route, no HRV or α1; asks first); \
         'strap_status' (whether a recording is waiting on the Polar strap), 'download_strap_recording' (downloads it; the user then reviews and accepts it on the Record tab); \
         'email_report' with `kind` 'recovery' (the latest night) or 'workout' (the latest workout): makes the PDF the Send Report menu makes and opens an email with it attached for the user to send. \
         Returns what was done; say it in a few words, and never claim a step the result doesn't show.
         """
+
+    /// What each operation may change, and whether the user confirms it first.
+    private static let appTaskWrites: ActionWritePolicy = .byOperation(selector: "do", [
+        "delete_route": .confirmed,
+        "start_trail": .unconfirmed(reason: "starts a Get Me Back trail kept on the phone, which the user ends or discards with one tap; the first one asks"),
+        "end_trail": .confirmed,
+        "discard_trail": .confirmed,
+        "list_health_imports": .readOnly,
+        "import_health_workout": .confirmed,
+        "strap_status": .readOnly,
+        "download_strap_recording": .unconfirmed(reason: "copies the strap's recording to the phone and clears nothing; the user reviews and accepts it on the Record tab"),
+        "email_report": .unconfirmed(reason: "opens an email with the report attached, which the user sends or cancels themselves")
+    ])
 
     private var appTaskEntry: FactEntry {
         .actionAsync(
@@ -39,7 +52,8 @@ struct AppTaskNamespace: FactNamespaceResolver {
                 ActionParam("date", "For import_health_workout: YYYY-MM-DD", required: false),
                 ActionParam("sport", "For import_health_workout: optional sport", required: false),
                 ActionParam("kind", "For email_report: 'recovery' or 'workout'", required: false)
-            ]
+            ],
+            writes: Self.appTaskWrites
         ) { args in await appTaskRun(args) }
     }
 
@@ -59,9 +73,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
         }
     }
 
-    private var confirmations: AssistantMemoryNamespace.DestructiveActionContext {
-        MainActor.assumeIsolated { .live(services) }
-    }
+    private var confirmations: AssistantMemoryNamespace.DestructiveActionContext { .live(services) }
 
     // MARK: - Routes
 
@@ -103,6 +115,8 @@ struct AppTaskNamespace: FactNamespaceResolver {
     @MainActor
     private func endTrail() -> FactValue {
         guard services.breadcrumbRecorder.activeTrail != nil else { return .missing(reason: .notRecorded, detail: "no Get Me Back trail is recording") }
+        let question = String(localized: "End this Get Me Back trail? The way back stops being recorded; the trail is kept in your history.", bundle: LanguageManager.appBundle)
+        if let ask = confirmations.gate(action: "app.task.end_trail", target: "active", question: question) { return ask }
         guard services.breadcrumbRecorder.endAndArchive() else { return .missing(reason: .internalError, detail: "the trail could not be saved; it is still recording") }
         return .record(["done": .string("ended the trail and kept it in the history")])
     }

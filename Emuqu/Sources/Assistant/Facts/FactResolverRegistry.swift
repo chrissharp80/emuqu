@@ -12,7 +12,8 @@ import os
 /// resolver fans out by the first token in the key. New namespace =
 /// one register() call in the `AppFactResolver` init — the catalog
 /// and lookup come along for free.
-final class FactResolverRegistry: Sendable {
+@MainActor
+final class FactResolverRegistry {
     var namespaces: [FactNamespaceResolver] { namespacesBox.withLock { $0 } }
     private let namespacesBox = OSAllocatedUnfairLock<[FactNamespaceResolver]>(initialState: [])
 
@@ -292,7 +293,7 @@ final class FactResolverRegistry: Sendable {
     /// SHA256 → lowercase hex, through CryptoKit. Used for catalog
     /// versioning + byte-identity checks; the wrapper lives here so we don't
     /// drag the import into every caller.
-    static func sha256Hex(_ data: Data) -> String {
+    nonisolated static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -340,7 +341,7 @@ final class FactResolverRegistry: Sendable {
         argsJSON: String,
         entry: FactEntry
     ) async -> FactValue {
-        guard case .action(_, _, let params, _, let executeBody) = entry else {
+        guard case .action(_, _, let params, let writes, _, let executeBody) = entry else {
             return postResolveGates(
                 toolName: name, argsJSON: argsJSON,
                 value: .missing(reason: .invalidParameter, detail: "action '\(name)' could not be dispatched")
@@ -351,14 +352,28 @@ final class FactResolverRegistry: Sendable {
             let missing: FactValue = .missing(reason: .invalidParameter, detail: "action '\(name)' missing required arg '\(p.name)'")
             return postResolveGates(toolName: name, argsJSON: argsJSON, value: missing)
         }
-        let startedAt = Date()
-        let value: FactValue
-        switch executeBody {
-        case .sync(let execute): value = execute(parsedArgs)
-        case .awaitable(let execute): value = await execute(parsedArgs)
+        guard let write = writes.write(for: parsedArgs) else {
+            let refused: FactValue = .missing(reason: .invalidParameter, detail: "action '\(name)' has no such operation; see the tool description")
+            return postResolveGates(toolName: name, argsJSON: argsJSON, value: refused)
         }
+        let startedAt = Date()
+        let value = await execute(executeBody, args: parsedArgs, write: write, name: name)
         logActionDuration(name: name, elapsed: Date().timeIntervalSince(startedAt))
         return postResolveGates(toolName: name, argsJSON: argsJSON, value: value)
+    }
+
+    /// Runs the action body. A `.confirmed` operation runs with a consult log
+    /// (`ConfirmationAudit`): one that reports a change without the
+    /// confirmation step having run broke its declared policy.
+    @MainActor
+    private func execute(_ body: FactExecuteBody, args: [String: String], write: ActionWrite, name: String) async -> FactValue {
+        guard write == .confirmed else { return await body.run(args) }
+        let consult = ConfirmationConsult()
+        let value = await ConfirmationAudit.$current.withValue(consult) { await body.run(args) }
+        guard !consult.wasConsulted, ConfirmationAudit.claimsChange(value) else { return value }
+        assertionFailure("action \(name) changed something without the user's confirmation")
+        debugLog("[FactRegistry] action \(name) changed something without the user's confirmation", level: .error)
+        return value
     }
 
     /// App Watchdog warning. iOS kills foreground
@@ -483,7 +498,7 @@ final class FactResolverRegistry: Sendable {
         case .composite(let key, _, _, _, _, _):
             let stripped = key.contains("(") ? stripPlaceholder(from: key) : key
             return stripped.replacingOccurrences(of: ".", with: "_")
-        case .action(let key, _, _, _, _):
+        case .action(let key, _, _, _, _, _):
             return key.replacingOccurrences(of: ".", with: "_")
         }
     }
@@ -499,7 +514,7 @@ final class FactResolverRegistry: Sendable {
                 description: description, availability: availability())
         case .composite(let key, let description, _, _, let availability, _):
             return compositeSpec(name: name, key: key, description: description, availability: availability)
-        case .action(_, let description, let params, _, _):
+        case .action(_, let description, let params, _, _, _):
             return actionSpec(name: name, description: description, params: params)
         }
     }

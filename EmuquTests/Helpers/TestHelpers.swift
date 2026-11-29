@@ -35,6 +35,14 @@ func createUniformPoints(count: Int, rrMs: Int = 800) -> [RRPoint] {
 /// Build clean artifact flags for every point.
 /// - Parameter count: Number of flags to generate.
 /// - Returns: Array of clean ArtifactFlags.
+/// Now, on a whole second. A workout fixture whose GPS fix times are
+/// encoded (to a tenth of a second) and whose samples sit on whole seconds
+/// starts here, so a fix lands on the sample it was taken with whatever the
+/// clock's fraction when the test runs.
+func wholeSecondNow() -> Date {
+    Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+}
+
 func cleanFlags(count: Int) -> [ArtifactFlags] {
     Array(repeating: ArtifactFlags.clean, count: count)
 }

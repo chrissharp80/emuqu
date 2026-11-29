@@ -42,6 +42,9 @@ final class SessionAcceptanceService {
     /// user's baseline instead.
     ///
     /// Decision tree, checked in this order:
+    ///   0. A whole-recording analysis noisier than any window the selector
+    ///      accepts (`HRVAnalysisResult.isNoisyWholeRecording`) → baseline
+    ///      fallback (`.insufficient`), whichever side of the baseline it lands
     ///   1. RMSSD < baseline and either the analysis window is too short (the
     ///      strap died mid-window) or a short session never reached organised
     ///      recovery → baseline fallback (`.insufficient`)
@@ -132,11 +135,19 @@ final class SessionAcceptanceService {
         return weMs - wsMs
     }
 
-    /// Rule 1 as a decision, with the reason logged. Nil means the data is
-    /// good enough to judge normally. `rmssd` is the result's own RMSSD.
+    /// Rules 0 and 1 as a decision, with the reason logged. Nil means the
+    /// data is good enough to judge normally. `rmssd` is the result's own
+    /// RMSSD. Rule 0 is applied when a night is accepted and when it is
+    /// re-scored, never by the insufficient-data migration
+    /// (`isInsufficientData` leaves it out), so no night already scored is
+    /// reclassified by it.
     nonisolated private static func insufficientDataDecision(
         result: HRVAnalysisResult, rmssd: Double, baselineRmssd: Double, sessionDuration: TimeInterval
     ) -> HRVQualityDecision? {
+        if result.isNoisyWholeRecording {
+            debugLog("[SessionAcceptanceService] No window under the artifact ceiling and the whole recording is noisier — using baseline HRV")
+            return HRVQualityDecision(dataQuality: .insufficient)
+        }
         guard rmssd < baselineRmssd,
               isInsufficientData(result: result, baselineRmssd: baselineRmssd, sessionDuration: sessionDuration) else {
             return nil

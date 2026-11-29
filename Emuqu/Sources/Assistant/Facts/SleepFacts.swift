@@ -616,7 +616,7 @@ struct VitalsNamespace: FactNamespaceResolver {
     let services: FactServices
     let archive: SessionArchive
 
-    private static func vitalsRecordFromData(_ v: RecoveryVitals, date: Date, live: Bool) -> FactValue {
+    nonisolated private static func vitalsRecordFromData(_ v: RecoveryVitals, date: Date, live: Bool) -> FactValue {
         var record: [String: FactValue] = ["date": .date(date)]
         if let rr = v.respiratoryRate { record["respiratory_rate_bpm"] = .double(rr) }
         if let rrb = v.respiratoryRateBaseline { record["respiratory_rate_baseline_bpm"] = .double(rrb) }
