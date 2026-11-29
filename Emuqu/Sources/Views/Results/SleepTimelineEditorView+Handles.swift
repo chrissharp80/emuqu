@@ -522,11 +522,26 @@ extension SleepTimelineEditorView {
     /// saves.
     func commit() {
         guard !state.hasSameContent(as: SleepTimelineState.initial(from: originalSleepData)) else {
-            if refreshedFromHealth { onRefreshAccepted?(originalSleepData) }
-            dismiss()
+            guard refreshedFromHealth, let onRefreshAccepted else { return dismiss() }
+            Task { await storeRefreshedNight(with: onRefreshAccepted) }
             return
         }
         onSave(SleepScienceAnalyzer.buildSleepDataFromTimelineState(original: originalSleepData, state: state))
+        dismiss()
+    }
+
+    /// The refreshed night stored before the editor closes; one that wasn't
+    /// stored keeps the editor open and says so.
+    @MainActor
+    private func storeRefreshedNight(with store: (SleepData) async -> Bool) async {
+        refreshing = true
+        refreshError = nil
+        let stored = await store(originalSleepData)
+        refreshing = false
+        guard stored else {
+            refreshError = String(localized: "Couldn't save the refreshed sleep. The night keeps its earlier sleep.", bundle: LanguageManager.appBundle)
+            return
+        }
         dismiss()
     }
 

@@ -3,63 +3,6 @@ import XCTest
 
 @MainActor
 final class ReanalysisServiceTests: XCTestCase {
-    // MARK: - computeFrozenReadiness (static, pure function)
-    //
-    // `compositeScore` is the 0-100 recovery score; the result is on the
-    // 0-10 scale.
-
-    /// With no training context ATL and CTL are 0: no load leaves full
-    /// capacity (100), and with no fitness base the model earns no trust, so
-    /// the recovery modulation hands the whole say to the recovery score:
-    /// readiness is the composite on the 0-10 scale.
-    func testComputeFrozenReadiness_withNilTrainingContext() {
-        let readiness = ReanalysisService.computeFrozenReadiness(compositeScore: 75, trainingContext: nil)
-        XCTAssertEqual(readiness, 7.5, accuracy: 1e-9)
-    }
-
-    func testComputeFrozenReadiness_deterministic() {
-        // Same inputs should always produce the same output
-        let score1 = ReanalysisService.computeFrozenReadiness(
-            compositeScore: 65,
-            trainingContext: nil
-        )
-        let score2 = ReanalysisService.computeFrozenReadiness(
-            compositeScore: 65,
-            trainingContext: nil
-        )
-        XCTAssertEqual(score1, score2, accuracy: 0.0001)
-    }
-
-    func testComputeFrozenReadiness_higherCompositeScoreYieldsHigherReadiness() {
-        let low = ReanalysisService.computeFrozenReadiness(compositeScore: 30, trainingContext: nil)
-        let high = ReanalysisService.computeFrozenReadiness(compositeScore: 90, trainingContext: nil)
-        XCTAssertEqual(low, 3.0, accuracy: 1e-9)
-        XCTAssertEqual(high, 9.0, accuracy: 1e-9)
-    }
-
-    func testComputeFrozenReadiness_zeroCompositeScore() {
-        let readiness = ReanalysisService.computeFrozenReadiness(compositeScore: 0, trainingContext: nil)
-        XCTAssertEqual(readiness, 0, accuracy: 1e-9)
-    }
-
-    func testComputeFrozenReadiness_maxCompositeScore() {
-        let readiness = ReanalysisService.computeFrozenReadiness(compositeScore: 100, trainingContext: nil)
-        XCTAssertEqual(readiness, 10, accuracy: 1e-9)
-    }
-
-    /// ATL 40 on CTL 40: a capacity ratio of 1.0, which maps to 70; the
-    /// acute:chronic ratio of 1.0 is under the 1.3 damper and the morning ATL
-    /// is the current one, so no bonus. CTL 40 earns the model its full
-    /// trust (0.55). Against a recovery score of 50 the model is higher and
-    /// keeps 55 % of its lead: 50 + 0.55 x 20 = 61. Against 90 it is lower
-    /// and the score lifts it by 30 % of the gap: 70 + 0.3 x 20 = 76.
-    func testComputeFrozenReadiness_withTrainingLoad() {
-        let load = TrainingContext(atl: 40, ctl: 40, tsb: 0, yesterdayTrimp: 0, vo2Max: nil,
-                                   daysSinceHardWorkout: nil, recentWorkouts: nil)
-        XCTAssertEqual(ReanalysisService.computeFrozenReadiness(compositeScore: 50, trainingContext: load), 6.1, accuracy: 1e-9)
-        XCTAssertEqual(ReanalysisService.computeFrozenReadiness(compositeScore: 90, trainingContext: load), 7.6, accuracy: 1e-9)
-    }
-
     // MARK: - Sleep that arrives after the morning
 
     nonisolated private let archiveDirectory = FileManager.default.temporaryDirectory
@@ -137,11 +80,11 @@ final class ReanalysisServiceTests: XCTestCase {
         )
     }
 
-    private func watchNight(minutes: Int) -> SleepData {
+    private func watchNight(minutes: Int, startingAt offset: TimeInterval = 600) -> SleepData {
         SleepData(
-            date: nightStart, inBedStart: nightStart,
-            sleepStart: nightStart.addingTimeInterval(600),
-            sleepEnd: nightStart.addingTimeInterval(600 + Double(minutes + 30) * 60),
+            date: nightStart, inBedStart: nightStart.addingTimeInterval(offset - 600),
+            sleepStart: nightStart.addingTimeInterval(offset),
+            sleepEnd: nightStart.addingTimeInterval(offset + Double(minutes + 30) * 60),
             totalSleepMinutes: minutes, inBedMinutes: minutes + 30,
             deepSleepMinutes: 60, remSleepMinutes: 90, awakeMinutes: 30, sleepEfficiency: 93,
             boundarySource: .healthKit, segments: [], stageIntervals: [],
@@ -171,6 +114,48 @@ final class ReanalysisServiceTests: XCTestCase {
         let saved = await makeService().updateSessionSleepBoundaries(sessionId: session.id, sleepData: watchNight(minutes: 420)).value
         XCTAssertFalse(saved)
         XCTAssertEqual(try archive.retrieve(session.id)?.sleepSnapshot?.nightSleepMinutes, 300)
+    }
+
+    /// "Refresh from Apple Health" accepted in the sleep editor is the user's
+    /// choice: Apple's night replaces the stored one even when it is shorter
+    /// and the night was adjusted by hand, and the adjusted mark is cleared
+    /// so automatic refreshes reach the night again.
+    func testARefreshTheUserAcceptedReplacesAnAdjustedLongerNight() async throws {
+        var session = overnight()
+        session.sleepSnapshot = watchNight(minutes: 450)
+        session.sleepStartMs = 600_000
+        session.sleepEndMs = (600 + 480 * 60) * 1000
+        session.sleepUserAdjusted = true
+        try archive.archive(session)
+        let saved = await makeService().refreshSessionSleepFromHealth(sessionId: session.id, sleepData: watchNight(minutes: 400)).value
+        XCTAssertTrue(saved)
+        let stored = try XCTUnwrap(try archive.retrieve(session.id))
+        XCTAssertEqual(stored.sleepSnapshot?.nightSleepMinutes, 400)
+        XCTAssertEqual(stored.sleepEndMs, (600 + 430 * 60) * 1000)
+        XCTAssertNil(stored.sleepUserAdjusted)
+    }
+
+    /// The same shorter night arriving on its own is not more data, so the
+    /// automatic path still declines it.
+    func testAnAutomaticUpdateStillDeclinesAShorterNight() async throws {
+        var session = overnight()
+        session.sleepSnapshot = watchNight(minutes: 450)
+        session.sleepStartMs = 600_000
+        session.sleepEndMs = (600 + 480 * 60) * 1000
+        try archive.archive(session)
+        let saved = await makeService().updateSessionSleepBoundaries(sessionId: session.id, sleepData: watchNight(minutes: 400)).value
+        XCTAssertFalse(saved)
+        XCTAssertEqual(try archive.retrieve(session.id)?.sleepSnapshot?.nightSleepMinutes, 450)
+    }
+
+    /// An accepted refresh still has to belong to the recording.
+    func testARefreshOutsideTheRecordingIsNotStored() async throws {
+        let session = overnight()
+        try archive.archive(session)
+        let elsewhere = watchNight(minutes: 400, startingAt: -2 * 86_400)
+        let saved = await makeService().refreshSessionSleepFromHealth(sessionId: session.id, sleepData: elsewhere).value
+        XCTAssertFalse(saved)
+        XCTAssertNil(try archive.retrieve(session.id)?.sleepSnapshot)
     }
 
     // MARK: - Writing a sleep edit
@@ -773,5 +758,65 @@ extension ReanalysisServiceTests {
         let stored = try XCTUnwrap(try archive.retrieve(parent.id))
         XCTAssertNil(stored.linkedSessionIds)
         XCTAssertEqual(try XCTUnwrap(stored.endDate).timeIntervalSince(nightStart), 3_600, accuracy: 5)
+    }
+}
+
+/// `ReanalysisService.computeFrozenReadiness`, a pure function of the
+/// recovery score and the training context.
+@MainActor
+final class ReanalysisFrozenReadinessTests: XCTestCase {
+    // `compositeScore` is the 0-100 recovery score; the result is on the
+    // 0-10 scale.
+
+    /// With no training context ATL and CTL are 0: no load leaves full
+    /// capacity (100), and with no fitness base the model earns no trust, so
+    /// the recovery modulation hands the whole say to the recovery score:
+    /// readiness is the composite on the 0-10 scale.
+    func testComputeFrozenReadiness_withNilTrainingContext() {
+        let readiness = ReanalysisService.computeFrozenReadiness(compositeScore: 75, trainingContext: nil)
+        XCTAssertEqual(readiness, 7.5, accuracy: 1e-9)
+    }
+
+    func testComputeFrozenReadiness_deterministic() {
+        // Same inputs should always produce the same output
+        let score1 = ReanalysisService.computeFrozenReadiness(
+            compositeScore: 65,
+            trainingContext: nil
+        )
+        let score2 = ReanalysisService.computeFrozenReadiness(
+            compositeScore: 65,
+            trainingContext: nil
+        )
+        XCTAssertEqual(score1, score2, accuracy: 0.0001)
+    }
+
+    func testComputeFrozenReadiness_higherCompositeScoreYieldsHigherReadiness() {
+        let low = ReanalysisService.computeFrozenReadiness(compositeScore: 30, trainingContext: nil)
+        let high = ReanalysisService.computeFrozenReadiness(compositeScore: 90, trainingContext: nil)
+        XCTAssertEqual(low, 3.0, accuracy: 1e-9)
+        XCTAssertEqual(high, 9.0, accuracy: 1e-9)
+    }
+
+    func testComputeFrozenReadiness_zeroCompositeScore() {
+        let readiness = ReanalysisService.computeFrozenReadiness(compositeScore: 0, trainingContext: nil)
+        XCTAssertEqual(readiness, 0, accuracy: 1e-9)
+    }
+
+    func testComputeFrozenReadiness_maxCompositeScore() {
+        let readiness = ReanalysisService.computeFrozenReadiness(compositeScore: 100, trainingContext: nil)
+        XCTAssertEqual(readiness, 10, accuracy: 1e-9)
+    }
+
+    /// ATL 40 on CTL 40: a capacity ratio of 1.0, which maps to 70; the
+    /// acute:chronic ratio of 1.0 is under the 1.3 damper and the morning ATL
+    /// is the current one, so no bonus. CTL 40 earns the model its full
+    /// trust (0.55). Against a recovery score of 50 the model is higher and
+    /// keeps 55 % of its lead: 50 + 0.55 x 20 = 61. Against 90 it is lower
+    /// and the score lifts it by 30 % of the gap: 70 + 0.3 x 20 = 76.
+    func testComputeFrozenReadiness_withTrainingLoad() {
+        let load = TrainingContext(atl: 40, ctl: 40, tsb: 0, yesterdayTrimp: 0, vo2Max: nil,
+                                   daysSinceHardWorkout: nil, recentWorkouts: nil)
+        XCTAssertEqual(ReanalysisService.computeFrozenReadiness(compositeScore: 50, trainingContext: load), 6.1, accuracy: 1e-9)
+        XCTAssertEqual(ReanalysisService.computeFrozenReadiness(compositeScore: 90, trainingContext: load), 7.6, accuracy: 1e-9)
     }
 }
