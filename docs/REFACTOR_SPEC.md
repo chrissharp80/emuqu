@@ -4,10 +4,9 @@
 
 This document is a **standing refactor specification** — principles, not a feature
 inventory. Apply these to any code module submitted for refactoring. The goal is
-production-grade code that is **bulletproof**, **trivially debuggable**,
-**fully modular**, and **unmistakably professional**. This codebase is maintained
-by a solo developer — there is zero margin for ambiguity, hidden state, or
-cleverness that sacrifices clarity.
+code that is correct under failure, easy to debug, modular and plain to read.
+The codebase has one maintainer, so it avoids ambiguity, hidden state and
+cleverness that costs clarity.
 
 > **New to the codebase?** Start with the [`MAINTAINERS.md`](MAINTAINERS.md)
 > guide — the map of the whole app (structure, file index, flows) that links to

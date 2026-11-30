@@ -1492,6 +1492,166 @@ Notable AI-quality gates: `CapabilityClassifierTests` (routing precision),
 `DeterministicIntentTests` (example utterances that must and must not match, run through `DeterministicIntent.matchedPattern`), `MedicalQueryGuardTests`,
 `FactCatalogValidationTests`.
 
+### How a change lands
+
+Emuqu has one maintainer, so there is no second reviewer: the gates are the
+reviewer. The Linux gates run on every push to `main` and on every pull
+request; everything that needs Xcode runs on pull requests or on demand.
+
+#### The one rule that matters
+
+**Every gate is enforced, and no gate is waived.** If a check fails, the fix is
+to change the code or to change the rule with a written reason. Adding a
+`swiftlint:disable` with a better paragraph attached is not a fix, and a
+justification that survives review becomes a documented rule change, not a
+local escape.
+
+There are currently zero `swiftlint:disable` directives in `Emuqu/Sources`.
+Keep it that way.
+
+#### Before you start
+
+```bash
+make setup-hooks
+```
+
+The hook runs SwiftLint and SwiftFormat on the staged files. A SwiftLint error blocks the commit;
+SwiftFormat only reports whether the staged files drifted, because most of the
+tree does not yet conform to `.swiftformat`. CI runs SwiftLint too, in
+`ci.yml`'s macOS lint job on every push and pull request; the hook catches a
+lint regression before it is even committed.
+
+#### While you work
+
+**Build after every edit, and run the unit target once per file.** Do not batch
+verification across ten files and then try to bisect a failure.
+
+```bash
+xcodebuild -project Emuqu.xcodeproj -scheme Emuqu \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+
+xcodebuild test -project Emuqu.xcodeproj -scheme Emuqu \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -only-testing:EmuquTests
+```
+
+Warnings are errors (`SWIFT_TREAT_WARNINGS_AS_ERRORS = YES`). A build that
+emits a warning does not compile.
+
+#### Budgets ratchet down, never up
+
+`.ci/*.txt` holds a ceiling for every category of accepted debt — singleton
+reach-throughs, `try?` uses, legacy `ObservableObject` conformances, SwiftLint
+warnings, `@unchecked Sendable` escapes, and more. When you reduce one,
+**lower the budget file in the same change** so the gain is locked in.
+
+Raising a ceiling, or lowering one of the `min_*` floors, needs a trailer line
+in the message of a commit that lands with it:
+
+```text
+budget-raise-ok: .ci/<name>.txt <why the debt is worth taking and when it will be repaid>
+```
+
+The path must be written exactly as shown; the reason is for the reader.
+`gates.yml` is the guard that enforces this: on a push to `main` it compares
+every budget with the commit before the push, and on a pull request with the
+target branch, and fails on any loosening without a matching trailer in that
+range. Locally, `make budget-monotonicity` compares the working tree with the
+merge base of `HEAD` and `origin/main`, so it sees a raise you already
+committed on the branch as well as an uncommitted one, and reads trailers from
+every commit the branch adds; it cannot see a trailer you have not committed
+yet. Without an `origin/main` it compares with `HEAD` only and says so.
+`BUDGET_BASE_REF=<ref>` picks another baseline. Treat an increase as a
+decision, not a formality.
+
+#### Adding a new Swift file
+
+The Xcode project is checked in. A new file in `Emuqu`, `EmuquTests` or
+`EmuquUITests` must be registered in `Emuqu.xcodeproj/project.pbxproj` at
+**four** points: `PBXBuildFile`, `PBXFileReference`, the group's `children`
+array, and the target's `Sources` build phase. `make orphan-swift-guard` fails
+if a file on disk is not in the project, which is the usual way a missed
+registration is caught.
+
+`EmuquWatch Watch App` is the exception: it is a synchronised folder, so a file
+there is in the watch target by being on disk. Do not register it by hand; a
+second, explicit entry builds the file twice and fails with "Multiple commands
+produce".
+
+A path containing `+` **must be quoted** in the file reference —
+`path = "Foo+Bar.swift";`. An unquoted one makes `xcodebuild` unable to read
+the project at all, which reads as catastrophic corruption and is a
+two-character fix.
+
+#### Adding user-facing text
+
+Every user-visible string is localized into 17 languages and CI enforces 100%
+coverage. Use `String(localized:bundle:)` with `LanguageManager.appBundle` —
+`make localization-bundle-guard` fails an unqualified lookup.
+
+**Do not reformat an existing localized literal.** The string *is* the key.
+Rewrapping one across lines can change what Xcode extracts, which orphans the
+translations behind it. If a localized line is too long for the line-length
+rule, leave it long; that is why those warnings are in the budget.
+
+Health copy passes through `Tools/copy_linter/lint.py` (`make copy-perimeter`),
+which blocks regulated-claim language. Write what was observed, not what it
+means clinically: "below your usual range", not "indicates a problem".
+
+#### Before you open a pull request
+
+```bash
+make ci
+```
+
+Check the exit status, not the last line of output. **This is the enforcement.**
+`gates.yml` runs the bash-and-python gates on every push, including the
+tech-debt budgets and spec conformance. `ci.yml` runs SwiftLint, the macOS
+build, the unit suite and Thread Sanitizer on every pull request; the UI target
+runs only on demand and before a release (see
+[`docs/CI_POSTURE.md`](CI_POSTURE.md)). So `make ci`, which includes the
+UI target, is the gate rather than a convenience. `make ci` runs lint, budgets, spec conformance,
+localization, copy perimeter, documentation links, the Release build
+(`make release-build`), the unit suite under Thread Sanitizer
+(`make thread-sanitizer`), and the full test suite with coverage. The test
+suite is the slow part, because the UI target drives a real simulator.
+
+Fill in [the pull-request template](../.github/PULL_REQUEST_TEMPLATE.md). It is
+short and it is the only review record this project gets.
+
+#### Style
+
+The refactor specification in
+[`docs/REFACTOR_SPEC.md`](REFACTOR_SPEC.md) is the
+standard, and `make spec-conformance` enforces the measurable parts of it:
+declarations stay at or under 20 lines, nesting stays at or under depth 2, no
+commented-out code, no empty catch blocks.
+
+The length and nesting rules allow a written waiver for a declaration that
+cannot be split without harm. Waivers are counted against budgets in `.ci/`
+(the `spec_justified_*` files), which ratchet down like every other budget, so
+taking a new one is a budget raise and needs the trailer above.
+
+Beyond what the gate measures:
+
+- **Comments explain why, never what.** The code says what it does. A comment
+  earns its place by recording a decision, an incident, or a constraint that
+  the next reader would otherwise have to rediscover.
+- **Name things for what they are.** `calculateOvernightHrvBaseline`, not
+  `processData`.
+- **Errors are typed and carry context.** No swallowed errors, no empty
+  catches, no secrets in the message.
+- **Prefer a pure function.** Side effects belong at the boundary; the middle
+  of the codebase should be logic you can call from a test without a simulator.
+
+#### Privacy changes
+
+Any change that alters what leaves the device is a privacy change, not a
+feature change. It needs the consent surface, `PrivacyInfo.xcprivacy`, the
+privacy policy and the App Store Connect answers updated together.
+[`.github/SECURITY.md`](../.github/SECURITY.md) describes how they line up;
+keep all four in agreement.
+
 ---
 
 ## 11. Operations & runbooks

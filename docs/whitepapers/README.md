@@ -12,4 +12,6 @@ Five technical white papers by Chris Sharp. Papers 1 to 4 (v1.4) describe the me
 
 Each paper's "What Is New" section lists the methods it discloses, with the earliest dated record of each; its "Provenance and Dates" section gives the repository lineage, public disclosures and authorship. The cross-implementation scripts for the measurement methods are in [`Tools/validation/`](../../Tools/validation/).
 
+The commit IDs and dates the papers cite are the commits as first published to this repository. They are kept under the [`disclosure-record`](https://github.com/chrissharp80/emuqu/tree/disclosure-record) tag; `main` carries one commit per pull request.
+
 Earlier versions were all published 2026-10-08: v1.0; v1.1 (prior-art comparison and provenance); v1.2 (method-first restructure); v1.3 of Papers 1–4 and v1.1 of Paper 5 (editorial review: series-wide format, corrected internal references, tightened claims). Published 2026-11-22: v1.4 of Papers 1 to 4, which brings them up to source revision `44a11ce` and scoring version `v3.3.nov2026`.
