@@ -381,7 +381,7 @@ final class DataSourceSelectorTests: XCTestCase {
             return RRPoint(t_ms: point.t_ms, rr_ms: point.rr_ms, wallClockMs: point.t_ms, hr: 75)
         }
         let strapEnd = try XCTUnwrap(internalPoints.last).endMs
-        let uncoveredBeats = streamingPoints.filter { $0.t_ms < lateMs || $0.t_ms > strapEnd }.count
+        let uncoveredBeats = streamingPoints.filter { $0.t_ms < lateMs || $0.t_ms >= strapEnd }.count
 
         let result = try XCTUnwrap(DataSourceSelector.selectBestSource(
             streamingPoints: streamingPoints,

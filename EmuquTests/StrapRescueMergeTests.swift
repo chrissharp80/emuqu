@@ -114,7 +114,9 @@ final class StrapRescueMergeTests: XCTestCase {
 
         let merged = try XCTUnwrap(archive.retrieve(nightId))
         XCTAssertEqual(merged.rrSeries?.points.map(\.t_ms), heart.map(\.t_ms), "the night does not hold the strap's beats after the crash")
-        XCTAssertGreaterThanOrEqual(merged.endDate ?? nightStart, try XCTUnwrap(heart.lastBeatEnd(after: nightStart)), "the night still ends at the crash")
+        // The archive stores dates to the whole second.
+        let lastBeatEnd = try XCTUnwrap(heart.lastBeatEnd(after: nightStart)).timeIntervalSince1970.rounded(.down)
+        XCTAssertGreaterThanOrEqual(merged.endDate?.timeIntervalSince1970 ?? 0, lastBeatEnd, "the night still ends at the crash")
         XCTAssertFalse(collector.rawBackup.unarchivedSessionIds.contains(rescueId))
         XCTAssertEqual(archive.archivedId(of: rescueId), nightId)
     }
