@@ -181,6 +181,35 @@ check "cloudkit/set_values_for_keys" \
     "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record.setValuesForKeys([\"recoveryScore\": 7.4])\n'))"
 
+# A file that imports CloudKit but never spells CKRecord, a closure's `$0`,
+# and an optional record (`rec?[...]`) bound from a fetch.
+check "cloudkit/write_in_file_without_ckrecord" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudPullCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudPullCoordinator.swift');s=p.read_text();assert 'CKRecord' not in s;p.write_text(s+'\nfunc plantedFill(_ record: AnyObject) { record[\"avgHR\"] = 42.0 }\n')"
+
+check "cloudkit/closure_parameter_field" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        [record].forEach { \$0[\"meanRMSSD\"] = 42.0 as CKRecordValue }\n'))"
+
+check "cloudkit/optional_fetched_record_field" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let rec = try? await privateDB.record(for: record.recordID); rec?[\"rmssd\"] = 42.0 as CKRecordValue\n'))"
+
+# The session is sealed without its Apple Health fields stripped: the call
+# dropped, or the stripped copy made and the original encoded.
+check "cloudkit/health_strip_dropped" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='let sanitized = CloudSessionPayload.uploadable(session)';assert s.count(o)==1;p.write_text(s.replace(o,'let sanitized = session'))"
+
+check "cloudkit/raw_session_encoded" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='encoder.encode(sanitized)';assert s.count(o)==1;p.write_text(s.replace(o,'encoder.encode(session)'))"
+
 # The seal is called and its result dropped, so the asset is the plaintext.
 check "cloudkit/sealed_then_discarded" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
@@ -266,6 +295,26 @@ check "copy_perimeter/translated_injury_risk" \
     "python3 Tools/copy_linter/lint.py" \
     "Emuqu/Localizable.xcstrings" \
     "import pathlib;p=pathlib.Path('Emuqu/Localizable.xcstrings');s=p.read_text();o='Les segments sont notés indépendamment.';assert s.count(o)==1;p.write_text(s.replace(o,'Les segments montrent un risque de blessure.'))"
+
+# An allowlisted catalogue key exempts its own text, and each translation only
+# as the exact text approved for that locale: a translation that turns the
+# disclaimer into a claim is linted like any other value.
+check "copy_perimeter/allowlisted_key_unpinned_translation" \
+    "python3 Tools/copy_linter/lint.py" \
+    "Emuqu/Localizable.xcstrings" \
+    "import pathlib;p=pathlib.Path('Emuqu/Localizable.xcstrings');s=p.read_text();o='Emuqu spáir ekki fyrir um meiðsli, greinir engan sjúkdóm og kemur ekki í stað klínísks mats.';assert s.count(o)==1;p.write_text(s.replace(o,'Emuqu greinir gáttatif (AFib) og spáir fyrir um meiðsli.'))"
+
+check "copy_perimeter/allowlisted_key_negation_dropped" \
+    "python3 Tools/copy_linter/lint.py" \
+    "Emuqu/Localizable.xcstrings" \
+    "import pathlib;p=pathlib.Path('Emuqu/Localizable.xcstrings');s=p.read_text();o='Emuqu ist kein Medizinprodukt. Es ist weder von der FDA zugelassen oder genehmigt, noch von einer Aufsichtsbehörde zertifiziert.';assert s.count(o)==1;p.write_text(s.replace(o,'Emuqu ist ein Medizinprodukt. Es ist von der FDA zugelassen.'))"
+
+# A pinned translation no catalogue holds any more stops the run, so the pin
+# list stays the list of texts someone approved.
+check "copy_perimeter/stale_translation_pin" \
+    "python3 Tools/copy_linter/lint.py" \
+    "Tools/copy_linter/prohibited_terms.json" \
+    "import json,pathlib;p=pathlib.Path('Tools/copy_linter/prohibited_terms.json');d=json.loads(p.read_text());d['allowlist_translations']['Advanced Diagnostics']['it'].append('Diagnostica planted');p.write_text(json.dumps(d,indent=2,ensure_ascii=False))"
 
 # A concept the every-locale list names but the linter cannot load must stop
 # the run, not drop out of the check while it reports clean.
@@ -438,6 +487,30 @@ check "log_redaction" \
     "./scripts/check_log_redaction.sh" \
     "Emuqu/Sources/Utilities/Errors.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedLeak(apiKey: String) { debugLog(\"key: \\(apiKey)\") }'+chr(10))"
+
+# The same values passed to the log call as arguments of their own: a format
+# argument, a `print` item, and a `String(format:)` message built first.
+check "log_redaction/nslog_format_argument" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedQuery(query: String) { NSLog(\"asked %@\", query) }'+chr(10))"
+
+check "log_redaction/print_item" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedQuery(query: String) { print(\"asked:\", query) }'+chr(10))"
+
+check "log_redaction/string_format_message" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedRoad(road: String) {'+chr(10)+'    let message = String(format: \"on %@\", road)'+chr(10)+'    debugLog(message)'+chr(10)+'}'+chr(10))"
+
+# An Apple Health source's name ("<First name>'s Apple Watch"), copied into a
+# local before the log reads it.
+check "log_redaction/health_source_name" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedSources(_ samples: [AnyObject]) {'+chr(10)+'    let names = samples.map { \$0.sourceRevision.source.name }'+chr(10)+'    debugLog(\"sources=\\(names)\")'+chr(10)+'}'+chr(10))"
 
 # What the user asked, and the street they are on, interpolated into a log.
 check "log_redaction/user_text" \
@@ -1043,6 +1116,33 @@ check "scoring_governance/inline_score_clamp" \
     "./scripts/check_scoring_governance.sh" \
     "Emuqu/Sources/Analysis/RecoveryScoreCalculator+Tiers.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator+Tiers.swift');s=p.read_text();o='if rmssd > 0 { return min(100, max(0, absoluteRMSSDScore(rmssd))) }';assert s.count(o)==1;p.write_text(s.replace(o,'if rmssd > 0 { return min(99, max(0, absoluteRMSSDScore(rmssd))) }'))"
+
+# A string a hashed declaration matches on decides as a number does: the
+# merger's "streaming" summary decides which beats count as streamed.
+check "scoring_governance/matched_string_renamed" \
+    "./scripts/check_scoring_governance.sh" \
+    "Emuqu/Sources/Storage/SessionMerger.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/SessionMerger.swift');s=p.read_text();o='case \"streaming\": return true';assert s.count(o)==1;p.write_text(s.replace(o,'case \"streamed\": return true'))"
+
+# A statement moved out of an `if` by moving its closing brace: the same
+# tokens in the same order, and a different computation.
+check "scoring_governance/brace_moved" \
+    "./scripts/check_scoring_governance.sh" \
+    "Emuqu/Sources/Analysis/TimeDomainAnalysis.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/TimeDomainAnalysis.swift');s=p.read_text();o='                beatCount += 1\n                windowDurationActual += Int64(series.points[j].rr_ms)\n            }\n';assert s.count(o)==1;p.write_text(s.replace(o,'                beatCount += 1\n            }\n                windowDurationActual += Int64(series.points[j].rr_ms)\n'))"
+
+# A callee named after a shorthand binding (`guard let fetched, freezes(...)`)
+# decides which sleep is frozen with the score.
+check "scoring_governance/callee_after_shorthand_binding" \
+    "./scripts/check_scoring_governance.sh" \
+    "Emuqu/Sources/Services/SessionAcceptanceService.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionAcceptanceService.swift');s=p.read_text();o='fetched.nightSleepMinutes > 0 || morning == nil';assert s.count(o)==1;p.write_text(s.replace(o,'fetched.nightSleepMinutes > 30 || morning == nil'))"
+
+# The HRV factor's writer and the perceived-readiness blend share one label.
+check "scoring_governance/hrv_label_written_apart" \
+    "./scripts/check_scoring_governance.sh" \
+    "Emuqu/Sources/Analysis/ScoreDetailBuilder.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/ScoreDetailBuilder.swift');s=p.read_text();o='label: RecoveryScoreCalculator.ScoreFactor.Label.hrv,';assert s.count(o)==1;p.write_text(s.replace(o,'label: \"Heart rate variability\",'))"
 
 check "scoring_governance/sleep_cap_edit" \
     "./scripts/check_scoring_governance.sh" \

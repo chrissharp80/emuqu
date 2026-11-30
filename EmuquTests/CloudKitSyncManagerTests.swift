@@ -824,3 +824,62 @@ private final class FailureBox {
     var error: Error
     init(_ error: Error) { self.error = error }
 }
+
+/// Deletion marks of sessions deleted forever.
+extension CloudKitSyncManagerTests {
+    /// A stop for another account resets the zone flag and the last sync
+    /// date, not the fact that the first account may hold this device's
+    /// sessions: a session deleted forever keeps its deletion mark until
+    /// iCloud confirms it or the zone is known gone.
+    func testAResetForAnotherAccountKeepsAnUnsentDeletion() {
+        let id = UUID()
+        manager.noteZoneCreated()
+        XCTAssertFalse(manager.deletion.tombstoneIsSettled(id))
+
+        manager.resetLocalSyncState()
+        XCTAssertFalse(manager.zoneCreated)
+        XCTAssertFalse(manager.deletion.tombstoneIsSettled(id), "A reset for another account dropped an unsent deletion")
+
+        manager.forgetICloudSessions()
+        XCTAssertTrue(manager.deletion.tombstoneIsSettled(id))
+    }
+
+    /// iCloud's confirmation of a deletion the user then undid from the Trash
+    /// does not settle a deletion made after the restore.
+    func testARestoreDropsTheConfirmationOfTheEarlierDeletion() {
+        let key = CloudDeletionCoordinator.confirmedTombstonesKey
+        let saved = UserDefaults.standard.dictionary(forKey: key)
+        let id = UUID()
+        defer {
+            manager.trashRestore.abandon(id)
+            UserDefaults.standard.set(saved, forKey: key)
+        }
+        manager.noteZoneCreated()
+        UserDefaults.standard.set([id.uuidString: Date().timeIntervalSince1970], forKey: key)
+        XCTAssertTrue(manager.deletion.tombstoneIsSettled(id), "Sanity: a confirmed deletion is settled")
+
+        manager.trashRestore.noteRestored(id)
+
+        XCTAssertFalse(manager.deletion.tombstoneIsSettled(id))
+    }
+
+    /// A confirmation older than the session's current deletion (it was
+    /// restored and deleted again since) settles nothing.
+    func testAConfirmationOlderThanTheDeletionDoesNotSettleIt() throws {
+        let key = CloudDeletionCoordinator.confirmedTombstonesKey
+        let saved = UserDefaults.standard.dictionary(forKey: key)
+        let id = UUID()
+        defer {
+            attempt("test.unmarkDeleted") { try archive.store.unmarkAsDeleted(id) }
+            UserDefaults.standard.set(saved, forKey: key)
+        }
+        manager.noteZoneCreated()
+        try archive.store.markAsDeleted(id)
+        let deletedAt = try XCTUnwrap(archive.store.deletionTime(of: id)).timeIntervalSince1970
+
+        UserDefaults.standard.set([id.uuidString: deletedAt - 60], forKey: key)
+        XCTAssertFalse(manager.deletion.tombstoneIsSettled(id))
+        UserDefaults.standard.set([id.uuidString: deletedAt + 1], forKey: key)
+        XCTAssertTrue(manager.deletion.tombstoneIsSettled(id))
+    }
+}

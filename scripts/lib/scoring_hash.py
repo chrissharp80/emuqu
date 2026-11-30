@@ -12,12 +12,13 @@ change of scheme is never mistaken for a change of constants, or the reverse.
 """
 
 import hashlib
+import json
 import pathlib
 import re
 import sys
 from decimal import Decimal, InvalidOperation
 
-CURRENT_SCHEME = "stored-defuse"
+CURRENT_SCHEME = "stored-defuse-keys"
 
 # --- static-lets ----------------------------------------------------------
 # `static let <name> = <number>` declarations only, in two files and two
@@ -1465,7 +1466,11 @@ class _DeclScan:
                 continue
             if nxt == ":" and prev in ("(", ","):
                 continue
-            if prev in ("let", "var", "func", "case", "typealias") or (prev == "," and self._in_binding(i)):
+            # After a comma a name is another binding only when a binding
+            # follows it: in `guard let fetched, freezes(fetched)` the second
+            # is a call, and its callee is traced like any other.
+            if prev in ("let", "var", "func", "case", "typealias") \
+                    or (prev == "," and nxt in ("=", ":", ",") and self._in_binding(i)):
                 self._bind(i)
                 continue
             if prev in ("(", ",") and self._in_tuple_binding(i):
@@ -2507,6 +2512,82 @@ def stored_defuse_hash():
     return _tokens_digest(stored_defuse_items())
 
 
+# --- stored-defuse-keys ---------------------------------------------------
+# `stored-defuse`, with the text of every string literal in a hashed
+# declaration that decides something rather than says something: an operand
+# of `==` or `!=`, a `case` pattern or raw value, a dictionary or subscript
+# key, and the argument of `hasPrefix`, `hasSuffix` or `contains`. A stored
+# identifier such as a factor's label is matched that way
+# (`factor.label == "HRV"` decided whether the perceived-readiness blend
+# ran), and `stored-defuse` empties every string, so renaming one side of
+# the match left the hash unmoved. Copy, log text and format strings are
+# none of these, and stay out.
+#
+# Block braces count too. `stored-defuse` keeps them out of the hashed
+# tokens, so moving the `}` of an `if` (taking a statement out of the branch,
+# or into it) changed what is computed with the hash unmoved.
+_STRING_TESTS = {"hasPrefix", "hasSuffix", "contains"}
+
+
+def _decides(toks, i):
+    """Whether the string literal whose opening quote is toks[i] (its two
+    quote tokens at i and i + 1) is matched against rather than shown."""
+    prev = toks[i - 1] if i else ""
+    after = toks[i + 2] if i + 2 < len(toks) else ""
+    if prev in ("==", "!=") or after in ("==", "!="):
+        return True
+    if prev == "[" and after in ("]", ":"):
+        return True
+    if prev == "," and after == ":":
+        return True
+    if prev == "(" and i >= 2 and toks[i - 2] in _STRING_TESTS:
+        return True
+    j = i - 1
+    if prev == "=" and j >= 2 and toks[j - 2] == "case":
+        return True  # `case name = "raw"`
+    while j >= 0 and toks[j] in ('"', ","):
+        j -= 1
+    return j >= 0 and toks[j] == "case"
+
+
+def _with_decisive_literals(program, name, entry):
+    """`entry`'s hashed tokens, each deciding string literal's opening quote
+    replaced by its text, with the braces of its blocks back in place."""
+    tokens = list(entry["tokens"])
+    raw = [(tok, pos) for tok, pos in entry.get("raw", []) if tok not in ("{", "}")]
+    if len(raw) != len(tokens):
+        raise ConfigError(f"{name}: hashed tokens and their offsets do not line up")
+    text = None
+    for i, (tok, pos) in enumerate(raw):
+        if tok != '"' or i + 1 >= len(raw) or raw[i + 1] != ('"', pos + 1):
+            continue
+        if not _decides(tokens, i):
+            continue
+        if text is None:
+            text = program.file_text(name)
+        tokens[i] = "str:" + json.dumps(text[pos:_skip_string(text, pos)])
+    merged, k = [], 0
+    for tok, _ in entry.get("raw", []):
+        if tok in ("{", "}"):
+            merged.append(tok)
+        else:
+            merged.append(tokens[k])
+            k += 1
+    return merged
+
+
+def stored_defuse_keys_items():
+    program, hashed, _ = _stored_defuse_program()
+    merged = {}
+    for name, key in sorted(ref for decl in hashed for ref in program.decls[decl]):
+        merged.setdefault(key, []).extend(_with_decisive_literals(program, name, program.index[name][key]))
+    return merged
+
+
+def stored_defuse_keys_hash():
+    return _tokens_digest(stored_defuse_keys_items())
+
+
 # --- stored-reach self-check ----------------------------------------------
 # The hash is only as good as two things the gate cannot see from its
 # output: that every token of a reached declaration's body is filed under
@@ -2642,7 +2723,8 @@ SCHEMES = {
     "static-lets": static_lets_hash, "decl-literals": decl_literals_hash,
     "decl-tokens": decl_tokens_hash, "decl-flow": decl_flow_hash,
     "stored-flow": stored_flow_hash, "stored-reach": stored_reach_hash,
-    CURRENT_SCHEME: stored_defuse_hash,
+    "stored-defuse": stored_defuse_hash,
+    CURRENT_SCHEME: stored_defuse_keys_hash,
 }
 
 
@@ -2654,7 +2736,7 @@ def scheme_of(fields):
 if __name__ == "__main__":
     scheme = sys.argv[1] if len(sys.argv) > 1 else CURRENT_SCHEME
     if scheme == "--dump":
-        for key, values in sorted(stored_defuse_items().items()):
+        for key, values in sorted(stored_defuse_keys_items().items()):
             print(f"{key}={' '.join(values)}")
         raise SystemExit(0)
     if scheme == "--self-check":

@@ -54,15 +54,19 @@ if ! ls Emuqu/Sources/Storage/CloudKit*.swift >/dev/null 2>&1; then
     exit 2
 fi
 
-# Field writes. Every Swift file in the app and watch targets that names
-# `CKRecord` is read, not only `Storage/CloudKit*.swift`: the health scrub, the
-# trash restore and the settings sync all touch records from elsewhere. A key
+# Field writes. Every Swift file in the app and watch targets that imports
+# CloudKit, names `CKRecord` or writes `encryptedValues` is read, not only
+# `Storage/CloudKit*.swift`: the health scrub, the trash restore and the
+# settings sync all touch records from elsewhere, and a record reached by type
+# inference need not be spelled out in the file that writes it. A key
 # is recognised as a string literal (`record["rmssd"] = ...`), through a
 # string constant declared in the scanned files (`record[payloadField] = ...`
 # where `payloadField = "settingsJSON"`), or through `setValue(_:forKey:)` /
 # `setObject(_:forKey:)`. The record is any variable named `*record` or
 # `*Record`, any name a file binds to one (`let ck = record`, `ck: CKRecord`,
-# `= CKRecord(`), and its `encryptedValues`, which are still stored in iCloud.
+# `= CKRecord(`, `= try await db.record(for:)`), a closure's `$0`, written
+# directly or through `?` or `!`, and its `encryptedValues`, which are still
+# stored in iCloud.
 # `setValuesForKeys` hides its keys from a line scan, so it is refused outright
 # on a record: write the fields one by one.
 #
@@ -90,15 +94,17 @@ def is_health(key):
 
 
 legacy = re.compile(r"^(?:settingsJSON|deviceName)$")
+RECORD_FILE = re.compile(r"CKRecord|^import CloudKit\b|\.encryptedValues\b", re.M)
 files = [p for root in sys.argv[2:] for p in sorted(pathlib.Path(root).rglob("*.swift"))
-         if "CKRecord" in p.read_text(encoding="utf-8", errors="ignore")]
+         if RECORD_FILE.search(p.read_text(encoding="utf-8", errors="ignore"))]
 if not files:
-    sys.stderr.write("check_no_health_data_in_cloudkit: no Swift file names CKRecord.\n")
+    sys.stderr.write("check_no_health_data_in_cloudkit: no Swift file touches CloudKit records.\n")
     sys.exit(2)
 
 CONSTANT = re.compile(r"\blet\s+(\w+)\s*(?::\s*String\s*)?=\s*\"([^\"]+)\"")
-SUBSCRIPT = re.compile(r"\b(\w+)(?:\.encryptedValues)?\s*\[\s*(?:\"([^\"]+)\"|([A-Za-z_][\w.]*))\s*\]\s*=(?!=)\s*(.*)$")
+SUBSCRIPT = re.compile(r"(?<![\w$])(\$\d+|\w+)[?!]?(?:\.encryptedValues[?!]?)?\s*\[\s*(?:\"([^\"]+)\"|([A-Za-z_][\w.]*))\s*\]\s*=(?!=)\s*(.*)$")
 ALIAS = re.compile(r"\b(?:let|var)\s+(\w+)\s*(?::\s*CKRecord\b[^=]*)?=\s*(?:\w*[rR]ecord\b|CKRecord\s*\()"
+                   r"|\b(?:let|var)\s+(\w+)\s*=\s*(?:try[?!]?\s+)?(?:await\s+)?[\w.]*\.record\s*\(\s*for:"
                    r"|\b(\w+)\s*:\s*CKRecord\b(?!\s*\.)"
                    r"|\b(?:let|var)\s+(\w+)\s*=\s*\w*[rR]ecords\b|\bfor\s+(\w+)\s+in\s+\w*[rR]ecords\b")
 BULK = re.compile(r"\.setValuesForKeys\s*\(")
@@ -143,7 +149,7 @@ def keys_of(literal, name):
 
 
 def is_record(name, aliases):
-    return name.lower().endswith("record") or name in aliases
+    return name.lower().endswith("record") or name in aliases or name.startswith("$")
 
 
 for path, text in texts.items():
@@ -199,6 +205,34 @@ for fn in compressedPayload compressedPoints sealedLocalSettings scrubStoredReco
         bad=$((bad + 1))
     fi
 done
+
+# What is sealed is the stripped copy. Each writer that uploads something
+# Apple Health can fill strips it through its one function first: a session
+# through `CloudSessionPayload.uploadable` (sleep, vitals, Watch heart rate,
+# VO2max), the settings through `CloudSettingsRecord.uploadable` or
+# `.scrubbed` (the Health-filled profile). A writer that drops the call, or
+# encodes the session it was given rather than the stripped copy, still
+# seals and would pass every check above. The live backup's points carry no
+# Health data and are not listed.
+for pair in "compressedPayload:CloudSessionPayload.uploadable(" \
+            "sealedLocalSettings:CloudSettingsRecord.uploadable(" \
+            "scrubStoredRecord:CloudSettingsRecord.scrubbed("; do
+    fn="${pair%%:*}"; strip="${pair#*:}"
+    file="$(grep -rlnE "func $fn\b" Emuqu/Sources/Storage 2>/dev/null | head -1)"
+    if [[ -z "$file" ]] || ! body="$(function_body "$fn" "$file")"; then
+        echo "check_no_health_data_in_cloudkit: writer $fn not found under Emuqu/Sources/Storage — re-point this gate at it." >&2
+        exit 2
+    fi
+    if ! grep -qF "$strip" <<<"$body"; then
+        echo "ERROR: ${file#Emuqu/Sources/Storage/}: $fn does not strip Apple Health data through $strip...)" >&2
+        bad=$((bad + 1))
+    fi
+done
+payload_file="$(grep -rlnE "func compressedPayload\b" Emuqu/Sources/Storage | head -1)"
+if grep -qE "encode\([[:space:]]*session[[:space:]]*\)" <<<"$(function_body compressedPayload "$payload_file")"; then
+    echo "ERROR: ${payload_file#Emuqu/Sources/Storage/}: compressedPayload encodes the session it was given, not its stripped copy" >&2
+    bad=$((bad + 1))
+fi
 
 # The seal fails closed: with no cloud key it throws encryptionUnavailable and
 # never hands back the payload unsealed.

@@ -87,8 +87,8 @@ extension HolisticDailyReport {
               breakdown.gapFromFactors <= 5 else { return false }
         let scored = breakdown.factors.filter { $0.weight > 0 }
         guard scored.allSatisfy({ $0.score >= 60 }) else { return false }
-        let others = scored.filter { $0.label != "HRV" }
-        if let hrv = scored.first(where: { $0.label == "HRV" }), hrv.score < 72, !others.isEmpty { return false }
+        let others = scored.filter { $0.label != RecoveryScoreCalculator.ScoreFactor.Label.hrv }
+        if let hrv = scored.first(where: { $0.label == RecoveryScoreCalculator.ScoreFactor.Label.hrv }), hrv.score < 72, !others.isEmpty { return false }
         return true
     }
 

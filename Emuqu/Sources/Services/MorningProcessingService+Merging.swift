@@ -365,13 +365,7 @@ extension MorningProcessingService {
     ) async -> HRVAnalysisResult? {
         let pipeline = analysisPipeline
         return await Task.detached(priority: .userInitiated) { () -> HRVAnalysisResult? in
-            guard let peakCapacity else {
-                return pipeline.analyzeFullSeries(
-                    series: series, flags: flags,
-                    trainingContext: trainingContext, ansConfig: ansConfig, daytimeRestingHR: daytimeRestingHR
-                )
-            }
-            return pipeline.analyzeFullSeriesWithCapacity(
+            pipeline.analyzeWithoutWindow(
                 series: series, flags: flags, peakCapacity: peakCapacity,
                 trainingContext: trainingContext, ansConfig: ansConfig, daytimeRestingHR: daytimeRestingHR
             )

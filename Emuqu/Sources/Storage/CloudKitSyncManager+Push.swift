@@ -613,14 +613,14 @@ extension CloudKitSyncManager {
         let zone = CKRecordZone(zoneID: zoneID)
         do {
             _ = try await privateDB.save(zone)
-            zoneCreated = true
+            noteZoneCreated()
         } catch let error as CKError where error.code == .serverRejectedRequest {
             // Usually the zone already exists. Confirmed by fetching it before
             // it counts as created; a fetch that fails throws, so a refused
             // zone is not reported as recreated.
             _ = try await privateDB.recordZone(for: zoneID)
             debugLog("[CloudKit] Zone save rejected (\(error.code.rawValue)) but the zone exists")
-            zoneCreated = true
+            noteZoneCreated()
         }
     }
 

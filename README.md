@@ -54,8 +54,12 @@ What that produced:
 - **Swift 6 with complete strict concurrency**, warnings as errors, and no
   `try!`, `as!` or force-unwrap in the app.
 - **Health data guarded by CI.** Nothing read from Apple Health reaches
-  iCloud, logs are redacted, and medical-claim language is kept out of all
-  17 languages.
+  iCloud, and medical-claim language is kept out of all 17 languages. A scan
+  fails any log call that puts a person's name, email, credential,
+  coordinate or location, raw beat series, text the user typed or said, a
+  street, place or route name, or an Apple Health source's name into its
+  message, whether interpolated, joined with `+`, passed as an argument, or
+  built first in a local variable or `String(format:)`.
 - **An assistant held to the user's data.** It answers from a typed catalogue
   of measured facts and asks before it changes a workout, a session, a trail
   or the directions.

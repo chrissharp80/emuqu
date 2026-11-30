@@ -160,6 +160,8 @@ extension AssistantToolRunner {
         var reaskedBlindRefusal = false
         /// Set once the turn has been re-asked for numbers its data doesn't hold.
         var reaskedUngrounded = false
+        /// What the provider's server-side tools returned (`AIStreamEvent.serverToolResult`): it grounds numbers as a tool result does.
+        var serverToolResults: [String] = []
 
         init(outbound: [ChatTurn]) {
             self.outbound = outbound
@@ -197,7 +199,8 @@ extension AssistantToolRunner {
     ) async throws -> Bool {
         let services = owner.services
         let buffer = StreamTextBuffer(owner: owner, turnID: round.turnID) { services.verifiedAppState }
-        let thisRound = try await consumeStreamRound(round, state: state, buffer: buffer)
+        let (thisRound, serverResults) = try await consumeStreamRound(round, state: state, buffer: buffer)
+        state.serverToolResults += serverResults
         applyRoundEndTextPolicy(
             thisRound: thisRound, budgetExhausted: state.budgetExhausted,
             buffer: buffer
@@ -308,21 +311,22 @@ extension AssistantToolRunner {
         _ round: RoundContext,
         state: ToolLoopState,
         buffer: StreamTextBuffer
-    ) async throws -> [PendingToolCall] {
+    ) async throws -> (calls: [PendingToolCall], serverResults: [String]) {
         let auditID = recordPromptAudit(
             provider: round.provider, model: round.model, outbound: state.outbound,
             systemPrompt: round.systemPrompt, tools: round.tools, toolRounds: state.toolRounds
         )
         let stream = await sendRecordingBody(round, state: state, auditID: auditID)
         var thisRound: [PendingToolCall] = []
+        var serverResults: [String] = []
         defer { buffer.flush(force: true, thisRoundIsEmpty: thisRound.isEmpty) }
         do {
-            try await drain(stream, round: round, state: state, auditID: auditID, buffer: buffer, into: &thisRound)
+            try await drain(stream, round: round, state: state, auditID: auditID, buffer: buffer, into: &thisRound, serverResults: &serverResults)
         } catch {
             recordAuditFailure(error, auditID: auditID)
             throw error
         }
-        return thisRound
+        return (thisRound, serverResults)
     }
 
     /// Every event of one round's stream, through `handle`; throws on
@@ -333,10 +337,15 @@ extension AssistantToolRunner {
         state: ToolLoopState,
         auditID: UUID,
         buffer: StreamTextBuffer,
-        into thisRound: inout [PendingToolCall]
+        into thisRound: inout [PendingToolCall],
+        serverResults: inout [String]
     ) async throws {
         for try await event in stream {
             try Task.checkCancellation()
+            if case let .serverToolResult(text) = event {
+                serverResults.append(text)
+                continue
+            }
             handle(
                 event, provider: round.provider, auditID: auditID,
                 budgetExhausted: state.budgetExhausted, buffer: buffer, thisRound: &thisRound
@@ -435,7 +444,7 @@ extension AssistantToolRunner {
                 provider: provider, auditID: auditID,
                 input: input, output: output, cached: cached, cacheCreate: cacheCreate
             )
-        case .done:
+        case .done, .serverToolResult:
             break
         }
     }

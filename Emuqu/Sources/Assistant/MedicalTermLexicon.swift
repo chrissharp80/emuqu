@@ -887,7 +887,8 @@ extension MedicalTermLexicon {
     /// injury prediction or overtraining is never something this app's copy
     /// does, in any language, so any match fails the check. The software
     /// sense of "diagnostic" ("Diagnostic Tools") is allowlisted by catalogue
-    /// key in `prohibited_terms.json`, which clears its translations too.
+    /// key in `prohibited_terms.json`, and each translation of it as the exact
+    /// text approved for its locale (`allowlist_translations`).
     static let neverInStaticCopy: [Concept] = [
         atrialFibrillation, arrhythmia, namedCardiacCondition, acuteCardiacEvent,
         neurovascularEvent, regulatoryClearance, cure, prescription,

@@ -40,6 +40,19 @@ final class ArchivedSessionsTests: XCTestCase {
         XCTAssertEqual(decoded?.rrSeries?.points.count, 120)
     }
 
+    /// A bulk pass reaches the nights in the order they were recorded, so a
+    /// night re-scored against the nights before it finds them already
+    /// re-analysed by the same pass.
+    func testAPassReachesTheOldestNightFirst() throws {
+        let newer = try archived(.overnight, daysAgo: 1)
+        let older = try archived(.overnight, daysAgo: 5)
+        let middle = try archived(.overnight, daysAgo: 3)
+
+        let order = ArchivedSessions(archive: archive, caller: "test").entries.map(\.sessionId)
+
+        XCTAssertEqual(order, [older.id, middle.id, newer.id])
+    }
+
     func testFiltersOnTheIndexBeforeDecoding() throws {
         _ = try archived(.workout, daysAgo: 2)
         let night = try archived(.overnight, daysAgo: 1)

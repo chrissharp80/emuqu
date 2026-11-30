@@ -45,6 +45,7 @@ struct TrashRestoreCoordinator {
         UserDefaults.standard.set(Array(ids), forKey: Self.restoredFromTrashKey)
         let deletedAt = manager.archive.store.deletionTime(of: sessionId)
         storeRestoreTime(Self.restoreTime(restoredAt, after: deletedAt), of: sessionId)
+        CloudDeletionCoordinator.forgetTombstoneConfirmation(of: sessionId)
         manager.state.markRemoved(sessionId)
         manager.state.saveSyncState()
         manager.state.savePendingQueue()

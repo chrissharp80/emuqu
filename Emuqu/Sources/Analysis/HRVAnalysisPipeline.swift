@@ -353,36 +353,29 @@ final class HRVAnalysisPipeline: Sendable {
         )
     }
 
-    /// Analyze full series with peak capacity metadata (overnight streaming without organized recovery).
-    func analyzeFullSeriesWithCapacity(
+    /// The sync analysis a night gets when the selector chose no recovery
+    /// window: the whole recording, as `analyzeFullSession` analyses it on
+    /// the async route, with the peak capacity attached and the same
+    /// whole-recording metadata (`wholeRecordingReason`), so acceptance
+    /// (`isNoisyWholeRecording`) and the baseline read the night the same
+    /// way on every route. The peak window is reported, not analysed: it is
+    /// the highest-RMSSD stretch anywhere in the night, and scoring it would
+    /// lift a noisy night above what it measured.
+    func analyzeWithoutWindow(
         series: RRSeries,
         flags: [ArtifactFlags],
-        peakCapacity: PeakCapacity,
+        peakCapacity: PeakCapacity?,
         trainingContext: TrainingContext?,
         ansConfig: ANSConfiguration? = nil,
         daytimeRestingHR: Double? = nil
     ) -> HRVAnalysisResult? {
-        let sessionId = series.sessionId
-        debugLog("[HRVAnalysisPipeline] analyzeFullSeriesWithCapacity session=\(sessionId.uuidString.prefix(8))")
-        let bounds = peakCapacityBounds(series: series, peakCapacity: peakCapacity)
         guard var result = analyzeFullSeries(
             series: series, flags: flags,
-            windowStart: bounds.startIdx, windowEnd: bounds.endIdx,
-            ansConfig: ansConfig, daytimeRestingHR: daytimeRestingHR
+            trainingContext: trainingContext, ansConfig: ansConfig, daytimeRestingHR: daytimeRestingHR
         ) else { return nil }
+        attachFullSessionMetadata(&result, series: series)
         result.peakCapacity = peakCapacity
-        result.trainingContext = trainingContext
-        attachPeakCapacityWindow(&result, bounds: bounds, peakCapacity: peakCapacity, sessionId: sessionId)
         return result
-    }
-
-    /// Where the peak-capacity window sits — beat indices for the analysis,
-    /// wall-clock offsets for the chart.
-    struct PeakWindowBounds {
-        let startIdx: Int
-        let endIdx: Int
-        let startMs: Int64?
-        let endMs: Int64?
     }
 
     /// The three metric families computed over one range, kept together so
@@ -399,59 +392,6 @@ final class HRVAnalysisPipeline: Sendable {
         let maxHR: Double
         let meanHR: Double
         let nadirTimeMs: Int64
-    }
-
-    /// Where the peak-capacity window sits, as both beat indices and wall-clock
-    /// offsets. Falls back to the whole series, with no window offsets (so no
-    /// "Peak Capacity" window is reported), when the capacity carries no
-    /// relative position or its window starts after the last beat.
-    private func peakCapacityBounds(
-        series: RRSeries,
-        peakCapacity: PeakCapacity
-    ) -> PeakWindowBounds {
-        var windowStartIdx = 0
-        var windowEndIdx = series.points.count
-        var windowStartMs: Int64?
-        var windowEndMs: Int64?
-
-        if let relPos = peakCapacity.windowRelativePosition, !series.points.isEmpty,
-           let firstPoint = series.points.first, let lastPoint = series.points.last {
-            let totalDurationMs = lastPoint.endMs - firstPoint.t_ms
-            let windowDurationMs = Int64(peakCapacity.windowDurationMinutes * 60000)
-            let windowCenterMs = firstPoint.t_ms + Int64(Double(totalDurationMs) * relPos)
-
-            let startMs = windowCenterMs - (windowDurationMs / 2)
-            let endMs = windowCenterMs + (windowDurationMs / 2)
-            if let range = indexRange(in: series.points, fromMs: startMs, toMs: endMs) {
-                (windowStartIdx, windowEndIdx) = range
-                windowStartMs = startMs
-                windowEndMs = endMs
-            }
-        }
-        return PeakWindowBounds(startIdx: windowStartIdx, endIdx: windowEndIdx, startMs: windowStartMs, endMs: windowEndMs)
-    }
-
-    /// First beat at or after `fromMs`, and the first at or after `toMs`
-    /// (the count when none is). Nil when no beat is at or after `fromMs`.
-    private func indexRange(in points: [RRPoint], fromMs startMs: Int64, toMs endMs: Int64) -> (Int, Int)? {
-        guard let startIdx = points.firstIndex(where: { $0.t_ms >= startMs }) else { return nil }
-        let endIdx = points[startIdx...].firstIndex(where: { $0.t_ms >= endMs }) ?? points.count
-        return (startIdx, endIdx)
-    }
-
-    private func attachPeakCapacityWindow(
-        _ result: inout HRVAnalysisResult,
-        bounds: PeakWindowBounds,
-        peakCapacity: PeakCapacity,
-        sessionId: UUID
-    ) {
-        guard let wsMs = bounds.startMs, let weMs = bounds.endMs,
-              let relPos = peakCapacity.windowRelativePosition else { return }
-        result.windowStartMs = wsMs
-        result.windowEndMs = weMs
-        result.windowRelativePosition = relPos
-        result.windowClassification = "Peak Capacity"
-        debugLog("[HRVAnalysisPipeline] Peak capacity window session=\(sessionId.uuidString.prefix(8)) indices=[\(bounds.startIdx)..<\(bounds.endIdx)]")
     }
 
     /// Reanalyze at a specific position (manual window selection from graph interaction).
@@ -488,7 +428,7 @@ final class HRVAnalysisPipeline: Sendable {
 extension HRVAnalysisResult {
     /// The selection reason of an analysis of the whole recording, which the
     /// pipeline makes when the selector found no window
-    /// (`HRVAnalysisPipeline.analyzeFullSession`).
+    /// (`HRVAnalysisPipeline.analyzeFullSession`, `analyzeWithoutWindow`).
     static let wholeRecordingReason = "No consolidated recovery detected"
 
     /// Whether this analysis covers the whole recording rather than a window.

@@ -75,7 +75,9 @@ final class HRVAnalysisPipelineTests: XCTestCase {
         XCTAssertEqual(result?.windowEnd, 400)
     }
 
-    func testAnalyzeFullSeriesWithCapacitySetsMetadata() {
+    /// Without a window the whole recording is analysed, with the peak
+    /// capacity attached rather than analysed in its place.
+    func testAnalysisWithoutAWindowReadsTheWholeRecording() {
         let (series, flags) = createRealisticSeries(beatCount: 1000)
 
         let peakCapacity = PeakCapacity(
@@ -87,7 +89,7 @@ final class HRVAnalysisPipelineTests: XCTestCase {
             windowMeanHR: nil
         )
 
-        let result = pipeline.analyzeFullSeriesWithCapacity(
+        let result = pipeline.analyzeWithoutWindow(
             series: series,
             flags: flags,
             peakCapacity: peakCapacity,
@@ -96,8 +98,10 @@ final class HRVAnalysisPipelineTests: XCTestCase {
         )
 
         XCTAssertNotNil(result)
-        XCTAssertNotNil(result?.peakCapacity)
         XCTAssertEqual(result?.peakCapacity?.peakRMSSD, 45.0)
+        XCTAssertEqual(result?.windowStart, 0)
+        XCTAssertEqual(result?.windowEnd, 1000)
+        XCTAssertEqual(result?.windowSelectionReason, HRVAnalysisResult.wholeRecordingReason)
     }
 
     // MARK: - ANS Configuration Tests

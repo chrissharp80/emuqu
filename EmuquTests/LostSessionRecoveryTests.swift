@@ -94,6 +94,29 @@ final class LostSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(lost.first?.beatCount, 300)
     }
 
+    /// While the archive's index cannot be read, no backup is listed as lost:
+    /// the nights the index holds would all read as unarchived.
+    func testNoBackupIsListedLostWhileTheIndexIsUnread() async throws {
+        let archiveDirectory = directory.appendingPathComponent("Archive", isDirectory: true)
+        try FileManager.default.createDirectory(at: archiveDirectory, withIntermediateDirectories: true)
+        let index = archiveDirectory.appendingPathComponent("index.json")
+        try Data("not an index".utf8).write(to: index)
+        // Every name the unreadable index could be set aside under is taken,
+        // so it stays unread.
+        let now = Int(Date().timeIntervalSince1970)
+        for second in (now - 1) ... (now + 30) {
+            try FileManager.default.createDirectory(
+                at: archiveDirectory.appendingPathComponent("index.json.unreadable_\(second)"), withIntermediateDirectories: false
+            )
+        }
+        try backup(UUID())
+        XCTAssertFalse(archive.hasCompleteIndexes)
+
+        let lost = await collector.recovery.checkForLostSessions()
+
+        XCTAssertTrue(lost.isEmpty)
+    }
+
     /// A backup too short to recover (a night or reading killed in its first
     /// minutes, a small strap rescue) is not listed, and it is kept: no size
     /// rule deletes recorded beats the user did not delete.

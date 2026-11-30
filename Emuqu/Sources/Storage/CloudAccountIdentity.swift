@@ -427,6 +427,9 @@ struct CloudAccountGuard {
         debugLog("[CloudKit] Stopping iCloud sync (\(reason.rawValue), sync \(wasOn ? "on" : "already off")) — local data kept, bookkeeping reset", level: .warning)
         CloudAccountIdentity.forget()
         manager.resetLocalSyncState()
+        // The zone is known gone only when the data was deleted; another
+        // account leaves the first account's copy, whose deletions still go.
+        if reason == .iCloudDataDeleted { manager.forgetICloudSessions() }
         manager.deletion.forgetConfirmedTombstones()
         manager.healthScrub.clear()
         guard wasOn else { return }

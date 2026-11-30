@@ -115,7 +115,7 @@ enum VitalsScoring {
     ) -> RecoveryScoreCalculator.ScoreFactor {
         let detail = describeVitals(vitals: vitals, baselineStats: baselineStats, score: score)
         return RecoveryScoreCalculator.ScoreFactor(
-            label: "Vitals",
+            label: RecoveryScoreCalculator.ScoreFactor.Label.vitals,
             detail: detail.text,
             score: score,
             weight: weight,
@@ -291,7 +291,7 @@ enum VitalsScoring {
         guard let fresh = freshVitals, fresh.respiratoryRate != nil else { return breakdown }
         var changed = false
         let refreshed = breakdown.factors.map { factor -> RecoveryScoreCalculator.ScoreFactor in
-            guard factor.label == "Vitals", reportsNoRespiration(factor) else { return factor }
+            guard factor.label == RecoveryScoreCalculator.ScoreFactor.Label.vitals, reportsNoRespiration(factor) else { return factor }
             changed = true
             return refreshedVitalsFactor(factor, fresh: fresh, baselineStats: baselineStats)
         }

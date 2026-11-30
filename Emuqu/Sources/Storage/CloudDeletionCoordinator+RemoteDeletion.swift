@@ -81,6 +81,7 @@ extension CloudDeletionCoordinator {
         manager.settingsManager.settings.iCloudSyncEnabled = false
         CloudAccountIdentity.forget()
         manager.resetLocalSyncState()
+        manager.forgetICloudSessions()
         clearSanitizeDripState()
         forgetConfirmedTombstones()
         debugLog("[CloudKit] Remote deletion complete — zones [\(zoneNames)] removed from private DB; sync turned off, local sync manager.state reset")
@@ -291,7 +292,7 @@ extension CloudDeletionCoordinator {
             return
         }
         if let writtenAt { manager.archive.store.raiseDeletionTime(sessionId, to: writtenAt) }
-        Self.noteTombstoneConfirmed(sessionId)
+        Self.noteTombstoneConfirmed(sessionId, deletedAt: manager.archive.store.deletionTime(of: sessionId))
         manager.state.markDeleted(sessionId)
         manager.state.saveSyncState()
         guard ForgottenSessions.ids.contains(sessionId) else { return }
@@ -303,13 +304,22 @@ extension CloudDeletionCoordinator {
     }
 
     /// Whether the deletion mark of a session deleted forever may be dropped:
-    /// iCloud has confirmed the deletion (`confirmedTombstonesKey`), or this
-    /// device has never synced (no sync completed, no zone created), so
-    /// iCloud never received the session from here. Until then the mark
-    /// stays, and the full sync keeps sending the deletion.
+    /// iCloud has confirmed the deletion (`confirmedTombstonesKey`), or iCloud
+    /// holds nothing from this device (`iCloudMayHoldSessions`: no zone ever
+    /// created, or the zone known gone). A stop for another account resets
+    /// the zone flag and the last sync date but not that, so the first
+    /// account's copy still gets the deletion. Until then the mark stays, and
+    /// the full sync keeps sending the deletion.
+    ///
+    /// A confirmation counts only for the deletion it confirmed: it is kept
+    /// no earlier than that deletion's time (`noteTombstoneConfirmed`), so a
+    /// session restored and deleted again since has a later deletion time
+    /// than the confirmation, and its new deletion is sent first.
     func tombstoneIsSettled(_ sessionId: UUID) -> Bool {
-        let confirmed = UserDefaults.standard.dictionary(forKey: Self.confirmedTombstonesKey)?[sessionId.uuidString] != nil
-        return confirmed || (manager.lastSyncDate == nil && !manager.zoneCreated)
+        let confirmedAt = UserDefaults.standard.dictionary(forKey: Self.confirmedTombstonesKey)?[sessionId.uuidString] as? Double
+        let deletedAt = manager.archive.store.deletionTime(of: sessionId)?.timeIntervalSince1970
+        let confirmed = confirmedAt.map { $0 >= (deletedAt ?? 0) } ?? false
+        return confirmed || !manager.iCloudMayHoldSessions
     }
 
     /// Set `isDeleted` on the remote record, creating a tombstone record when
@@ -450,9 +460,50 @@ extension CloudDeletionCoordinator {
         return deleted.filter { (confirmed[$0.uuidString] ?? 0) < cutoff }
     }
 
-    private static func noteTombstoneConfirmed(_ sessionId: UUID) {
-        var confirmed = UserDefaults.standard.dictionary(forKey: confirmedTombstonesKey) ?? [:]
-        confirmed[sessionId.uuidString] = Date().timeIntervalSince1970
+    /// The session was restored: iCloud's confirmation of its earlier
+    /// deletion says nothing about a deletion made after the restore, so it
+    /// is dropped, and that deletion is sent before its mark can be.
+    static func forgetTombstoneConfirmation(of sessionId: UUID) {
+        guard var confirmed = UserDefaults.standard.dictionary(forKey: confirmedTombstonesKey),
+              confirmed.removeValue(forKey: sessionId.uuidString) != nil else { return }
         UserDefaults.standard.set(confirmed, forKey: confirmedTombstonesKey)
+    }
+
+    /// Kept no earlier than the deletion it confirms (`deletedAt`, raised to
+    /// iCloud's time for the tombstone), whatever this device's clock says.
+    private static func noteTombstoneConfirmed(_ sessionId: UUID, deletedAt: Date?) {
+        var confirmed = UserDefaults.standard.dictionary(forKey: confirmedTombstonesKey) ?? [:]
+        confirmed[sessionId.uuidString] = max(Date(), deletedAt ?? .distantPast).timeIntervalSince1970
+        UserDefaults.standard.set(confirmed, forKey: confirmedTombstonesKey)
+    }
+}
+
+extension CloudKitSyncManager {
+    /// Whether iCloud may hold sessions this device sent, in the account it
+    /// sent them to: true from the zone's creation or a completed sync, kept
+    /// through `resetLocalSyncState` (a stop for another account resets the
+    /// per-account bookkeeping, not what the first account holds), and false
+    /// again only once the zone is known gone (`forgetICloudSessions`). A
+    /// session deleted forever keeps its deletion mark while this holds and
+    /// iCloud has not confirmed the deletion
+    /// (`CloudDeletionCoordinator.tombstoneIsSettled`).
+    var iCloudMayHoldSessions: Bool {
+        UserDefaults.standard.bool(forKey: UserDefaultsKeys.cloudKitMayHoldSessions) || zoneCreated || lastSyncDate != nil
+    }
+
+    /// The zone was created, so iCloud may now hold this device's sessions.
+    func noteZoneCreated() {
+        zoneCreated = true
+        noteICloudMayHoldSessions()
+    }
+
+    func noteICloudMayHoldSessions() {
+        UserDefaults.standard.set(true, forKey: UserDefaultsKeys.cloudKitMayHoldSessions)
+    }
+
+    /// The app's zone is known gone: Delete All My Data removed it, or a sync
+    /// found it deleted. Nothing this device sent is left in iCloud.
+    func forgetICloudSessions() {
+        UserDefaults.standard.removeObject(forKey: UserDefaultsKeys.cloudKitMayHoldSessions)
     }
 }

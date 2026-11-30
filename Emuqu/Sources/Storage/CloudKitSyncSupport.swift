@@ -19,6 +19,10 @@ enum SyncTimeoutError: Error, LocalizedError {
 }
 
 extension Notification.Name {
+    /// Posted by `SessionArchive.reloadIndexAfterUnlock` when an index that
+    /// failed to read has been read, the archive passed as the object.
+    static let flowRecoveryArchiveIndexLoaded = Notification.Name("flowRecoveryArchiveIndexLoaded")
+
     /// Posted by `CloudKitSyncManager.pullRemoteChanges()` after
     /// a pull archives NEW sessions. `userInfo["sessionIds"]` carries an
     /// `[UUID]` of those sessions. `RRCollector` observes this and re-derives

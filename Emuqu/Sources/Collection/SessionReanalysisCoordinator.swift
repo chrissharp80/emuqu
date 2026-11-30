@@ -238,7 +238,7 @@ final class SessionReanalysisCoordinator {
         ).runAllIfNeeded()
     }
 
-    /// Every archived session, newest first, decoded one at a time as a
+    /// Every archived session, oldest first, decoded one at a time as a
     /// pass reaches it.
     private var archivedSessions: ArchivedSessions {
         ArchivedSessions(archive: archive, caller: "SessionReanalysis")

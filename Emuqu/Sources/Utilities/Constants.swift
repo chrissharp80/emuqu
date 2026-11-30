@@ -91,6 +91,7 @@ enum UserDefaultsKeys {
 
     // -- CloudKit Sync --
     static let cloudKitZoneCreated = "CloudKitZoneCreated"
+    static let cloudKitMayHoldSessions = "CloudKitMayHoldSessions"
     static let cloudKitChangeToken = "CloudKitChangeToken"
     static let cloudKitLastSyncDate = "CloudKitLastSyncDate"
 

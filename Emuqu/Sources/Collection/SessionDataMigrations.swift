@@ -62,7 +62,7 @@ final class SessionDataMigrations {
         }.value
     }
 
-    /// Every archived session, newest first, decoded in full one at a time off
+    /// Every archived session, oldest first, decoded in full one at a time off
     /// the main actor. Taken afresh by each migration, so later migrations see
     /// what earlier ones wrote. Full sessions, not lightweight ones: a
     /// migration writes them back, and a copy without its beats would erase
