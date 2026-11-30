@@ -89,8 +89,9 @@ final class NightBeatsEditTests: XCTestCase {
         var night = recording(from: lastNight, hours: 7, rr: 1000)
         night.recoveryScore = 6
         _ = try archive.archive(night, skipSameNightMerge: true)
+        let nightId = night.id
         let asked = expectation(forNotification: .flowRecoveryRescoreNeeded, object: nil) { notification in
-            notification.object as? UUID == night.id && notification.userInfo?["reason"] as? String == NightBeatsEdit.rescoreReason
+            notification.object as? UUID == nightId && notification.userInfo?["reason"] as? String == NightBeatsEdit.rescoreReason
                 && Self.scoreBeforeEdit(in: notification) == 6
         }
 
@@ -107,8 +108,9 @@ final class NightBeatsEditTests: XCTestCase {
         var night = recording(from: lastNight, hours: 7, rr: 1000)
         night.recoveryScore = 6
         _ = try archive.archive(night, skipSameNightMerge: true)
+        let nightId = night.id
         let asked = expectation(forNotification: .flowRecoveryRescoreNeeded, object: nil) { notification in
-            notification.object as? UUID == night.id && Self.scoreBeforeEdit(in: notification) == 6
+            notification.object as? UUID == nightId && Self.scoreBeforeEdit(in: notification) == 6
         }
 
         try archive.store.archiveBatch([scoredRecording(from: lastNight.addingTimeInterval(3600))])
