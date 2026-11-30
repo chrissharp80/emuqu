@@ -47,7 +47,7 @@ final class DFAReferenceValidationTests: XCTestCase {
     ///
     /// The tolerance is sized for that bias, not to let a wrong number pass:
     /// the α2 assertions cover 16–64 beats, where it has largely gone, and
-    /// hold to 0.10.
+    /// hold to 0.10, and pink noise's α2 to 0.15.
     private let shortScaleTolerance = 0.15
     private let asymptoticTolerance = 0.10
 

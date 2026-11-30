@@ -520,7 +520,7 @@ This project does not use:
 
 ### Known advisories in dependencies
 
-- **GHSA-g454-wj9r-jpg4 (CVE-2023-39138), high: path traversal in Zip ≤ 2.1.2.**
+- **GHSA-g454-wj9r-jpg4 (CVE-2023-39135), high: path traversal in Zip ≤ 2.1.2.**
   `Zip.unzipFile` can write outside its destination folder for a crafted
   archive, and no fixed release exists. Zip 2.1.2 arrives through
   polar-ble-sdk, which calls it only to unpack a strap firmware package

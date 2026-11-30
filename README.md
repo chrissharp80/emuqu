@@ -26,6 +26,40 @@ A one-time purchase, after a 30-day trial. No subscription.
   <img src="docs/screenshots/trends.png" width="180" alt="30-day recovery trend" />
 </p>
 
+## How it was made
+
+Designed and built by [Chris Sharp](https://chrissharp.dev), alone, by
+directing AI. He decides what to build, what is true and how each claim is
+proven; AI models write the code, separate models audit it blind, and the
+tests and gates decide what lands. The method:
+[How I Build Production Software by Directing AI](https://chrissharp80.substack.com/p/how-i-build-production-software-by)
+and [white paper 05](docs/whitepapers/05-blind-audit-convergence-method.md).
+
+What that produced:
+
+- **A shipped app.** On the App Store after a beta of 27 TestFlight builds,
+  44 external testers and 6,200 tester sessions, on devices from the
+  iPhone 12 to the iPhone 17 Pro Max.
+- **Signal processing checked against references.** Time-domain HRV is
+  checked against PhysioNet recordings; DFA alpha-1 follows Peng 1995,
+  interpolates removed beats and never fits across a recording break.
+- **Scores that cannot change silently.** Every number in the scoring code is
+  hashed against the version string, so CI fails when one moves without a
+  new version, and a night once scored keeps its score.
+- **Gates that prove they work.** More than 250 planted violations, at least
+  one for every gate but the coverage floors, each of which must turn CI red. Thread Sanitizer
+  proves itself on a deliberate race, and a mutation harness breaks the
+  score arithmetic, encryption, the medical-claim guard and the data purge
+  to prove the tests catch it.
+- **Swift 6 with complete strict concurrency**, warnings as errors, and no
+  `try!`, `as!` or force-unwrap in the app.
+- **Health data guarded by CI.** Nothing read from Apple Health reaches
+  iCloud, logs are redacted, and medical-claim language is kept out of all
+  17 languages.
+- **An assistant held to the user's data.** It answers from a typed catalogue
+  of measured facts and asks before it changes a workout, a session, a trail
+  or the directions.
+
 ## What it does
 
 Three things, in one binary.
@@ -65,8 +99,9 @@ The complete feature list is in [`docs/FEATURES.md`](docs/FEATURES.md).
   tests on synthetic and recorded series.
 - **Honesty about the number.** No wearable's composite recovery score has
   been validated against outcomes, and the app says so. Scoring is versioned
-  (`v3.7.nov2026`), the version is stored with every score and shown on the
-  score-detail screen, and every heuristic
+  ([`ScoringVersion.swift`](Emuqu/Sources/Analysis/ScoringVersion.swift)), the
+  version is stored with every score and shown on the score-detail screen,
+  and every heuristic
   is listed with its evidence status in
   [`Tools/science_register/register.json`](Tools/science_register/register.json).
 - **Copy that matches code.** A metric's meaning is written in the score view,
@@ -321,16 +356,6 @@ DeepSeek, as the table says. Questions and replies
 are screened on the device for medical red flags, and any reply can be
 reported from its long-press menu.
 API keys live in the iOS Keychain and are never synced to iCloud.
-
-## Who built it
-
-Emuqu is designed and built by [Chris Sharp](https://chrissharp.dev), alone,
-by directing AI. Every line was generated under direction, then reviewed,
-tested and gated before it landed. The method is written up in
-[How I Build Production Software by Directing AI](https://chrissharp80.substack.com/p/how-i-build-production-software-by).
-
-The beta ran from January 2026: 27 TestFlight builds, 44 external testers on
-devices from the iPhone 12 to the iPhone 17 Pro Max, 6,200 tester sessions.
 
 ## License
 

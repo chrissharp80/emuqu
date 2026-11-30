@@ -15,8 +15,11 @@
 //    • a future refactor moves or shortens the medical-boundary section,
 //    • a jailbreak prompt convinces the model to ignore prior instructions.
 //
-//  The guard runs locally, takes ~1 ms, and is impossible to bypass via
-//  prompt injection. If it fires, no PHI leaves the device for that turn.
+//  The guard runs locally in about 1 ms, before any model sees the turn, so
+//  no instruction in a prompt can switch it off. It matches vocabulary: a
+//  question worded outside `MedicalTermLexicon` reaches the model, where the
+//  system prompt's medical boundary still applies. If it fires, no PHI
+//  leaves the device for that turn.
 //
 //  NOT ENGLISH ONLY. The app ships sixteen non-English
 //  localizations at 100% catalogue coverage and its assistant answers in the
