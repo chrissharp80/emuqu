@@ -1278,6 +1278,10 @@ mutate "merge_drops_the_beat_at_the_devices_end" "EmuquTests/DataSourceSelectorT
     "Emuqu/Sources/Collection/DataSourceSelector.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/DataSourceSelector.swift');s=p.read_text();o='beat.timeMs < endMs else { return true }';assert s.count(o)==1;p.write_text(s.replace(o,'beat.timeMs <= endMs else { return true }'))"
 
+mutate "sentence_ends_at_a_month_abbreviation" "EmuquTests/ReplyNumberGroundingTests" \
+    "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='(spaced && !endsWithAMonthAbbreviation(current))';assert s.count(o)==1;p.write_text(s.replace(o,'(spaced || endsWithAMonthAbbreviation(current))'))"
+
 mutate "remote_deletion_keeps_stop_notice" "EmuquTests/DataPurgeServiceTests" \
     "Emuqu/Sources/Storage/CloudAccountIdentity.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudAccountIdentity.swift');s=p.read_text();o='        UserDefaults.standard.removeObject(forKey: lastSyncedKey)\n        UserDefaults.standard.removeObject(forKey: stopReasonKey)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        UserDefaults.standard.removeObject(forKey: lastSyncedKey)\n'))"
