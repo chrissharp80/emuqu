@@ -240,6 +240,53 @@ final class MorningProcessingServiceTests: XCTestCase {
         )
     }
 
+    /// A night the selector found no window in is analysed on the morning
+    /// route's sync fallback, with or without a peak-capacity window, as the
+    /// whole recording the async route analyses: noisier than the
+    /// selector's ceiling, acceptance gives it `.insufficient` and the
+    /// baseline keeps it out, even where its peak window is clean.
+    func testTheMorningFallbackIsReadAsAWholeRecording() async throws {
+        // Every third beat is ectopic outside a clean middle: the whole night
+        // is over the 15% ceiling, the peak-capacity window at its centre is not.
+        var points: [RRPoint] = []
+        var tMs: Int64 = 0
+        for i in 0 ..< 1_200 {
+            let rr = (400 ..< 800).contains(i) || i % 3 != 2 ? 1_000 + (i % 3) * 12 : 450
+            points.append(RRPoint(t_ms: tMs, rr_ms: rr))
+            tMs += Int64(rr)
+        }
+        let start = fixedSessionStart.addingTimeInterval(96 * 3600)
+        let series = RRSeries(points: points, sessionId: UUID(), startDate: start)
+        let session = createBaseSession(id: series.sessionId, startDate: start)
+        let flags = artifactDetector.detectArtifacts(in: series)
+        let capacity = PeakCapacity(
+            peakRMSSD: 40, peakSDNN: 50, peakTotalPower: nil,
+            windowDurationMinutes: 5, windowRelativePosition: 0.5, windowMeanHR: 60
+        )
+        let routes: [(String, WindowSelector.WindowSelectionResult?)] = [
+            ("no selection", nil),
+            ("peak capacity only", WindowSelector.WindowSelectionResult(recoveryWindow: nil, peakCapacity: capacity))
+        ]
+        for (route, windowResult) in routes {
+            let analysed = await service.runAnalysis(
+                analyzingSession: session, series: series, flags: flags,
+                windowResult: windowResult, trainingContext: nil, ansConfig: defaultSettings.ansConfig
+            )
+            let result = try XCTUnwrap(analysed, route)
+            XCTAssertGreaterThan(result.artifactPercentage, 15, route)
+            XCTAssertEqual(result.windowStart, 0, route)
+            XCTAssertEqual(result.windowEnd, points.count, route)
+            XCTAssertEqual(result.windowSelectionReason, HRVAnalysisResult.wholeRecordingReason, route)
+            XCTAssertTrue(result.isNoisyWholeRecording, route)
+            let quality = SessionAcceptanceService.classifyHRVQuality(
+                result: result, sleepData: nil, baselineStats: nil,
+                recordingStart: start, recordingEnd: start.addingTimeInterval(8 * 3600)
+            ).dataQuality
+            XCTAssertEqual(quality, .insufficient, route)
+            XCTAssertFalse(BaselineTracker.isStructurallySound(result: result, sessionDuration: 8 * 3600), route)
+        }
+    }
+
     // MARK: - buildMergedSeries Tests (tested via processOvernightData)
 
     /// An archived overnight recording of 30+ minutes from the same night,

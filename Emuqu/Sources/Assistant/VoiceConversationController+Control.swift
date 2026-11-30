@@ -381,7 +381,7 @@ extension VoiceConversationController {
         switch event {
         case let .textDelta(delta): ingestInterjectionDelta(delta)
         case .done: finishInterjection()
-        case .toolUse, .usage: break
+        case .toolUse, .usage, .serverToolResult: break
         }
     }
 

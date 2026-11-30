@@ -247,7 +247,7 @@ final class CloudKitSyncManager {
         zoneGone: { [weak self] in _ = await self?.accountGuard.zoneWasDeleted() }
     )
 
-    /// Whether the custom zone has been created
+    /// Whether the custom zone has been created (`noteZoneCreated`)
     var zoneCreated: Bool {
         get { UserDefaults.standard.bool(forKey: UserDefaultsKeys.cloudKitZoneCreated) }
         set { UserDefaults.standard.set(newValue, forKey: UserDefaultsKeys.cloudKitZoneCreated) }
@@ -328,6 +328,7 @@ final class CloudKitSyncManager {
         // overwrite the file and trigger a re-upload of every session.
         state = CloudKitSyncState(syncStateURL: syncStateURL)
         observeReuploadSignals()
+        observeArchiveIndexLoaded()
         observers.add(Self.observeAccountChanges { [weak self] in
             // Unconfirmed at once, before the status check: nothing is read
             // or written until the new account has been checked.
@@ -357,6 +358,7 @@ final class CloudKitSyncManager {
         guard didBootSyncState.setIfClear() else { return }
         state.loadAll()
         lastSyncDate = UserDefaults.standard.object(forKey: UserDefaultsKeys.cloudKitLastSyncDate) as? Date
+        if zoneCreated || lastSyncDate != nil { noteICloudMayHoldSessions() } // a zone or sync from before the flag
         // Upload-again requests a killed launch left before sync saved them.
         Task { await markSessionsForReupload([]) }
     }
@@ -442,20 +444,20 @@ final class CloudKitSyncManager {
     /// All My Data" runs, `PurgeGate`), the schema pause and the iCloud
     /// account are checked again once the upload's turn in the serializer
     /// comes: sync can be turned off, a purge start, or the account change,
-    /// while it waited behind another operation.
+    /// while it waited behind another operation, and the index read (`hasCompleteIndexes`).
     ///
     /// A recording the archive folded into a same-night session
     /// (`SessionArchive.archivedId(of:)`) is uploaded as that session, queued
     /// again first: its iCloud copy predates the merge.
     func uploadSession(_ session: HRVSession) async {
-        guard cloudUploadsAllowed else { return }
+        guard cloudUploadsAllowed, archive.hasCompleteIndexes else { return }
         // Short-circuit when the CloudKit schema is known not to be in
         // production. Without this, every completed recording triggers a
         // save that's guaranteed to fail with the same error.
         guard !schemaUnavailable else { return }
         guard Self.takesDirectUpload(session) else { return }
         await syncSerializer.run { [self] in
-            guard cloudUploadsAllowed, !schemaUnavailable, await accountGuard.confirmAccount() == .confirmed else { return }
+            guard cloudUploadsAllowed, !schemaUnavailable, archive.hasCompleteIndexes, await accountGuard.confirmAccount() == .confirmed else { return }
             let sessionId = archive.archivedId(of: session.id)
             if sessionId != session.id { state.markRemoved(sessionId) }
             // Skip if already uploaded
@@ -661,6 +663,24 @@ final class CloudKitSyncManager {
         })
     }
 
+    /// Runs the launch's sync, under the same interval and consent, once an
+    /// index that held it back reads (`SessionArchive.reloadIndexAfterUnlock`).
+    private func observeArchiveIndexLoaded() {
+        observers.add(NotificationCenter.default.addObserver(
+            forName: .flowRecoveryArchiveIndexLoaded,
+            object: archive,
+            queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in await self?.syncAfterIndexLoaded() }
+        })
+    }
+
+    /// The launch's sync, when uploads are allowed.
+    private func syncAfterIndexLoaded() async {
+        guard cloudUploadsAllowed else { return }
+        await performFullSyncIfNeeded(minInterval: 30 * 60)
+    }
+
     /// Mark a batch of sessions as needing re-upload. Called after migrations
     /// that rewrite a session file in place (e.g. `relinkSameNightSessions`) —
     /// the local copy is now out of sync with what CloudKit holds and will
@@ -687,14 +707,15 @@ final class CloudKitSyncManager {
     ///
     /// A tombstone is a write to iCloud, so it waits for the same consent as
     /// an upload (`cloudUploadsAllowed`: nothing before onboarding's iCloud
-    /// choice) and for the confirmed account. One held back stays in the
+    /// choice), for the confirmed account and for a readable archive index
+    /// (`SessionArchive.hasCompleteIndexes`). One held back stays in the
     /// archive's deleted list, and the full sync writes it
     /// (`reconcileLocalDeletions`).
     func uploadDeletion(_ sessionId: UUID) async {
-        guard cloudUploadsAllowed else { return }
+        guard cloudUploadsAllowed, archive.hasCompleteIndexes else { return }
 
         await syncSerializer.run { [self] in
-            guard cloudUploadsAllowed, await accountGuard.confirmAccount() == .confirmed else { return }
+            guard cloudUploadsAllowed, archive.hasCompleteIndexes, await accountGuard.confirmAccount() == .confirmed else { return }
             await deletion.performUploadDeletion(sessionId: sessionId)
         }
     }
@@ -727,8 +748,8 @@ final class CloudKitSyncManager {
         defer { fullSyncsAdmitted -= 1 }
         debugLog("[CloudKit] performFullSync entering serializer (uploaded=\(state.uploadedSessionIds.count), pending=\(state.pendingUploadIds.count), archive=\(archive.store.entries.count))")
         await syncSerializer.run { [self] in
-            guard settings.iCloudSyncEnabled, !PurgeGate.isPurging else {
-                debugLog("[CloudKit] performFullSync skipped — sync turned off, or Delete All My Data started, while it waited")
+            guard settings.iCloudSyncEnabled, !PurgeGate.isPurging, archive.hasCompleteIndexes else {
+                debugLog("[CloudKit] performFullSync skipped — sync turned off, Delete All My Data started, or the archive index became unreadable, while it waited")
                 return
             }
             await performFullSyncBody()
@@ -742,13 +763,15 @@ final class CloudKitSyncManager {
     @ObservationIgnored private var fullSyncsAdmitted = 0
 
     /// Why this call does not run a full sync, or nil to run it.
-    private func fullSyncSkipReason() -> String? {
+    func fullSyncSkipReason() -> String? {
         if schemaUnavailable { return "schema unavailable (this launch)" }
         if syncState == .syncing || fullSyncsAdmitted > 0, !recoverFromStuckSync() { return "already syncing" }
         guard settings.iCloudSyncEnabled else {
             syncState = .idle
             return "iCloud Sync setting is OFF"
         }
+        // Sync reads "not in the index" as "not here" (`hasCompleteIndexes`).
+        if !archive.hasCompleteIndexes { return "the archive index or deleted list could not be read yet" }
         return nil
     }
 

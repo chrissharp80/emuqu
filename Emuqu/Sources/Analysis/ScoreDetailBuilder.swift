@@ -84,7 +84,7 @@ enum ScoreDetailBuilder {
     /// to the same impact.
     static func hrvFactor(tier1: Double, detail: DescribedDetail, weight: Double) -> RecoveryScoreCalculator.ScoreFactor {
         RecoveryScoreCalculator.ScoreFactor(
-            label: "HRV",
+            label: RecoveryScoreCalculator.ScoreFactor.Label.hrv,
             detail: detail.text,
             score: tier1,
             weight: weight,
@@ -108,7 +108,7 @@ enum ScoreDetailBuilder {
     ) -> RecoveryScoreCalculator.ScoreFactor {
         let detail = describeSleep(score: sleep, sleepData: sleepData, typicalSleepHours: typicalSleepHours)
         return RecoveryScoreCalculator.ScoreFactor(
-            label: "Sleep",
+            label: RecoveryScoreCalculator.ScoreFactor.Label.sleep,
             detail: detail.text,
             score: sleep,
             weight: weight,

@@ -201,8 +201,8 @@ enum ScoreBreakdownCopy {
             let name = midSentenceName(w.label)
             return String(localized: "Strong overall, but \(name) is holding you back. Fix that and you're flying.", bundle: NarrativeLanguage.bundle)
         }
-        let others = scoredFactors(breakdown).filter { $0.label != "HRV" }
-        if let hrv = scoredFactors(breakdown).first(where: { $0.label == "HRV" }), hrv.score < 72, !others.isEmpty {
+        let others = scoredFactors(breakdown).filter { $0.label != RecoveryScoreCalculator.ScoreFactor.Label.hrv }
+        if let hrv = scoredFactors(breakdown).first(where: { $0.label == RecoveryScoreCalculator.ScoreFactor.Label.hrv }), hrv.score < 72, !others.isEmpty {
             return carriersMessage(others)
         }
         return allClearMessage(breakdown, goHardAllowed: loadLevel == .clear)
@@ -285,7 +285,7 @@ enum ScoreBreakdownCopy {
     /// The factor's name inside a sentence: "sleep", "HRV".
     private static func midSentenceName(_ label: String) -> String {
         guard isEnglish else { return catalogName(label) }
-        return label == "HRV" ? label : label.lowercased()
+        return label == RecoveryScoreCalculator.ScoreFactor.Label.hrv ? label : label.lowercased()
     }
 
     /// The factor's name opening a sentence: "Sleep", "HRV".
@@ -296,9 +296,9 @@ enum ScoreBreakdownCopy {
     /// The factor's row title.
     private static func catalogName(_ label: String) -> String {
         switch label {
-        case "HRV": String(localized: "HRV", bundle: NarrativeLanguage.bundle)
-        case "Sleep": String(localized: "Sleep", bundle: NarrativeLanguage.bundle)
-        case "Vitals": String(localized: "Vitals", bundle: NarrativeLanguage.bundle)
+        case RecoveryScoreCalculator.ScoreFactor.Label.hrv: String(localized: "HRV", bundle: NarrativeLanguage.bundle)
+        case RecoveryScoreCalculator.ScoreFactor.Label.sleep: String(localized: "Sleep", bundle: NarrativeLanguage.bundle)
+        case RecoveryScoreCalculator.ScoreFactor.Label.vitals: String(localized: "Vitals", bundle: NarrativeLanguage.bundle)
         case "Training Load": String(localized: "Training Load", bundle: NarrativeLanguage.bundle)
         default: label
         }

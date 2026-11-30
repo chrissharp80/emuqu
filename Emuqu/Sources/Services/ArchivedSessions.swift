@@ -1,6 +1,8 @@
 import Foundation
 
-/// The archive's sessions, decoded one at a time, newest first. A pass over
+/// The archive's sessions, decoded one at a time, oldest first: a pass that
+/// re-scores a night reads the nights before it (`scoringBaseline`), so each
+/// night is reached after those nights, as this pass leaves them. A pass over
 /// all of them holds one full session (beats included) in memory at a time
 /// rather than the whole archive, which on a year or two of nights is hundreds
 /// of megabytes. The index decides which sessions a pass visits before
@@ -10,7 +12,7 @@ struct ArchivedSessions: Sendable {
     private let load: @Sendable (UUID) -> HRVSession?
 
     init(archive: SessionArchive, caller: String) {
-        entries = archive.store.entries
+        entries = Array(archive.store.entries.reversed())
         load = { archive.retrieveOrLog($0, caller: caller) }
     }
 

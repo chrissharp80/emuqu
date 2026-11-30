@@ -167,6 +167,17 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertTrue(reask.contains("41.3"), "the re-ask names the number: \(reask)")
     }
 
+    /// A number the provider's own web search returned grounds the reply
+    /// as a tool result does: the answer is shown, not re-asked and cut.
+    func testANumberFromTheServerWebSearchIsGrounded() async throws {
+        let answer = "Heartbreak Hill rises 27 m."
+        XCTAssertEqual(ReplyNumberGrounding.ungrounded(in: answer, sources: []).map(\.text), ["27"], "Sanity: the number is not in the user's data")
+        let searched: [AIStreamEvent] = [.serverToolResult("Heartbreak Hill rises 27 m over half a mile."), .textDelta(answer), .done]
+        let (reply, sent) = try await run([searched])
+        XCTAssertEqual(reply, answer)
+        XCTAssertEqual(sent.requests.count, 1)
+    }
+
     func testANumberStillInventedAfterTheReaskIsCut() async throws {
         let invented: [AIStreamEvent] = [.textDelta("Your lowest was 41.3 bpm. Sleep looked steady."), .done]
         let (reply, sent) = try await run([lookup, invented, invented])

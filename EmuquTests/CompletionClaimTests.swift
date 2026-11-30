@@ -217,6 +217,87 @@ final class CompletionClaimTests: XCTestCase {
         XCTAssertFalse(manager.isUpToDate)
     }
 
+    /// Sync does not start over an index that did not load: the push would
+    /// drop queued uploads as gone and the pull write over local sessions.
+    func testAFullSyncDoesNotStartOverAnIndexThatDidNotLoad() throws {
+        settings.settings.iCloudSyncEnabled = true
+        let complete = CloudKitSyncManager.isolated(archive: SessionArchive(directory: archiveDirectory), directory: directory, settings: settings)
+        XCTAssertNil(complete.fullSyncSkipReason(), "Sanity: only the index can hold this sync")
+
+        let archive = try archiveWithUnreadableIndex()
+        let manager = CloudKitSyncManager.isolated(archive: archive, directory: directory, settings: settings)
+
+        XCTAssertNotNil(manager.fullSyncSkipReason())
+    }
+
+    /// While `index.json` cannot be read, a session whose file is on disk
+    /// still exists: the index then lists only what was written since
+    /// launch. Boot adopts no session file over an unread index, and sync
+    /// waits for it.
+    func testAnArchivedSessionExistsWhileTheIndexIsUnread() throws {
+        let session = night(0)
+        _ = try SessionArchive(directory: archiveDirectory).archive(session, skipSameNightMerge: true)
+        let indexFile = archiveDirectory.appendingPathComponent("index.json")
+        try Data("not an index".utf8).write(to: indexFile)
+        try occupySetAsideNames(of: indexFile)
+
+        let reopened = SessionArchive(directory: archiveDirectory)
+        XCTAssertFalse(reopened.hasCompleteIndexes)
+        XCTAssertTrue(reopened.store.entries.isEmpty)
+        XCTAssertTrue(reopened.store.exists(session.id))
+        XCTAssertFalse(reopened.store.exists(UUID()))
+
+        reopened.boot()
+        XCTAssertTrue(reopened.store.entries.isEmpty, "A file was adopted over an unread index")
+    }
+
+    /// While `deleted.json` cannot be read, the indexes are not complete, and
+    /// a deleted session's leftover file is not adopted back. Once the list
+    /// reads, the reload on unlock merges it and posts
+    /// `.flowRecoveryArchiveIndexLoaded`.
+    func testAnUnreadDeletedListHoldsAdoptionAndSyncUntilItReads() throws {
+        let scratch = archiveDirectory.appendingPathComponent("scratch", isDirectory: true)
+        let deletedSession = night(0)
+        _ = try SessionArchive(directory: scratch).archive(deletedSession, skipSameNightMerge: true)
+        try FileManager.default.createDirectory(at: archiveDirectory, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: scratch.appendingPathComponent("\(deletedSession.id.uuidString).json"),
+            to: archiveDirectory.appendingPathComponent("\(deletedSession.id.uuidString).json")
+        )
+        try FileManager.default.removeItem(at: scratch)
+        let deletedFile = archiveDirectory.appendingPathComponent("deleted.json")
+        try Data("not a list".utf8).write(to: deletedFile)
+        try occupySetAsideNames(of: deletedFile)
+
+        let reopened = SessionArchive(directory: archiveDirectory)
+        XCTAssertTrue(reopened.hasCompleteIndex)
+        XCTAssertFalse(reopened.hasCompleteIndexes)
+        reopened.boot()
+        XCTAssertFalse(reopened.store.entries.contains { $0.sessionId == deletedSession.id }, "A file was adopted over an unread deleted list")
+
+        for name in try FileManager.default.contentsOfDirectory(atPath: archiveDirectory.path)
+            where name.hasPrefix("deleted.json.unreadable_") {
+            try FileManager.default.removeItem(at: archiveDirectory.appendingPathComponent(name))
+        }
+        let loaded = expectation(forNotification: .flowRecoveryArchiveIndexLoaded, object: reopened)
+        reopened.reloadIndexAfterUnlock()
+        wait(for: [loaded], timeout: 5)
+        XCTAssertTrue(reopened.hasCompleteIndexes)
+    }
+
+    /// Puts a folder at every name the set-aside of `file` can take from a
+    /// second ago to half a minute ahead, so its move fails and the file
+    /// stays unread.
+    private func occupySetAsideNames(of file: URL) throws {
+        let now = Int(Date().timeIntervalSince1970)
+        for second in (now - 1) ... (now + 30) {
+            let name = "\(file.lastPathComponent).unreadable_\(second)"
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent().appendingPathComponent(name), withIntermediateDirectories: false
+            )
+        }
+    }
+
     /// The archive backfills read nothing over an index that did not load,
     /// and set none of their done flags.
     func testArchiveMigrationsSetNoFlagOverAnIndexThatDidNotLoad() throws {

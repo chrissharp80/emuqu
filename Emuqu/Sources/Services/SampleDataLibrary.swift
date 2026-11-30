@@ -127,7 +127,7 @@ struct SampleDataLibrary {
             )
             guard windowed == nil, let series = session.rrSeries else { return windowed }
             let flags = analysis.artifactDetector.detectArtifacts(in: series)
-            return analysis.analyzeFullSeries(series: series, flags: flags, ansConfig: ansConfig)
+            return analysis.analyzeWithoutWindow(series: series, flags: flags, peakCapacity: nil, trainingContext: nil, ansConfig: ansConfig)
         })
     }
 

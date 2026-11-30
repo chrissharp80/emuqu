@@ -92,6 +92,21 @@ RAW_SERIES_PATTERN='\\\((String\(describing: *)?(([^)]*\.)?('"$RAW_SERIES_NAMES"
 # (`"beats + \(count)"`) is not read as an operand.
 CONCAT_NAMES='email|emailAddress|fullName|firstName|lastName|contactName|recipientName|apiKey|token|password|secret|'"$USER_TEXT_NAMES"'|'"$LOCATION_VALUE_NAMES"'|'"$RAW_SERIES_NAMES"
 CONCAT_PATTERN='"[[:space:]]*\+[[:space:]]*([A-Za-z_][A-Za-z0-9_]*\.)*('"$CONCAT_NAMES"')'"$TEXT_TRANSFORMS"'[[:space:]]*([)+,]|$)|([^A-Za-z0-9_.]|^)([A-Za-z_][A-Za-z0-9_]*\.)*('"$CONCAT_NAMES"')'"$TEXT_TRANSFORMS"'[[:space:]]*\+[[:space:]]*"'
+# The same values handed to the log call as an argument of their own rather
+# than written into its message: a format argument (`NSLog("%@", query)`,
+# `String(format: "%@", road)`, `os_log("%{public}@", log: l, type: t, email)`)
+# or one of `print`'s variadic items (`print("asked:", query)`), labelled or
+# not. An argument is an operand between `(` or `,` and `,` or `)`; a member
+# or count of it (`query.count`) is not. It is read in the log call itself,
+# and in a `String(format:)` anywhere on the line, a message built before
+# the call included; other calls a followed assignment makes are not log text.
+ARG_NAMES="$CONCAT_NAMES"'|latitude|longitude|lat|lon|lng|'"$USER_FIELD_NAMES"
+ARG_PATTERN='[(,][[:space:]]*([a-z][A-Za-z]*:[[:space:]]*)?(String\(describing: *)?([A-Za-z_][A-Za-z0-9_]*\.)*('"$ARG_NAMES"')'"$TEXT_TRANSFORMS"'\)?( \?\? "[^"]*")?[[:space:]]*[,)]'
+# The name of an Apple Health source: the user names their devices, and a
+# Watch's defaults to "<First name>'s Apple Watch". Matched anywhere in the
+# call or in a value it reads (`let names = samples.map { $0.sourceRevision
+# .source.name }`, then `\(names)`); the bundle identifier is not a name.
+HEALTH_SOURCE_PATTERN='(^|[^A-Za-z0-9_])((sourceRevision\.)?source\.name|sourceName)([^A-Za-z0-9_]|$)'
 
 # `NSLog` and `(Swift.)print` are log calls too. The app target has dozens of
 # NSLog call sites, all lifecycle text today, and a list without them leaves
@@ -326,6 +341,17 @@ report "user-named fields" "$USER_FIELD_PATTERN"
 report "location by variable name" "$LOCATION_NAME_PATTERN"
 report "location values" "$LOCATION_VALUE_PATTERN"
 report "sensitive values concatenated" "$CONCAT_PATTERN"
+report "Apple Health source names" "$HEALTH_SOURCE_PATTERN"
+call_only="$(gate_mktemp log-redaction-call)" || exit $?
+sed 's/ via(.*$//' "$tmp" > "$call_only"
+hits="$( { grep -E "$ARG_PATTERN" "$call_only"; grep -E 'String\(format:[^)]*,'"${ARG_PATTERN#'[(,]'}" "$tmp"; } | sort -u || true)"
+rm -f "$call_only"
+if [[ -n "$hits" ]]; then
+    echo "FAIL: sensitive values passed as arguments to a log statement:"
+    printf '%s\n' "$hits" | sed 's/^/    /'
+    echo
+    violations=1
+fi
 
 if (( violations )); then
     cat <<'EOF'

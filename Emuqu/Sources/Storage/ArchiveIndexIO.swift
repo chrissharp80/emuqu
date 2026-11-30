@@ -138,6 +138,18 @@ extension ArchiveIndexState {
         archiveLock.withLock { !indexReadFailed && !indexDecodeFailed }
     }
 
+    /// Whether "not in the index" means "not on this device" and "not in
+    /// the deleted list" means "never deleted": every session `index.json`
+    /// lists is in memory (`hasCompleteIndex`) and `deleted.json` read
+    /// (`deletedIndexReadFailed`). While either is unknown a push would drop
+    /// queued uploads, a pull would write over local sessions and bring
+    /// deleted ones back, and orphan adoption would take a deleted session's
+    /// leftover file back in, so sync and adoption wait for it. Takes
+    /// `archiveLock`.
+    var hasCompleteIndexes: Bool {
+        archiveLock.withLock { !indexReadFailed && !indexDecodeFailed && !deletedIndexReadFailed }
+    }
+
     /// A read error (the file is locked by data protection, EPERM, or sealed
     /// while the key cannot be reached, `readStoredIndex`) is not corruption:
     /// the file is left where it is, `indexReadFailed` is set and the read is

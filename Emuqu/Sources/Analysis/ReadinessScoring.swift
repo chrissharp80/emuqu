@@ -338,10 +338,19 @@ enum ReadinessScoring {
     /// thresholds are pinned by `ReadinessCalculationTests`.
     static func readinessLabel(for score: Double) -> String {
         let s = tenScaleClamped(score)
-        if s >= RecoveryScoreConstants.ReadinessLabels.readyThreshold { return "Ready" }
-        if s >= RecoveryScoreConstants.ReadinessLabels.moderateThreshold { return "Moderate" }
-        if s >= RecoveryScoreConstants.ReadinessLabels.fatiguedThreshold { return "Fatigued" }
-        return "Rest"
+        if s >= RecoveryScoreConstants.ReadinessLabels.readyThreshold { return Band.ready }
+        if s >= RecoveryScoreConstants.ReadinessLabels.moderateThreshold { return Band.moderate }
+        if s >= RecoveryScoreConstants.ReadinessLabels.fatiguedThreshold { return Band.fatigued }
+        return Band.rest
+    }
+
+    /// The band identifiers `readinessLabel(for:)` returns and every reader
+    /// matches on, in one spelling.
+    enum Band {
+        static let ready = "Ready"
+        static let moderate = "Moderate"
+        static let fatigued = "Fatigued"
+        static let rest = "Rest"
     }
 
     /// The band, held to "Moderate" when the training advice gate says to
@@ -350,8 +359,8 @@ enum ReadinessScoring {
     /// score's; only the word follows the advice.
     static func readinessLabel(for score: Double, load: TrainingAdviceGate.Load?) -> String {
         let label = readinessLabel(for: score)
-        guard label == "Ready", TrainingAdviceGate.level(load) == .easier else { return label }
-        return "Moderate"
+        guard label == Band.ready, TrainingAdviceGate.level(load) == .easier else { return label }
+        return Band.moderate
     }
 
     /// `readinessLabel(for:load:)` in `NarrativeLanguage`.
@@ -361,9 +370,9 @@ enum ReadinessScoring {
 
     private static func displayLabel(_ label: String) -> String {
         switch label {
-        case "Ready": String(localized: "Ready", bundle: NarrativeLanguage.bundle)
-        case "Moderate": String(localized: "Moderate", bundle: NarrativeLanguage.bundle)
-        case "Fatigued": String(localized: "Fatigued", bundle: NarrativeLanguage.bundle)
+        case Band.ready: String(localized: "Ready", bundle: NarrativeLanguage.bundle)
+        case Band.moderate: String(localized: "Moderate", bundle: NarrativeLanguage.bundle)
+        case Band.fatigued: String(localized: "Fatigued", bundle: NarrativeLanguage.bundle)
         default: String(localized: "Rest", bundle: NarrativeLanguage.bundle)
         }
     }

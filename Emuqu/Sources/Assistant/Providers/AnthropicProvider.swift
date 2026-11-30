@@ -416,6 +416,18 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         )
     }
 
+    /// A message's start (its opening usage) or its stop.
+    private static func messageEdge(
+        _ json: [String: Any], state: inout StreamState,
+        continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
+    ) {
+        if json["type"] as? String == "message_start" {
+            state.startUsage = (json["message"] as? [String: Any])?["usage"] as? [String: Any]
+        } else {
+            finishMessage(&state, continuation: continuation)
+        }
+    }
+
     static func handle(
         eventName: String?,
         data: Data,
@@ -427,16 +439,15 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         switch (json["type"] as? String) ?? eventName ?? "" {
         case "content_block_start":
             openBlock(json, into: &state.openToolUses)
+            yieldSearchResultTitles(json, to: continuation)
         case "content_block_delta":
             handleDelta(json, openToolUses: &state.openToolUses, continuation: continuation)
         case "content_block_stop":
             try closeBlock(json, openToolUses: &state.openToolUses, continuation: continuation)
         case "message_delta":
             try messageDelta(json, state: &state, continuation: continuation)
-        case "message_start":
-            state.startUsage = (json["message"] as? [String: Any])?["usage"] as? [String: Any]
-        case "message_stop":
-            finishMessage(&state, continuation: continuation)
+        case "message_start", "message_stop":
+            messageEdge(json, state: &state, continuation: continuation)
         case "error":
             throw ProviderHTTP.streamFailure(in: json, provider: .anthropic) ?? AIProviderError.invalidResponse("Anthropic stream error")
         default:
@@ -503,15 +514,34 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         openToolUses[index] = PendingToolUse(id: id, name: name)
     }
 
-    /// `content_block_delta` — either a chunk of tool-input JSON for an open
-    /// block, or a chunk of assistant text.
+    /// `content_block_start` of a `web_search_tool_result`: the results'
+    /// titles, as text the reply may quote. Their pages come back encrypted;
+    /// what the reply quotes from them arrives as citations (`handleDelta`).
+    static func yieldSearchResultTitles(
+        _ json: [String: Any],
+        to continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
+    ) {
+        guard let block = json["content_block"] as? [String: Any],
+              (block["type"] as? String) == "web_search_tool_result",
+              let results = block["content"] as? [[String: Any]] else { return }
+        let titles = results.compactMap { $0["title"] as? String }.filter { !$0.isEmpty }
+        if !titles.isEmpty { continuation.yield(.serverToolResult(titles.joined(separator: "\n"))) }
+    }
+
+    /// `content_block_delta` — a chunk of tool-input JSON for an open block,
+    /// a chunk of assistant text, or a citation of a web search result,
+    /// whose cited text the reply may quote.
     static func handleDelta(
         _ json: [String: Any],
         openToolUses: inout [Int: PendingToolUse],
         continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
     ) {
         guard let delta = json["delta"] as? [String: Any] else { return }
-        if (delta["type"] as? String) == "input_json_delta",
+        if (delta["type"] as? String) == "citations_delta" {
+            if let cited = (delta["citation"] as? [String: Any])?["cited_text"] as? String, !cited.isEmpty {
+                continuation.yield(.serverToolResult(cited))
+            }
+        } else if (delta["type"] as? String) == "input_json_delta",
            let index = json["index"] as? Int,
            let partial = delta["partial_json"] as? String,
            openToolUses[index] != nil {

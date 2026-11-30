@@ -88,6 +88,11 @@ final class SessionArchive: Sendable {
     /// (`ArchiveIndexState.hasCompleteIndex`). Takes `archiveLock`.
     var hasCompleteIndex: Bool { state.hasCompleteIndex }
 
+    /// Whether the index and the deleted list are both read
+    /// (`ArchiveIndexState.hasCompleteIndexes`); sync waits for it.
+    /// Takes `archiveLock`.
+    var hasCompleteIndexes: Bool { state.hasCompleteIndexes }
+
     /// Session files on disk, sealed, that no key on this device opens, as
     /// the last orphan scan found them (`reconcileOrphanFiles`): an iPhone
     /// restored without the previous phone's Keychain. They are kept as they
@@ -177,6 +182,7 @@ final class SessionArchive: Sendable {
         state.loadIndex()
         state.loadDeletedIndex()
         state.loadFoldedIndex()
+        observeUnlock()
         // Only log if count is unusual (helps debug archive corruption)
         if state.index.count == 0 || state.index.count > 1000 {
             debugLog("[Archive] Loaded \(state.index.count) sessions from archive")
@@ -201,13 +207,60 @@ final class SessionArchive: Sendable {
     /// housekeeping phase instead, after the dashboard has its data
     /// (`AppLaunchTasks.scheduleMigrationJobs`).
     func boot() {
-        retryFailedIndexLoad()
+        launchRepairLock.withLock {
+            retryFailedIndexLoad()
+            runLaunchRepairs()
+        }
+        logTombstoneSummary()
+    }
+
+    /// The boot steps that each wait for a readable index and deleted list,
+    /// and do nothing until then. Caller holds `launchRepairLock`.
+    private func runLaunchRepairs() {
         store.finishInterruptedMoves()
         store.finishInterruptedDeletes()
         normalizeIndexIdentity()
         reconcileOrphanFiles()
         healInterruptedRewrites()
-        logTombstoneSummary()
+    }
+
+    /// Serializes `boot` with `reloadIndexAfterUnlock`, so the two never run
+    /// the launch repairs at once.
+    private let launchRepairLock = NSLock()
+
+    /// Retries a failed index read on unlock and on activation
+    /// (`NotificationTokens.protectedDataMayBeAvailable`), as the settings,
+    /// the raw-RR backups and the baseline retry theirs: an app launched in
+    /// the background while the phone was locked otherwise kept an empty
+    /// index, and sync off, until the next launch.
+    private let unlockObservers = NotificationTokens()
+
+    deinit { unlockObservers.removeAll() }
+
+    private func observeUnlock() {
+        unlockObservers.observeProtectedDataMayBeAvailable { [weak self] in
+            let archive = self
+            DispatchQueue.global(qos: .utility).async { archive?.reloadIndexAfterUnlock() }
+        }
+    }
+
+    /// Merges an index that failed to read into memory once it reads, runs
+    /// the launch repairs that waited for it (`runLaunchRepairs`), then
+    /// posts `.flowRecoveryArchiveIndexLoaded` (sync runs) and
+    /// `.flowRecoveryArchiveChanged` (screens reload). Nothing to do while
+    /// the indexes are already readable.
+    func reloadIndexAfterUnlock() {
+        guard !hasCompleteIndexes else { return }
+        let readable = launchRepairLock.withLock { () -> Bool in
+            retryFailedIndexLoad()
+            guard hasCompleteIndexes else { return false }
+            runLaunchRepairs()
+            return true
+        }
+        guard readable else { return }
+        debugLog("[Archive] index readable after unlock — launch repairs, sync and screens reload")
+        NotificationCenter.default.post(name: .flowRecoveryArchiveIndexLoaded, object: self)
+        NotificationCenter.default.post(name: .flowRecoveryArchiveChanged, object: nil)
     }
 
     /// A launch read of `index.json` or `deleted.json` can fail while the
@@ -245,6 +298,20 @@ final class SessionArchive: Sendable {
         deletedSnapshot.contains { store.deletionTime(of: $0).map { $0 > cutoff } ?? false }
     }
 
+    /// The archive folder's files, or nil (logged) when it cannot be listed.
+    private func archiveFiles() -> [URL]? {
+        do {
+            return try fileManager.contentsOfDirectory(
+                at: archiveDirectory,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            )
+        } catch {
+            debugLog("[Archive] reconcileOrphanFiles: failed to enumerate \(archiveDirectory.path): \(error)")
+            return nil
+        }
+    }
+
     /// Pick up any session files on disk that aren't in the index. These are
     /// typically the result of a crash between the file write and index save
     /// in `archive(_:)`. If the file decodes successfully we re-add it to the
@@ -252,7 +319,8 @@ final class SessionArchive: Sendable {
     /// want to recover it manually).
     ///
     /// A file of a tombstoned session, or of one deleted forever
-    /// (`ForgottenSessions`), is never adopted.
+    /// (`ForgottenSessions`), is never adopted, and nothing is adopted while
+    /// `index.json` or `deleted.json` cannot be read.
     ///
     /// Sealed files no key here opens are counted
     /// (`sealedWithAnotherKeyCount`) and, like every file that does not
@@ -264,17 +332,13 @@ final class SessionArchive: Sendable {
     /// lock, then append under the lock (re-checking so a concurrent
     /// `archive()` write of the same file can't produce a duplicate entry).
     private func reconcileOrphanFiles() {
-        let files: [URL]
-        do {
-            files = try fileManager.contentsOfDirectory(
-                at: archiveDirectory,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            )
-        } catch {
-            debugLog("[Archive] reconcileOrphanFiles: failed to enumerate \(archiveDirectory.path): \(error)")
-            return
-        }
+        // With the index unread every session file looks orphaned, and with
+        // the deleted list unread a deleted session's leftover file would be
+        // adopted back. It runs once both read (`reloadIndexAfterUnlock`).
+        // An index that read but did not decode is set aside, and adopting
+        // the files is how it is rebuilt, so that case goes ahead.
+        let unread = archiveLock.withLock { state.indexReadFailed || state.deletedIndexReadFailed }
+        guard !unread, let files = archiveFiles() else { return }
         archiveLock.lock()
         let indexed = IndexedFiles(state.index)
         let deleted = state.deletedSessionIds.union(ForgottenSessions.ids)

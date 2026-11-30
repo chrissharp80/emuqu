@@ -18,7 +18,7 @@
 #    leave Analysis/CauseDetection.
 #
 # 2. The code that decides a stored score is hashed token by token
-#    (scripts/lib/scoring_hash.py, scheme `stored-defuse`). Nothing in it is
+#    (scripts/lib/scoring_hash.py, scheme `stored-defuse-keys`). Nothing in it is
 #    listed by hand. It starts from the expressions a stored score field is
 #    given (the score, its breakdown, the analysis result, the frozen
 #    readiness, the training, vitals and sleep snapshots, the HRV quality,
@@ -34,7 +34,11 @@
 #    Receivers are typed by inference; where a receiver's type is unknown, a
 #    name with few declarations is taken whole, a common one only for its
 #    Analysis functions and cases. SwiftUI views and copy-only types are not
-#    hashed. Numbers, operators and names all count; comments, whitespace,
+#    hashed. Numbers, operators, names and block braces all count, and so
+#    does the text of
+#    a string that is matched on: an operand of `==` or `!=`, a `case`
+#    pattern or raw value, a dictionary or subscript key, and the argument
+#    of `hasPrefix`, `hasSuffix` or `contains`. Comments, whitespace, other
 #    string contents and access modifiers do not, and each token is keyed by
 #    the declaration it sits in, so moving or reordering declarations leaves
 #    the hash alone. Change a weight, a band, a threshold, a comparison, the

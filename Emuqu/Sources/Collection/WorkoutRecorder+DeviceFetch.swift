@@ -17,10 +17,21 @@ extension WorkoutRecorder {
         /// Workouts at or under this many seconds always fetch — too little
         /// data for the density estimate to mean anything.
         static let minElapsedSecForDensityCheck: TimeInterval = 60
+        /// A stretch at least this long that the stream did not receive is a
+        /// dropout (`BeatTimeline.arrivalJitterMs`), whose beats only the
+        /// strap's recording holds.
+        static let fillableGapMs = BeatTimeline.arrivalJitterMs
+        /// The stream's last beat ends up to a notification batch before the
+        /// stop arrives; a shortfall at the end within this is not a gap.
+        static let stopArrivalSlackMs: Int64 = 5_000
 
         /// Streaming density ≥ threshold — return the streaming buffer
         /// as-is. Payload feeds the shell's skip log line.
         case skipFetch(density: Double, expectedBeats: Double)
+        /// Dense enough, but the stream has a gap the strap's recording
+        /// fills: the recording is downloaded and merged, never marked saved
+        /// from the stream (the next arming would clear it).
+        case fetchForGap(longestGapMs: Int64)
         /// Pull the device recording. `belowThresholdDensity` is non-nil
         /// when the density math ran and came in under the threshold (the
         /// shell logs it); nil when the check wasn't applicable (short
@@ -29,7 +40,8 @@ extension WorkoutRecorder {
     }
 
     /// Skip the H10 internal-recording fetch when the
-    /// BLE streaming buffer already captured ≥95% of expected beats.
+    /// BLE streaming buffer already captured ≥95% of expected beats and
+    /// missed no stretch of `fillableGapMs` or more.
     /// The Polar firmware paces the exercise-data download at
     /// ~1-2 minutes per 30-min recording; the user perceives that
     /// wait as "workout takes forever to stop" because the
@@ -41,12 +53,18 @@ extension WorkoutRecorder {
     /// derived from the streaming buffer's mean RR (integer division,
     /// matching the original inline math).
     ///
+    /// Density alone does not show the stream whole: a 95% stream of a
+    /// 30-minute workout can miss 90 seconds in one dropout. Only a stream
+    /// with no gap of `fillableGapMs` or more (`longestGapMs`,
+    /// `longestUnreceivedMs`) skips the download; one with a gap fetches.
+    ///
     /// Pure: no clock, no BLE, no logging — the caller measures elapsed
-    /// time and sums `rr_ms`, this decides `.skipFetch` vs `.fetch`.
+    /// time, sums `rr_ms` and measures the longest gap, this decides.
     static func deviceFetchDecision(
         streamingPointCount: Int,
         elapsedSec: TimeInterval,
-        summedRRMs: Int
+        summedRRMs: Int,
+        longestGapMs: Int64
     ) -> DeviceFetchDecision {
         guard elapsedSec > DeviceFetchDecision.minElapsedSecForDensityCheck,
               streamingPointCount > 0
@@ -58,10 +76,30 @@ extension WorkoutRecorder {
         let avgHR = 60_000.0 / Double(avgRR)
         let expectedBeats = elapsedSec * (avgHR / 60.0)
         let density = Double(streamingPointCount) / expectedBeats
-        if density >= DeviceFetchDecision.skipFetchDensityThreshold {
-            return .skipFetch(density: density, expectedBeats: expectedBeats)
+        guard density >= DeviceFetchDecision.skipFetchDensityThreshold else {
+            return .fetch(belowThresholdDensity: density)
         }
-        return .fetch(belowThresholdDensity: density)
+        guard longestGapMs < DeviceFetchDecision.fillableGapMs else {
+            return .fetchForGap(longestGapMs: longestGapMs)
+        }
+        return .skipFetch(density: density, expectedBeats: expectedBeats)
+    }
+
+    /// The longest stretch the stream did not receive, in ms: between two
+    /// beats (`BeatTimeline.untimedMs`, leaving out the time before a beat
+    /// that follows one the sensor removed, which was received), or from the
+    /// last beat's end to the stop beyond `stopArrivalSlackMs`. The whole
+    /// workout for an empty stream.
+    static func longestUnreceivedMs(_ points: [RRPoint], elapsedMs: Int64) -> Int64 {
+        guard let last = points.last else { return elapsedMs }
+        let times = BeatTimeline.ms(points)
+        let inner = points.indices.dropFirst()
+            .filter { !points[$0].isAfterRemovedBeat }
+            .map { BeatTimeline.untimedMs(before: $0, times: times, points: points) }
+            .max() ?? 0
+        let lastEnd = (times.last ?? 0) + Int64(last.rr_ms)
+        let trailing = elapsedMs - lastEnd - DeviceFetchDecision.stopArrivalSlackMs
+        return max(inner, trailing, 0)
     }
 
     /// Fetch the H10's internal recording (if any) and merge with the
@@ -134,15 +172,20 @@ extension WorkoutRecorder {
         startDate: Date,
         stopDate: Date
     ) async -> Bool {
+        let elapsedSec = stopDate.timeIntervalSince(startDate)
         switch Self.deviceFetchDecision(
             streamingPointCount: streamingPoints.count,
-            elapsedSec: stopDate.timeIntervalSince(startDate),
-            summedRRMs: streamingPoints.reduce(0) { $0 + $1.rr_ms }
+            elapsedSec: elapsedSec,
+            summedRRMs: streamingPoints.reduce(0) { $0 + $1.rr_ms },
+            longestGapMs: Self.longestUnreceivedMs(streamingPoints, elapsedMs: Int64(elapsedSec * 1000))
         ) {
         case let .skipFetch(density, expectedBeats):
             debugLog("[Recorder.finalize] skipping H10 fetch — streaming density \(String(format: "%.0f%%", density * 100)) (\(streamingPoints.count) beats / \(Int(expectedBeats)) expected) — saves ~30-60s of BLE wait")
             await core.strapRecorder.stopDeviceRecordingIfNeeded(streamHoldsIt: true)
             return false
+        case let .fetchForGap(longestGapMs):
+            debugLog("[Recorder.finalize] streaming dense enough but missed \(longestGapMs / 1000)s in one gap — pulling H10 internal recording to fill it")
+            return true
         case let .fetch(belowThresholdDensity):
             if let density = belowThresholdDensity {
                 debugLog("[Recorder.finalize] streaming density \(String(format: "%.0f%%", density * 100)) below 95% threshold — pulling H10 internal recording to fill gaps")

@@ -278,7 +278,7 @@
       "deflection": "Emuqu's readings can't establish or rule out a cause or condition. If something concerns you, a clinician is the right person to ask."
     }
   ],
-  "_allowlist_strings_note": "Exact user-facing strings, and string-catalog keys with all their translations, exempt from every pattern: approved disclaimers whose negated form has to name a prohibited term (for example 'not ... diagnosis'), and the software sense of a word whose translation the multilingual patterns cannot tell from the medical one (Italian 'Diagnostica avanzata', Arabic 'سجل تشخيص' for a diagnostic log).",
+  "_allowlist_strings_note": "Exact user-facing strings exempt from every pattern, and string-catalog keys whose own text is exempt: approved disclaimers whose negated form has to name a prohibited term (for example 'not ... diagnosis'), and the software sense of a word whose translation the multilingual patterns cannot tell from the medical one (Italian 'Diagnostica avanzata', Arabic 'سجل تشخيص' for a diagnostic log). Translations of a key are exempt only as pinned in allowlist_translations.",
   "allowlist_strings": [
     "Advanced Diagnostics",
     "Diagnostic Tools",
@@ -295,6 +295,370 @@
     "Emuqu does not predict injury, diagnose any condition, or replace clinical judgment.",
     "Emuqu voorspelt geen blessures, stelt geen diagnoses en vervangt geen klinisch oordeel."
   ],
+  "_allowlist_translations_note": "An allowlisted catalogue key exempts its own text only. Each translation of it is exempt as the exact text below, approved for that key in that locale, so a translation that drops the negation of a disclaimer is linted like any other value. A pin no catalogue holds any more fails the run; after a translator rewords, review the new text and pin it.",
+  "allowlist_translations": {
+    "Before each sentence of a reply is shown or spoken, the app removes sentences that make diagnostic claims or contain offensive English words": {
+      "es": [
+        "Antes de mostrar o leer en voz alta cada frase de una respuesta, la app elimina las frases que hacen afirmaciones diagnósticas o contienen palabras ofensivas en inglés"
+      ],
+      "ja": [
+        "応答の各文を表示または読み上げる前に、アプリは診断的な主張をする文や不快な英単語を含む文を取り除きます"
+      ],
+      "ko": [
+        "응답의 각 문장을 표시하거나 읽어 주기 전에 앱은 진단성 주장을 하거나 불쾌한 영어 단어가 포함된 문장을 제거합니다"
+      ],
+      "zh-Hans": [
+        "在回复的每个句子显示或朗读之前，应用会删除做出诊断性断言或包含冒犯性英文词语的句子"
+      ]
+    },
+    "Active. Refuses AFib / arrhythmia / symptom queries before any provider call.": {
+      "ar": [
+        "نشط. يرفض الاستفسارات عن AFib/اضطراب النظم/الأعراض قبل أي اتصال بمزوّد."
+      ],
+      "da": [
+        "Aktiv. Afviser forespørgsler om AFib/arytmi/symptomer før ethvert kald til en udbyder."
+      ],
+      "de": [
+        "Aktiv. Lehnt Anfragen zu AFib/Arrhythmie/Symptomen ab, bevor ein Anbieter kontaktiert wird."
+      ],
+      "es": [
+        "Activo. Rechaza consultas sobre AFib/arritmia/síntomas antes de cualquier llamada a un proveedor."
+      ],
+      "fi": [
+        "Aktiivinen. Kieltäytyy AFib-/rytmihäiriö-/oirekyselyistä ennen mitään palveluntarjoajan kutsua."
+      ],
+      "fr": [
+        "Actif. Refuse les requêtes sur l'AFib/l'arythmie/les symptômes avant tout appel à un fournisseur."
+      ],
+      "is": [
+        "Virkt. Hafnar fyrirspurnum um AFib/hjartsláttartruflanir/einkenni áður en hringt er í nokkurn þjónustuaðila."
+      ],
+      "it": [
+        "Attivo. Rifiuta le richieste su AFib/aritmia/sintomi prima di qualsiasi chiamata a un provider."
+      ],
+      "ja": [
+        "有効。プロバイダーへの呼び出し前に AFib・不整脈・症状に関する問い合わせを拒否します。"
+      ],
+      "ko": [
+        "활성화됨. 모든 제공업체 호출 전에 AFib/부정맥/증상 관련 질의를 거부합니다."
+      ],
+      "nb": [
+        "Aktiv. Avviser forespørsler om AFib/arytmi/symptomer før ethvert kall til en leverandør."
+      ],
+      "nl": [
+        "Actief. Weigert vragen over AFib/aritmie/symptomen vóór elke aanroep van een provider."
+      ],
+      "pt-BR": [
+        "Ativo. Recusa consultas sobre AFib/arritmia/sintomas antes de qualquer chamada a um provedor."
+      ],
+      "ru": [
+        "Активно. Отклоняет запросы об AFib/аритмии/симптомах до любого обращения к провайдеру."
+      ],
+      "sv": [
+        "Aktiv. Avvisar frågor om AFib/arytmi/symtom före varje anrop till en leverantör."
+      ],
+      "zh-Hans": [
+        "已启用。在调用任何提供方之前拒绝有关 AFib/心律失常/症状的查询。"
+      ]
+    },
+    "Advanced Diagnostics": {
+      "it": [
+        "Diagnostica avanzata"
+      ]
+    },
+    "AI responses are informational coaching from the data this app collected. They are not medical diagnosis or treatment. For health decisions, talk to a qualified clinician.": {
+      "ar": [
+        "ردود الذكاء الاصطناعي توجيه إعلامي مبني على البيانات التي جمعها هذا التطبيق. وهي ليست تشخيصًا طبيًا أو علاجًا. للقرارات الصحية، استشر مختصًا مؤهلًا."
+      ],
+      "da": [
+        "AI-svar er informativ coaching baseret på de data, appen har indsamlet. De er ikke medicinsk diagnose eller behandling. Tal med en kvalificeret læge om helbredsbeslutninger."
+      ],
+      "de": [
+        "KI-Antworten sind informatives Coaching auf Basis der von dieser App erfassten Daten. Diagnose oder Behandlung sind sie nicht. Sprich bei Gesundheitsentscheidungen mit einer qualifizierten Fachperson."
+      ],
+      "es": [
+        "Las respuestas de la IA son orientación informativa basada en los datos que recogió esta app. No son diagnóstico ni tratamiento médico. Para decisiones de salud, consulta a un profesional cualificado."
+      ],
+      "fi": [
+        "Tekoälyn vastaukset ovat tiedottavaa valmennusta sovelluksen keräämästä datasta. Ne eivät ole lääketieteellinen diagnoosi tai hoito. Terveyspäätöksissä keskustele pätevän ammattilaisen kanssa."
+      ],
+      "fr": [
+        "Les réponses de l’IA sont un accompagnement informatif basé sur les données collectées par cette app. Ce n’est ni un diagnostic ni un traitement médical. Pour vos décisions de santé, consultez un professionnel qualifié."
+      ],
+      "is": [
+        "Svör gervigreindar eru upplýsandi þjálfun byggð á gögnum sem forritið safnaði. Þau eru hvorki læknisgreining né meðferð. Ræddu við hæfan lækni vegna heilsuákvarðana."
+      ],
+      "it": [
+        "Le risposte dell’IA sono coaching informativo basato sui dati raccolti da questa app. Non sono diagnosi né terapia medica. Per decisioni sulla salute, rivolgiti a un professionista qualificato."
+      ],
+      "ja": [
+        "AI の回答は、本アプリが収集したデータに基づく情報提供としてのコーチングです。医学的な診断や治療ではありません。健康に関する判断は有資格の医療者にご相談ください。"
+      ],
+      "ko": [
+        "AI 응답은 이 앱이 수집한 데이터에 기반한 정보성 코칭입니다. 의학적 진단이나 치료가 아닙니다. 건강 관련 결정은 자격을 갖춘 의료인과 상의하세요."
+      ],
+      "nb": [
+        "AI-svar er informativ veiledning basert på dataene appen har samlet inn. De er ikke medisinsk diagnose eller behandling. Snakk med kvalifisert helsepersonell om helsebeslutninger."
+      ],
+      "nl": [
+        "AI-antwoorden zijn informatieve coaching op basis van de gegevens die deze app verzamelde. Het is geen medische diagnose of behandeling. Overleg voor gezondheidsbeslissingen met een gekwalificeerde zorgverlener."
+      ],
+      "pt-BR": [
+        "As respostas da IA são orientação informativa a partir dos dados que este app coletou. Não são diagnóstico nem tratamento médico. Para decisões de saúde, fale com um profissional qualificado."
+      ],
+      "ru": [
+        "Ответы ИИ — это информационные рекомендации на основе данных, собранных приложением. Это не медицинский диагноз и не лечение. По вопросам здоровья обращайтесь к квалифицированному специалисту."
+      ],
+      "sv": [
+        "AI-svar är informativ coachning utifrån data som appen samlat in. De är inte medicinsk diagnos eller behandling. Prata med kvalificerad vårdpersonal om hälsobeslut."
+      ],
+      "zh-Hans": [
+        "AI 回答是基于本应用所采集数据的信息性指导，并非医学诊断或治疗。涉及健康决策请咨询有资质的医生。"
+      ]
+    },
+    "Diagnostic Tools": {
+      "it": [
+        "Strumenti di diagnostica"
+      ]
+    },
+    "Emuqu does not predict injury, diagnose any condition, or replace clinical judgment.": {
+      "da": [
+        "Emuqu forudsiger ikke skader, stiller ikke diagnoser og erstatter ikke en klinisk vurdering."
+      ],
+      "de": [
+        "Emuqu sagt keine Verletzungen vorher, diagnostiziert keine Erkrankungen und ersetzt keine ärztliche Beurteilung."
+      ],
+      "es": [
+        "Emuqu no predice lesiones, no diagnostica ninguna afección ni sustituye el criterio clínico."
+      ],
+      "fi": [
+        "Emuqu ei ennusta vammoja, diagnosoi mitään sairautta eikä korvaa kliinistä harkintaa."
+      ],
+      "fr": [
+        "Emuqu ne prédit pas les blessures, ne diagnostique aucune affection et ne remplace pas l'avis médical."
+      ],
+      "it": [
+        "Emuqu non prevede infortuni, non diagnostica alcuna condizione e non sostituisce il giudizio clinico."
+      ],
+      "ja": [
+        "Emuqu はケガの予測や病状の診断は行わず、臨床的判断に代わるものでもありません。"
+      ],
+      "ko": [
+        "Emuqu는 부상을 예측하거나 질환을 진단하지 않으며, 임상적 판단을 대체하지 않습니다."
+      ],
+      "nb": [
+        "Emuqu forutsier ikke skader, stiller ikke diagnoser og erstatter ikke klinisk vurdering."
+      ],
+      "pt-BR": [
+        "O Emuqu não prevê lesões, não diagnostica nenhuma condição e não substitui o julgamento clínico."
+      ],
+      "ru": [
+        "Emuqu не прогнозирует травмы, не диагностирует заболевания и не заменяет клиническое суждение."
+      ],
+      "sv": [
+        "Emuqu förutsäger inte skador, ställer inga diagnoser och ersätter inte en klinisk bedömning."
+      ],
+      "zh-Hans": [
+        "Emuqu 不预测伤病、不诊断任何疾病，也不能替代临床判断。"
+      ]
+    },
+    "Emuqu doesn't detect AFib or arrhythmia — it isn't a medical device. If you're worried about your heart rhythm, talk to your doctor. Apple Watch has a clinically validated ECG feature that's designed for that specific purpose.": {
+      "ar": [
+        "لا يكتشف Emuqu الرجفان الأذيني أو عدم انتظام ضربات القلب — فهو ليس جهازًا طبيًا. إذا كنت قلقًا بشأن نظم قلبك، تحدث إلى طبيبك. تحتوي Apple Watch على ميزة تخطيط قلب معتمدة سريريًا مصممة لهذا الغرض تحديدًا."
+      ],
+      "da": [
+        "Emuqu registrerer ikke atrieflimren eller arytmi — det er ikke medicinsk udstyr. Hvis du er bekymret for din hjerterytme, så tal med din læge. Apple Watch har en klinisk valideret EKG-funktion, der er designet netop til det formål."
+      ],
+      "de": [
+        "Emuqu erkennt kein Vorhofflimmern und keine Arrhythmie — es ist kein Medizinprodukt. Wenn du dir Sorgen um deinen Herzrhythmus machst, sprich mit deinem Arzt. Die Apple Watch hat eine klinisch validierte EKG-Funktion, die genau dafür entwickelt wurde."
+      ],
+      "es": [
+        "Emuqu no detecta fibrilación auricular ni arritmia: no es un dispositivo médico. Si te preocupa tu ritmo cardíaco, habla con tu médico. El Apple Watch tiene una función de ECG validada clínicamente diseñada específicamente para eso."
+      ],
+      "fi": [
+        "Emuqu ei tunnista eteisvärinää eikä rytmihäiriötä — se ei ole lääkinnällinen laite. Jos olet huolissasi sydämesi rytmistä, keskustele lääkärisi kanssa. Apple Watchissa on kliinisesti validoitu EKG-ominaisuus, joka on suunniteltu juuri siihen tarkoitukseen."
+      ],
+      "fr": [
+        "Emuqu ne détecte ni la fibrillation auriculaire ni l'arythmie — ce n'est pas un dispositif médical. Si votre rythme cardiaque vous inquiète, parlez-en à votre médecin. L'Apple Watch dispose d'une fonction ECG validée cliniquement, conçue précisément pour cela."
+      ],
+      "is": [
+        "Emuqu greinir hvorki gáttatif né hjartsláttartruflanir — það er ekki lækningatæki. Ef þú hefur áhyggjur af hjartslætti þínum skaltu ræða við lækninn þinn. Apple Watch er með klínískt staðfesta hjartalínuritsaðgerð sem er hönnuð einmitt fyrir það."
+      ],
+      "it": [
+        "Emuqu non rileva la fibrillazione atriale né l'aritmia: non è un dispositivo medico. Se sei preoccupato per il tuo ritmo cardiaco, parlane con il tuo medico. Apple Watch ha una funzione ECG validata clinicamente, progettata proprio per questo scopo."
+      ],
+      "ja": [
+        "Emuqu は心房細動や不整脈を検出しません。医療機器ではないためです。心拍リズムが心配な場合は医師にご相談ください。Apple Watch には、その目的のために設計された臨床的に検証済みの心電図機能があります。"
+      ],
+      "ko": [
+        "Emuqu는 심방세동이나 부정맥을 감지하지 않습니다. 의료기기가 아니기 때문입니다. 심장 리듬이 걱정된다면 의사와 상담하세요. Apple Watch에는 바로 그 목적을 위해 설계된 임상적으로 검증된 심전도 기능이 있습니다."
+      ],
+      "nb": [
+        "Emuqu oppdager ikke atrieflimmer eller arytmi — det er ikke medisinsk utstyr. Hvis du er bekymret for hjerterytmen din, snakk med legen din. Apple Watch har en klinisk validert EKG-funksjon som er laget nettopp for det."
+      ],
+      "nl": [
+        "Emuqu detecteert geen boezemfibrilleren of aritmie — het is geen medisch hulpmiddel. Als je je zorgen maakt over je hartritme, bespreek dat dan met je arts. De Apple Watch heeft een klinisch gevalideerde ecg-functie die daar speciaal voor is ontworpen."
+      ],
+      "pt-BR": [
+        "O Emuqu não detecta fibrilação atrial nem arritmia — não é um dispositivo médico. Se você está preocupado com seu ritmo cardíaco, converse com seu médico. O Apple Watch tem um recurso de ECG validado clinicamente, projetado especificamente para isso."
+      ],
+      "ru": [
+        "Emuqu не выявляет фибрилляцию предсердий или аритмию — это не медицинское устройство. Если вас беспокоит сердечный ритм, обратитесь к врачу. В Apple Watch есть клинически валидированная функция ЭКГ, созданная именно для этого."
+      ],
+      "sv": [
+        "Emuqu upptäcker inte förmaksflimmer eller arytmi — det är inte en medicinteknisk produkt. Om du är orolig för din hjärtrytm, prata med din läkare. Apple Watch har en kliniskt validerad EKG-funktion som är gjord just för det."
+      ],
+      "zh-Hans": [
+        "Emuqu 不检测心房颤动或心律失常——它不是医疗设备。如果你担心自己的心律，请咨询医生。Apple Watch 具备经过临床验证的心电图功能，正是为此设计的。"
+      ]
+    },
+    "Emuqu is not a medical device. It is not FDA-approved, FDA-cleared, or certified by any regulatory body.": {
+      "da": [
+        "Emuqu er ikke et medicinsk udstyr. Det er ikke FDA-godkendt eller certificeret af nogen reguleringsmyndighed."
+      ],
+      "de": [
+        "Emuqu ist kein Medizinprodukt. Es ist weder von der FDA zugelassen oder genehmigt, noch von einer Aufsichtsbehörde zertifiziert."
+      ],
+      "es": [
+        "Emuqu no es un dispositivo médico. No ha sido aprobado ni autorizado por la FDA, ni certificado por ningún organismo regulador."
+      ],
+      "fi": [
+        "Emuqu ei ole lääkinnällinen laite. Se ei ole FDA-hyväksytty tai minkään viranomaisen sertifioima."
+      ],
+      "fr": [
+        "Emuqu n'est pas un dispositif médical. Il n'est ni approuvé ni autorisé par la FDA, ni certifié par un organisme de réglementation."
+      ],
+      "is": [
+        "Emuqu er ekki lækningatæki. Það er ekki FDA-samþykkt eða vottað af neinu eftirlitsstofnun."
+      ],
+      "it": [
+        "Emuqu non è un dispositivo medico. Non è approvato dalla FDA, autorizzato dalla FDA o certificato da alcun ente regolatore."
+      ],
+      "ja": [
+        "Emuquは医療機器ではありません。FDAの承認・認可を受けておらず、いかなる規制機関からの認証も受けていません。"
+      ],
+      "ko": [
+        "Emuqu는 의료 기기가 아닙니다. FDA 승인, FDA 인가 또는 규제 기관의 인증을 받지 않았습니다."
+      ],
+      "nb": [
+        "Emuqu er ikke et medisinsk utstyr. Det er ikke FDA-godkjent eller sertifisert av noen tilsynsmyndighet."
+      ],
+      "nl": [
+        "Emuqu is geen medisch hulpmiddel. Het is niet goedgekeurd door de FDA, niet door de FDA vrijgegeven en niet gecertificeerd door een regelgevende instantie."
+      ],
+      "pt-BR": [
+        "Emuqu não é um dispositivo médico. Não é aprovado pela FDA, autorizado pela FDA ou certificado por qualquer órgão regulador."
+      ],
+      "ru": [
+        "Emuqu не является медицинским прибором. Он не одобрен FDA, не имеет разрешения FDA и не сертифицирован каким-либо регулирующим органом."
+      ],
+      "sv": [
+        "Emuqu är inte en medicinteknisk produkt. Den är inte FDA-godkänd eller certifierad av något tillsynsorgan."
+      ],
+      "zh-Hans": [
+        "Emuqu 不是医疗设备。它未经 FDA 批准、FDA 许可或任何监管机构认证。"
+      ]
+    },
+    "For wellness and fitness use only. Not a medical device; not medical advice, diagnosis, or treatment.": {
+      "ar": [
+        "للاستخدام في العافية واللياقة فقط. ليس جهازًا طبيًا؛ وليس نصيحة طبية أو تشخيصًا أو علاجًا."
+      ],
+      "da": [
+        "Kun til wellness- og fitnessbrug. Ikke et medicinsk udstyr; ikke lægelig rådgivning, diagnose eller behandling."
+      ],
+      "de": [
+        "Nur für Wellness- und Fitnesszwecke. Kein Medizinprodukt; keine medizinische Beratung, Diagnose oder Behandlung."
+      ],
+      "es": [
+        "Solo para uso de bienestar y fitness. No es un dispositivo médico; no constituye consejo médico, diagnóstico ni tratamiento."
+      ],
+      "fi": [
+        "Vain hyvinvointi- ja kuntoilukäyttöön. Ei lääkinnällinen laite; ei lääketieteellistä neuvontaa, diagnoosia tai hoitoa."
+      ],
+      "fr": [
+        "À usage bien-être et fitness uniquement. Pas un dispositif médical ; ni conseil médical, ni diagnostic, ni traitement."
+      ],
+      "it": [
+        "Solo per uso benessere e fitness. Non è un dispositivo medico; non è consulenza medica, diagnosi o terapia."
+      ],
+      "ja": [
+        "ウェルネスおよびフィットネス用途に限ります。医療機器ではなく、医学的助言・診断・治療でもありません。"
+      ],
+      "ko": [
+        "웰니스 및 피트니스 용도로만 사용하세요. 의료기기가 아니며 의학적 조언, 진단, 치료가 아닙니다."
+      ],
+      "nb": [
+        "Kun til velvære- og treningsbruk. Ikke medisinsk utstyr; ikke medisinsk råd, diagnose eller behandling."
+      ],
+      "nl": [
+        "Alleen voor wellness- en fitnessgebruik. Geen medisch hulpmiddel; geen medisch advies, diagnose of behandeling."
+      ],
+      "pt-BR": [
+        "Apenas para uso de bem-estar e condicionamento físico. Não é um dispositivo médico; não é aconselhamento médico, diagnóstico ou tratamento."
+      ],
+      "ru": [
+        "Только для велнеса и фитнеса. Не является медицинским изделием; не является медицинской консультацией, диагнозом или лечением."
+      ],
+      "sv": [
+        "Endast för wellness- och träningsbruk. Inte en medicinteknisk produkt; inte medicinsk rådgivning, diagnos eller behandling."
+      ],
+      "zh-Hans": [
+        "仅供健康与健身用途。非医疗器械；不构成医疗建议、诊断或治疗。"
+      ]
+    },
+    "The developer receives only what you choose to email: a support request, an AI reply you report, or a diagnostic log you share.": {
+      "ar": [
+        "لا يتلقى المطوّر إلا ما تختار إرساله بالبريد الإلكتروني: طلب دعم، أو رد ذكاء اصطناعي تبلّغ عنه، أو سجل تشخيص تشاركه."
+      ],
+      "it": [
+        "Lo sviluppatore riceve solo ciò che scegli di inviare via email: una richiesta di assistenza, una risposta dell’IA che segnali o un log di diagnostica che condividi."
+      ]
+    },
+    "This app does not provide medical advice, diagnosis, or treatment. Nothing in this app should be interpreted as a recommendation to begin, modify, or discontinue any exercise program, medical treatment, or health-related activity.": {
+      "ar": [
+        "لا يقدم هذا التطبيق نصائح طبية أو تشخيصًا أو علاجًا. لا ينبغي تفسير أي شيء في هذا التطبيق على أنه توصية لبدء أو تعديل أو إيقاف أي برنامج تمارين أو علاج طبي أو نشاط متعلق بالصحة."
+      ],
+      "da": [
+        "Denne app giver ikke medicinsk rådgivning, diagnose eller behandling. Intet i denne app bør fortolkes som en anbefaling om at påbegynde, ændre eller ophøre med noget træningsprogram, medicinsk behandling eller sundhedsrelateret aktivitet."
+      ],
+      "de": [
+        "Diese App bietet keine medizinische Beratung, Diagnose oder Behandlung. Nichts in dieser App sollte als Empfehlung interpretiert werden, ein Trainingsprogramm, eine medizinische Behandlung oder eine gesundheitsbezogene Aktivität zu beginnen, zu ändern oder einzustellen."
+      ],
+      "es": [
+        "Esta aplicación no proporciona consejo médico, diagnóstico ni tratamiento. Nada en esta aplicación debe interpretarse como una recomendación para iniciar, modificar o suspender cualquier programa de ejercicios, tratamiento médico o actividad relacionada con la salud."
+      ],
+      "fi": [
+        "Tämä sovellus ei tarjoa lääketieteellistä neuvontaa, diagnoosia tai hoitoa. Mitään tässä sovelluksessa ei tule tulkita suositukseksi aloittaa, muuttaa tai lopettaa mitään harjoitusohjelmaa, lääketieteellistä hoitoa tai terveyteen liittyvää toimintaa."
+      ],
+      "is": [
+        "Þetta app veitir ekki læknisráðgjöf, sjúkdómsgreiningu eða meðferð. Ekkert í þessu appi á að túlka sem tilmæli um að hefja, breyta eða hætta neinu æfingarforriti, læknismeðferð eða heilsutengdri starfsemi."
+      ],
+      "it": [
+        "Questa app non fornisce consulenza medica, diagnosi o trattamento. Nulla in questa app deve essere interpretato come una raccomandazione per iniziare, modificare o interrompere qualsiasi programma di esercizio, trattamento medico o attività correlata alla salute."
+      ],
+      "ja": [
+        "このアプリは医療アドバイス、診断、治療を提供するものではありません。このアプリの内容は、運動プログラム、医療処置、または健康関連活動の開始、変更、中止を推奨するものとして解釈されるべきではありません。"
+      ],
+      "ko": [
+        "이 앱은 의학적 조언, 진단 또는 치료를 제공하지 않습니다. 이 앱의 어떤 내용도 운동 프로그램, 의학적 치료 또는 건강 관련 활동을 시작, 수정 또는 중단하라는 권고로 해석되어서는 안 됩니다."
+      ],
+      "nb": [
+        "Denne appen gir ikke medisinsk rådgivning, diagnose eller behandling. Ingenting i denne appen skal tolkes som en anbefaling om å starte, endre eller avslutte noe treningsprogram, medisinsk behandling eller helserelatert aktivitet."
+      ],
+      "nl": [
+        "Deze app biedt geen medisch advies, diagnose of behandeling. Niets in deze app mag worden geïnterpreteerd als een aanbeveling om een oefenprogramma, medische behandeling of gezondheidsgerelateerde activiteit te beginnen, te wijzigen of te stoppen."
+      ],
+      "pt-BR": [
+        "Este aplicativo não fornece aconselhamento médico, diagnóstico ou tratamento. Nada neste aplicativo deve ser interpretado como uma recomendação para iniciar, modificar ou interromper qualquer programa de exercícios, tratamento médico ou atividade relacionada à saúde."
+      ],
+      "sv": [
+        "Denna app ger inte medicinsk rådgivning, diagnos eller behandling. Ingenting i denna app ska tolkas som en rekommendation att påbörja, ändra eller avbryta något träningsprogram, medicinsk behandling eller hälsorelaterad aktivitet."
+      ],
+      "zh-Hans": [
+        "本应用不提供医疗建议、诊断或治疗。本应用中的任何内容不应被解读为开始、修改或停止任何运动计划、医疗治疗或健康相关活动的建议。"
+      ]
+    }
+  },
   "allowlist_paths": [
     "Emuqu/Sources/Views/RecoveryMethodologyView.swift",
     "Emuqu/Sources/Views/HealthDisclaimerView.swift",

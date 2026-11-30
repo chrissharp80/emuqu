@@ -55,7 +55,8 @@ extension AssistantToolRunner {
     }
 
     /// The user's data the model was given this turn: the live state, the
-    /// conversation and every tool result, Apple's in-session ones included.
+    /// conversation and every tool result, Apple's in-session ones and the
+    /// provider's server-side web search (`serverToolResults`) included.
     /// The system prompt is left out: its example numbers would ground a reply
     /// that copied them. So are the loop's own re-asks, which name the numbers
     /// they question.
@@ -63,6 +64,6 @@ extension AssistantToolRunner {
         let liveState = await owner.contextSource.currentContext().renderLiveStateForCloud()
         let results = state.toolRounds.flatMap { $0.map(\.resultJSON) }
         let apple = round.provider.id == .apple ? owner.services.appleToolDispatcher.resultsThisAttempt : []
-        return [liveState] + state.conversation.map(\.text) + results + apple
+        return [liveState] + state.conversation.map(\.text) + results + state.serverToolResults + apple
     }
 }

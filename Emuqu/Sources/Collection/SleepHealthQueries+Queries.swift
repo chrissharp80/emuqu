@@ -313,7 +313,9 @@ extension SleepHealthQueries {
     /// (returned=0) from a mapping rejection (returned>0 but all filtered) or a
     /// source-exclusion miss (excl-own=0 but all-sources>0). Grep [SLEEP-DIAG].
     private func logSleepDiag(_ tag: String, _ samples: [HKCategorySample], window: (Date, Date)) {
-        let names = Set(samples.map { $0.sourceRevision.source.name }).sorted().joined(separator: ", ")
+        // Bundle identifiers, not source names: the user names their devices
+        // ("<First name>'s Apple Watch").
+        let names = Set(samples.map { $0.sourceRevision.source.bundleIdentifier }).sorted().joined(separator: ", ")
         let valueHistogram = Dictionary(grouping: samples, by: { $0.value }).mapValues(\.count)
         debugLog("[SLEEP-DIAG] querySleepSamples(\(tag)) window=\(window.0)…\(window.1) returned=\(samples.count) sources=[\(names)] values=\(valueHistogram)")
     }

@@ -264,7 +264,7 @@ final class WorkoutTickLogicTests: XCTestCase {
         // 10-min workout at 60 bpm (avg RR 1000 ms): 600 expected beats,
         // 600 streamed → density 1.0 → skip the slow H10 download.
         let decision = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 600, elapsedSec: 600, summedRRMs: 600_000
+            streamingPointCount: 600, elapsedSec: 600, summedRRMs: 600_000, longestGapMs: 0
         )
         guard case let .skipFetch(density, expectedBeats) = decision else {
             return XCTFail("expected .skipFetch, got \(decision)")
@@ -273,11 +273,38 @@ final class WorkoutTickLogicTests: XCTestCase {
         XCTAssertEqual(expectedBeats, 600, accuracy: 1e-9)
     }
 
+    /// A dense stream with one dropout fetches the strap's recording: its
+    /// beats are only there, and a skip would mark it saved for the next
+    /// arming to clear.
+    func testADenseStreamWithAGapFetches() {
+        // 30 min at 60 bpm, 1,740 of 1,800 beats streamed: density 0.967,
+        // the 60 beats lost in one minute-long dropout.
+        var points: [RRPoint] = []
+        var t: Int64 = 0
+        for i in 0 ..< 1_740 {
+            if i == 900 { t += 60_000 }
+            points.append(RRPoint(t_ms: t, rr_ms: 1_000))
+            t += 1_000
+        }
+        let gap = WorkoutRecorder.longestUnreceivedMs(points, elapsedMs: 1_800_000)
+        XCTAssertGreaterThanOrEqual(gap, 59_000)
+        let decision = WorkoutRecorder.deviceFetchDecision(
+            streamingPointCount: points.count, elapsedSec: 1_800, summedRRMs: 1_740_000, longestGapMs: gap
+        )
+        XCTAssertEqual(decision, .fetchForGap(longestGapMs: gap))
+
+        // The same stream without the dropout, ending at the stop, skips.
+        let whole = (0 ..< 1_800).map { RRPoint(t_ms: Int64($0) * 1_000, rr_ms: 1_000) }
+        XCTAssertEqual(WorkoutRecorder.longestUnreceivedMs(whole, elapsedMs: 1_800_000), 0)
+        // A stream that stopped a minute before the stop has a gap at its end.
+        XCTAssertGreaterThanOrEqual(WorkoutRecorder.longestUnreceivedMs(Array(whole.prefix(1_740)), elapsedMs: 1_800_000), 50_000)
+    }
+
     func testDensityExactlyAtThresholdSkips() {
         // 950 beats of avg RR 1000 ms over 1000 s → expected 1000 beats,
         // density exactly 0.95 — the original used >=, so this skips.
         let decision = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 950, elapsedSec: 1000, summedRRMs: 950_000
+            streamingPointCount: 950, elapsedSec: 1000, summedRRMs: 950_000, longestGapMs: 0
         )
         guard case .skipFetch = decision else {
             return XCTFail("density exactly 0.95 must skip (>= threshold), got \(decision)")
@@ -288,7 +315,7 @@ final class WorkoutTickLogicTests: XCTestCase {
         // 300 beats of avg RR 1000 ms over 600 s → expected 600 beats,
         // density 0.5 → fetch, and the shell logs the below-threshold value.
         let decision = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 300, elapsedSec: 600, summedRRMs: 300_000
+            streamingPointCount: 300, elapsedSec: 600, summedRRMs: 300_000, longestGapMs: 0
         )
         guard case let .fetch(belowThresholdDensity) = decision else {
             return XCTFail("expected .fetch, got \(decision)")
@@ -300,12 +327,12 @@ final class WorkoutTickLogicTests: XCTestCase {
         // Original gate was `elapsedSec > 60` — exactly 60 s does NOT
         // qualify, and the density log must not fire (nil payload).
         let atBoundary = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 60, elapsedSec: 60, summedRRMs: 60_000
+            streamingPointCount: 60, elapsedSec: 60, summedRRMs: 60_000, longestGapMs: 0
         )
         XCTAssertEqual(atBoundary, .fetch(belowThresholdDensity: nil))
 
         let shortWorkout = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 30, elapsedSec: 30, summedRRMs: 30_000
+            streamingPointCount: 30, elapsedSec: 30, summedRRMs: 30_000, longestGapMs: 0
         )
         XCTAssertEqual(shortWorkout, .fetch(belowThresholdDensity: nil))
     }
@@ -314,7 +341,7 @@ final class WorkoutTickLogicTests: XCTestCase {
         // Empty streaming buffer (original `!streamingPoints.isEmpty`
         // guard): no density math possible — and no division by zero.
         let decision = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 0, elapsedSec: 600, summedRRMs: 0
+            streamingPointCount: 0, elapsedSec: 600, summedRRMs: 0, longestGapMs: 0
         )
         XCTAssertEqual(decision, .fetch(belowThresholdDensity: nil))
     }
@@ -324,7 +351,7 @@ final class WorkoutTickLogicTests: XCTestCase {
         // `avgRR > 300` — strictly greater-than, so 300 falls through to
         // a plain fetch with no density estimate.
         let decision = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 100, elapsedSec: 600, summedRRMs: 30_000
+            streamingPointCount: 100, elapsedSec: 600, summedRRMs: 30_000, longestGapMs: 0
         )
         XCTAssertEqual(decision, .fetch(belowThresholdDensity: nil))
     }
@@ -334,14 +361,14 @@ final class WorkoutTickLogicTests: XCTestCase {
         // — Int division. 30_099 / 100 = 300 (not 300.99), which must fall
         // on the implausible side of the strictly-greater-than gate.
         let truncatedToGate = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 100, elapsedSec: 600, summedRRMs: 30_099
+            streamingPointCount: 100, elapsedSec: 600, summedRRMs: 30_099, longestGapMs: 0
         )
         XCTAssertEqual(truncatedToGate, .fetch(belowThresholdDensity: nil))
 
         // 30_100 / 100 = 301 > 300 → density math runs (and reports the
         // low density for this sparse 100-beat buffer).
         let justPastGate = WorkoutRecorder.deviceFetchDecision(
-            streamingPointCount: 100, elapsedSec: 600, summedRRMs: 30_100
+            streamingPointCount: 100, elapsedSec: 600, summedRRMs: 30_100, longestGapMs: 0
         )
         guard case let .fetch(belowThresholdDensity) = justPastGate else {
             return XCTFail("expected .fetch with density payload, got \(justPastGate)")

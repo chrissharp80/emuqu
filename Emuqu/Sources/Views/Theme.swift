@@ -378,9 +378,9 @@ enum AppTheme {
     /// thresholds and one clamping (a non-finite score reads "Moderate").
     @MainActor static func readinessColor(_ score: Double) -> Color {
         switch ReadinessScoring.readinessLabel(for: score) {
-        case "Ready": sage
-        case "Moderate": softGold
-        case "Fatigued": terracotta
+        case ReadinessScoring.Band.ready: sage
+        case ReadinessScoring.Band.moderate: softGold
+        case ReadinessScoring.Band.fatigued: terracotta
         default: dustyRose
         }
     }

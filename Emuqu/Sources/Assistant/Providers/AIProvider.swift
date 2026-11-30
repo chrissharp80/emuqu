@@ -360,6 +360,11 @@ enum AIStreamEvent: Sendable {
     /// call whose arguments do not parse as a JSON object is never emitted,
     /// and the stream throws instead.
     case toolUse(id: String, name: String, inputJSON: String)
+    /// Text a provider's server-side tool returned, which the reply may
+    /// quote: Anthropic's web search gives each citation's cited text and
+    /// each result's title. Not shown; the turn's number check reads it as
+    /// data the model was given (`ReplyNumberGrounding`).
+    case serverToolResult(String)
     /// Usage accounting. `cachedInputTokens` and `cacheCreationInputTokens`
     /// are provider-aware fields used for cache-hit telemetry:
     ///   • Anthropic: `cache_read_input_tokens` / `cache_creation_input_tokens`

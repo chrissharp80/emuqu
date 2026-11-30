@@ -160,7 +160,16 @@ final class SessionRecoveryService {
     /// for seconds: a recording started meanwhile writes its first backup at
     /// once, and with the set read before the wait that backup would be
     /// listed as lost while it records.
+    ///
+    /// Nothing is listed, and no iCloud backup pulled, while the archive's
+    /// index or deleted list is unread (`SessionArchive.hasCompleteIndexes`):
+    /// every archived night's backup would read as lost, and a deleted
+    /// session's as never deleted. The scan runs again on the next check.
     func checkForLostSessions(excludingLive liveIds: () -> Set<UUID>) async -> [(id: UUID, date: Date, beatCount: Int)] {
+        guard archive.hasCompleteIndexes else {
+            debugLog("[SessionRecoveryService] Lost-session scan held: the archive index or deleted list is not read yet", level: .warning)
+            return []
+        }
         await pullCloudBackupsToLocalIfDue(excludingLive: liveIds)
         let orphans = unarchivedBackups(excluding: liveIds())
         let counts = beatCounts(of: orphans)

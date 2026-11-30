@@ -687,11 +687,16 @@ extension ArchiveStore {
         entries.filter { $0.date >= startDate && $0.date <= endDate }
     }
 
-    /// Check if a session exists in archive
+    /// Whether the archive holds the session: its index lists it, or, while
+    /// `index.json` is unread, its file is on disk ("not listed" then does not
+    /// mean "not here": a recovery would rebuild over it).
     func exists(_ id: UUID) -> Bool {
         state.archiveLock.lock()
         defer { state.archiveLock.unlock() }
-        return state.index.contains { $0.sessionId == id }
+        if state.index.contains(where: { $0.sessionId == id }) { return true }
+        guard state.indexReadFailed || state.indexDecodeFailed else { return false }
+        let file = state.archiveDirectory.appendingPathComponent("\(id.uuidString).json")
+        return state.fileManager.fileExists(atPath: file.path)
     }
 
     /// Check if a session exists near a given date (within tolerance window)

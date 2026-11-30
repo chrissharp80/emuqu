@@ -103,6 +103,7 @@ struct HostDefaults {
     /// the settings zone flag (`CloudKitSettingsSync.zoneCreatedKey`).
     static let cloudSyncBookkeeping = [
         UserDefaultsKeys.cloudKitZoneCreated,
+        UserDefaultsKeys.cloudKitMayHoldSessions,
         UserDefaultsKeys.cloudKitLastSyncDate,
         UserDefaultsKeys.cloudKitChangeToken,
         "cloudkit.settingsZoneCreated"

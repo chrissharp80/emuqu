@@ -361,6 +361,7 @@ def scan_xcstrings(
     path: Path,
     patterns: list[tuple[re.Pattern[str], str]],
     allowlist_strings: set[str],
+    approved_translations: dict[str, dict[str, set[str]]],
 ) -> list[Violation]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -371,18 +372,13 @@ def scan_xcstrings(
     violations: list[Violation] = []
     strings = data.get("strings", {})
     for key, entry in strings.items():
-        # An allowlisted KEY allowlists its translations too.
-        #
-        # Testing each localization independently makes the wellness
-        # disclaimer — allowlisted in English precisely because it MUST say
-        # "not medical advice, diagnosis, or treatment" — fire once per
-        # locale, 16 times, for saying the approved thing in German. A
-        # translation expresses the same approved concept as its source; if
-        # the concept is cleared, the translation is cleared. Without this the
-        # only way to a clean run is 16 near-duplicate allowlist entries per
-        # disclaimer, which nobody maintains and which silently rot when a
-        # translator rewords.
+        # An allowlisted key exempts the key's own text. Its translations are
+        # exempt only as the exact text approved for that key in that locale
+        # (`allowlist_translations`): a translation that drops the negation
+        # of a disclaimer ("is not a medical device", "does not detect AFib")
+        # is different text, so it is linted like any other value.
         key_allowlisted = key.strip() in allowlist_strings
+        approved = approved_translations.get(key.strip(), {})
         # Source key itself
         if not key_allowlisted:
             for pattern, reason in patterns:
@@ -391,15 +387,59 @@ def scan_xcstrings(
                         Violation(path=path, line=0, snippet=key[:120], pattern=pattern.pattern, reason=reason)
                     )
         # Localizations
-        for value in _unit_values(entry.get("localizations", {})):
-            if key_allowlisted or value.strip() in allowlist_strings:
-                continue
-            for pattern, reason in patterns:
-                if pattern.search(value):
-                    violations.append(
-                        Violation(path=path, line=0, snippet=value[:120], pattern=pattern.pattern, reason=reason)
-                    )
+        for locale, node in entry.get("localizations", {}).items():
+            for value in _unit_values(node):
+                if value.strip() in allowlist_strings or value.strip() in approved.get(locale, ()):
+                    continue
+                for pattern, reason in patterns:
+                    if pattern.search(value):
+                        violations.append(
+                            Violation(path=path, line=0, snippet=f"[{locale}] {value[:110]}",
+                                      pattern=pattern.pattern, reason=reason)
+                        )
     return violations
+
+
+def load_approved_translations(config) -> dict[str, dict[str, set[str]]]:
+    """`allowlist_translations` as {key: {locale: {exact values}}}."""
+    raw = config.get("allowlist_translations", {})
+    if not isinstance(raw, dict):
+        raise MissingScanPath("allowlist_translations is not an object of key -> locale -> [values]")
+    out: dict[str, dict[str, set[str]]] = {}
+    for key, locales in raw.items():
+        if key.startswith("_"):
+            continue
+        if not isinstance(locales, dict) or not all(
+            isinstance(values, list) and all(isinstance(v, str) for v in values) for values in locales.values()
+        ):
+            raise MissingScanPath(f"allowlist_translations[{key!r}] is not locale -> [values]")
+        out[key.strip()] = {locale: {v.strip() for v in values} for locale, values in locales.items()}
+    return out
+
+
+def stale_approved_translations(
+    catalogs: list[Path], approved_translations: dict[str, dict[str, set[str]]]
+) -> list[str]:
+    """Approved translations no catalogue holds any more. A pin left behind
+    when a translator rewords exempts nothing, so it is reported, and the
+    pin list stays the list of texts someone approved."""
+    present: dict[str, dict[str, set[str]]] = {}
+    for path in catalogs:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue  # scan_xcstrings stops the run on an unreadable catalogue
+        for key, entry in data.get("strings", {}).items():
+            for locale, node in entry.get("localizations", {}).items():
+                present.setdefault(key.strip(), {}).setdefault(locale, set()).update(
+                    v.strip() for v in _unit_values(node)
+                )
+    stale = []
+    for key, locales in approved_translations.items():
+        for locale, values in locales.items():
+            for value in sorted(values - present.get(key, {}).get(locale, set())):
+                stale.append(f"[{locale}] {key[:60]!r}: {value[:80]!r}")
+    return stale
 
 
 def _unit_values(node):
@@ -570,6 +610,11 @@ def main() -> int:
     allowlist = config.get("allowlist_paths", [])
     allowlist_strings = {s.strip() for s in config.get("allowlist_strings", [])}
     try:
+        approved_translations = load_approved_translations(config)
+    except MissingScanPath as exc:
+        sys.stderr.write(f"copy_linter: {exc}\n")
+        return 2
+    try:
         negation_guards = [re.compile(p) for p in config.get("negation_guards", [])]
     except re.error as exc:
         sys.stderr.write(f"copy_linter: negation_guard regex compile failed: {exc}\n")
@@ -592,12 +637,24 @@ def main() -> int:
         if path.suffix == ".swift":
             violations.extend(scan_swift_file(path, patterns, allowlist_strings, negation_guards))
         elif path.name == "Localizable.xcstrings" or path.suffix == ".xcstrings":
-            violations.extend(scan_xcstrings(path, patterns, allowlist_strings))
+            violations.extend(scan_xcstrings(path, patterns, allowlist_strings, approved_translations))
             # …and the same catalogue again, with the multilingual claim
             # patterns, which apply to EVERY locale rather than English alone.
-            violations.extend(scan_xcstrings(path, translated_patterns, allowlist_strings))
+            violations.extend(scan_xcstrings(path, translated_patterns, allowlist_strings, approved_translations))
         elif path.suffix == ".plist":
             violations.extend(scan_plist(path, patterns, allowlist_strings))
+
+    stale = stale_approved_translations(
+        [t for t in targets if t.suffix == ".xcstrings" and not is_allowlisted(t, allowlist, repo_root)],
+        approved_translations,
+    )
+    if stale:
+        sys.stderr.write("copy_linter: allowlist_translations holds text no catalogue has:\n")
+        for line in stale:
+            sys.stderr.write(f"  {line}\n")
+        sys.stderr.write("copy_linter: review the catalogue's current text and pin that, or remove the entry.\n")
+        if not violations:
+            return 1
 
     if not violations:
         print("copy_linter: clean. FDA perimeter holds.")

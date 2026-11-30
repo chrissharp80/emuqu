@@ -56,6 +56,15 @@ enum RecoveryScoreCalculator {
         /// before these were stored. Absent on those factors.
         let facts: ScoreFactorFacts?
 
+        /// The fixed English identifiers `label` holds. Scoring matches on
+        /// them (the perceived-readiness blend, the vitals refresh) and copy
+        /// translates them, so the writer and every reader use one spelling.
+        enum Label {
+            static let hrv = "HRV"
+            static let sleep = "Sleep"
+            static let vitals = "Vitals"
+        }
+
         enum Impact: String, Codable {
             case positive, neutral, negative
 
@@ -648,7 +657,7 @@ enum RecoveryScoreCalculator {
     private static func blendedFactors(_ perceived: Double, in breakdown: ScoreBreakdown) -> [ScoreFactor] {
         let subjective = subjectiveScore(from: perceived)
         return breakdown.factors.map { factor -> ScoreFactor in
-            guard factor.label == "HRV" else { return factor }
+            guard factor.label == ScoreFactor.Label.hrv else { return factor }
             let note = ScoreFactorFacts.Note.hrvWithAssessment
             let blended = factor.score * ScoringWeights.PerceivedReadiness.baseline
                 + subjective * ScoringWeights.PerceivedReadiness.subjective

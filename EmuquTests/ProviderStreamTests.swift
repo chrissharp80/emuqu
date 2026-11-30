@@ -249,6 +249,7 @@ enum SSEReplay {
         var inputTokens: [Int] = []
         var outputTokens: [Int] = []
         var endedWithDone = false
+        var serverToolResults: [String] = []
         var error: Error?
 
         var asProviderError: AIProviderError? {
@@ -299,6 +300,8 @@ enum SSEReplay {
                 case let .usage(input, output, _, _):
                     outcome.inputTokens.append(input)
                     outcome.outputTokens.append(output)
+                case let .serverToolResult(text):
+                    outcome.serverToolResults.append(text)
                 case .done:
                     outcome.endedWithDone = true
                 }
@@ -547,6 +550,21 @@ final class AnthropicEndOfStreamTests: XCTestCase {
         return sseEvent("content_block_start", #"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"get_sleep","input":{}}}"#)
             + sseEvent("content_block_delta", #"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\#(escaped)"}}"#)
             + sseEvent("content_block_stop", #"{"type":"content_block_stop","index":1}"#)
+    }
+
+    /// The server web search's result titles and each citation's cited
+    /// text come out as server tool results, apart from the reply's text.
+    func testWebSearchResultsAndCitationsComeOutAsServerToolResults() async {
+        let result = #"{"type":"web_search_result","url":"https://example.com/boston","title":"Heartbreak Hill: 27 m of climb","encrypted_content":"opaque"}"#
+        let lines = sseEvent("content_block_start", #"{"type":"content_block_start","index":2,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":["# + result + "]}}")
+            + sseEvent("content_block_stop", #"{"type":"content_block_stop","index":2}"#)
+            + sseEvent("content_block_delta", #"{"type":"content_block_delta","index":3,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","cited_text":"The hill rises 27 m over half a mile.","url":"https://example.com/boston","title":"Boston"}}}"#)
+            + textEvent("It rises 27 m.")
+            + stop("end_turn")
+        let outcome = await replay(lines)
+        XCTAssertEqual(outcome.serverToolResults, ["Heartbreak Hill: 27 m of climb", "The hill rises 27 m over half a mile."])
+        XCTAssertEqual(outcome.text, "It rises 27 m.")
+        XCTAssertTrue(outcome.endedWithDone)
     }
 
     func testCleanEOFWithoutMessageStopIsADroppedConnection() async {
