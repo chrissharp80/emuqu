@@ -70,9 +70,12 @@
 #    edited. The base is SCORING_BASE_REF when given; on a pull request the
 #    target branch; on a push the tip before the push (PUSH_BEFORE, or `before`
 #    in the event payload), since after a push origin/main IS the pushed tip
-#    and would compare the change with itself; otherwise origin/main. A push CI
-#    cannot resolve a base for, or one whose base is the commit being checked,
-#    fails. Elsewhere a missing base is reported and that comparison skipped. Accepting any
+#    and would compare the change with itself; otherwise origin/main. CI
+#    fetches that tip by its SHA when a forced push left it outside the
+#    checkout. A forced push, one that does not build on that tip, is measured
+#    from the tip when its tree is the tip's tree, and fails when the tree
+#    differs. A push CI cannot resolve a base for, or one whose
+#    base is the commit being checked, fails. Elsewhere a missing base is reported and that comparison skipped. Accepting any
 #    version other than the recorded one let one bump that left the baseline
 #    alone switch the check off for good: every later constant change passed,
 #    bump or not. Each hashed file, glob and enum must also yield at least one
@@ -101,6 +104,13 @@ scoring_base_ref() {
     fi
     # A branch's first push has no tip before it: measure from main.
     if [[ "$before" =~ ^0{40}$ ]]; then echo "origin/main"; return; fi
+    # A forced push replaces the tip it overwrote, so no ref in the checkout
+    # reaches that commit; CI fetches it by its SHA.
+    if [[ "${GITHUB_ACTIONS:-}" == "true" && "$before" =~ ^[0-9a-f]{40}$ ]] \
+        && ! git rev-parse --verify --quiet "${before}^{commit}" >/dev/null; then
+        git fetch --quiet --no-tags origin "$before" >/dev/null 2>&1 \
+            || echo "check_scoring_governance: fetching $before from origin failed" >&2
+    fi
     if [[ -n "$before" ]] && git rev-parse --verify --quiet "${before}^{commit}" >/dev/null; then echo "$before"; fi
 }
 
@@ -110,7 +120,27 @@ if [[ -z "$BASE_REF" ]]; then
     exit 2
 fi
 BASE_BASELINE=""
-if MERGE_BASE="$(git merge-base HEAD "$BASE_REF" 2>/dev/null)"; then
+# A forced push does not build on the tip it replaced, so a merge base with
+# that tip can lie anywhere in the old history. When it pushes that tip's
+# tree unchanged, that tip is the base; a forced push that also changes the
+# tree has no base to measure it from.
+REWRITE_SAME_TREE=""
+if [[ "${GITHUB_EVENT_NAME:-}" == "push" && -z "${SCORING_BASE_REF:-}" && -z "${GITHUB_BASE_REF:-}" && "$BASE_REF" != "origin/main" ]] \
+    && ! git merge-base --is-ancestor "$BASE_REF" HEAD 2>/dev/null; then
+    if [[ "$(git rev-parse HEAD^{tree})" != "$(git rev-parse "${BASE_REF}^{tree}")" ]]; then
+        echo "check_scoring_governance: this push does not build on the tip before it ($BASE_REF) and changes its tree, so there is no base to measure the change from" >&2
+        exit 2
+    fi
+    REWRITE_SAME_TREE=1
+fi
+measured_from() {
+    if [[ -n "$REWRITE_SAME_TREE" ]]; then
+        git rev-parse "${BASE_REF}^{commit}"
+    else
+        git merge-base HEAD "$BASE_REF" 2>/dev/null
+    fi
+}
+if MERGE_BASE="$(measured_from)"; then
     if [[ "${GITHUB_EVENT_NAME:-}" == "push" && "$MERGE_BASE" == "$(git rev-parse HEAD)" ]]; then
         echo "check_scoring_governance: the base ($BASE_REF) is the pushed commit itself, so the change would be compared with itself" >&2
         exit 2
