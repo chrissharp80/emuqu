@@ -671,11 +671,14 @@ final class CloudKitSyncManager {
             object: archive,
             queue: nil
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.cloudUploadsAllowed else { return }
-                await self.performFullSyncIfNeeded(minInterval: 30 * 60)
-            }
+            Task { @MainActor [weak self] in await self?.syncAfterIndexLoaded() }
         })
+    }
+
+    /// The launch's sync, when uploads are allowed.
+    private func syncAfterIndexLoaded() async {
+        guard cloudUploadsAllowed else { return }
+        await performFullSyncIfNeeded(minInterval: 30 * 60)
     }
 
     /// Mark a batch of sessions as needing re-upload. Called after migrations

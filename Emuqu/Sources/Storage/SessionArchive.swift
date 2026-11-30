@@ -298,6 +298,20 @@ final class SessionArchive: Sendable {
         deletedSnapshot.contains { store.deletionTime(of: $0).map { $0 > cutoff } ?? false }
     }
 
+    /// The archive folder's files, or nil (logged) when it cannot be listed.
+    private func archiveFiles() -> [URL]? {
+        do {
+            return try fileManager.contentsOfDirectory(
+                at: archiveDirectory,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            )
+        } catch {
+            debugLog("[Archive] reconcileOrphanFiles: failed to enumerate \(archiveDirectory.path): \(error)")
+            return nil
+        }
+    }
+
     /// Pick up any session files on disk that aren't in the index. These are
     /// typically the result of a crash between the file write and index save
     /// in `archive(_:)`. If the file decodes successfully we re-add it to the
@@ -324,18 +338,7 @@ final class SessionArchive: Sendable {
         // An index that read but did not decode is set aside, and adopting
         // the files is how it is rebuilt, so that case goes ahead.
         let unread = archiveLock.withLock { state.indexReadFailed || state.deletedIndexReadFailed }
-        guard !unread else { return }
-        let files: [URL]
-        do {
-            files = try fileManager.contentsOfDirectory(
-                at: archiveDirectory,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            )
-        } catch {
-            debugLog("[Archive] reconcileOrphanFiles: failed to enumerate \(archiveDirectory.path): \(error)")
-            return
-        }
+        guard !unread, let files = archiveFiles() else { return }
         archiveLock.lock()
         let indexed = IndexedFiles(state.index)
         let deleted = state.deletedSessionIds.union(ForgottenSessions.ids)

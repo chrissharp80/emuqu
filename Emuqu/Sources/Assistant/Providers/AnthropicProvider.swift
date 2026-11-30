@@ -416,6 +416,18 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         )
     }
 
+    /// A message's start (its opening usage) or its stop.
+    private static func messageEdge(
+        _ json: [String: Any], state: inout StreamState,
+        continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
+    ) {
+        if json["type"] as? String == "message_start" {
+            state.startUsage = (json["message"] as? [String: Any])?["usage"] as? [String: Any]
+        } else {
+            finishMessage(&state, continuation: continuation)
+        }
+    }
+
     static func handle(
         eventName: String?,
         data: Data,
@@ -434,10 +446,8 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
             try closeBlock(json, openToolUses: &state.openToolUses, continuation: continuation)
         case "message_delta":
             try messageDelta(json, state: &state, continuation: continuation)
-        case "message_start":
-            state.startUsage = (json["message"] as? [String: Any])?["usage"] as? [String: Any]
-        case "message_stop":
-            finishMessage(&state, continuation: continuation)
+        case "message_start", "message_stop":
+            messageEdge(json, state: &state, continuation: continuation)
         case "error":
             throw ProviderHTTP.streamFailure(in: json, provider: .anthropic) ?? AIProviderError.invalidResponse("Anthropic stream error")
         default:
