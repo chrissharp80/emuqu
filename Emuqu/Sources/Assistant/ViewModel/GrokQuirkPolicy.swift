@@ -57,9 +57,7 @@ struct GrokQuirkPolicy {
         outbound: [ChatTurn],
         buffer: StreamTextBuffer
     ) -> ChatTurn? {
-        let roundText = owner.liveTurnIndex(for: turnID).map {
-            String(owner.turns[$0].text.dropFirst(buffer.roundStartTextLen))
-        } ?? ""
+        let roundText = buffer.roundText
         guard provider.id == .grok,
               announceWithoutCallRetries < maxAnnounceWithoutCallRetries,
               AssistantViewModel.looksLikeAnnounceButDidntCall(roundText),

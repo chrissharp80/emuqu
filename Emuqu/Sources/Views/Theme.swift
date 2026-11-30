@@ -398,12 +398,16 @@ enum AppTheme {
     // MARK: - HRV Helpers
 
     /// The night's HRV tier, by the rule "What This Means"
-    /// (`AnalysisSummaryGenerator.hrvCategory`) rates it with: against a
-    /// non-nil, positive `baseline` when one is given, else by the user's age
-    /// and sex from `settings`, so the label and that card agree.
-    @MainActor static func hrvCategory(_ hrv: Double, baseline: Double? = nil, settings: UserSettings) -> RMSSDCategory {
-        if let baseline, baseline > 0 {
-            return AnalysisSummaryGenerator.personalCategory(ratio: hrv / baseline)
+    /// (`AnalysisSummaryGenerator.hrvCategory`) words it with: against the
+    /// score's baseline when one is given, on the score's own bands
+    /// (`AnalysisSummaryGenerator.personalCategory(rmssd:stats:)`), else by
+    /// the user's age and sex from `settings`, so the label and that card
+    /// agree.
+    @MainActor static func hrvCategory(
+        _ hrv: Double, baselineStats: BaselineTracker.RecoveryBaselineStats?, settings: UserSettings
+    ) -> RMSSDCategory {
+        if let category = AnalysisSummaryGenerator.personalCategory(rmssd: hrv, stats: baselineStats) {
+            return category
         }
         let sex: AgeAdjustedHRV.Sex? = switch settings.biologicalSex {
         case .male: .male
@@ -414,14 +418,14 @@ enum AppTheme {
     }
 
     /// The `hrvCategory` tier's name in the app language.
-    @MainActor static func hrvLabel(_ hrv: Double, baseline: Double? = nil, settings: UserSettings) -> String {
-        hrvCategory(hrv, baseline: baseline, settings: settings).localizedLabel
+    @MainActor static func hrvLabel(_ hrv: Double, baselineStats: BaselineTracker.RecoveryBaselineStats?, settings: UserSettings) -> String {
+        hrvCategory(hrv, baselineStats: baselineStats, settings: settings).localizedLabel
     }
 
     /// The `hrvCategory` tier's colour. Good must not share Excellent's
     /// colour, or the two read the same.
-    @MainActor static func hrvColor(_ hrv: Double, baseline: Double? = nil, settings: UserSettings) -> Color {
-        switch hrvCategory(hrv, baseline: baseline, settings: settings) {
+    @MainActor static func hrvColor(_ hrv: Double, baselineStats: BaselineTracker.RecoveryBaselineStats?, settings: UserSettings) -> Color {
+        switch hrvCategory(hrv, baselineStats: baselineStats, settings: settings) {
         case .excellent: sage
         case .good: softGold
         case .fair: terracotta
@@ -430,8 +434,8 @@ enum AppTheme {
     }
 
     /// `hrvColor` for words: the same tiers, in the readable text shades.
-    @MainActor static func hrvTextColor(_ hrv: Double, baseline: Double? = nil, settings: UserSettings) -> Color {
-        switch hrvCategory(hrv, baseline: baseline, settings: settings) {
+    @MainActor static func hrvTextColor(_ hrv: Double, baselineStats: BaselineTracker.RecoveryBaselineStats?, settings: UserSettings) -> Color {
+        switch hrvCategory(hrv, baselineStats: baselineStats, settings: settings) {
         case .excellent: sageText
         case .good: softGoldText
         case .fair: terracottaText

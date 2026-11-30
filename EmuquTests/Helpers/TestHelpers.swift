@@ -97,6 +97,14 @@ struct HostDefaults {
         "RRCollector.dismissedInterruptedSessionIds"
     ]
 
+    /// Which iCloud account this device syncs with, last synced with, and why
+    /// the app stopped sync (`CloudAccountIdentity`).
+    static let cloudAccountIdentity = [
+        CloudAccountIdentity.recordedKey,
+        CloudAccountIdentity.lastSyncedKey,
+        CloudAccountIdentity.stopReasonKey
+    ]
+
     /// The sync bookkeeping `CloudKitSyncManager.resetLocalSyncState()` and
     /// `boot()` keep in standard defaults whichever manager runs them: the
     /// session zone flag, the last-sync stamp, the legacy change token and
@@ -164,6 +172,44 @@ extension HealthKitManager {
             settingsProvider: settingsProvider,
             archiveProvider: { AppDependencies.current.storage.sessionArchive },
             sampleStore: sampleStore
+        )
+    }
+}
+
+extension RecoveryScoreOutcome {
+    /// A score of `score` with the sleep and vitals it was scored against:
+    /// what a merge's scoring returns when it read those before a refresh
+    /// wrote newer ones.
+    static func scored(_ score: Double, sleep: SleepData?, vitals: RecoveryVitals?) -> RecoveryScoreOutcome {
+        let breakdown = RecoveryScoreCalculator.calculateWithBreakdown(
+            RecoveryScoreCalculator.ScoreInputs(
+                hrvReadiness: nil, rmssd: 45, meanHR: 52, dfaAlpha1: 0.85, baselineStats: nil,
+                sleepData: nil, vitals: nil, typicalSleepHours: 7.5
+            ),
+            trainingContext: nil,
+            config: RecoveryScoreCalculator.ScoringConfiguration(
+                enableTrainingLoadIntegration: false, isOnTrainingBreak: false,
+                enableSleepIntegration: false, penalizeMissingSleep: false, userAge: 40
+            ),
+            referenceDate: Date()
+        )
+        return RecoveryScoreOutcome(score: score, breakdown: breakdown, sleepSnapshot: sleep, vitalsSnapshot: vitals, trainingContext: nil)
+    }
+}
+
+extension SleepData {
+    /// A night's sleep told apart from another by its time in bed.
+    static func inBed(_ minutes: Int) -> SleepData {
+        SleepData(date: Date(), totalSleepMinutes: minutes, inBedMinutes: minutes, awakeMinutes: 0, sleepEfficiency: 100, boundarySource: .recordingBounds)
+    }
+}
+
+extension RecoveryVitals {
+    /// A night's vitals told apart from another by the respiratory rate.
+    static func breathing(_ rate: Double) -> RecoveryVitals {
+        RecoveryVitals(
+            respiratoryRate: rate, respiratoryRateBaseline: 14, oxygenSaturation: 97, oxygenSaturationMin: 93,
+            wristTemperature: 0.2, wristTemperatureBaseline: 0.1, restingHeartRate: nil
         )
     }
 }

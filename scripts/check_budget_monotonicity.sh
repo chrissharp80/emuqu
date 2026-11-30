@@ -16,9 +16,12 @@ set -euo pipefail
 # lowered on the target after the branch point reads as a raise here; on a
 # push, the tip before the push). A decrease is the point of the exercise. An
 # increase fails unless the commit range explicitly says why, via a trailer in
-# any commit message:
+# any commit message, with a reason after the file name:
 #
 #     budget-raise-ok: .ci/shared_usage_budget.txt <reason>
+#
+# Each acknowledged raise is printed with its reason and listed on the run's
+# summary page.
 #
 # The escape hatch is deliberate and deliberately noisy — some raises are
 # legitimate (a vendored subsystem lands, a threshold is retuned) and those
@@ -123,15 +126,23 @@ if ! git rev-parse --verify --quiet "$BASE_REF^{commit}" >/dev/null; then
     no_baseline "baseline '$BASE_REF' is not resolvable"
 fi
 
-# Collect the acknowledged raises from every commit message in the range.
-allowed_changes="$(git log --format=%B "${BASE_REF}..HEAD" 2>/dev/null \
-    | grep -Eio '^budget-raise-ok:[[:space:]]*[^[:space:]]+' \
+# Collect the acknowledged raises from every commit message in the range. A
+# trailer counts only with a reason after the file name: a bare
+# `budget-raise-ok: <file>` acknowledges nothing.
+raise_trailers="$(git log --format=%B "${BASE_REF}..HEAD" 2>/dev/null \
+    | grep -Ei '^budget-raise-ok:[[:space:]]*[^[:space:]]+[[:space:]]+[^[:space:]]' \
     | sed -E 's/^[Bb][^:]*:[[:space:]]*//' || true)"
+allowed_changes="$(awk '{ print $1 }' <<< "$raise_trailers")"
 
 is_allowed() {
     local file="$1"
     [[ -n "$allowed_changes" ]] || return 1
     grep -Fxq "$file" <<< "$allowed_changes"
+}
+
+# The reason a trailer gives for raising `file`.
+raise_reason() {
+    awk -v f="$1" '$1 == f { $1 = ""; sub(/^ +/, ""); print; exit }' <<< "$raise_trailers"
 }
 
 # `min_*` budgets are floors: the value is a minimum to clear, so raising it
@@ -197,7 +208,12 @@ loosens() {
 report_loosened() {
     local file="$1" change="$2"
     if is_allowed "$file"; then
-        echo "  ALLOWED: $file $change (acknowledged)"
+        echo "  ALLOWED: $file $change (acknowledged: $(raise_reason "$file"))"
+        # Every acknowledged raise is listed on the run's summary page, so a
+        # loosened budget is seen on the run that loosened it.
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            echo "- Budget loosened: \`$file\` $change. Reason: $(raise_reason "$file")" >> "$GITHUB_STEP_SUMMARY"
+        fi
     else
         violations+=("$file $change")
     fi

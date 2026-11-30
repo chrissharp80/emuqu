@@ -31,6 +31,9 @@ final class SessionRecoveryService {
     let settingsManager: SettingsManager
     /// The Get Me Back history a permanently deleted session's route leaves.
     let breadcrumbStore: BreadcrumbStore
+    /// The GPS track and sample streams a crashed workout left, which go
+    /// when its session is deleted forever.
+    let workoutTrackBackup: WorkoutTrackBackup
     /// Mirrors a recovered night to Apple Health when the user's export is on,
     /// as acceptance does (`SessionAcceptanceService.exportToHealthIfEnabled`).
     let exportToHealth: @Sendable (HRVSession) -> Void
@@ -52,6 +55,7 @@ final class SessionRecoveryService {
         baselineTracker: BaselineTracker,
         settingsManager: SettingsManager,
         breadcrumbStore: BreadcrumbStore,
+        workoutTrackBackup: WorkoutTrackBackup,
         exportToHealth: @escaping @Sendable (HRVSession) -> Void = { _ in }
     ) {
         self.archive = archive
@@ -62,6 +66,7 @@ final class SessionRecoveryService {
         self.baselineTracker = baselineTracker
         self.settingsManager = settingsManager
         self.breadcrumbStore = breadcrumbStore
+        self.workoutTrackBackup = workoutTrackBackup
         self.exportToHealth = exportToHealth
     }
 
@@ -456,15 +461,16 @@ final class SessionRecoveryService {
     /// is left on this device; false (logged) when something could not be
     /// removed, and it then stays in the Trash to be deleted again.
     ///
-    /// Removed in order, stopping at the first failure: the route its
-    /// workout filed in the breadcrumb history, its trashed file (and any
-    /// `<id>.json` a failed delete left), and its raw backup. The Trash lists
-    /// a deleted session while it has a trashed file or a backup, so a
-    /// failure leaves it listed. Then the id is remembered as deleted forever
-    /// (`ForgottenSessions`), so neither pull brings back a copy iCloud still
-    /// holds, and the iCloud live backup is deleted. The deletion mark is
-    /// dropped only once iCloud has confirmed the deletion or this device has
-    /// never synced (`CloudDeletionCoordinator.tombstoneIsSettled`); until
+    /// Removed in order, stopping at the first failure (`removeLocalCopies`):
+    /// the route its workout filed in the breadcrumb history, its workout
+    /// track backup, its duplicates in quarantine, its trashed file (and any
+    /// `<id>.json` a failed delete left), and its raw backup, each also for
+    /// the recordings kept under it. The Trash lists a deleted session while
+    /// it has a trashed file or a backup, so a failure leaves it listed. Then
+    /// the id is remembered as deleted forever (`ForgottenSessions`), so
+    /// neither pull brings back a copy iCloud still holds, and the iCloud
+    /// live backup is deleted. The deletion mark is dropped only once iCloud
+    /// has confirmed the deletion or this device has never synced (`CloudDeletionCoordinator.tombstoneIsSettled`); until
     /// then the full sync keeps sending it, and confirming it drops the mark.
     ///
     /// A session the archive holds (restored, or brought back by a pull) is
@@ -529,31 +535,44 @@ final class SessionRecoveryService {
         return removed
     }
 
-    /// The breadcrumb route, the trashed file and the raw backup, in that
-    /// order; false at the first that could not be removed.
+    /// Every store on the device that keeps a session's data under its id:
+    /// the breadcrumb route, the workout track backup, the duplicates in
+    /// quarantine, the trashed file and the raw backup, in that order; false
+    /// at the first that could not be removed. The stores the Trash does not
+    /// list a session by go before its trashed file, so a failure in one
+    /// leaves the session listed, to be deleted again.
+    ///
+    /// The track backups, quarantined duplicates and raw backups of the
+    /// recordings folded into the session, and of the copies retired into it
+    /// (`SessionArchive.idsKept(under:)`), go too: their data is the
+    /// session's, and none is left on the device under its old id.
     private func removeLocalCopies(of sessionId: UUID) -> Bool {
+        let ids = [sessionId] + archive.idsKept(under: sessionId)
         guard breadcrumbStore.removeTrails(ofSession: sessionId) else {
             debugLog("[SessionRecoveryService] \u{26a0}\u{fe0f} The route of \(sessionId.uuidString.prefix(8)) could not be removed from the breadcrumb history — keeping it in the Trash", level: .error)
             return false
         }
+        guard ids.allSatisfy({ workoutTrackBackup.discard($0) }) else {
+            debugLog("[SessionRecoveryService] \u{26a0}\u{fe0f} The workout track backup of \(sessionId.uuidString.prefix(8)) could not be removed — keeping it in the Trash", level: .error)
+            return false
+        }
+        guard archive.store.discardQuarantined(ids) else {
+            debugLog("[SessionRecoveryService] \u{26a0}\u{fe0f} A quarantined duplicate of \(sessionId.uuidString.prefix(8)) could not be removed — keeping it in the Trash", level: .error)
+            return false
+        }
         guard archive.store.discardTrashed(sessionId) else { return false }
+        return discardRawBackups(ids, of: sessionId)
+    }
+
+    /// The raw backups of `ids`, kept under `sessionId`, removed; false
+    /// (logged) at the first that could not be.
+    private func discardRawBackups(_ ids: [UUID], of sessionId: UUID) -> Bool {
         do {
-            try rawBackup.discardBackup(sessionId)
-            try discardBackupsKept(under: sessionId)
+            for id in ids { try rawBackup.discardBackup(id) }
             return true
         } catch {
             debugLog("[SessionRecoveryService] \u{26a0}\u{fe0f} Failed to discard the backup of \(sessionId.uuidString.prefix(8)): \(error) — keeping it in the Trash", level: .error)
             return false
-        }
-    }
-
-    /// The backups of the recordings folded into the session, and of the
-    /// copies retired into it (`SessionArchive.idsKept(under:)`): their beats
-    /// are the session's, so deleting it forever deletes them too, and none
-    /// is left on the device under its old id.
-    private func discardBackupsKept(under sessionId: UUID) throws {
-        for id in archive.idsKept(under: sessionId) {
-            try rawBackup.discardBackup(id)
         }
     }
 
@@ -627,7 +646,7 @@ final class SessionRecoveryService {
     }
 
     /// The series' artifact flags, detected off the main actor.
-    private func detectedArtifacts(in series: RRSeries) async -> [ArtifactFlags] {
+    func detectedArtifacts(in series: RRSeries) async -> [ArtifactFlags] {
         let detector = artifactDetector
         return await Task.detached(priority: .userInitiated) {
             detector.detectArtifacts(in: series)

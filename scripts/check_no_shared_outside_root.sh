@@ -79,4 +79,4 @@ if (( status )); then
     echo "or AppDependencies.current in a static helper." >&2
     exit 1
 fi
-echo "check_no_shared_outside_root: clean. \`.shared\` is read only in the composition root."
+echo "check_no_shared_outside_root: clean. No \`Type.shared\` read outside the composition root matches this scan."

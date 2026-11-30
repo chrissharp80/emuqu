@@ -245,6 +245,7 @@ extension HealthWorkoutImporter {
             endDate: workout.endDate,
             sport: sport,
             sourceName: workout.sourceRevision.source.name,
+            sourceLabel: HealthSourceLabel.nonPersonal(workout.sourceRevision),
             distanceMeters: distance(of: workout),
             weather: sport.usesGPS
                 ? WorkoutWeatherSnapshot(healthKitMetadata: workout.metadata, observedAt: workout.startDate)

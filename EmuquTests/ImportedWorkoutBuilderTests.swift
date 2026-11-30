@@ -209,4 +209,16 @@ final class ImportedWorkoutBuilderTests: XCTestCase {
         XCTAssertEqual(built.seconds, 60)
         XCTAssertEqual(built.samples, 61)
     }
+
+    /// A device writes to Apple Health under its own name, which can hold its
+    /// owner's; the label the assistant gets names the kind of device. An
+    /// app's name is kept.
+    func testAHealthSourceLabelNeverCarriesADevicesOwnName() {
+        let watch = HealthSourceLabel.nonPersonal(bundleIdentifier: "com.apple.health.6F3A", appName: "Chris's Apple Watch", productType: "Watch7,2")
+        XCTAssertEqual(watch, "Apple Watch")
+        let phone = HealthSourceLabel.nonPersonal(bundleIdentifier: "com.apple.health.9B1C", appName: "Chris's iPhone", productType: "iPhone16,1")
+        XCTAssertEqual(phone, "iPhone")
+        XCTAssertEqual(HealthSourceLabel.nonPersonal(bundleIdentifier: "", appName: "Chris's iPad", productType: nil), "Apple device")
+        XCTAssertEqual(HealthSourceLabel.nonPersonal(bundleIdentifier: "com.strava.stravaride", appName: "Strava", productType: "iPhone16,1"), "Strava")
+    }
 }

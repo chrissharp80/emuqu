@@ -32,8 +32,8 @@ done
 # point however it is reached: called with a space, or taken as a reference.
 PATTERN='^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import[[:space:]]+([a-z]+[[:space:]]+)?Zip\b|\bZip\.(unzipFile|unzip|quickUnzipFile)\b|\bupdateFirmware\b|\bPolarFirmwareUpdateApi\b|\bunzipFirmwarePackage\b'
 
-# Each allowance in security.yml needs its reachability proof here. This gate
-# proves GHSA-g454-wj9r-jpg4 only; a second allowance has none.
+# Each allowance in security.yml needs its reachability check here. This gate
+# checks GHSA-g454-wj9r-jpg4 only; a second allowance has none.
 PROVEN_GHSAS="GHSA-g454-wj9r-jpg4"
 allowed="$(grep -hoE 'allow-ghsas:.*' .github/workflows/*.yml | sed 's/allow-ghsas://' | tr ', ' '\n\n' | grep -E '^GHSA-' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 if [[ "$allowed" != "$PROVEN_GHSAS" ]]; then
@@ -52,4 +52,4 @@ if [[ -n "$hits" ]]; then
     echo "or drop the call; then remove the allowance from security.yml." >&2
     exit 1
 fi
-echo "check_unreached_advisories: clean. The app reaches no code an allowed advisory names."
+echo "check_unreached_advisories: clean. No Zip import, Zip unzip call or Polar firmware-update name appears in the app or watch sources."

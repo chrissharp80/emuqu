@@ -248,4 +248,52 @@ extension RecoveryScoreCalculator {
         return 0
     }
 
+    // MARK: - HRV against the baseline, as the score reads it
+
+    /// Below this z the HRV base score is at the band knot of 25 and below:
+    /// where the screens call a reading well below the baseline ("Low")
+    /// rather than below it ("Fair").
+    static let hrvWellBelowBaselineZ = -1.5
+
+    /// Where a reading sits against the baseline on the score's own z-score
+    /// bands (`zToRecoveryScore`): above or below exactly when the HRV base
+    /// score moves off its at-baseline value, within while it stays there.
+    /// The z is in units of the user's own night-to-night spread, so a steady
+    /// user leaves the band at a smaller percentage than a variable one.
+    /// Every surface that says a night's HRV is above, within or below the
+    /// baseline reads this. Nil for a non-finite z.
+    static func hrvBaselineBand(z: Double) -> HRVBaselineBand? {
+        guard z.isFinite else { return nil }
+        let atBaseline = zToRecoveryScore(0)
+        let score = zToRecoveryScore(z)
+        if score > atBaseline { return .above }
+        return score < atBaseline ? .below : .within
+    }
+
+    /// `hrvBaselineBand(z:)` for a reading against a ln(RMSSD) baseline mean
+    /// and SD. Nil without a positive reading and spread.
+    static func hrvBaselineBand(rmssd: Double, lnMean: Double, lnSD: Double) -> HRVBaselineBand? {
+        guard let z = hrvBaselineZ(rmssd: rmssd, lnMean: lnMean, lnSD: lnSD) else { return nil }
+        return hrvBaselineBand(z: z)
+    }
+
+    /// The z the score reads a reading at: ln(RMSSD) against the baseline's
+    /// ln mean, in its SDs. Nil without a positive reading and spread.
+    static func hrvBaselineZ(rmssd: Double, lnMean: Double, lnSD: Double) -> Double? {
+        guard rmssd > 0, lnSD > 0 else { return nil }
+        let z = (log(rmssd) - lnMean) / lnSD
+        return z.isFinite ? z : nil
+    }
+
+    /// `hrvBaselineBand` against the score's baseline. Nil without one.
+    static func hrvBaselineBand(rmssd: Double, stats: BaselineTracker.RecoveryBaselineStats?) -> HRVBaselineBand? {
+        guard let stats else { return nil }
+        return hrvBaselineBand(rmssd: rmssd, lnMean: stats.lnRmssdMean, lnSD: stats.lnRmssdSD)
+    }
+}
+
+/// A night's HRV against the baseline, as the score reads it
+/// (`RecoveryScoreCalculator.hrvBaselineBand`).
+enum HRVBaselineBand: Equatable, Sendable {
+    case above, within, below
 }

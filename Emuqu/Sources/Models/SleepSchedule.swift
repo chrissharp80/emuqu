@@ -62,11 +62,16 @@ struct SleepSchedule {
         if start > date {
             start = calendar.date(byAdding: .day, value: -1, to: start) ?? start
         }
-        if date.timeIntervalSince(start) > 18 * 3600 {
+        if date.timeIntervalSince(start) > Self.nightReach {
             start = calendar.date(byAdding: .day, value: 1, to: start) ?? start
         }
         return start
     }
+
+    /// How far past its own opening (`overnightWindowStart`) a night
+    /// reaches: a recording that starts more than this after the window
+    /// opens belongs to the next night.
+    static let nightReach: TimeInterval = 18 * 3600
 
     /// Overnight window end: 4.5 hours after the wake that ends the night
     /// `overnightWindowStart` opens.
@@ -169,5 +174,50 @@ struct SleepSchedule {
     /// uses for "one reading per night".
     func nightKey(for date: Date) -> Date {
         Calendar.current.startOfDay(for: firstWake(after: overnightWindowStart(relativeTo: date)))
+    }
+
+    /// Whether recordings starting at `lhs` and `rhs` are one night: the
+    /// same `nightKey`, and starts no more than `nightReach` apart.
+    ///
+    /// The key is read in the phone's current time zone, not the zone a
+    /// night was recorded in. In the zone of the recordings, two starts with
+    /// one key are at most `nightReach` apart unless one began in the hours
+    /// before the window opens, which is a pre-bedtime reading a few hours
+    /// before the rest of its night. After a long-haul time-zone change, two
+    /// nights recorded on consecutive evenings, nearly a day apart, can share
+    /// one key; the spread keeps them two nights.
+    func isSameNight(_ lhs: Date, _ rhs: Date) -> Bool {
+        abs(lhs.timeIntervalSince(rhs)) <= Self.nightReach && nightKey(for: lhs) == nightKey(for: rhs)
+    }
+
+    /// Whether a recording starting at `date` belongs to a night before the
+    /// night of a recording starting at `start`: an earlier `nightKey`, or
+    /// the same key with a start more than `nightReach` earlier, a
+    /// different night that shares the key (`isSameNight`).
+    func isNight(of date: Date, beforeNightOf start: Date) -> Bool {
+        let key = nightKey(for: date)
+        let night = nightKey(for: start)
+        return key < night || (key == night && start.timeIntervalSince(date) > Self.nightReach)
+    }
+
+    /// `items` in one group per night (`isSameNight`): grouped by the
+    /// `nightKey` of `start`, and a group split, in start order, wherever a
+    /// start lies more than `nightReach` after the first start of its group.
+    func groupedByNight<Item>(_ items: [Item], start: (Item) -> Date) -> [[Item]] {
+        Dictionary(grouping: items) { nightKey(for: start($0)) }.values.flatMap { Self.splitByReach($0, start: start) }
+    }
+
+    /// One night key's `items` in start order, split wherever a start lies
+    /// more than `nightReach` after the first start of its group.
+    private static func splitByReach<Item>(_ items: [Item], start: (Item) -> Date) -> [[Item]] {
+        var groups: [[Item]] = []
+        for item in items.sorted(by: { start($0) < start($1) }) {
+            if let first = groups.last?.first, start(item).timeIntervalSince(start(first)) <= nightReach {
+                groups[groups.count - 1].append(item)
+            } else {
+                groups.append([item])
+            }
+        }
+        return groups
     }
 }

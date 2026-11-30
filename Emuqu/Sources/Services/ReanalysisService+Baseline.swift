@@ -82,9 +82,11 @@ extension ReanalysisService {
     nonisolated static func archivedBaselineCandidates(
         before session: HRVSession, in archive: SessionArchive, sleepSchedule: SleepSchedule
     ) -> [SessionArchiveEntry] {
-        let night = sleepSchedule.nightKey(for: session.startDate)
-        return archive.store.entries
-            .filter { $0.sessionType == .overnight && $0.isReliableForHRVAggregates && sleepSchedule.nightKey(for: $0.date) < night }
+        archive.store.entries
+            .filter {
+                $0.sessionType == .overnight && $0.isReliableForHRVAggregates
+                    && sleepSchedule.isNight(of: $0.date, beforeNightOf: session.startDate)
+            }
             .sorted { $0.date > $1.date }
     }
 

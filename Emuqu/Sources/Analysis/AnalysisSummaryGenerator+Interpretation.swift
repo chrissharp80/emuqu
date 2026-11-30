@@ -17,15 +17,70 @@ extension AnalysisSummaryGenerator {
         return AgeAdjustedHRV.interpret(rmssd: result.timeDomain.rmssd, age: userAge, sex: sex)
     }
 
-    /// The night's HRV band: against the user's own baseline once there is
-    /// one, by age and sex before that.
+    /// The night's HRV band in the words: against the user's own baseline
+    /// once there is one, by age and sex before that. With the baseline's
+    /// spread known it is the score's own band (`tonightBand`), so the words
+    /// never call a night below the baseline that the score does not mark
+    /// down; without it, the ratio bands.
     ///
-    /// The card used the population band alone, so a 35-year-old whose normal
-    /// is 22 ms scored 72 and read "Your HRV is low… your parasympathetic
-    /// system is suppressed", while a fall from 90 to 42 ms read as fine.
+    /// The population band alone would read a 35-year-old whose normal is
+    /// 22 ms "Your HRV is low… your parasympathetic system is suppressed",
+    /// and a fall from 90 to 42 ms as fine.
     var hrvCategory: RMSSDCategory {
         guard let baseline = canonicalBaselineRMSSD, baseline > 0 else { return ageAdjustedInterpretation.category }
+        if let sd = canonicalBaselineLnSD,
+           let category = Self.personalCategory(rmssd: result.timeDomain.rmssd, lnMean: log(baseline), lnSD: sd) {
+            return category
+        }
         return Self.personalCategory(ratio: result.timeDomain.rmssd / baseline)
+    }
+
+    /// The diagnostic score's RMSSD input: the ratio bands against the
+    /// baseline once there is one, by age and sex before that. The words read
+    /// `hrvCategory`; this keeps the diagnostic score's arithmetic as it is.
+    var diagnosticRMSSDCategory: RMSSDCategory {
+        guard let baseline = canonicalBaselineRMSSD, baseline > 0 else { return ageAdjustedInterpretation.category }
+        return Self.personalCategory(ratio: result.timeDomain.rmssd / baseline)
+    }
+
+    /// Tonight's HRV against the score's baseline on the score's own bands
+    /// (`RecoveryScoreCalculator.hrvBaselineBand`). Nil without the
+    /// baseline's spread, and nil for a reading the score replaced with the
+    /// baseline, so nothing here grades a value the score did not use.
+    var tonightBand: HRVBaselineBand? {
+        guard hrvReplacedByBaseline == nil, let baseline = canonicalBaselineRMSSD, baseline > 0,
+              let sd = canonicalBaselineLnSD else { return nil }
+        return RecoveryScoreCalculator.hrvBaselineBand(rmssd: result.timeDomain.rmssd, lnMean: log(baseline), lnSD: sd)
+    }
+
+    /// Why the score replaced this night's HRV reading with the baseline;
+    /// nil when it scored the reading (`HRVReadingSetAside.replacedByBaseline`).
+    var hrvReplacedByBaseline: HRVReadingSetAside? {
+        HRVReadingSetAside.replacedByBaseline(session.hrvDataQuality, baselineKnown: canonicalBaselineRMSSD != nil)
+    }
+
+    /// The score's own band as a category: above is excellent, within good,
+    /// below fair, and below `hrvWellBelowBaselineZ` low. Nil without a
+    /// positive reading and spread.
+    static func personalCategory(rmssd: Double, lnMean: Double, lnSD: Double) -> RMSSDCategory? {
+        guard let z = RecoveryScoreCalculator.hrvBaselineZ(rmssd: rmssd, lnMean: lnMean, lnSD: lnSD),
+              let band = RecoveryScoreCalculator.hrvBaselineBand(z: z) else { return nil }
+        switch band {
+        case .above: return .excellent
+        case .within: return .good
+        case .below: return z >= RecoveryScoreCalculator.hrvWellBelowBaselineZ ? .fair : .low
+        }
+    }
+
+    /// Against the score's baseline: the score's own bands, the ratio bands
+    /// when its spread is not positive. Nil without a baseline. The tier the
+    /// morning HRV card, the HRV analysis screen and the PDF hero show.
+    static func personalCategory(rmssd: Double, stats: BaselineTracker.RecoveryBaselineStats?) -> RMSSDCategory? {
+        guard let stats else { return nil }
+        let baseline = exp(stats.lnRmssdMean)
+        guard baseline > 0 else { return nil }
+        return personalCategory(rmssd: rmssd, lnMean: stats.lnRmssdMean, lnSD: stats.lnRmssdSD)
+            ?? personalCategory(ratio: rmssd / baseline)
     }
 
     /// Bands on the ratio to the baseline, on the readiness score's cut
@@ -65,7 +120,7 @@ extension AnalysisSummaryGenerator {
 
     func computeDiagnosticScore() -> Double {
         var score = DiagnosticPoints.base
-        score += Self.rmssdPoints(hrvCategory)
+        score += Self.rmssdPoints(diagnosticRMSSDCategory)
         score += Self.stressIndexPoints(result.ansMetrics?.stressIndex)
         score += Self.lfHfPoints(result.frequencyDomain?.lfHfRatio)
         if let dfa = result.nonlinear.dfaAlpha1,
@@ -128,8 +183,10 @@ extension AnalysisSummaryGenerator {
     // MARK: - Diagnostic Explanation
 
     /// No training-load sentence: it said low activity lowered the score, and
-    /// load is not part of the score.
+    /// load is not part of the score. A reading the score replaced with the
+    /// baseline is not graded: the explanation says what happened to it.
     var analysisExplanation: String {
+        if let reason = hrvReplacedByBaseline { return ScoreBreakdownCopy.setAsideSentence(reason, baselineKnown: true) }
         let inputs = explanationInputs
         switch hrvCategory {
         case .low: return ExplanationCopy.low(inputs)
@@ -219,15 +276,21 @@ extension AnalysisSummaryGenerator {
     /// Tonight's sleep this many percent off the recent average is news.
     private static let notableSleepChangePercent = 25.0
 
+    /// At or above the baseline: the score's own band once its spread is
+    /// known, the "good" ratio before that, the absolute cut with no baseline.
     private func isGoodRMSSD(_ rmssd: Double) -> Bool {
+        if let band = tonightBand { return band != .below }
         guard let baseline = canonicalBaselineRMSSD, baseline > 0 else { return rmssd >= HRVThresholds.rmssdModerate }
         return rmssd >= baseline * StressNormativeConstants.rmssdRatioOptimalLow
     }
 
     // MARK: - Probable Causes
 
+    /// None for a reading the score replaced with the baseline: the cause
+    /// rules explain the reading's HRV, which the score did not use.
     var probableCauses: [ProbableCause] {
-        CauseDetector().detectCauses(in: causeContext, limit: 3).map { $0.toProbableCause() }
+        guard hrvReplacedByBaseline == nil else { return [] }
+        return CauseDetector().detectCauses(in: causeContext, limit: 3).map { $0.toProbableCause() }
     }
 
     /// The cause rules take every marker as a number, so a missing one goes in
@@ -238,7 +301,8 @@ extension AnalysisSummaryGenerator {
     /// so both need every other marker measured and settled, not RMSSD alone.
     private var causeContext: CauseDetectionContext {
         let rmssd = result.timeDomain.rmssd
-        let isExcellent = stats.hasData && rmssd > stats.avgRMSSD * RecentAverageRatio.excellentReading
+        let isExcellent = tonightBand.map { $0 == .above }
+            ?? (stats.hasData && rmssd > stats.avgRMSSD * RecentAverageRatio.excellentReading)
         return CauseDetectionContext(
             rmssd: rmssd,
             stressIndex: result.ansMetrics?.stressIndex ?? 150,
@@ -275,12 +339,24 @@ extension AnalysisSummaryGenerator {
         return findings
     }
 
-    /// Good HRV for the sleep lines: good the way `hrvCategory` judges it
-    /// (against the user's own baseline once there is one, the absolute cut
-    /// before), or within 5% under the recent average.
+    /// Good HRV for the sleep lines: at or above the baseline on the score's
+    /// own band once its spread is known; before that good the way
+    /// `isGoodRMSSD` judges it, or within 5% under the recent average. Never
+    /// for a reading the score replaced with the baseline.
     private var isGoodHRV: Bool {
+        guard hrvReplacedByBaseline == nil else { return false }
+        if let band = tonightBand { return band != .below }
         let rmssd = result.timeDomain.rmssd
         return isGoodRMSSD(rmssd) || (stats.hasData && rmssd >= stats.avgRMSSD * RecentAverageRatio.goodHRV)
+    }
+
+    /// Above the baseline for the sleep lines: the score's own band once its
+    /// spread is known, else 10% over the recent average. Never for a reading
+    /// the score replaced with the baseline.
+    private var isExcellentHRV: Bool {
+        guard hrvReplacedByBaseline == nil else { return false }
+        if let band = tonightBand { return band == .above }
+        return stats.hasData && result.timeDomain.rmssd > stats.avgRMSSD * RecentAverageRatio.excellentHRV
     }
 
     // MARK: - Shared trend judgements
@@ -292,6 +368,20 @@ extension AnalysisSummaryGenerator {
     /// Where tonight's RMSSD sits against the recent average.
     enum AverageBand {
         case wellAbove, above, consistent, below, wellBelow
+    }
+
+    /// Tonight's band for the two surfaces: with the baseline's spread known,
+    /// above, within or below is the score's own band (`tonightBand`) and the
+    /// percent only sets how strong the wording is; without it, the
+    /// fixed-percentage bands (`averageBand`).
+    func tonightAverageBand(_ percent: Double) -> AverageBand? {
+        guard let band = tonightBand else { return Self.averageBand(percent) }
+        let significant = HRVThresholds.trendSignificantChange
+        switch band {
+        case .above: return percent > significant ? .wellAbove : .above
+        case .within: return .consistent
+        case .below: return percent < -significant ? .wellBelow : .below
+        }
     }
 
     /// Nil exactly on a moderate-change edge, where neither surface speaks.
@@ -324,7 +414,12 @@ extension AnalysisSummaryGenerator {
 
     // MARK: - Key Findings Sub-Methods
 
+    /// For a reading the score replaced with the baseline, what happened to
+    /// it in place of the lines that grade its HRV and heart rate.
     var trendAndBaselineFindings: [String] {
+        if let reason = hrvReplacedByBaseline {
+            return [ScoreBreakdownCopy.setAsideSentence(reason, baselineKnown: true)] + sevenDayTrendFindings
+        }
         guard stats.hasData else { return [] }
         let rmssd = result.timeDomain.rmssd
         let rmssdPct = ((rmssd - stats.avgRMSSD) / stats.avgRMSSD) * 100
@@ -340,7 +435,7 @@ extension AnalysisSummaryGenerator {
     /// Morning Results trend card.
     private func recentAverageFindings(rmssdPct: Double) -> [String] {
         let (avg, pct) = (NarrativeLanguage.number(stats.avgRMSSD), NarrativeLanguage.number(rmssdPct))
-        switch Self.averageBand(rmssdPct) {
+        switch tonightAverageBand(rmssdPct) {
         case .wellAbove?:
             return [String(localized: "Your HRV is well above your average of \(avg)ms (+\(pct)%). Read a jump this large alongside how you feel and your recent training.", bundle: NarrativeLanguage.bundle)]
         case .above?:
@@ -507,9 +602,11 @@ extension AnalysisSummaryGenerator {
         return sleepDurationFindings + sleepEfficiencyFindings
     }
 
+    /// Each line sets the night's sleep against its HRV, so a reading the
+    /// score replaced with the baseline gets none.
     private var sleepDurationFindings: [String] {
+        guard hrvReplacedByBaseline == nil else { return [] }
         let hours = NarrativeLanguage.number(Double(sleep.totalSleepMinutes) / 60.0, decimals: 1)
-        let isExcellentHRV = stats.hasData && result.timeDomain.rmssd > stats.avgRMSSD * RecentAverageRatio.excellentHRV
         if sleep.totalSleepMinutes < HRVThresholds.sleepShortMinutes {
             if isExcellentHRV {
                 return [String(localized: "Remarkable: Excellent HRV despite only \(hours)h sleep — your recovery capacity is impressive", bundle: NarrativeLanguage.bundle)]
@@ -630,9 +727,7 @@ extension AnalysisSummaryGenerator {
         guard stats.hasData else { return String(localized: "Record more sessions to see trends.", bundle: NarrativeLanguage.bundle) }
         let currentRMSSD = result.timeDomain.rmssd
         let rmssdPct = ((currentRMSSD - stats.avgRMSSD) / stats.avgRMSSD) * 100
-        var insights = rmssdAverageInsights(rmssdPct: rmssdPct)
-            + rmssdBaselineInsights(currentRMSSD: currentRMSSD)
-            + restingHRInsights
+        var insights = tonightHRVInsights(currentRMSSD: currentRMSSD, rmssdPct: rmssdPct)
             + stressInsights
             + sevenDayTrendInsights
         if stats.sessionCount < 7 {
@@ -641,11 +736,18 @@ extension AnalysisSummaryGenerator {
         return insights.joined(separator: " ")
     }
 
+    /// The insight lines on tonight's HRV and heart rate; for a reading the
+    /// score replaced with the baseline, what happened to it instead.
+    private func tonightHRVInsights(currentRMSSD: Double, rmssdPct: Double) -> [String] {
+        if let reason = hrvReplacedByBaseline { return [ScoreBreakdownCopy.setAsideSentence(reason, baselineKnown: true)] }
+        return rmssdAverageInsights(rmssdPct: rmssdPct) + rmssdBaselineInsights(currentRMSSD: currentRMSSD) + restingHRInsights
+    }
+
     /// The same bands as `recentAverageFindings`, and the same reading of a
     /// rise well above the average: context, not "excellent recovery".
     private func rmssdAverageInsights(rmssdPct: Double) -> [String] {
         let (avg, pct) = (NarrativeLanguage.number(stats.avgRMSSD), NarrativeLanguage.number(rmssdPct))
-        switch Self.averageBand(rmssdPct) {
+        switch tonightAverageBand(rmssdPct) {
         case .consistent?:
             return [String(localized: "Your HRV is consistent with your recent average (\(avg)ms).", bundle: NarrativeLanguage.bundle)]
         case .wellAbove?:

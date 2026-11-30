@@ -4,7 +4,8 @@ import Foundation
 /// bulk passes a settings change or a repair runs over every night, the
 /// one-shot session-data migrations, and the listeners that notice sleep or
 /// training data arriving after a night was scored
-/// (`+Listeners`).
+/// (`+Listeners`). Vitals arriving after a night was scored are filled in,
+/// never rescored, by `vitalsBackfill`.
 ///
 /// The composition root (`AppDependencies.collection.sessionReanalysis`)
 /// builds the one instance from explicit dependencies: the archive, HealthKit,
@@ -23,12 +24,15 @@ final class SessionReanalysisCoordinator {
     let archive: SessionArchive
     /// Sleep and vitals re-reads for a night whose Health data changed.
     let healthKit: any HealthKitServiceProtocol
-    /// The sleep-data version a new Watch sleep sync bumps.
+    /// The sleep-data version a new Watch sleep sync bumps, and the vitals
+    /// version `vitalsBackfill` watches.
     let healthObservation: HealthObservation
     /// The nap read the one-shot nap repair makes (`SessionDataMigrations`).
     let sleepQueries: SleepHealthQueries
     let scoring: SessionScoringContext
     let archiveSignal: ArchiveSignal
+    /// Fills saved nights' vitals snapshots with late Health vitals.
+    let vitalsBackfill: VitalsBackfillCoordinator
     /// Resolved when a reanalysis first warms it, not at launch: building the
     /// cache reads and decrypts its snapshot from disk.
     private let trainingMetricsCache: @MainActor () -> TrainingMetricsCache
@@ -72,6 +76,10 @@ final class SessionReanalysisCoordinator {
         self.scoring = scoring
         self.archiveSignal = archiveSignal
         self.trainingMetricsCache = trainingMetricsCache
+        vitalsBackfill = VitalsBackfillCoordinator(
+            archive: archive, healthKit: healthKit, healthObservation: healthObservation,
+            isAwaitingReview: service.isAwaitingReview
+        )
     }
 
     deinit {
@@ -80,12 +88,13 @@ final class SessionReanalysisCoordinator {
 
     /// Install the saved-session listeners: the rescore request, the CloudKit
     /// snapshot backfill (which also drains what an earlier launch left
-    /// queued), and HealthKit sleep arrival. The composition root calls it
-    /// once, on the instance it builds at launch.
+    /// queued), HealthKit sleep arrival, and the vitals backfill's. The
+    /// composition root calls it once, on the instance it builds at launch.
     func startListening() {
         installRescoreListener()
         installCloudKitSnapshotBackfillListener()
         observeHealthKitSleep()
+        vitalsBackfill.startListening()
     }
 
     // MARK: - Reanalysis

@@ -244,5 +244,5 @@ if problems:
     )
     raise SystemExit(1)
 
-print(f"check_no_eager_permission_prompts: clean. {scanned} file(s); no prompting type is built eagerly.")
+print(f"check_no_eager_permission_prompts: clean. {scanned} file(s); no stored property or init() builds a CBCentralManager or CBPeripheralManager in a shape this scan recognises.")
 PY

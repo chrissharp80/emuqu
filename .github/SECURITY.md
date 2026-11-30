@@ -102,10 +102,17 @@ read. The error-catalog export is scrubbed the same way. An export is written to
 app's temporary `Exports` folder with complete file protection (readable only
 while the phone is unlocked, when the share sheet reads it), replaces the
 previous export, and is removed at the next launch. `make log-redaction-guard` fails the build when a log call interpolates, or
-joins on with `+`, a raw health or identifying value (a beat series mapped or
-joined included), a coordinate or location, what the user said or typed (an
-assistant or web-search query, a voice transcript, a prompt), or the name of a
-street, city, place or saved route. The scrubber only recognises numbers in
+joins on with `+`, a value under one of the names it lists, directly or through
+a local assigned above the call: a raw beat series (mapped or joined included),
+an identifier or credential, a coordinate or location, what the user said or
+typed (an assistant or web-search query, a voice transcript, a prompt), the
+name of a street, city, place or saved route, or a name that identifies the
+user: an Apple Health source's name (Apple names one after its owner, as in
+"<first name>'s Apple Watch"), the device's name, a Bluetooth sensor's
+advertised name, or an account or contact name. The app logs a health source
+by hardware model and app instead. It matches names, so a value
+under a name it does not list, or passed through a function first, is out of
+its reach. The scrubber only recognises numbers in
 known shapes, so free text and place names are kept out of the log at the call
 site: the app logs a length, a count or whether a name was found instead.
 
@@ -189,18 +196,26 @@ here:
 When the user configures a hosted provider (Anthropic, OpenAI, Gemini, Grok,
 DeepSeek), consents, and sends a message, the provider receives:
 
-- The chat.
-- On every turn, the facts saved to the assistant's memory, in the system
-  prompt.
+- The chat, with a summary of its older turns.
+- On every turn, in the system prompt: the current time and time zone, units
+  and region, the features the user switched off, the facts saved to the
+  assistant's memory (facts auto-remember finds are not among them until the
+  user keeps them), the training-load numbers (ATL, CTL, TSB, ACWR and
+  today's recovery score), during a workout its sport, start time and whether
+  the strap is connected, and the corrections the app made to numbers in
+  earlier replies.
 - On every turn, a short live-state block (`renderLiveStateForCloud`): the
   most recent session, labelled today, yesterday, or with its date and age
   (one that is not an overnight recording, used when no night was recorded,
   is labelled with its type), with its recovery score and tier, RMSSD, SDNN,
   mean HR, overnight HR nadir and mean, sleep duration and efficiency, and the
-  score's explanatory note; the session before it: score, RMSSD and mean HR;
-  and, during a live workout, the user's location (street, cross street,
-  locality, subdivision, administrative area, country, heading, speed,
-  altitude, GPS accuracy and the age of the fix).
+  score's explanatory note; Emuqu's analysis of that session (its title, up
+  to three probable causes with their confidence and explanation, findings,
+  suggested steps and trend); a note when recent recordings could not be
+  read; the session before it: score, RMSSD and mean HR; and, during a live
+  workout, the user's location (street, cross street, locality, subdivision,
+  administrative area, country, heading, speed, altitude, GPS accuracy and
+  the age of the fix).
 - The results of the tools the model calls, which can cover anything the
   in-app privacy policy lists: heart rate, HRV, sleep, overnight vitals,
   training load and workouts, steps and distance, profile, notes, tags,
@@ -209,6 +224,14 @@ DeepSeek), consents, and sends a message, the provider receives:
   user asks to be led home, and saved email contacts when composing email.
 - A provider without tool support gets a compact render of the whole context
   instead of tool results.
+- Without the user asking, the coach's AI-worded lines go to the selected
+  provider once it has consent: interval calls during a workout with a
+  structured plan carry the live workout fact sheet
+  (`WorkoutAIContext.asFactSheet`: heart rate, zone and maximum, α1, pace,
+  distance, cadence, power, GPS coordinates, street and address, altitude,
+  heading, weather, today's recovery, readiness and training load, time in
+  zone and race predictions), and the heart-rate recovery line after a
+  workout carries its recovery numbers.
 
 With Apple Intelligence selected, the routing mode decides which turns leave
 the device (`TurnRouter`, `TierProviderMapper`):
@@ -355,6 +378,14 @@ Every upload is sealed by `CloudPayloadCodec.sealForUpload`, which throws
 rather than upload plaintext when there is no key to encrypt with. A key on
 this device does not show that another device can decrypt: a local Keychain
 read cannot tell whether iCloud Keychain is on and has synced.
+`scripts/check_no_health_data_in_cloudkit.sh` fails when a CloudKit record
+field is assigned bytes (an encoder's or compressor's output, a `Data` value,
+an asset), or a `CKAsset` is built, from anything other than the seal's
+result, followed through locals, functions that return sealed bytes, and every
+caller of a parameter. `CloudUploadRecordTests` builds each record the app
+uploads with bytes on it (a session, a live backup, the settings record) and
+opens every byte field and asset on it with the cloud key. A deletion's
+tombstone and the kept-on-device and restore markers carry no bytes.
 
 **Framing.** Payloads carry a magic prefix (`EMQC`) and a version byte. A
 record with the older `FR` prefix was sealed by `EncryptionManager` and is
@@ -594,9 +625,13 @@ app does:
    The trial and purchase record (`EntitlementAnchor`) is kept on purpose: a
    wipe is not a refund.
 
-   If the remote delete fails (offline, signed out of iCloud, another account), the local wipe
+   If the remote delete fails (offline, signed out of iCloud), the local wipe
    still runs and the report says `remoteDeleted: false`, so the user can run
-   it again with a connection. Re-running is safe. The fallbacks are iCloud
+   it again with a connection. Signed into an iCloud account other than the
+   one this device used, it deletes nothing there, and the report says so and
+   tells the user to sign into that account and run it again, or to remove
+   Emuqu's data from that account in its iCloud storage settings. Re-running
+   is safe. The fallbacks are iCloud
    storage management on the device (Settings → [Your name] → iCloud → Manage
    Storage → Emuqu), or deleting the app from every device.
 2. **Settings → Wearables → Delete Emuqu sleep from Apple Health** removes the

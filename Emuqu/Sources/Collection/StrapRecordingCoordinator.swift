@@ -69,9 +69,9 @@ final class StrapRecordingState {
     /// Called when a recording left on the strap is downloaded so the strap
     /// can be cleared or reused, or when a download turns out not to belong
     /// to the session that asked for it. RRCollector backs it up via
-    /// RawRRBackup, dated by the recording's own start, and returns whether
-    /// the backup is on disk.
-    var onUnrecoveredDataRescued: ((StrapRecording) -> Bool)?
+    /// RawRRBackup, dated by the recording's own start, and returns the
+    /// backup's id once it is on disk, nil when it is not.
+    var onUnrecoveredDataRescued: ((StrapRecording) -> UUID?)?
 
     /// Whether a stored strap recording that began at `start` may be cleared.
     func isRecordingSaved(startedAt start: Date) -> Bool {
@@ -83,9 +83,15 @@ final class StrapRecordingState {
     /// holds the only copy, and must not be cleared. A backup on disk puts
     /// the recording on the saved record.
     func rescueToBackup(_ recording: StrapRecording) -> Bool {
-        guard onUnrecoveredDataRescued?(recording) ?? false else { return false }
+        rescuedBackupId(of: recording) != nil
+    }
+
+    /// `rescueToBackup`, returning the id of the backup that holds the
+    /// recording; nil when none does.
+    func rescuedBackupId(of recording: StrapRecording) -> UUID? {
+        guard let id = onUnrecoveredDataRescued?(recording) else { return nil }
         noteSaved(recording)
-        return true
+        return id
     }
 
     /// `recording`'s beats are on disk, in a backup or an archived session,

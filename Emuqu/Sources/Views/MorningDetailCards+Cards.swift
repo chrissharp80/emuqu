@@ -344,16 +344,27 @@ extension MorningDetailCards {
     private var hrvReadout: some View {
         VStack(spacing: 4) {
             hrvValue
-            // Against the scoring baseline, as "What This Means" rates it;
-            // fixed millisecond cut-offs would give a third answer for the night.
-            Text(AppTheme.hrvLabel(vm.displayResult.timeDomain.rmssd, baseline: hrvBaseline, settings: settingsManager.settings))
+            // Against the scoring baseline on the score's own bands, as "What
+            // This Means" words it; a reading the score replaced with the
+            // baseline is named as not used rather than graded.
+            Text(hrvTierLabel)
                 .font(.caption)
-                .foregroundColor(AppTheme.hrvTextColor(vm.displayResult.timeDomain.rmssd, baseline: hrvBaseline, settings: settingsManager.settings))
+                .foregroundColor(hrvTierTextColor)
         }
     }
 
-    private var hrvBaseline: Double? {
-        vm.baselineStats.map { exp($0.lnRmssdMean) }
+    private var hrvReplacedByBaseline: HRVReadingSetAside? {
+        HRVReadingSetAside.replacedByBaseline(vm.displaySession.hrvDataQuality, baselineKnown: vm.baselineStats != nil)
+    }
+
+    private var hrvTierLabel: String {
+        guard hrvReplacedByBaseline == nil else { return ScoreBreakdownCopy.setAsideLabel }
+        return AppTheme.hrvLabel(vm.displayResult.timeDomain.rmssd, baselineStats: vm.baselineStats, settings: settingsManager.settings)
+    }
+
+    private var hrvTierTextColor: Color {
+        guard hrvReplacedByBaseline == nil else { return AppTheme.textSecondary }
+        return AppTheme.hrvTextColor(vm.displayResult.timeDomain.rmssd, baselineStats: vm.baselineStats, settings: settingsManager.settings)
     }
 
     private var hrvValue: some View {

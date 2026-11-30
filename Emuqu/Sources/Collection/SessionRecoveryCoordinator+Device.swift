@@ -17,6 +17,7 @@ extension SessionRecoveryCoordinator {
             baselineTracker: baselineTracker,
             settingsManager: settingsManager,
             breadcrumbStore: services.breadcrumbStore,
+            workoutTrackBackup: services.workoutTrackBackup,
             exportToHealth: Self.healthExport(writes: healthWrites, settingsManager: settingsManager)
         )
         cachedRecoveryService = service
@@ -109,11 +110,17 @@ extension SessionRecoveryCoordinator {
 
     /// Tonight's session only takes a recording that started during it. Any
     /// other recording is dated by its own start and merged into that
-    /// night's archived session when there is one.
+    /// night's archived session when there is one. The strap does not say
+    /// what kind of reading it recorded, so the recording's length types it
+    /// (`SessionType.ofUntypedRecording`): a short one is a quick reading of
+    /// its own, never merged into a night.
     private func recoveryPlacement(for recording: StrapRecording) async -> DeviceRecordingSession.DownloadPlacement {
         if let tonight = persistedSessionOwning(recording) { return tonight }
         let start = await deviceRecording.recordingStart(recording)
-        if let existing = archivedNightToMergeInto(recording, start: start) {
+        let sessionType = SessionType.ofUntypedRecording(
+            beatCount: recording.points.count, duration: StrapExerciseDecoder.durationSeconds(of: recording.points)
+        )
+        if sessionType == .overnight, let existing = archivedNightToMergeInto(recording, start: start) {
             // One clock from the earlier start. A start that was only
             // estimated can't place the beats, so they stay on the night's own.
             let clockStart = recording.startedAt == nil ? existing.startDate : min(existing.startDate, start)
@@ -123,7 +130,7 @@ extension SessionRecoveryCoordinator {
             )
         }
         return DeviceRecordingSession.DownloadPlacement(
-            sessionId: UUID(), sessionType: .overnight, startDate: start,
+            sessionId: UUID(), sessionType: sessionType, startDate: start,
             deviceProvenance: deviceRecording.deviceRecordingProvenance(), existing: nil
         )
     }

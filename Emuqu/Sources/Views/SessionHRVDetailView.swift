@@ -98,11 +98,33 @@ struct SessionHRVDetailView: View {
         baselineStats.map { exp($0.lnRmssdMean) }
     }
 
+    /// Why the score replaced this reading with the baseline; nil when it
+    /// scored the reading (`HRVReadingSetAside.replacedByBaseline`). A
+    /// replaced reading is named as not used, never graded.
+    var hrvReplacedByBaseline: HRVReadingSetAside? {
+        HRVReadingSetAside.replacedByBaseline(session.hrvDataQuality, baselineKnown: baselineStats != nil)
+    }
+
+    private var heroTierLabel: String {
+        guard hrvReplacedByBaseline == nil else { return ScoreBreakdownCopy.setAsideLabel }
+        return AppTheme.hrvLabel(result.timeDomain.rmssd, baselineStats: baselineStats, settings: settings)
+    }
+
+    private var heroTierTextColor: Color {
+        guard hrvReplacedByBaseline == nil else { return AppTheme.textSecondary }
+        return AppTheme.hrvTextColor(result.timeDomain.rmssd, baselineStats: baselineStats, settings: settings)
+    }
+
+    private var heroTierColor: Color {
+        guard hrvReplacedByBaseline == nil else { return AppTheme.textTertiary }
+        return AppTheme.hrvColor(result.timeDomain.rmssd, baselineStats: baselineStats, settings: settings)
+    }
+
     private var heroRMSSDValue: some View {
         HStack(alignment: .lastTextBaseline, spacing: 4) {
             Text(String(format: "%.0f", locale: LanguageManager.appLocale, result.timeDomain.rmssd))
                 .scaledFont(size: 56, weight: .bold)
-                .foregroundColor(AppTheme.hrvTextColor(result.timeDomain.rmssd, baseline: hrvBaseline, settings: settings))
+                .foregroundColor(heroTierTextColor)
             Text(String(localized: "ms", bundle: LanguageManager.appBundle))
                 .font(.title3)
                 .foregroundColor(AppTheme.textTertiary)
@@ -117,12 +139,12 @@ struct SessionHRVDetailView: View {
     }
 
     private var heroHRVLabel: some View {
-        Text(AppTheme.hrvLabel(result.timeDomain.rmssd, baseline: hrvBaseline, settings: settings))
+        Text(heroTierLabel)
             .font(.subheadline.weight(.medium))
-            .foregroundColor(AppTheme.hrvTextColor(result.timeDomain.rmssd, baseline: hrvBaseline, settings: settings))
+            .foregroundColor(heroTierTextColor)
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
-            .background(AppTheme.hrvColor(result.timeDomain.rmssd, baseline: hrvBaseline, settings: settings).opacity(0.15))
+            .background(heroTierColor.opacity(0.15))
             .cornerRadius(12)
     }
 

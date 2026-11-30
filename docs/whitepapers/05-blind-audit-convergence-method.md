@@ -105,7 +105,7 @@ The unit that moves through the loop is a single document with three parts. Desi
 2. **Verified facts**: claims an auditor doubted that were then researched and confirmed, with the source ("H10 capacity verified (95,000 RR intervals = 20+ hours) — No testing needed", where the H10 is the Polar chest strap and RR intervals are beat-to-beat intervals).
 3. **Locked decisions**: deliberate design choices with their rationale, so that an auditor who would have chosen differently does not reopen them (for example, "Archive hash scope: CSV only").
 
-The list only grows, unless the director reopens a decision.
+The list only grows, unless the director reopens a decision. An entry is reopened when what its reason rests on changes: the goal statement, a requirement, or a fact it cites. Each reason names what it rests on, so a change to that part of the document shows which entries to read again before the next audit.
 
 ### 2.3 Blindness
 

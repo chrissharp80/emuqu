@@ -303,19 +303,23 @@ extension RecoveryScoreDetailView {
 
     // MARK: - Misc
 
-    var isInsufficient: Bool {
-        session.hrvDataQuality == .insufficient
+    /// Why the score left this night's HRV reading out
+    /// (`HRVDataQuality.scoresHRVAtBaseline`, the scorer's own rule); nil
+    /// when it used the reading.
+    var hrvSetAside: HRVReadingSetAside? {
+        session.hrvSetAside
     }
 
-    // Banner with link to retry. The retry action
-    // re-runs the analysis pipeline against the current RR data; if
-    // the underlying issue was an analysis bug rather than truly
-    // insufficient data, retry can recover the reading.
-    var insufficientBanner: some View {
+    /// Says what the score did with a reading it left out: too short or too
+    /// noisy, or recorded before sleep, and the HRV part set at the baseline
+    /// (or, with no baseline yet, the reading used as recorded). The retry
+    /// re-runs the analysis against the current RR data; if the cause was an
+    /// analysis bug rather than the recording, retry can recover the reading.
+    func setAsideBanner(_ reason: HRVReadingSetAside) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(AppTheme.wongCaution)
-            insufficientBannerBody
+            setAsideBannerBody(reason)
             Spacer(minLength: 0)
         }
         .padding(12)
@@ -326,9 +330,9 @@ extension RecoveryScoreDetailView {
         )
     }
 
-    private var insufficientBannerBody: some View {
+    private func setAsideBannerBody(_ reason: HRVReadingSetAside) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "Reading was incomplete — analysis based on partial data.", bundle: LanguageManager.appBundle))
+            Text(verbatim: ScoreBreakdownCopy.setAsideSentence(reason, baselineKnown: baselineStats != nil))
                 .scaledFont(size: 13)
                 .foregroundStyle(AppTheme.textPrimary)
             retryAnalysisButton

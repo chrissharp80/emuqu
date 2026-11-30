@@ -339,18 +339,27 @@ extension VoiceConversationController {
             finishInterjectionAfterError()
             return
         }
-        // Single-turn message list: just the prompt, no conversation history.
-        // This is intentional — interjections shouldn't leak into the main chat.
-        let stream = provider.send(
-            messages: [ChatTurn(role: .user, text: prompt)],
-            model: services.providerRegistry.activeModel,
-            contextRendered: contextSnapshotProvider?() ?? "",
-            systemPrompt: buildSystemPrompt()
-        )
+        let stream = sendInterjection(prompt, to: provider)
         ttsStartedAt = Date()
         llmTask?.cancel()
         llmTask = Task { [weak self] in await self?.consumeInterjection(stream) }
         coachCue.armFallbackDeadline { [weak self] in if self?.llmTask != nil { self?.finishInterjectionAfterError() } }
+    }
+
+    /// Single-turn message list: just the prompt, no conversation history.
+    /// This is intentional — interjections shouldn't leak into the main chat.
+    /// The prompt and the live context sent with it are what the line's
+    /// numbers are checked against (`interjectionGroundingSources`).
+    @MainActor
+    private func sendInterjection(_ prompt: String, to provider: AIProvider) -> AsyncThrowingStream<AIStreamEvent, Error> {
+        let context = contextSnapshotProvider?() ?? ""
+        interjectionGroundingSources = [prompt, context]
+        return provider.send(
+            messages: [ChatTurn(role: .user, text: prompt)],
+            model: services.providerRegistry.activeModel,
+            contextRendered: context,
+            systemPrompt: buildSystemPrompt()
+        )
     }
 
     /// Drain an interjection stream into TTS. Interjections don't use tools,
@@ -389,18 +398,39 @@ extension VoiceConversationController {
     func ingestInterjectionDelta(_ delta: String) {
         currentResponseText += delta
         if let chunk = textChunker.append(delta: delta) {
-            speak(chunk)
+            speakGroundedCoachLine(chunk)
         }
+    }
+
+    /// Speaks an interjection's sentences, less those that state a number
+    /// its data does not hold (`groundedCoachLine`).
+    @MainActor
+    private func speakGroundedCoachLine(_ chunk: String) {
+        let grounded = Self.groundedCoachLine(chunk, sources: interjectionGroundingSources)
+        guard !grounded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        speak(grounded)
+    }
+
+    /// `line` without the sentences stating a number that `sources` (the
+    /// interjection's prompt and live workout context) do not hold, read as
+    /// a chat reply's numbers are (`ReplyNumberGrounding`). A coaching line
+    /// is spoken as it streams and is not asked again, so such a sentence is
+    /// left unsaid; a line left with nothing says its fallback.
+    static func groundedCoachLine(_ line: String, sources: [String]) -> String {
+        let ungrounded = ReplyNumberGrounding.ungrounded(in: line, sources: sources)
+        guard !ungrounded.isEmpty else { return line }
+        debugLog("[VoiceConv] coaching line: \(ungrounded.count) number(s) not in its data left unsaid", level: .warning)
+        return ReplyNumberGrounding.sentences(of: line, withoutStating: ungrounded)
     }
 
     /// A reply that said nothing at all says its scripted fallback instead.
     @MainActor
     func finishInterjection() {
         if let remainder = textChunker.finalize() {
-            speak(remainder)
+            speakGroundedCoachLine(remainder)
         }
         if let line = coachCue.takeFallback() { speak(line, voice: WorkoutVoiceCoach.appLanguageVoice(), scripted: true) }
-        let spoken = currentResponseText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let spoken = Self.groundedCoachLine(currentResponseText, sources: interjectionGroundingSources).trimmingCharacters(in: .whitespacesAndNewlines)
         if !spoken.isEmpty { lastInterjectionText = CoachVoiceGuard.scrub(spoken).scrubbed }
         llmTask = nil
         // State transition handled by the synthesizer delegate when the final

@@ -675,3 +675,26 @@ final class DailyLoopAnalysisTests: XCTestCase {
     }
 
 }
+
+extension DailyLoopAnalysisTests {
+    /// A morning reading the score replaced with the baseline (recorded
+    /// before sleep) is neither graded nor quoted: no z-score, no percent, no
+    /// above/below, and the opening says what happened to it. The same 25 ms
+    /// on a night the score used is below baseline (the control).
+    func testReadingTheScoreReplacedIsNeverGraded() {
+        let recent = [makeOvernight(rmssd: 48), makeOvernight(rmssd: 50), makeOvernight(rmssd: 52)]
+        let used = makeAnalysis(overnight: makeOvernight(rmssd: 25), recent: recent)
+        XCTAssertTrue(used.isRecoveryBelowBaseline, "control")
+        let replaced = makeAnalysis(
+            workout: makeWorkout(alphas: [0.60], peakHR: 150, trimp: 90),
+            overnight: makeOvernight(rmssd: 25, quality: .preSleep), recent: recent
+        )
+        XCTAssertEqual(replaced.overnightReplacedByBaseline, .beforeSleep)
+        XCTAssertNil(replaced.hrvZScore)
+        XCTAssertNil(replaced.hrvPercentVsBaseline)
+        XCTAssertFalse(replaced.isRecoveryBelowBaseline)
+        XCTAssertFalse(replaced.isRecoveryAboveBaseline)
+        XCTAssertTrue(replaced.loopParagraph.contains("before you fell asleep"), replaced.loopParagraph)
+        XCTAssertFalse(replaced.loopParagraph.contains("below baseline"), replaced.loopParagraph)
+    }
+}

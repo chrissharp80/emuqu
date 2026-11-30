@@ -89,6 +89,24 @@ enum SessionType: String, Codable, CaseIterable {
     }
 }
 
+extension SessionType {
+    /// The type of a recording that states none (a recovered backup with no
+    /// recorded type, a single-file RR import, an Emuqu export from before
+    /// the `session_type` column): an overnight when it holds at least
+    /// `overnightMinimumBeats` beats over at least `overnightMinimumDuration`
+    /// (about an hour at 65 bpm, the least that reads as a night under the
+    /// strap), otherwise a quick reading. A typical night holds 28,000 beats
+    /// or more. A short recording typed as an overnight is scored as a night,
+    /// and the archive's same-night merge folds it into the real night beside
+    /// it; a quick reading is never folded into a night.
+    static func ofUntypedRecording(beatCount: Int, duration: TimeInterval) -> SessionType {
+        beatCount >= overnightMinimumBeats && duration >= overnightMinimumDuration ? .overnight : .quick
+    }
+
+    static let overnightMinimumBeats = 4_000
+    static let overnightMinimumDuration: TimeInterval = 60 * 60
+}
+
 // MARK: - HRV Data Quality
 
 /// Quality classification of HRV recording relative to actual sleep.
@@ -108,6 +126,36 @@ enum HRVDataQuality: String, Codable, CaseIterable {
     /// both apply.
     static func allowsHRVAggregates(_ quality: HRVDataQuality?) -> Bool {
         quality != .insufficient && quality != .preSleep
+    }
+
+    /// Whether the score leaves a reading of this quality out and scores the
+    /// HRV part at the baseline (`calculateWithBreakdown(useBaselineHRV:)`):
+    /// exactly the readings kept out of HRV aggregates. The scorer and every
+    /// screen that describes the night's HRV read this one rule.
+    static func scoresHRVAtBaseline(_ quality: HRVDataQuality?) -> Bool {
+        !allowsHRVAggregates(quality)
+    }
+}
+
+/// Why the score left a night's HRV reading out
+/// (`HRVDataQuality.scoresHRVAtBaseline`). Nil from `init` when the reading
+/// was used.
+enum HRVReadingSetAside: Equatable, Sendable {
+    /// `.insufficient`: the recording was too short or too noisy to trust.
+    case tooShortOrNoisy
+    /// `.preSleep`: the recording did not overlap sleep.
+    case beforeSleep
+
+    init?(_ quality: HRVDataQuality?) {
+        guard HRVDataQuality.scoresHRVAtBaseline(quality) else { return nil }
+        self = quality == .preSleep ? .beforeSleep : .tooShortOrNoisy
+    }
+
+    /// The reason when the score replaced the reading with the baseline: set
+    /// aside, and a baseline there to stand in. With no baseline the score
+    /// uses the reading as recorded, so nil.
+    static func replacedByBaseline(_ quality: HRVDataQuality?, baselineKnown: Bool) -> HRVReadingSetAside? {
+        baselineKnown ? HRVReadingSetAside(quality) : nil
     }
 }
 
@@ -249,6 +297,17 @@ struct HRVSession: Codable, Identifiable, Sendable {
     /// treated consistently.
     var isReliableForHRVAggregates: Bool {
         HRVDataQuality.allowsHRVAggregates(hrvDataQuality)
+    }
+
+    /// Whether the score left this reading's HRV out and scored the HRV part
+    /// at the baseline (`HRVDataQuality.scoresHRVAtBaseline`).
+    var scoresHRVAtBaseline: Bool {
+        HRVDataQuality.scoresHRVAtBaseline(hrvDataQuality)
+    }
+
+    /// Why the score left this reading's HRV out; nil when it was used.
+    var hrvSetAside: HRVReadingSetAside? {
+        HRVReadingSetAside(hrvDataQuality)
     }
 
     /// Timestamp of when this workout was successfully

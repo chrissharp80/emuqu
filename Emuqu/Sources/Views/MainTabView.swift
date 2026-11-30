@@ -470,6 +470,9 @@ struct MainTabView: View {
         if collector.morningCoordination.recoveredWorkoutReview != nil {
             selectedTab = .record
         }
+        // A backup holding beats a finished night lacks (a strap recording
+        // rescued during it) joins that night without a visit to Lost Sessions.
+        await collector.recovery.mergeStrandedFullerBackupsOnLaunch()
     }
 
     private var tabs: some View {

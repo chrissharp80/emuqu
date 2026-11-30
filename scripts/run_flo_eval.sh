@@ -42,7 +42,9 @@ LOG="$OUT/xcodebuild.log"
 
 DESTINATION="${EMUQU_EVAL_DESTINATION:-}"
 if [[ -z "$DESTINATION" ]]; then
-    DESTINATION="platform=iOS Simulator,id=$(scripts/select_simulator_destination.sh Emuqu Emuqu.xcodeproj)" || {
+    # The helper prints the whole destination ("id=<UDID>"), as every other
+    # caller passes it.
+    DESTINATION="$(scripts/select_simulator_destination.sh Emuqu Emuqu.xcodeproj)" || {
         echo "run_flo_eval: no iOS simulator found; set EMUQU_EVAL_DESTINATION" >&2
         exit 69
     }

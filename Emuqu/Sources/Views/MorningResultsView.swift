@@ -198,8 +198,7 @@ struct MorningResultsView: View {
     /// insufficient) is intentionally NOT treated as unreadable — that
     /// flow has its own card.
     private var sessionIsUnreadable: Bool {
-        let quality = vm.displaySession.hrvDataQuality
-        if quality == .preSleep || quality == .insufficient { return false }
+        if vm.displaySession.scoresHRVAtBaseline { return false }
         let hasScore = vm.displaySession.recoveryScore != nil
         let hasHRV = vm.displayResult.timeDomain.rmssd > 0
         return !hasScore && !hasHRV
@@ -302,7 +301,7 @@ struct MorningResultsView: View {
     @ViewBuilder
     private var subjectiveReadinessSection: some View {
         let quality = vm.displaySession.hrvDataQuality
-        if quality == .preSleep || quality == .insufficient {
+        if HRVDataQuality.scoresHRVAtBaseline(quality) {
             SubjectiveReadinessCard(
                 perceivedReadiness: Binding(
                     get: { vm.displaySession.perceivedReadiness },

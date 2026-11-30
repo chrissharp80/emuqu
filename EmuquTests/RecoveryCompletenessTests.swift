@@ -6,8 +6,9 @@ import XCTest
 /// that already holds its parent is not merged with it again, a backup part
 /// that cannot be read fails the read, an export over an index that did not
 /// load is refused, a recovery that kept a paused or finished copy says so,
-/// a fuller backup beside an archived fragment reaches the night, and an
-/// upload still running is not reported as failed.
+/// a fuller backup beside an archived fragment reaches the night without
+/// undoing a refresh written meanwhile, and an upload still running is not
+/// reported as failed.
 ///
 /// Everything runs over a temporary archive, raw-backup folder and sync
 /// manager; the host's recording marker, paused night and sync bookkeeping
@@ -204,6 +205,46 @@ final class RecoveryCompletenessTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(try archive.retrieve(id)?.rrSeries?.points.count ?? 0, 3000, "the fuller backup's beats never reached the night")
         XCTAssertFalse(collector.rawBackup.unarchivedSessionIds.contains(id))
+    }
+
+    /// The sleep and vitals a refresh writes while the backup is analysed
+    /// stay, over those its scoring read before; and the night is analysed
+    /// again with the score it held before the merge, which the merge
+    /// replaced, so the score change is counted from it.
+    func testTheStrandedMergeKeepsSnapshotsWrittenDuringItAndCarriesTheScoreBeforeIt() async throws {
+        let id = UUID()
+        let start = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 10 * 3600).rounded(.down))
+        let full = varyingBeats(3000)
+        var fragment = night(id, points: Array(full.prefix(300)), state: .complete, start: start)
+        fragment.recoveryScore = 5
+        fragment.sleepSnapshot = .inBed(200)
+        fragment.vitalsSnapshot = .breathing(14)
+        _ = try archive.archive(fragment, skipSameNightMerge: true)
+        _ = try collector.rawBackup.backup(points: full, sessionId: id, captureDate: start)
+        let asked = expectation(forNotification: .flowRecoveryRescoreNeeded, object: nil) { notification in
+            notification.object as? UUID == id
+                && (notification.userInfo?[NightBeatsEdit.scoreBeforeEditKey] as? NightBeatsEdit.ScoreBeforeEdit)?.score == 5
+        }
+
+        let wrote = await collector.recovery.recoveryService.mergeStrandedBackup(
+            id,
+            analyze: { [collector] session, window, flags, capacity in await collector.morning.analyze(session, window: window, flags: flags, peakCapacity: capacity) },
+            analyzeWithCapacity: { [collector] session, capacity in await collector.morning.analyze(session, peakCapacity: capacity) },
+            computeRecoveryScore: { [archive] _, _ in
+                try? archive.update(id) { stored in
+                    stored.sleepSnapshot = .inBed(420)
+                    stored.vitalsSnapshot = .breathing(16)
+                }
+                return .scored(8, sleep: .inBed(200), vitals: .breathing(14))
+            }
+        )
+
+        XCTAssertTrue(wrote, "the fixture expects the backup merged")
+        let stored = try XCTUnwrap(archive.retrieve(id))
+        XCTAssertEqual(stored.recoveryScore, 8, "the fixture expects the merge to take the backup's score")
+        XCTAssertEqual(stored.sleepSnapshot?.inBedMinutes, 420, "the merge put back the sleep read before the refresh")
+        XCTAssertEqual(stored.vitalsSnapshot?.respiratoryRate, 16, "the merge put back the vitals read before the backfill")
+        await fulfillment(of: [asked], timeout: 2)
     }
 
     // MARK: - Sync status while an upload runs

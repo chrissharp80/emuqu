@@ -300,9 +300,8 @@ extension WorkoutLiveCoachingNamespace {
     }
 
     @MainActor private func resolveLocationSetAddress(_ args: [String: String]) async -> FactValue {
-        guard let query = args["address"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !query.isEmpty
-        else {
+        let query = FactTextArgument.singleLine(args["address"])
+        guard !query.isEmpty else {
             return .missing(reason: .invalidParameter, detail: "address is required")
         }
         if let unconfirmed = addressUnconfirmed(query) { return unconfirmed }
@@ -563,8 +562,7 @@ extension WorkoutLiveCoachingNamespace {
     /// asked to go. Home, the start point and the nearby-place kinds are the
     /// app's own places and need no question.
     private func addressDestination(_ args: [String: String]) -> DestinationResolution {
-        let addr = (args["address"]?
-            .trimmingCharacters(in: .whitespacesAndNewlines)) ?? ""
+        let addr = FactTextArgument.singleLine(args["address"])
         guard !addr.isEmpty else {
             return .failed(.missing(reason: .invalidParameter, detail: "address is required when destination=='address'"))
         }

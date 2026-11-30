@@ -222,11 +222,14 @@ extension SessionHRVDetailView {
         }
     }
 
+    /// A reading the score replaced with the baseline gets no HRV or heart
+    /// rate row: both would grade a recording the score did not use.
     private func trendRows(_ stats: TrendStats) -> some View {
         VStack(spacing: 12) {
-            hrvTrendRow(stats)
-
-            restingHRTrendRow(stats)
+            if hrvReplacedByBaseline == nil {
+                hrvTrendRow(stats)
+                restingHRTrendRow(stats)
+            }
 
             stressTrendRow(stats)
 
@@ -240,7 +243,8 @@ extension SessionHRVDetailView {
             current: result.timeDomain.rmssd,
             average: stats.avgRMSSD,
             unit: String(localized: "ms", bundle: LanguageManager.appBundle),
-            higherIsBetter: true
+            higherIsBetter: true,
+            band: RecoveryScoreCalculator.hrvBaselineBand(rmssd: result.timeDomain.rmssd, stats: baselineStats)
         )
     }
 
@@ -291,9 +295,13 @@ extension SessionHRVDetailView {
             .padding()
     }
 
-    private func trendRow(metric: String, current: Double, average: Double, unit: String, higherIsBetter: Bool) -> some View {
+    /// `band` is given for RMSSD against the score's baseline only: the
+    /// score's own band then decides better, worse or no change.
+    private func trendRow(
+        metric: String, current: Double, average: Double, unit: String, higherIsBetter: Bool, band: HRVBaselineBand? = nil
+    ) -> some View {
         VStack(spacing: 8) {
-            trendRowHeader(metric: metric, current: current, average: average, higherIsBetter: higherIsBetter)
+            trendRowHeader(metric: metric, current: current, average: average, higherIsBetter: higherIsBetter, band: band)
             trendValuesRow(current: current, average: average, unit: unit)
             Divider()
         }
@@ -307,9 +315,11 @@ extension SessionHRVDetailView {
         }
     }
 
-    private func trendRowHeader(metric: String, current: Double, average: Double, higherIsBetter: Bool) -> some View {
+    private func trendRowHeader(
+        metric: String, current: Double, average: Double, higherIsBetter: Bool, band: HRVBaselineBand?
+    ) -> some View {
         let pctChange = average > 0 ? ((current - average) / average) * 100 : 0
-        let isGood = higherIsBetter ? pctChange >= 0 : pctChange <= 0
+        let isGood = Self.trendVerdict(pctChange: pctChange, higherIsBetter: higherIsBetter, band: band)
         return HStack {
             Text(metric)
                 .font(.subheadline.weight(.medium))
@@ -319,20 +329,37 @@ extension SessionHRVDetailView {
         }
     }
 
-    /// The icon carries better/worse alongside the colour: the sign alone
-    /// doesn't, since a higher heart rate is worse.
-    private func trendChangeBadge(pctChange: Double, isGood: Bool) -> some View {
+    /// Better (true), worse (false) or no change (nil): the score's band
+    /// when one is given, the sign of the change otherwise.
+    static func trendVerdict(pctChange: Double, higherIsBetter: Bool, band: HRVBaselineBand?) -> Bool? {
+        switch band {
+        case .above?: true
+        case .below?: false
+        case .within?: nil
+        case nil: higherIsBetter ? pctChange >= 0 : pctChange <= 0
+        }
+    }
+
+    /// The icon carries better/worse/no change alongside the colour: the sign
+    /// alone doesn't, since a higher heart rate is worse.
+    private func trendChangeBadge(pctChange: Double, isGood: Bool?) -> some View {
         HStack(spacing: 3) {
-            Image(systemName: isGood ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+            Image(systemName: isGood.map { $0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill" } ?? "equal.circle.fill")
                 .accessibilityHidden(true)
             Text(String(format: "%+.1f%%", locale: LanguageManager.appLocale, pctChange))
         }
         .font(.caption.weight(.bold))
-        .foregroundColor(isGood ? AppTheme.sage : AppTheme.terracotta)
+        .foregroundColor(isGood.map { $0 ? AppTheme.sage : AppTheme.terracotta } ?? AppTheme.textSecondary)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(isGood
-            ? String(localized: "Better than average", bundle: LanguageManager.appBundle)
-            : String(localized: "Worse than average", bundle: LanguageManager.appBundle))
+        .accessibilityValue(Self.trendVerdictLabel(isGood))
+    }
+
+    private static func trendVerdictLabel(_ isGood: Bool?) -> String {
+        switch isGood {
+        case true?: String(localized: "Better than average", bundle: LanguageManager.appBundle)
+        case false?: String(localized: "Worse than average", bundle: LanguageManager.appBundle)
+        case nil: String(localized: "Within your usual range", bundle: LanguageManager.appBundle)
+        }
     }
 
     /// The "Current" column carries the headline weight; the average sits

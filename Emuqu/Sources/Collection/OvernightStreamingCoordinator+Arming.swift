@@ -146,8 +146,8 @@ extension OvernightStreamingCoordinator {
             await settleLateArmedRecording()
             return
         }
-        let deviceName = strapLinkControl.state.connectedDeviceType?.displayName ?? "device"
-        debugLog("[RRCollector] ✅ \(deviceName) internal recording started")
+        let model = strapLinkControl.state.connectedDeviceType?.displayName ?? "device"
+        debugLog("[RRCollector] ✅ \(model) internal recording started")
         // The strap is now capturing the full night to its own
         // flash memory — mark it so a mid-night BLE loss can't
         // trigger the destructive pause-and-fetch (see

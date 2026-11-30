@@ -35,6 +35,12 @@ enum CloudAccountIdentity {
     /// Why the app, not the user, last turned iCloud Sync off; removed once
     /// sync is enabled again for an account.
     static let stopReasonKey = "cloudkit.syncStoppedReason"
+    /// The account this device last synced with. Written with the recorded
+    /// account, it stays when the recorded one is forgotten (a stop, a failed
+    /// Delete All My Data) and goes only once the app's zones were deleted
+    /// from that account (`forgetLastSynced`). Delete All My Data deletes
+    /// zones in no other account (`mayDeleteRemoteData`).
+    static let lastSyncedKey = "cloudkit.lastSyncedAccount"
 
     /// What this launch knows about the signed-in account. A value, so its
     /// rules can be exercised on a copy of their own; the process keeps one
@@ -84,6 +90,13 @@ enum CloudAccountIdentity {
         UserDefaults.standard.string(forKey: recordedKey)
     }
 
+    /// The account this device last synced with: the recorded one, else the
+    /// one kept when it was forgotten (`lastSyncedKey`). Nil when this device
+    /// has synced with none since a remote deletion, or ever.
+    static var lastSyncedAccount: String? {
+        recordedAccount ?? UserDefaults.standard.string(forKey: lastSyncedKey)
+    }
+
     /// Whether this launch checked the signed-in account and it is the
     /// recorded one. Every upload, deletion, pull and cloud-key creation waits
     /// for this.
@@ -127,15 +140,41 @@ enum CloudAccountIdentity {
     static func adopt(_ name: String, generation: Int) -> Bool {
         guard launch.withLock({ $0.confirm(name, generation: generation) }) else { return false }
         UserDefaults.standard.set(name, forKey: recordedKey)
+        UserDefaults.standard.set(name, forKey: lastSyncedKey)
         UserDefaults.standard.removeObject(forKey: stopReasonKey)
         return true
     }
 
     /// Forget the recorded account: the next account sync is enabled for is
-    /// recorded afresh.
+    /// recorded afresh. It stays the last-synced account (`lastSyncedAccount`).
     static func forget() {
+        if let recorded = recordedAccount {
+            UserDefaults.standard.set(recorded, forKey: lastSyncedKey)
+        }
         UserDefaults.standard.removeObject(forKey: recordedKey)
         revokeConfirmation()
+    }
+
+    /// Forget the last-synced account and why the app stopped sync: the
+    /// app's zones were deleted from that account, so nothing of this
+    /// device's is left there, and the next account sync is turned on for
+    /// starts afresh.
+    static func forgetLastSynced() {
+        forget()
+        UserDefaults.standard.removeObject(forKey: lastSyncedKey)
+        UserDefaults.standard.removeObject(forKey: stopReasonKey)
+    }
+
+    /// Whether Delete All My Data may delete the app's zones in the signed-in
+    /// account `current`. Only in the account this device last synced with
+    /// (`lastSynced`, read before the account check of this deletion ran);
+    /// with none, in any account unless sync was stopped because the device
+    /// was signed into a different one. The same answer however many times
+    /// the deletion is run: what it reads survives the purge's local wipe
+    /// (`DataPurgeService.defaultsKeepList`).
+    static func mayDeleteRemoteData(in current: String, lastSynced: String?, stopReason: StopReason?) -> Bool {
+        if let lastSynced { return current == lastSynced }
+        return stopReason != .differentAccount
     }
 
     /// What a check of the signed-in account decides.

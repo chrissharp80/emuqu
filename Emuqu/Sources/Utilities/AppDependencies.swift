@@ -679,6 +679,10 @@ struct CollectionServices: Sendable {
     /// windows, sleep-boundary edits and segment unlinks.
     @MainActor
     var reanalysisService: ReanalysisService { sessionReanalysis.service }
+    /// The saved-night vitals backfill `sessionReanalysis` holds, for the
+    /// Recovery detail screen's own fetch.
+    @MainActor
+    var vitalsBackfill: VitalsBackfillCoordinator { sessionReanalysis.vitalsBackfill }
 }
 
 /// Location, routes, trails and weather.

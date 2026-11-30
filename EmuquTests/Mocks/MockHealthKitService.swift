@@ -8,7 +8,7 @@ import Foundation
 /// It implements only the protocol's requirements and answers every query
 /// with "no HealthKit data": empty sleep, no Watch HR estimate, zero training
 /// load, no vitals, and exports that succeed. `daytimeRestingHR`,
-/// `trainingLoadMetrics` and `workoutQueryAnswers` are the answers a test sets. A test that needs another answer (a HealthKit error,
+/// `trainingLoadMetrics`, `workoutQueryAnswers` and `recoveryVitals` are the answers a test sets. A test that needs another answer (a HealthKit error,
 /// real sleep, vitals) adds a settable property here and uses it, rather than
 /// the mock carrying knobs no test drives. `fetchDaytimeNapMinutes` and
 /// `estimateSleepFromRR` come from the protocol's extension (no naps; the
@@ -59,8 +59,15 @@ final class MockHealthKitService: HealthKitServiceProtocol {
         return await calculateTrainingLoad(relativeTo: date)
     }
 
+    /// What `fetchRecoveryVitals(relativeTo:)` returns; nil, the default, is
+    /// no vitals.
+    var recoveryVitals: RecoveryVitals?
+    /// How many times `fetchRecoveryVitals(relativeTo:)` was called.
+    private(set) var recoveryVitalsFetchCount = 0
+
     func fetchRecoveryVitals(relativeTo _: Date) async -> RecoveryVitals {
-        RecoveryVitals(
+        recoveryVitalsFetchCount += 1
+        return recoveryVitals ?? RecoveryVitals(
             respiratoryRate: nil,
             respiratoryRateBaseline: nil,
             oxygenSaturation: nil,

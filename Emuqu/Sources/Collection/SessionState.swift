@@ -59,11 +59,27 @@ final class SessionState {
     /// says so; nil when the recording was saved under its own id.
     var reviewFoldedIntoSessionId: UUID?
 
-    /// Forget which archived night this review saved or was folded into, so
-    /// Discard no longer points at it.
+    /// The backup holding the strap's beats this review downloaded (Stop,
+    /// Retry or Recover): the night's own backup, or a rescue backup when
+    /// that one would not take them. Discard sets those beats aside
+    /// (`MorningSessionPipeline.setAsideDeclinedDownload`), so no automatic
+    /// merge brings them into a night the user kept as it was.
+    var reviewDownload: ReviewDownload?
+
+    /// Where a reviewed download's beats were backed up.
+    struct ReviewDownload: Equatable {
+        /// The session the download was assembled as.
+        let sessionId: UUID
+        /// The backup holding the beats: `sessionId`, or a rescue backup's id.
+        let backupId: UUID
+    }
+
+    /// Forget which archived night this review saved or was folded into, and
+    /// the download it holds, so Discard no longer points at them.
     func forgetReviewedNight() {
         reviewArchivedSessionId = nil
         reviewFoldedIntoSessionId = nil
+        reviewDownload = nil
     }
 
     /// The user's own entries on a session, as one value to compare.

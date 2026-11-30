@@ -21,7 +21,7 @@ extension PDFReportGenerator {
             result: inputs.result,
             ans: inputs.result.ansMetrics,
             compositeScore: inputs.compositeRecoveryScore,
-            baselineRMSSD: inputs.baselineStats.map { exp($0.lnRmssdMean) },
+            rating: summaryHRVRating(inputs),
             yPosition: y,
             in: context,
             pageRect: pageRect
@@ -31,6 +31,18 @@ extension PDFReportGenerator {
         sections.drawFooter(pageNumber: pageNumber, in: context, pageRect: pageRect)
         pageNumber += 1
         return y
+    }
+
+    /// The summary hero's rating: against the score's baseline on the score's
+    /// own bands, and not graded when the score replaced the reading with the
+    /// baseline.
+    func summaryHRVRating(_ inputs: ReportInputs) -> ReportSectionRenderer.HeroHRVRating {
+        let replaced = HRVReadingSetAside.replacedByBaseline(
+            inputs.session.hrvDataQuality, baselineKnown: inputs.baselineStats != nil
+        )
+        return sections.heroHRVRating(
+            inputs.result.timeDomain.rmssd, baselineStats: inputs.baselineStats, replacedByBaseline: replaced != nil
+        )
     }
 
     /// The optional stat sections, each drawn only when its data exists and the

@@ -220,6 +220,32 @@ enum DataSourceSelector {
         return mergedOnRealClock(device, uncovered)
     }
 
+    /// Whether `series` holds every beat of `points` that starts at or after
+    /// `startMs`, both counting from one start and read on the real clock:
+    /// each beat lies inside the span `series` recorded and outside its
+    /// gaps, where a merge adds nothing from another copy (`uncoveredBeats`),
+    /// or is the same beat as one of the beats of `series` beside it in time
+    /// (`isSameBeat`).
+    static func holdsEveryBeat(of points: [RRPoint], in series: [RRPoint], from startMs: Int64 = .min) -> Bool {
+        let held = timed(series)
+        let asked = timed(points).filter { $0.timeMs >= startMs }
+        return uncoveredBeats(asked, internal: held, gaps: findGaps(in: held)).allSatisfy { beat in
+            let next = firstIndex(in: held, atOrAfter: beat.timeMs)
+            return held[max(0, next - 2) ..< min(held.count, next + 2)].contains { isSameBeat($0, beat) }
+        }
+    }
+
+    /// The index of the first beat of `beats` (in rising time) starting at or
+    /// after `timeMs`; `beats.count` when none does.
+    private static func firstIndex(in beats: [TimedBeat], atOrAfter timeMs: Int64) -> Int {
+        var (low, high) = (0, beats.count)
+        while low < high {
+            let mid = (low + high) / 2
+            if beats[mid].timeMs < timeMs { low = mid + 1 } else { high = mid }
+        }
+        return low
+    }
+
     /// A beat and its start on the real clock (`BeatTimeline.ms`), read from
     /// the whole series it came in: a streamed beat's time depends on the
     /// batch it arrived with, which a filtered subset no longer holds.

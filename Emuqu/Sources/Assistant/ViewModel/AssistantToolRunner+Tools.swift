@@ -205,7 +205,7 @@ extension AssistantToolRunner {
             thisRound: thisRound, budgetExhausted: state.budgetExhausted,
             buffer: buffer
         )
-        if state.budgetExhausted { return true }
+        if state.budgetExhausted { return await closeBudgetPass(round, state: &state, buffer: buffer) }
         if thisRound.isEmpty {
             guard let nudge = await textOnlyRoundNudge(round, state: &state, buffer: buffer, grokQuirks: &grokQuirks) else {
                 buffer.advanceSpeakableCursorToCurrentEnd()
@@ -216,6 +216,15 @@ extension AssistantToolRunner {
         }
         try requireConsentForTools(of: round.provider)
         return try await recordResolutions(thisRound, round: round, state: &state)
+    }
+
+    /// The closing pass after the tool budget: its numbers are checked as a
+    /// text-only round's are, cutting rather than re-asking, before its held
+    /// text is shown and voice may speak it. Ends the loop.
+    private func closeBudgetPass(_ round: RoundContext, state: inout ToolLoopState, buffer: StreamTextBuffer) async -> Bool {
+        _ = await ungroundedNumbersNudge(round, state: &state, buffer: buffer, mayReask: false)
+        buffer.advanceSpeakableCursorToCurrentEnd()
+        return true
     }
 
     /// Tool calls run only while the AI Assistant is on and the provider that

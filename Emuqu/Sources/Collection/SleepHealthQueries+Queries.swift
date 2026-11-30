@@ -312,12 +312,24 @@ extension SleepHealthQueries {
     /// Log what came back per query so we can tell a permission/predicate miss
     /// (returned=0) from a mapping rejection (returned>0 but all filtered) or a
     /// source-exclusion miss (excl-own=0 but all-sources>0). Grep [SLEEP-DIAG].
+    ///
+    /// Sources are told apart by hardware model and app, with a sample count
+    /// each, never by the source's name: Apple Health names a device after
+    /// its owner ("<first name>'s Apple Watch"), and this log is exportable.
     private func logSleepDiag(_ tag: String, _ samples: [HKCategorySample], window: (Date, Date)) {
-        // Bundle identifiers, not source names: the user names their devices
-        // ("<First name>'s Apple Watch").
-        let names = Set(samples.map { $0.sourceRevision.source.bundleIdentifier }).sorted().joined(separator: ", ")
+        let sourceCounts = Dictionary(grouping: samples, by: { Self.diagSourceLabel($0.sourceRevision) })
+            .map { "\($0.key)×\($0.value.count)" }.sorted().joined(separator: ", ")
         let valueHistogram = Dictionary(grouping: samples, by: { $0.value }).mapValues(\.count)
-        debugLog("[SLEEP-DIAG] querySleepSamples(\(tag)) window=\(window.0)…\(window.1) returned=\(samples.count) sources=[\(names)] values=\(valueHistogram)")
+        debugLog("[SLEEP-DIAG] querySleepSamples(\(tag)) window=\(window.0)…\(window.1) returned=\(samples.count) sources=[\(sourceCounts)] values=\(valueHistogram)")
+    }
+
+    /// A sample source as the diagnostics log names it: the hardware model
+    /// (`Watch6,1`) and the writing app's bundle identifier. Apple's own
+    /// per-device identifier (`com.apple.health.<UUID>`) is cut to its prefix.
+    nonisolated static func diagSourceLabel(_ revision: HKSourceRevision) -> String {
+        let bundle = revision.source.bundleIdentifier
+        let app = bundle.hasPrefix("com.apple.health.") ? "com.apple.health" : bundle
+        return "\(revision.productType ?? "unknown")/\(app)"
     }
 
     // MARK: - HR-Based Sleep Estimation

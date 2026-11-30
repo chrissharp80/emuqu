@@ -147,6 +147,31 @@ final class ArchiveMigrationParityTests: XCTestCase {
         XCTAssertEqual(afterFirstRun?.endDate, afterSecondRun?.endDate)
     }
 
+    // MARK: - A backfill that cannot read a session stops retrying
+
+    /// A session that cannot be read keeps a backfill's flag off, so a later
+    /// launch reads every picked session again. That stops after
+    /// `maxTrainingMigrationAttempts` passes instead of repeating on every
+    /// launch for good.
+    func testABackfillThatCannotReadASessionRetriesABoundedNumberOfTimes() throws {
+        let flag = "FlowRecovery.migration.sleepIndexFields.v1.done"
+        let attemptsKey = flag + "_attempts"
+        UserDefaults.standard.removeObject(forKey: attemptsKey)
+        defer { UserDefaults.standard.removeObject(forKey: attemptsKey) }
+        let session = makeCompletedSession()
+        testSessionIds.append(session.id)
+        _ = try archive.archive(session)
+        let entry = try XCTUnwrap(archive.store.entries.first { $0.sessionId == session.id })
+        try FileManager.default.removeItem(at: archive.state.resolveFileURL(for: entry))
+
+        for pass in 1 ..< SessionDataMigrations.maxTrainingMigrationAttempts {
+            archive.migrations.migrateSleepIndexFields()
+            XCTAssertFalse(UserDefaults.standard.bool(forKey: flag), "pass \(pass) marked a backfill done that could not read its session")
+        }
+        archive.migrations.migrateSleepIndexFields()
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: flag), "the backfill keeps re-reading every session on every launch")
+    }
+
     // MARK: - Index entry round-trips survive migration
 
     /// A session archived with a fully-populated index entry must not lose

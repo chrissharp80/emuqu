@@ -239,6 +239,40 @@ extension MorningSessionPipeline {
         return true
     }
 
+    /// Discard of a review whose strap download is on a backup
+    /// (`SessionState.reviewDownload`): its beats leave every automatic
+    /// merge and stay recoverable by hand. A rescue backup leaves the rescue
+    /// list (`StrapRescueLedger`), so the rescue merge does not place it,
+    /// and stays in Lost Sessions. When the night's own backup took the
+    /// beats and the archive keeps the night through the Discard (Recover of
+    /// a night already scored), the beats are copied to a backup of their
+    /// own, which Lost Sessions lists and no night is filed under, and the
+    /// night's backup is marked archived, so the stranded merge
+    /// (`SessionRecoveryService.strandedFullerBackupIds`) leaves the night as
+    /// it was. A night Discard moved to Trash keeps its backup with it. Run
+    /// before the review state is cleared, whose end starts the merge.
+    func setAsideDeclinedDownload() {
+        guard let download = sessionState.reviewDownload, download.sessionId == sessionState.currentSession?.id else { return }
+        sessionState.reviewDownload = nil
+        StrapRescueLedger.clear(download.backupId)
+        guard download.backupId == download.sessionId, archive.store.exists(download.sessionId) else { return }
+        copyToBackupOfItsOwn(download.backupId)
+        rawBackup.markAsArchived(download.backupId)
+    }
+
+    /// Copies a backup's beats, start and device to a backup under a new id.
+    /// A failed copy is logged; the beats then stay in the original backup.
+    private func copyToBackupOfItsOwn(_ id: UUID) {
+        do {
+            guard let entry = try rawBackup.retrieve(id) else { return }
+            let copyId = UUID()
+            try rawBackup.backup(points: entry.points, sessionId: copyId, deviceId: entry.deviceId, captureDate: entry.captureDate)
+            debugLog("[RRCollector] Discard: the declined download of \(id.uuidString.prefix(8)) is kept in Lost Sessions as \(copyId.uuidString.prefix(8))")
+        } catch {
+            debugLog("[RRCollector] Discard: the declined download of \(id.uuidString.prefix(8)) could not be copied for Lost Sessions: \(error)", level: .error)
+        }
+    }
+
     /// Supersede same-night overnight sessions.
     func supersedeSameNightSession(newSession: inout HRVSession) {
         let settings = settingsManager.settings

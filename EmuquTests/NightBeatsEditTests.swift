@@ -82,33 +82,52 @@ final class NightBeatsEditTests: XCTestCase {
     }
 
     /// A second recording folded into a night changes its beats, so the
-    /// night is asked to be analysed again from them.
+    /// night is asked to be analysed again from them, with the score it held
+    /// before the fold: the fold took the second recording's.
     func testAFoldAsksForTheNightToBeAnalysedAgain() throws {
         let archive = SessionArchive(directory: directory)
-        let night = recording(from: lastNight, hours: 7, rr: 1000)
+        var night = recording(from: lastNight, hours: 7, rr: 1000)
+        night.recoveryScore = 6
         _ = try archive.archive(night, skipSameNightMerge: true)
         let asked = expectation(forNotification: .flowRecoveryRescoreNeeded, object: nil) { notification in
             notification.object as? UUID == night.id && notification.userInfo?["reason"] as? String == NightBeatsEdit.rescoreReason
+                && Self.scoreBeforeEdit(in: notification) == 6
         }
 
-        let entry = try archive.archive(recording(from: lastNight.addingTimeInterval(3600), hours: 5, rr: 980))
+        let entry = try archive.archive(scoredRecording(from: lastNight.addingTimeInterval(3600)))
 
         XCTAssertEqual(entry.sessionId, night.id, "the fixture expects the second recording folded")
+        XCTAssertEqual(try archive.retrieve(night.id)?.recoveryScore, 9, "the fixture expects the fold to take the second recording's score")
         wait(for: [asked], timeout: 2)
     }
 
     /// An import a batch folds into a night asks the same.
     func testABatchFoldAsksForTheNightToBeAnalysedAgain() throws {
         let archive = SessionArchive(directory: directory)
-        let night = recording(from: lastNight, hours: 7, rr: 1000)
+        var night = recording(from: lastNight, hours: 7, rr: 1000)
+        night.recoveryScore = 6
         _ = try archive.archive(night, skipSameNightMerge: true)
         let asked = expectation(forNotification: .flowRecoveryRescoreNeeded, object: nil) { notification in
-            notification.object as? UUID == night.id
+            notification.object as? UUID == night.id && Self.scoreBeforeEdit(in: notification) == 6
         }
 
-        try archive.store.archiveBatch([recording(from: lastNight.addingTimeInterval(3600), hours: 5, rr: 980)])
+        try archive.store.archiveBatch([scoredRecording(from: lastNight.addingTimeInterval(3600))])
 
+        XCTAssertEqual(try archive.retrieve(night.id)?.recoveryScore, 9, "the fixture expects the fold to take the import's score")
         wait(for: [asked], timeout: 2)
+    }
+
+    /// A five-hour recording from `start` with an analysis and a score of 9,
+    /// which a fold into a night with no analysis takes.
+    private func scoredRecording(from start: Date) -> HRVSession {
+        var session = MergeClockFixture.session(start: start, minutes: 300, meanRR: 980, withAnalysis: true)
+        session.recoveryScore = 9
+        return session
+    }
+
+    /// The score a reanalysis request says the night held before its edit.
+    private static func scoreBeforeEdit(in notification: Notification) -> Double? {
+        (notification.userInfo?[NightBeatsEdit.scoreBeforeEditKey] as? NightBeatsEdit.ScoreBeforeEdit)?.score
     }
 
     /// A merge that only fills in missing fields leaves the beats alone and

@@ -308,9 +308,11 @@ enum CloudKitSessionFreshness {
         _ sessionId: UUID, with remote: HRVSession, onTie: Decision = .keepLocal, in archive: SessionArchive
     ) throws -> (session: HRVSession, keptLocalBeats: Bool)? {
         var replacement: (session: HRVSession, keptLocalBeats: Bool)?
+        var scoreBeforeEdit: Double?
         try archive.update(sessionId, requestingReupload: false) { session in
             let decision = decide(localModifiedAt: session.modifiedAt, remoteModifiedAt: remote.modifiedAt, onTie: onTie)
             guard decision == .importRemote else { return }
+            scoreBeforeEdit = session.recoveryScore
             var merged = replacing(session, with: remote)
             let kept = keepingBeatsOnlyHere(session, in: &merged)
             if kept {
@@ -322,7 +324,7 @@ enum CloudKitSessionFreshness {
         }
         if let replacement, replacement.keptLocalBeats {
             archive.postReuploadRequest(for: sessionId)
-            NightBeatsEdit.requestReanalysis(of: replacement.session, detail: "beats only this device held were kept")
+            NightBeatsEdit.requestReanalysis(of: replacement.session, detail: "beats only this device held were kept", scoreBeforeEdit: scoreBeforeEdit)
         }
         return replacement
     }
@@ -360,7 +362,9 @@ enum CloudKitSessionFreshness {
     /// queued to upload again. True when beats were put in.
     static func keepBeatsOnlyThere(_ remote: HRVSession, in sessionId: UUID, archive: SessionArchive) throws -> Bool {
         var kept = false
+        var scoreBeforeEdit: Double?
         try archive.update(sessionId, requestingReupload: false) { session in
+            scoreBeforeEdit = session.recoveryScore
             var merged = session
             guard keepingBeatsOnlyHere(remote, in: &merged) else { return }
             merged.modifiedAt = stamp()
@@ -370,7 +374,7 @@ enum CloudKitSessionFreshness {
         }
         if kept {
             archive.postReuploadRequest(for: sessionId)
-            NightBeatsEdit.requestReanalysis(of: remote, detail: "beats only the iCloud copy held were put in")
+            NightBeatsEdit.requestReanalysis(of: remote, detail: "beats only the iCloud copy held were put in", scoreBeforeEdit: scoreBeforeEdit)
         }
         return kept
     }

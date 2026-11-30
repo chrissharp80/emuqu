@@ -51,9 +51,10 @@ extension SessionReanalysisCoordinator {
             guard self != nil, let sessionId = notification.object as? UUID else { return }
             let reason = (notification.userInfo?["reason"] as? String) ?? "unknown"
             let detail = (notification.userInfo?["detail"] as? String) ?? ""
+            let scoreBeforeEdit = notification.userInfo?[NightBeatsEdit.scoreBeforeEditKey] as? NightBeatsEdit.ScoreBeforeEdit
             debugLog("[Auto-rescore] notified for session \(sessionId.uuidString.prefix(8)) reason=\(reason) (\(detail))")
             Task { @MainActor [weak self] in
-                await self?.handleRescoreRequest(sessionId: sessionId, reason: reason)
+                await self?.handleRescoreRequest(sessionId: sessionId, reason: reason, scoreBeforeEdit: scoreBeforeEdit)
             }
         }
         notificationObservers.add(token)
@@ -61,15 +62,19 @@ extension SessionReanalysisCoordinator {
 
     /// The prior score is captured before any recompute so a meaningful
     /// delta can be detected and surfaced as a "score changed while you were
-    /// away" banner. A session the archive cannot read is skipped, as one it
-    /// does not hold is; the read failure is logged at `.error`.
+    /// away" banner. A request made after an edit that changed the night's
+    /// beats carries the score the night held before that edit
+    /// (`scoreBeforeEdit`), which may have taken another copy's score, and
+    /// the change counts from it; otherwise from the stored score. A session
+    /// the archive cannot read is skipped, as one it does not hold is; the
+    /// read failure is logged at `.error`.
     ///
     /// A window the user picked is kept: the full reanalysis skips that night
     /// (`preserveManualWindow`), and the score-only recompute then scores the
     /// picked window from the changed sleep or training inputs.
-    func handleRescoreRequest(sessionId: UUID, reason: String) async {
+    func handleRescoreRequest(sessionId: UUID, reason: String, scoreBeforeEdit: NightBeatsEdit.ScoreBeforeEdit? = nil) async {
         let stored = ArchivedSessionRead.read(sessionId, from: archive, caller: "Auto-rescore").session
-        let priorScore = stored?.recoveryScore
+        let priorScore: Double? = scoreBeforeEdit.map(\.score) ?? stored?.recoveryScore
         if reason == "training" {
             await recomputeTrainingOnly(sessionId: sessionId, priorScore: priorScore, reason: reason)
             return

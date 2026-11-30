@@ -85,7 +85,7 @@ final class StrapTransferTests: XCTestCase {
         let night = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 20 * 3600).rounded(.down))
         let manager = armedStrap(radio, start: night, beats: 3_000)
         var rescued: [RRPoint] = []
-        manager.deviceRecording.onUnrecoveredDataRescued = { rescued = $0.points; return true }
+        manager.deviceRecording.onUnrecoveredDataRescued = { rescued = $0.points; return UUID() }
 
         await manager.recording.stopDeviceRecordingIfNeeded(streamHoldsIt: false)
         try await manager.recording.startFreshRecording()

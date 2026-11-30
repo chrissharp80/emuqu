@@ -43,7 +43,10 @@ extension RecoveryScoreDetailView {
     @ViewBuilder
     var trendComparisonSection: some View {
         if recentSessions.count >= 2 {
-            TrendComparisonCard(result: result, recentSessions: recentSessions, baselineStats: baselineStats)
+            TrendComparisonCard(
+                result: result, recentSessions: recentSessions, baselineStats: baselineStats,
+                hrvReplacedByBaseline: hrvReplacedByBaseline
+            )
         }
     }
 
@@ -85,28 +88,52 @@ extension RecoveryScoreDetailView {
         return Array(out.prefix(3))
     }
 
-    /// Deviation vs the GEOMETRIC baseline exp(mean) so the percent
-    /// matches the score (percent-of-ln is meaningless).
+    /// A reading the score replaced with the baseline is not graded: the
+    /// card says what happened to it. Otherwise above, within or below is
+    /// the score's own band (`hrvBand`); the percent quoted is against the
+    /// GEOMETRIC baseline exp(mean) (percent-of-ln is meaningless).
     func hrvExplanation() -> Explanation? {
-        guard let pct = hrvPercentVsBaseline else { return nil }
+        if let reason = hrvReplacedByBaseline { return RecoveryDetailCopy.replacedByBaselineExplanation(reason) }
+        guard let pct = hrvPercentVsBaseline, let band = hrvBand else { return nil }
         let rmssd = Int(result.timeDomain.rmssd.rounded())
-        if pct > 5 { return hrvAboveBaseline(rmssd: rmssd, pct: pct) }
-        if pct < -10 { return hrvBelowBaseline(rmssd: rmssd, pct: pct) }
-        return Explanation(
+        switch band {
+        case .above: return hrvAboveBaseline(rmssd: rmssd, pct: pct)
+        case .below: return hrvBelowBaseline(rmssd: rmssd, pct: pct)
+        case .within: return hrvWithinBaseline(rmssd: rmssd)
+        }
+    }
+
+    /// Why the score replaced this night's HRV reading with the baseline;
+    /// nil when it scored the reading (`HRVReadingSetAside.replacedByBaseline`).
+    var hrvReplacedByBaseline: HRVReadingSetAside? {
+        HRVReadingSetAside.replacedByBaseline(session.hrvDataQuality, baselineKnown: baselineStats != nil)
+    }
+
+    /// Today's HRV against the baseline on the score's own bands. Nil when
+    /// the score replaced the reading, so nothing grades a value it did not
+    /// use. Shared by the explanation and the action list, so they can never
+    /// disagree with the score about whether HRV is "below baseline".
+    var hrvBand: HRVBaselineBand? {
+        guard hrvReplacedByBaseline == nil else { return nil }
+        return RecoveryScoreCalculator.hrvBaselineBand(rmssd: result.timeDomain.rmssd, stats: baselineStats)
+    }
+
+    /// Today's RMSSD against the GEOMETRIC baseline exp(mean), in percent,
+    /// for the explanation, the finding and the delta badge. Nil when the
+    /// score replaced the reading.
+    var hrvPercentVsBaseline: Double? {
+        guard hrvReplacedByBaseline == nil, let mean = baselineStats?.lnRmssdMean, mean > 0 else { return nil }
+        let baseline = exp(mean)
+        return ((result.timeDomain.rmssd - baseline) / baseline) * 100
+    }
+
+    func hrvWithinBaseline(rmssd: Int) -> Explanation {
+        Explanation(
             title: String(localized: "Within your usual range", bundle: LanguageManager.appBundle),
             body: String(format: String(localized: "Today's HRV (%dms) is in your usual band. Body is in a normal recovery window.", bundle: LanguageManager.appBundle), rmssd),
             badge: String(localized: "Stable", bundle: LanguageManager.appBundle),
             badgeColor: AppTheme.wongGood
         )
-    }
-
-    /// Today's RMSSD against the GEOMETRIC baseline exp(mean), in percent.
-    /// Shared by the explanation, the finding, the delta badge and the action
-    /// list so they can never disagree about whether HRV is "below baseline".
-    var hrvPercentVsBaseline: Double? {
-        guard let mean = baselineStats?.lnRmssdMean, mean > 0 else { return nil }
-        let baseline = exp(mean)
-        return ((result.timeDomain.rmssd - baseline) / baseline) * 100
     }
 
     func hrvAboveBaseline(rmssd: Int, pct: Double) -> Explanation {
@@ -445,8 +472,12 @@ extension RecoveryScoreDetailView {
     }
 
     /// Deviation vs the GEOMETRIC baseline exp(mean) so the percent
-    /// matches the score (percent-of-ln is meaningless).
+    /// matches the score (percent-of-ln is meaningless). A reading the score
+    /// replaced with the baseline is named as not used, with no percent.
     func hrvFinding() -> String {
+        if hrvReplacedByBaseline != nil {
+            return String(localized: "HRV \(rmssdText), not used for the score", bundle: LanguageManager.appBundle)
+        }
         guard let pct = hrvPercentVsBaseline else {
             return String(localized: "HRV \(rmssdText)", bundle: LanguageManager.appBundle)
         }
@@ -553,16 +584,17 @@ extension RecoveryScoreDetailView {
     }
 
     /// `.good` composite (or an excellent one the load holds back), but HRV
-    /// may still be under baseline — the same −10 % rule `hrvExplanation`
-    /// uses for "Below your baseline". Handing out "the green light is
-    /// there" beside that explanation was a contradiction visible on one
-    /// screen; so is handing it out while the load gate says to ease off.
+    /// may still be under baseline — the score's own band (`hrvBand`), as
+    /// `hrvExplanation` reads it for "Below your baseline", and never from a
+    /// reading the score replaced with the baseline. Handing out "the green
+    /// light is there" beside that explanation is a contradiction visible on
+    /// one screen; so is handing it out while the load gate says to ease off.
     func goodDayActions(load: TrainingAdviceGate.Assessment) -> [String] {
         let lead = load.level == .easier
             ? String(localized: "Easy aerobic work is the safe bet today.", bundle: LanguageManager.appBundle)
             : String(localized: "Normal training is on the table — listen to how the warm-up feels.", bundle: LanguageManager.appBundle)
         let sleep = String(localized: "Keep nightly sleep on schedule; don't waste a good day with a bad night.", bundle: LanguageManager.appBundle)
-        if let pct = hrvPercentVsBaseline, pct < -10 {
+        if hrvBand == .below {
             return [
                 lead,
                 String(localized: "HRV is under your baseline today, so keep intensity moderate and let tomorrow's reading confirm the trend.", bundle: LanguageManager.appBundle),
@@ -636,6 +668,17 @@ enum RecoveryDetailCopy {
             return String(localized: "Overnight heart rate averaged %d bpm, %d above your usual.", bundle: LanguageManager.appBundle)
         }
         return String(localized: "Overnight heart rate averaged %d bpm, %d above your usual. Breathing and temperature are in range, so this is the one vital out of line tonight.", bundle: LanguageManager.appBundle)
+    }
+
+    /// The HRV card for a reading the score replaced with the baseline: what
+    /// happened to it and why, and no grade.
+    static func replacedByBaselineExplanation(_ reason: HRVReadingSetAside) -> RecoveryScoreDetailView.Explanation {
+        RecoveryScoreDetailView.Explanation(
+            title: String(localized: "HRV reading not used", bundle: LanguageManager.appBundle),
+            body: ScoreBreakdownCopy.setAsideSentence(reason, baselineKnown: true),
+            badge: String(localized: "Scored at baseline", bundle: LanguageManager.appBundle),
+            badgeColor: AppTheme.textSecondary
+        )
     }
 
     /// SpO₂ below its floor with breathing and temperature in range: a low

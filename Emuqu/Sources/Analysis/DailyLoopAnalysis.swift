@@ -101,14 +101,12 @@ struct DailyLoopAnalysis {
         }
     }
 
-    /// Today's HRV against the ±0.5 SD Smallest Worthwhile Change band.
-    private enum RecoveryBand { case above, within, below }
-
-    /// Nil without a z-score (no reading or under three baseline nights).
-    private var recoveryBand: RecoveryBand? {
-        guard let z = hrvZScore else { return nil }
-        if z >= Self.swcSDMultiple { return .above }
-        return z <= -Self.swcSDMultiple ? .below : .within
+    /// Today's HRV against the baseline on the score's own bands
+    /// (`RecoveryScoreCalculator.hrvBaselineBand`). Nil without a z-score: no
+    /// reading, under three baseline nights, or a reading the score replaced
+    /// with the baseline.
+    private var recoveryBand: HRVBaselineBand? {
+        hrvZScore.flatMap { RecoveryScoreCalculator.hrvBaselineBand(z: $0) }
     }
 
     /// Cumulative-load guard. Reading from the workout's training snapshot keeps
@@ -224,13 +222,9 @@ struct DailyLoopAnalysis {
     // "85% above baseline" while the recovery score — which compares
     // ln(RMSSD) to the geometric baseline in units of SD and treats ±0.5 SD
     // as "no meaningful change" (the SWC deadband) — scores HRV as neutral.
-    // Both use the same geometric baseline and the same ±0.5 SD SWC
-    // boundary, so the narrative and the score can't contradict.
-
-    /// Smallest Worthwhile Change: a morning is only "above"/"below" baseline
-    /// once it exceeds ±0.5 SD of ln(RMSSD). Matches the recovery score's
-    /// deadband (scoringParametersV2: z ∈ [-0.5, +0.5] → flat 72).
-    private static let swcSDMultiple = 0.5
+    // Both use the same geometric baseline and the score's own band function
+    // (`RecoveryScoreCalculator.hrvBaselineBand`), so the narrative and the
+    // score can't contradict.
 
     /// ln(RMSSD) baseline (mean + sample SD) over the nights the recovery
     /// score's baseline holds for today's reading
@@ -275,12 +269,20 @@ struct DailyLoopAnalysis {
     }
 
     /// z-score of today's ln(RMSSD) against the log baseline — the exact
-    /// quantity the recovery score's HRV factor is built from.
+    /// quantity the recovery score's HRV factor is built from. Nil for a
+    /// reading the score replaced with the baseline.
     var hrvZScore: Double? {
-        guard let today = overnightSession?.rmssd, today > 0,
+        guard overnightReplacedByBaseline == nil, let today = overnightSession?.rmssd, today > 0,
               let b = lnRmssdBaseline
         else { return nil }
         return (log(today) - b.mean) / b.sd
+    }
+
+    /// Why the score replaced the morning's HRV reading with the baseline;
+    /// nil when it scored the reading (`HRVReadingSetAside.replacedByBaseline`).
+    /// The loop then neither grades nor quotes it.
+    var overnightReplacedByBaseline: HRVReadingSetAside? {
+        HRVReadingSetAside.replacedByBaseline(overnightSession?.hrvDataQuality, baselineKnown: lnRmssdBaseline != nil)
     }
 
     var isRecoveryAboveBaseline: Bool {
@@ -296,7 +298,7 @@ struct DailyLoopAnalysis {
     /// narrative readout; the above/below CLASSIFICATION uses the SWC z-band so
     /// it can't disagree with the score.
     var hrvPercentVsBaseline: Double? {
-        guard let today = overnightSession?.rmssd, today > 0,
+        guard overnightReplacedByBaseline == nil, let today = overnightSession?.rmssd, today > 0,
               let baseline = recoveryBaselineRMSSD, baseline > 0
         else { return nil }
         return (today / baseline - 1) * 100
@@ -343,12 +345,14 @@ struct DailyLoopAnalysis {
         return Int(value.rounded())
     }
 
-    /// A move smaller than the Smallest Worthwhile Change isn't meaningful — and
-    /// it's the exact band the recovery score treats as neutral — so say that
-    /// instead of quoting a percentage the score won't act on.
+    /// A move inside the score's band isn't meaningful — it's the band the
+    /// recovery score treats as neutral — so say that instead of quoting a
+    /// percentage the score won't act on. A reading the score replaced with
+    /// the baseline is not quoted: the opening says what happened to it.
     private var hrvOpening: String {
-        if let z = hrvZScore, let pct = hrvPercentVsBaseline {
-            guard abs(z) >= Self.swcSDMultiple else {
+        if let reason = overnightReplacedByBaseline { return ScoreBreakdownCopy.setAsideSentence(reason, baselineKnown: true) }
+        if let band = recoveryBand, let pct = hrvPercentVsBaseline {
+            guard band != .within else {
                 return String(localized: "Your HRV was in line with your baseline this morning.", bundle: LanguageManager.appBundle)
             }
             let magnitude = abs(Int(pct.rounded()))

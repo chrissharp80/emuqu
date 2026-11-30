@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 #
-# CI guard: no personal health data in log statements.
+# CI guard: no log call interpolates or concatenates a value whose name is on
+# the lists below (identifiers, credentials, coordinates, raw beat series, user
+# text, place names, and the names of the user's devices, health sources and
+# contacts), directly or through a local assigned above the call.
 #
 # Why this exists: docs/REFACTOR_SPEC.md requires
 # "never log sensitive user data — redact/sanitize before logging", and a
@@ -14,11 +17,15 @@
 # directly into a log call. The app logs a LOT (deliberately — see
 # DebugLog.swift), and aggregate/derived numbers are fine to log. What is not
 # fine is a name, an email, a coordinate pair, a raw RR/beat series, what the
-# user said or typed, or the name of the street or city they are on.
+# user said or typed, the name of the street or city they are on, or the name
+# of their device or Apple Health source, which Apple forms from their own.
 #
 # This is deliberately conservative: it flags a small, high-signal set of
-# patterns rather than trying to classify every interpolation. False positives
-# are resolved by adding an inline `// log-redaction-ok: <reason>` on the line.
+# patterns rather than trying to classify every interpolation. It matches by
+# name, so a sensitive value under a name on none of the lists, or one passed
+# through a function call or a computed expression before it is logged, is out
+# of its reach. False positives are resolved by adding an inline
+# `// log-redaction-ok: <reason>` on the line.
 #
 # Exit 0 clean, 1 on violation.
 
@@ -51,16 +58,17 @@ GEO_PATTERN='\\\((String\(describing: *)?([^)]*\.)?(latitude|longitude|lat|lon|l
 # truncated with `.prefix(n)`, with or without a `?? "…"` fallback. A count or
 # a nil test (`\(query.count)`, `\(road == nil ? …)`) is not matched.
 # Text-preserving transforms: the value is still what the user typed after
-# any of these (`\(query.lowercased())`, `\(road.prefix(40))`).
-TEXT_TRANSFORMS='(\.(prefix\([0-9]+\)|suffix\([0-9]+\)|lowercased\(\)|uppercased\(\)|capitalized|localizedLowercase|localizedCapitalized|trimmingCharacters\([^)]*\)|description|debugDescription))*'
+# any of these (`\(query.lowercased())`, `\(road.prefix(40))`), through
+# optional chaining too (`\(query?.lowercased())`).
+TEXT_TRANSFORMS='(\??\.(prefix\([0-9]+\)|suffix\([0-9]+\)|lowercased\(\)|uppercased\(\)|capitalized|localizedLowercase|localizedCapitalized|trimmingCharacters\([^)]*\)|description|debugDescription))*'
 USER_TEXT_NAMES='query|q|transcript|utterance|userText|userMessage|prompt|question|thoroughfare|subThoroughfare|locality|subLocality|road|street|crossStreet'
 USER_TEXT_PATTERN='\\\((String\(describing: *)?([^)]*\.)?('"$USER_TEXT_NAMES"')'"$TEXT_TRANSFORMS"'( \?\? "[^"]*")?\)'
 # Where the user is under any variable name that says so: a camelCase name
 # ending in Road, Street, Thoroughfare or Locality (`currentRoad`,
 # `nearestStreet`), and the road-graph grid keys (`cellKey`, `gridKey`,
 # `tileKey`), which are a ~250 m square of the user's position. A value
-# copied into a name that says neither (`let key = currentRoad`) is out of
-# any pattern's reach, so the copy site is where to keep it out of a log.
+# copied into a name that says neither (`let key = currentRoad`) is read
+# through the copy (see `substituted` below).
 LOCATION_NAME_PATTERN='\\\((String\(describing: *)?([^)]*\.)?([a-z][A-Za-z]*(Road|Street|Thoroughfare|Locality|CellKey|GridKey|TileKey)|cellKey|gridKey|tileKey)'"$TEXT_TRANSFORMS"'( \?\? "[^"]*")?\)'
 # A location value whole: a `CLLocation` or coordinate prints its latitude
 # and longitude (`\(location)`, `\(loc)`, `\(location.coordinate)`,
@@ -68,7 +76,7 @@ LOCATION_NAME_PATTERN='\\\((String\(describing: *)?([^)]*\.)?([a-z][A-Za-z]*(Roa
 # A member of one that is not a position (`\(location.horizontalAccuracy)`)
 # is not matched.
 LOCATION_VALUE_NAMES='location|loc|coordinate|coordinates|placemark|[a-z][A-Za-z]*Location|[a-z][A-Za-z]*Coordinate|[a-z][A-Za-z]*Placemark'
-LOCATION_VALUE_PATTERN='\\\((String\(describing: *)?([^)]*\.)?('"$LOCATION_VALUE_NAMES"')(\.coordinate)?(\.description)?\)'
+LOCATION_VALUE_PATTERN='\\\((String\(describing: *)?([^)]*\.)?('"$LOCATION_VALUE_NAMES"')(\??\.coordinate)?(\??\.description)?\)'
 # The name of a saved route (free text the user typed) or of a place. A bare
 # `name` is not matched: in this codebase it mostly names a device or sport.
 PLACE_NAME_PATTERN='\\\((String\(describing: *)?([^)]*\.)?(savedRoute|route|osmHit|placemark|mapItem)\.name\)'
@@ -79,13 +87,25 @@ PLACE_NAME_PATTERN='\\\((String\(describing: *)?([^)]*\.)?(savedRoute|route|osmH
 # (`originalFileName`). Bare or text-preserved; a count is not matched.
 USER_FIELD_NAMES='routeName|[a-z][A-Za-z]*RouteName|(contact|recipient|plan|fact|memory)\.(name|text)|factText|notes?|[a-z][A-Za-z]*Notes?|tags|[a-z][A-Za-z]*Tags|fileName|[a-z][A-Za-z]*FileName'
 USER_FIELD_PATTERN='\\\((String\(describing: *)?([^)]*\.)?('"$USER_FIELD_NAMES"')'"$TEXT_TRANSFORMS"'( \?\? "[^"]*")?\)'
+# A name that identifies the user: Apple Health names a source after its
+# owner's device ("<first name>'s Apple Watch", `sample.sourceRevision.source.name`),
+# a device and a Bluetooth peripheral carry the name their owner gave them
+# (`UIDevice.current.name`, `peripheral.name`, the advertised local name), and
+# an account or contact has a person's name (`givenName`, `ownerName`). Matched
+# anywhere in the call and in what its locals were assigned, so the name
+# reaches the gate through `let names = samples.map { $0.sourceRevision.source.name }`
+# as well as interpolated; an argument label (`deviceName:`) is not a value and
+# is not matched. Polar's discovery results (`deviceInfo.name`) are not on this
+# list: the SDK lists Polar devices only, and their firmware advertises the
+# model and the strap's device ID ("Polar H10 1A2B3C4D"), which nobody can rename.
+PERSON_NAME_PATTERN='(\.source\??\.name|(UIDevice\.current|WKInterfaceDevice\.current\(\))\.name|processInfo\.hostName|[pP]eripheral\??\.name|CBAdvertisementDataLocalNameKey|([^A-Za-z0-9_]|^)(deviceName|sourceName|peripheralName|hostName|ownerName|userName|accountName|givenName|familyName|middleName|nickname|nameComponents|[a-z][A-Za-z]*(DeviceName|SourceName|PeripheralName|OwnerName|UserName|AccountName))([^A-Za-z0-9_:]|$))'
 # A bare `\(rr)` and a member path `\(self.rrIntervals)` / `\(session.rr)` alike.
 # `samples` only bare: as a member it is a sample COUNT in this codebase
 # (`\(pass.samples)`), not a series.
 # A series reshaped on the way in (`\(rr.map(String.init).joined())`,
 # `\(rrIntervals.prefix(20))`) is still the series.
 RAW_SERIES_NAMES='rr|rrValues|rrSeries|beats|rrIntervals'
-RAW_SERIES_PATTERN='\\\((String\(describing: *)?(([^)]*\.)?('"$RAW_SERIES_NAMES"')(\.(map|compactMap|flatMap|lazy|prefix|suffix|dropFirst|dropLast|sorted|reversed|joined|description|debugDescription)\b|\))|samples\))'
+RAW_SERIES_PATTERN='\\\((String\(describing: *)?(([^)]*\.)?('"$RAW_SERIES_NAMES"')(\??\.(map|compactMap|flatMap|lazy|prefix|suffix|dropFirst|dropLast|sorted|reversed|joined|description|debugDescription)\b|\))|samples\))'
 # The same values joined to a string literal with `+` rather than
 # interpolated (`debugLog("asked: " + query)`, `query + " asked"`). The
 # literal anchors the match, so a word in copy beside an interpolation
@@ -142,7 +162,10 @@ trap 'rm -f "$tmp"' EXIT
 # knows. So each identifier the call uses is followed to the nearest local
 # `let`/`var` assignment of it above the call (and `+=` onto it), and what was
 # assigned is appended to the call's line, two levels deep, where the same
-# patterns read it. A waiver on the assignment's line waives that assignment.
+# patterns read it. A local holding a plain value (`let x = user.email`,
+# `guard let q = query.lowercased() else …`) is also substituted into the call,
+# so `\(x)` is read as `\(user.email)`. A waiver on the assignment's line
+# waives that assignment.
 python3 - "$LOG_CALL" "${SOURCE_ROOTS[@]}" > "$tmp" <<'PY' || { echo "check_log_redaction: the scan failed; nothing was measured." >&2; exit 2; }
 import pathlib
 import re
@@ -301,6 +324,36 @@ def followed(text, call, before, lines, depth=2, seen=None):
     return extra
 
 
+# A plain value: a name or member path (`user.email`, `self?.loc`), with
+# argument-free or numeric calls on it (`.lowercased()`, `.prefix(40)`) and an
+# optional `?? "…"` fallback. Anything else assigned to a local (a computed
+# expression, a call with arguments) is not substituted.
+PLAIN_VALUE = re.compile(r'^[A-Za-z_]\w*(?:[?!]?\.[A-Za-z_]\w*(?:\(\d*\))?)*(?:\s*\?\?\s*"[^"]*")?$')
+
+
+def substituted(text, call, before, lines, depth=2):
+    """`call` with each local it names replaced by the plain value assigned to
+    it, two levels deep. `let x = user.email` then `debugLog("\\(x)")` reads
+    as `debugLog("\\(user.email)")`, so an alias carries the value into the
+    same patterns a direct interpolation meets. Only the nearest `let`/`var`
+    (including `if let` and `guard let`) is used; a local assigned with `+=`
+    is left to `followed`."""
+    out = call
+    for _ in range(depth):
+        before_pass = out
+        for name in sorted(set(IDENTIFIER.findall(code_only(out)))):
+            values = assignments(text, name, before, lines)
+            if not values:
+                continue
+            value = re.split(r"\s+else\b|\s*\{|,", " ".join(values[0].split()))[0].strip()
+            if value == name or not PLAIN_VALUE.match(value):
+                continue
+            out = re.sub(r"(?<![\w.])" + re.escape(name) + r"\b(?!\s*[(:])", lambda _: value, out)
+        if out == before_pass:
+            break
+    return out
+
+
 for root in sys.argv[2:]:
     for path in sorted(pathlib.Path(root).rglob("*.swift")):
         text = path.read_text(encoding="utf-8", errors="replace")
@@ -316,7 +369,11 @@ for root in sys.argv[2:]:
                     "log-redaction-ok" in lines[k] for k in range(first, last + 1)):
                 continue
             flat = " ".join(l.strip() for l in call.split("\n"))
-            print(f"{path}:{first + 1}:" + " ".join([flat] + followed(text, call, m.start(), lines)))
+            parts = [flat] + followed(text, call, m.start(), lines)
+            aliased = " ".join(substituted(text, call, m.start(), lines).split())
+            if aliased != flat:
+                parts.append(f"as({aliased})")
+            print(f"{path}:{first + 1}:" + " ".join(parts))
 PY
 
 violations=0
@@ -338,6 +395,7 @@ report "raw beat/RR series" "$RAW_SERIES_PATTERN"
 report "user text / place names" "$USER_TEXT_PATTERN"
 report "route / place names" "$PLACE_NAME_PATTERN"
 report "user-named fields" "$USER_FIELD_PATTERN"
+report "device, source or person names" "$PERSON_NAME_PATTERN"
 report "location by variable name" "$LOCATION_NAME_PATTERN"
 report "location values" "$LOCATION_VALUE_PATTERN"
 report "sensitive values concatenated" "$CONCAT_PATTERN"
@@ -368,4 +426,4 @@ EOF
 fi
 
 scanned="$(wc -l < "$tmp" | tr -d ' ')"
-echo "check_log_redaction: clean. Scanned ${scanned} log call sites under ${SOURCE_ROOTS[*]}."
+echo "check_log_redaction: clean. None of ${scanned} log call sites under ${SOURCE_ROOTS[*]} matches a pattern in this script, directly or through a local assigned above it."

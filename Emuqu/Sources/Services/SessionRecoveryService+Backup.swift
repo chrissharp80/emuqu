@@ -66,7 +66,9 @@ extension SessionRecoveryService {
     /// night and could replace the real overnight score on the dashboard.
     ///
     ///   • ≥ 4,000 beats AND ≥ 60 min → `.overnight` (≈ 1 hour at 65 bpm, the
-    ///     minimum credible "the user actually slept under the strap").
+    ///     minimum credible "the user actually slept under the strap"), the
+    ///     rule every recording that states no type goes by
+    ///     (`SessionType.ofUntypedRecording`).
     ///   • Below the floor → `.quick`. Still archived — it is the user's data
     ///     and is never silently dropped — but it does not compete for the
     ///     night's overnight slot in the dashboard's most-recent-by-recovery-
@@ -91,7 +93,7 @@ extension SessionRecoveryService {
         // in it" should be visible in the name.
         let backupBeatCount = data.series.points.count
         let durationSec = (data.endDate ?? data.sessionStart).timeIntervalSince(data.sessionStart)
-        guard backupBeatCount >= minBeatsForOvernight, durationSec >= minDurationSecForOvernight else {
+        guard SessionType.ofUntypedRecording(beatCount: backupBeatCount, duration: durationSec) == .overnight else {
             debugLog("[SessionRecoveryService] backup \(sessionId.uuidString.prefix(8)) has only \(backupBeatCount) beats over \(Self.describeSeconds(durationSec))s — recovering as `.quick` not `.overnight` so it doesn't displace a real overnight reading on the same date", level: .info)
             return .quick
         }
@@ -107,16 +109,13 @@ extension SessionRecoveryService {
         return String(Int(seconds))
     }
 
-    private static let minBeatsForOvernight = 4_000
-    private static let minDurationSecForOvernight: TimeInterval = 60 * 60
-
     /// Freeze the recovery score BEFORE archiving.
     ///
     /// Without it the recovered session is archived with no frozen score and
     /// the dashboard live-recomputes on every render — never settling, never
     /// matching the AI assistant's snapshot, forcing the user to tap
     /// "Reanalyze" to make it stick.
-    private func stampFrozenScore(
+    func stampFrozenScore(
         on session: inout HRVSession,
         computeRecoveryScore: (_ session: HRVSession, _ analysisResult: HRVAnalysisResult?) async -> RecoveryScoreOutcome?
     ) async {
@@ -281,23 +280,46 @@ extension SessionRecoveryService {
 
     /// Merges into the night as stored at the write, so an edit made during
     /// the analysis is kept, and only while it still lacks the beats; the
-    /// backup is then marked archived and the night queued to go up again.
+    /// backup is then marked archived and the night queued to go up again,
+    /// and analysed again with the score it held before the write.
     private func writeStrandedMerge(_ imported: HRVSession, backupId: UUID) -> Bool {
+        var scoreBeforeEdit: Double?
         let wrote = attempt("recovery.mergeStrandedBackup") {
-            try archive.updateIfChanged(imported.id, requestingReupload: true) { Self.merge(imported, intoNightLackingIt: &$0) }
+            try archive.updateIfChanged(imported.id, requestingReupload: true) { stored in
+                scoreBeforeEdit = stored.recoveryScore
+                return Self.merge(imported, intoNightLackingIt: &stored)
+            }
         }
         guard wrote == true else { return false }
         rawBackup.markAsArchived(backupId)
-        NightBeatsEdit.requestReanalysis(of: imported, detail: "a stranded backup's beats were merged in")
+        NightBeatsEdit.requestReanalysis(of: imported, detail: "a stranded backup's beats were merged in", scoreBeforeEdit: scoreBeforeEdit)
         debugLog("[SessionRecoveryService] Merged the fuller backup \(backupId.uuidString.prefix(8)) (\(imported.rrSeries?.points.count ?? 0) beats) into night \(imported.id.uuidString.prefix(8))")
         return true
     }
 
     /// Merges the session rebuilt from a backup into the night while the
-    /// night still lacks its beats (`strandsBeats`); whether it changed it.
+    /// night still lacks its beats (`strandsBeats`), keeping the night's
+    /// snapshots as stored (`keepingStoredSnapshots`); whether it changed it.
     private static func merge(_ imported: HRVSession, intoNightLackingIt night: inout HRVSession) -> Bool {
         guard strandsBeats(imported.rrSeries?.points ?? [], from: imported.startDate, beside: night) else { return false }
-        return SessionMerger.mergeSessionData(from: imported, into: &night)
+        return SessionMerger.mergeSessionData(from: keepingStoredSnapshots(of: night, on: imported), into: &night)
+    }
+
+    /// `imported`, a copy of the night analysed and scored while the archive
+    /// kept changing, with the sleep and vitals snapshots `stored` (the night
+    /// as stored at the write, read under the archive's lock) holds, where
+    /// it holds one. The merge takes the snapshots of the side whose analysis
+    /// it adopts (`SessionMerger.mergeSessionData`), and those of `imported`
+    /// were read, or fetched for its score, before the analysis was awaited:
+    /// a sleep refresh or vitals backfill written meanwhile is the newer.
+    /// The merge keeps the night's other fields the analysis did not
+    /// compute: the user's content (it fills only what the night lacks) and
+    /// the training snapshot (never taken from `imported`).
+    static func keepingStoredSnapshots(of stored: HRVSession, on imported: HRVSession) -> HRVSession {
+        var kept = imported
+        kept.sleepSnapshot = stored.sleepSnapshot ?? imported.sleepSnapshot
+        kept.vitalsSnapshot = stored.vitalsSnapshot ?? imported.vitalsSnapshot
+        return kept
     }
 
     /// When an interrupted recording paused: where its beats ran out, never

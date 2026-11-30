@@ -105,7 +105,7 @@ extension HelpContent {
                     .bullets([
                         "Manually: Settings → Flo → \"What the AI Remembers\" → type a fact (e.g., \"I'm prepping for a marathon\", \"I have a stress fracture\", \"Always answer concisely\") and tap +",
                         "From a chat: long-press any message → Remember this. The message text becomes a fact",
-                        "Auto-add: toggle \"Auto-remember things\" in Settings — after every response the assistant runs a small extraction pass and adds anything new it identifies. Off by default"
+                        "Auto-add: toggle \"Auto-remember things\" in Settings. After every response the assistant runs a small extraction pass and lists anything new it finds under \"What the AI Remembers\". A fact is kept only when you tap Keep. Off by default"
                     ]),
                     .heading("Removing facts"),
                     .text("Settings → Flo → swipe a fact to delete, or tap \"Forget everything\" to wipe the list."),

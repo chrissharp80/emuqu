@@ -117,7 +117,8 @@ final class DataPurgeServiceTests: XCTestCase {
     private lazy var cloudSync = CloudKitSyncManager.isolated(
         archive: archive, directory: root.appendingPathComponent("Sync", isDirectory: true)
     )
-    /// The host's sync bookkeeping and assistant-disclaimer acceptance in
+    /// The host's sync bookkeeping, iCloud account identity, confirmed
+    /// tombstones, Health-scrub list and assistant-disclaimer acceptance in
     /// standard defaults, and its units choice, put back in `tearDown`.
     private var hostDefaults: HostDefaults?
     private var savedUnits: UnitsPreference = .auto
@@ -136,7 +137,11 @@ final class DataPurgeServiceTests: XCTestCase {
         savedSettings = SettingsManager.shared.settings
         savedDisclaimer = SettingsManager.shared.hasAcceptedDisclaimer
         savedUnits = UnitsPreferenceStore.current
-        hostDefaults = HostDefaults.setAside(HostDefaults.cloudSyncBookkeeping + [AssistantViewModel.disclaimerKey])
+        hostDefaults = HostDefaults.setAside(
+            HostDefaults.cloudSyncBookkeeping + HostDefaults.cloudAccountIdentity + [AssistantViewModel.disclaimerKey]
+                + [CloudDeletionCoordinator.confirmedTombstonesKey, CloudHealthScrubCoordinator.remainingKey, CloudHealthScrubCoordinator.initializedKey]
+                + CloudHealthScrubCoordinator.legacyKeys
+        )
         hostLedger = Dictionary(uniqueKeysWithValues: PendingEncryptionLedger.Store.allCases.map { ($0, PendingEncryptionLedger.pending(in: $0)) })
         pinEnglishLanguage()
         for container in containers + [root.appendingPathComponent("Sync", isDirectory: true)] {
@@ -732,5 +737,119 @@ final class DataPurgeServiceTests: XCTestCase {
 
         recorder.lifecycle.phase = .finished
         XCTAssertFalse(DataPurgeService.isRecordingInProgress(collector: nil, workout: recorder), "finished workout")
+    }
+}
+
+extension DataPurgeServiceTests {
+    // MARK: - Running the purge again after the remote deletion failed
+
+    /// The purge tells the user to run it again when the remote deletion
+    /// fails. Run twice, each run may delete only in the account this device
+    /// synced with: what the remote step decides by survives each local wipe.
+    func testEveryRerunDeletesOnlyInTheAccountThisDeviceSyncedWith() async throws {
+        UserDefaults.standard.set("account-a", forKey: CloudAccountIdentity.recordedKey)
+
+        for run in 1 ... 2 {
+            _ = try await purge(remoteDeleted: false)
+
+            XCTAssertNil(CloudAccountIdentity.recordedAccount, "run \(run): the recorded account is forgotten")
+            XCTAssertEqual(CloudAccountIdentity.lastSyncedAccount, "account-a", "run \(run): the last-synced account was lost")
+            XCTAssertFalse(mayDeleteRemoteData(in: "account-b"), "run \(run) would delete another Apple ID's iCloud data")
+            XCTAssertTrue(mayDeleteRemoteData(in: "account-a"), "run \(run) could no longer delete this device's own iCloud data")
+        }
+    }
+
+    /// The account switch found during the purge itself, with sync already
+    /// off: `stopSync` writes no stop notice then, and forgets the recorded
+    /// account. The account it forgot still bounds every later run.
+    func testASwitchFoundDuringThePurgeStillBoundsTheRerun() async throws {
+        UserDefaults.standard.set("account-a", forKey: CloudAccountIdentity.recordedKey)
+        SettingsManager.shared.settings.iCloudSyncEnabled = false
+        CloudAccountGuard(manager: cloudSync).stopSync(.differentAccount)
+        XCTAssertNil(CloudAccountIdentity.stopReason)
+
+        for run in 1 ... 2 {
+            _ = try await purge(remoteDeleted: false)
+            XCTAssertFalse(mayDeleteRemoteData(in: "account-b"), "run \(run) would delete another Apple ID's iCloud data")
+        }
+    }
+
+    /// A remote deletion that succeeded leaves nothing of this device's in
+    /// any account: the last-synced account and the stop notice both go, so
+    /// Settings shows no stale notice and a later deletion is not refused.
+    func testASuccessfulRemoteDeletionForgetsTheAccountAndTheStopNotice() {
+        UserDefaults.standard.set("account-a", forKey: CloudAccountIdentity.recordedKey)
+        CloudAccountIdentity.noteStopped(.differentAccount)
+
+        CloudAccountIdentity.forgetLastSynced()
+
+        XCTAssertNil(CloudAccountIdentity.lastSyncedAccount)
+        XCTAssertNil(CloudAccountIdentity.stopReason, "the stop notice outlived the deletion")
+        XCTAssertTrue(mayDeleteRemoteData(in: "account-b"))
+    }
+
+    /// The preferences sweep keeps the last-synced account and the stop
+    /// notice, and takes the recorded account with the rest.
+    func testTheAccountGuardKeysSurviveThePreferencesSweep() async throws {
+        let mustSurvive = [CloudAccountIdentity.lastSyncedKey, CloudAccountIdentity.stopReasonKey]
+        for key in mustSurvive {
+            appSuite.set("sentinel", forKey: key)
+        }
+        appSuite.set("sentinel", forKey: CloudAccountIdentity.recordedKey)
+
+        _ = try await purge(remoteDeleted: false)
+
+        for key in mustSurvive {
+            XCTAssertNotNil(appSuite.object(forKey: key), "'\(key)' was swept; a rerun could delete in another Apple ID")
+        }
+        XCTAssertNil(appSuite.object(forKey: CloudAccountIdentity.recordedKey), "the recorded account is swept with the rest")
+    }
+
+    // MARK: - Signed into a different iCloud account
+
+    /// The remote step refused because the signed-in iCloud account is not
+    /// the one this device used: the report says so and tells the user what
+    /// will work, not to check the connection and run it again, which
+    /// cannot succeed while signed into that account.
+    func testADifferentSignedInAccountIsReportedWithWhatWillWork() async throws {
+        let report = try await purge(remote: .differentAccount)
+
+        XCTAssertFalse(report.remoteDeleted)
+        XCTAssertEqual(report.remote, .differentAccount)
+        XCTAssertTrue(report.summary.contains("iCloud records: NOT deleted — this device is signed into a different iCloud account"),
+                      "the summary does not name the account as the reason: \(report.summary)")
+        let iCloudErrors = report.errors.filter { $0.hasPrefix("iCloud") }
+        XCTAssertEqual(iCloudErrors.count, 1, "\(report.errors)")
+        XCTAssertTrue(iCloudErrors.allSatisfy { $0.contains("Sign into that account and run Delete All My Data again") && $0.contains("iCloud storage settings") },
+                      "the error does not tell the user to sign into the account this device used: \(report.errors)")
+        XCTAssertFalse(iCloudErrors.contains { $0.contains("check internet") }, "the account case is reported as a connection problem: \(report.errors)")
+        XCTAssertTrue(report.keychainCleared, "local steps must proceed when the remote step is refused")
+    }
+
+    /// A remote step that could not reach iCloud keeps the connection
+    /// message, and names no account.
+    func testAFailedRemoteStepIsNotReportedAsADifferentAccount() async throws {
+        let report = try await purge(remote: .failed)
+
+        XCTAssertEqual(report.remote, .failed)
+        XCTAssertTrue(report.summary.contains("iCloud records: NOT deleted — run this again with internet + iCloud signed in"), report.summary)
+        XCTAssertTrue(report.errors.contains { $0.contains("check internet") }, "\(report.errors)")
+        XCTAssertFalse(report.errors.contains { $0.contains("different iCloud account") }, "\(report.errors)")
+    }
+
+    /// The purge with the remote step's outcome stubbed (`remoteDeletion`).
+    private func purge(remote: DataPurgeService.RemoteOutcome) async throws -> DataPurgeService.Report {
+        try await DataPurgeService.purgeAllUserData(
+            archive: archive, rawBackup: rawBackup,
+            cloudSync: cloudSync, settingsManager: SettingsManager.shared, stores: stores,
+            baselineTracker: baselineTracker, recordingInProgress: { false },
+            remoteDeletion: { remote }, scope: scope
+        )
+    }
+
+    private func mayDeleteRemoteData(in account: String) -> Bool {
+        CloudAccountIdentity.mayDeleteRemoteData(
+            in: account, lastSynced: CloudAccountIdentity.lastSyncedAccount, stopReason: CloudAccountIdentity.stopReason
+        )
     }
 }

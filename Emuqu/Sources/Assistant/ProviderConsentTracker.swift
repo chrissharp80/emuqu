@@ -70,10 +70,16 @@ final class ProviderConsentTracker {
     ///   to train or improve its models and whether people may review it
     ///   (Google's free Gemini tier does both; DeepSeek's policy lists
     ///   training), and that Tavily may use search queries to improve results.
+    /// - `9` — names what every turn and every coach call already carried
+    ///   without a line on the sheet: the recovery scores and Emuqu's analysis
+    ///   of the latest readings, and the live pace, distance, power, cadence
+    ///   and α1 sent with interval calls during a workout.
     ///
-    /// **Bump this in the same change that edits the sheet.** There is no
-    /// automated check, so the discipline is the only guard.
-    static let consentSchemaVersion = 8
+    /// **Bump this in the same change that edits the sheet.**
+    /// `ProviderConsentTrackerTests.testTheConsentSheetTextIsPinnedToTheSchemaVersion`
+    /// fails when the sheet's English text changes without a new digest
+    /// recorded under a new version.
+    static let consentSchemaVersion = 9
 
     private static func storageKey(for provider: ProviderID) -> String {
         "assistant.consent.v\(consentSchemaVersion).\(provider.rawValue)"

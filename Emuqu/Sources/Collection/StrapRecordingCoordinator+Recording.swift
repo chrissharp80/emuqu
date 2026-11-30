@@ -488,8 +488,8 @@ extension StrapRecordingCoordinator {
             guard let api = strapAPI, let deviceId = linkState.connectedDeviceId else {
                 throw PolarManager.PolarError.notConnected
             }
-            let deviceName = linkState.connectedDeviceType?.displayName ?? "device"
-            debugLog("[PolarManager] User requested discard of stored data on \(deviceName)...")
+            let model = linkState.connectedDeviceType?.displayName ?? "device"
+            debugLog("[PolarManager] User requested discard of stored data on \(model)...")
             try await stopBeforeDiscarding(api: api, deviceId: deviceId)
             try await clearAnyExistingExercises()
             device.hasStoredExercise = false

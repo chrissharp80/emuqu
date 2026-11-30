@@ -8,7 +8,8 @@ the `copy-perimeter` Make target.
 
 Scope:
   • Swift String literals in scan_paths — every form, including multi-line
-    and raw literals (see `iter_swift_strings`)
+    and raw literals (see `iter_swift_strings`), with literals joined by `+`
+    read as the one string they build (see `joined_swift_strings`)
   • Localizable.xcstrings string values
   • Skips files under allowlist_paths (e.g. methodology page, voice guard)
   • Skips comments — best-effort: removes // line comments and /* ... */
@@ -22,7 +23,10 @@ Exit codes:
   1 — at least one violation
   2 — config error (missing JSON, regex compile failure)
 
-This is the build-time enforcement of the FDA perimeter (build plan D10, §7).
+This is the build-time check of the FDA copy perimeter (build plan D10, §7).
+It matches text, so a prohibited phrase assembled at runtime (from a
+variable, `+=`, `joined()` or `String(format:)`), or reworded around the
+patterns, is out of its reach.
 """
 
 from __future__ import annotations
@@ -92,8 +96,10 @@ def strip_swift_comments(source: str) -> str:
     return source
 
 
-def iter_swift_strings(source: str) -> Iterable[tuple[int, str]]:
-    """Yield (line_number, string_content) for every string literal in `source`.
+def iter_swift_strings(source: str) -> Iterable[tuple[int, str, int, int]]:
+    """Yield (line_number, string_content, start, end) for every string literal
+    in `source`, where `start` and `end` are the offsets of the literal's first
+    and one-past-last characters, delimiters included.
 
     This is a scanner, not a regex, because a single quote-pairing regex
     such as
@@ -111,7 +117,7 @@ def iter_swift_strings(source: str) -> Iterable[tuple[int, str]]:
     155,018 characters inside multi-line literals — 93%, across 31 files —
     never handed to the pattern matcher, including every one of the app's
     long-form help and science articles. A prohibited claim pasted into shipped
-    help copy then produces "copy_linter: clean. FDA perimeter holds."
+    help copy then produces a clean run.
 
     So this walks the source once and understands the four things that break
     the regex: line comments, nestable block comments, `\"\"\"` blocks, and raw
@@ -148,6 +154,7 @@ def iter_swift_strings(source: str) -> Iterable[tuple[int, str]]:
             continue
 
         hashes = ""
+        literal_start = index
         if char == "#":
             cursor = index
             while cursor < length and source[cursor] == "#":
@@ -164,8 +171,8 @@ def iter_swift_strings(source: str) -> Iterable[tuple[int, str]]:
                 closing = '"""' + hashes
                 end = source.find(closing, index + 3)
                 body = source[index + 3:end if end >= 0 else length]
-                yield line_of(index), body
                 index = end + len(closing) if end >= 0 else length
+                yield line_of(literal_start), body, literal_start, index
                 continue
 
             closing = '"' + hashes
@@ -180,8 +187,9 @@ def iter_swift_strings(source: str) -> Iterable[tuple[int, str]]:
                     break
                 buffer.append(source[cursor])
                 cursor += 1
-            yield line_of(index), "".join(buffer)
+            literal_line = line_of(index)
             index = cursor + len(closing) if source.startswith(closing, cursor) else cursor
+            yield literal_line, "".join(buffer), literal_start, index
             continue
 
         index += 1
@@ -287,6 +295,58 @@ def _sentence_around(text: str, index: int) -> str:
     return text[start:end]
 
 
+_GAP_COMMENTS = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+_JOINT = re.compile(r"\s*\+\s*\Z")
+
+
+def joined_swift_strings(
+    source: str, allowlist_strings: set[str]
+) -> Iterable[tuple[int, str, list[tuple[int, int, str]]]]:
+    """Yield (line, text, pieces) for each run of string literals joined by `+`.
+
+    A prohibited phrase split across literals (`"predicts " + "injury"`, on one
+    line or continued on the next) reads as the phrase, so a run is matched as
+    the one string it builds. A literal on its own is a run of one. `pieces`
+    holds (offset in `text`, line, literal text) so a match is reported on the
+    line of the literal it starts in. Interpolations are blanked first, and an
+    allowlisted literal inside a run contributes nothing to it.
+
+    Only `+` between literals is followed. A phrase assembled by `+=` onto a
+    variable, by `joined()` over an array, or by `String(format:)` is out of
+    reach of this scan.
+    """
+    run: list[tuple[int, str, int, int]] = []
+
+    def flush():
+        pieces, parts, offset = [], [], 0
+        for line, body, _, _ in run:
+            body = strip_interpolations(body)
+            if len(run) > 1 and body.strip() in allowlist_strings:
+                body = " "
+            pieces.append((offset, line, body))
+            parts.append(body)
+            offset += len(body)
+        return run[0][0], "".join(parts), pieces
+
+    for literal in iter_swift_strings(source):
+        if run and not _JOINT.match(_GAP_COMMENTS.sub("", source[run[-1][3]:literal[2]])):
+            yield flush()
+            run = []
+        run.append(literal)
+    if run:
+        yield flush()
+
+
+def _line_in(pieces: list[tuple[int, int, str]], offset: int) -> int:
+    """The source line of `offset` in a joined run."""
+    start, line, body = pieces[0]
+    for piece in pieces:
+        if piece[0] > offset:
+            break
+        start, line, body = piece
+    return line + body.count("\n", 0, offset - start)
+
+
 def scan_swift_file(
     path: Path,
     patterns: list[tuple[re.Pattern[str], str]],
@@ -306,8 +366,7 @@ def scan_swift_file(
     # The scanner skips comments itself, so it reads the ORIGINAL source. The
     # comment-stripped copy above is still what `is_prohibition_context` looks
     # at, which is the whole point of that function.
-    for line, content in iter_swift_strings(text):
-        content = strip_interpolations(content)
+    for line, content, pieces in joined_swift_strings(text, allowlist_strings):
         if content.strip() in allowlist_strings:
             continue
         if is_prohibition_context(raw_lines, line, negation_guards, snippet=content):
@@ -328,7 +387,7 @@ def scan_swift_file(
             violations.append(
                 Violation(
                     path=path,
-                    line=line + content.count("\n", 0, match.start()),
+                    line=_line_in(pieces, match.start()),
                     snippet=_snippet_around(content, match.start()),
                     pattern=pattern.pattern,
                     reason=reason,
@@ -657,7 +716,10 @@ def main() -> int:
             return 1
 
     if not violations:
-        print("copy_linter: clean. FDA perimeter holds.")
+        print("copy_linter: clean. No scanned Swift literal (literals joined by + read as one), "
+              "catalogue value or Info.plist string matches a pattern in prohibited_terms.json, "
+              "and no catalogue value in any locale matches a never-in-static-copy concept "
+              "of the medical-term lexicon.")
         return 0
 
     print(f"copy_linter: {len(violations)} violation(s) found.\n", file=sys.stderr)

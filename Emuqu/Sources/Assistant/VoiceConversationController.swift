@@ -132,6 +132,10 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
     /// is what the chat's "Report last spoken coaching" item quotes. Kept in
     /// memory only.
     var lastInterjectionText: String?
+    /// The data the running coaching interjection was given: its prompt and
+    /// the live workout context. A sentence of the line that states a number
+    /// these do not hold is left unsaid (`groundedCoachLine`).
+    var interjectionGroundingSources: [String] = []
 
     /// Has this voice session played the "Flo here. <Model>."
     /// identification yet? The first of Flo's spoken replies per session

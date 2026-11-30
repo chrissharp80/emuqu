@@ -41,22 +41,24 @@ enum SpelledNumberNormalizer {
     }
 
     /// The normalized text plus every rewrite, in order, so a range found in
-    /// the normalized text can be mapped back to the original.
+    /// the normalized text can be mapped back to the original. Digits in
+    /// another script are rewritten to ASCII too (`DigitFolding`), so the
+    /// checks' `Double` parse reads "١٥٠" as 150.
     static func normalizeWithRewrites(_ text: String) -> (text: String, rewrites: [Rewrite]) {
-        guard let regex = DebugLogger.compiledPattern(spelledNumberPattern) else {
-            return (text, [])
-        }
         let ns = text as NSString
+        let spelled: [(range: NSRange, ascii: String)] = DebugLogger.compiledPattern(spelledNumberPattern)?
+            .matches(in: text, options: [], range: NSRange(location: 0, length: ns.length))
+            .compactMap { match in spelledNumberReplacement(ns.substring(with: match.range)).map { (range: match.range, ascii: $0) } } ?? []
         let output = NSMutableString()
         var rewrites: [Rewrite] = []
         var cursor = 0
-        for match in regex.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
-            guard let rep = spelledNumberReplacement(ns.substring(with: match.range)) else { continue }
-            output.append(ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor)))
-            let digits = NSRange(location: output.length, length: (rep as NSString).length)
-            rewrites.append(Rewrite(original: match.range, normalized: digits))
-            output.append(rep)
-            cursor = NSMaxRange(match.range)
+        for edit in (spelled + DigitFolding.foldedRuns(in: text)).sorted(by: { $0.range.location < $1.range.location })
+        where edit.range.location >= cursor {
+            output.append(ns.substring(with: NSRange(location: cursor, length: edit.range.location - cursor)))
+            let digits = NSRange(location: output.length, length: (edit.ascii as NSString).length)
+            rewrites.append(Rewrite(original: edit.range, normalized: digits))
+            output.append(edit.ascii)
+            cursor = NSMaxRange(edit.range)
         }
         output.append(ns.substring(from: cursor))
         return (output as String, rewrites)
@@ -145,5 +147,55 @@ enum SpelledNumberNormalizer {
             }
         }
         return value
+    }
+}
+
+/// Digits in any script, read as ASCII: "٦٢٫٥" is "62.5", "６２" is "62".
+/// `NSRegularExpression`'s `\d` matches every Unicode decimal digit, but
+/// `Double(_:)` reads only ASCII ones, so a number written in Arabic-Indic
+/// or fullwidth digits would match a check's pattern and then fail to parse,
+/// and the check would pass it unread. Every check that reads numbers from a
+/// reply (`ReplyNumberGrounding`, `MetricsVerifier` through
+/// `SpelledNumberNormalizer`) reads the folded form.
+enum DigitFolding {
+    /// A run of digits, with a decimal or thousands separator between two
+    /// digits: the Arabic decimal and thousands separators and the
+    /// fullwidth period and comma, as well as ASCII ones.
+    private static let digitRun = #"\p{Nd}+(?:[.,\x{066B}\x{066C}\x{FF0E}\x{FF0C}]\p{Nd}+)*"#
+
+    /// The ASCII for a separator written in another script.
+    private static let separators: [Unicode.Scalar: Character] = ["\u{066B}": ".", "\u{FF0E}": ".", "\u{066C}": ",", "\u{FF0C}": ","]
+
+    /// Each digit run not already ASCII, as a UTF-16 range of `text`, with
+    /// its ASCII form.
+    static func foldedRuns(in text: String) -> [(range: NSRange, ascii: String)] {
+        guard text.unicodeScalars.contains(where: { !$0.isASCII }),
+              let regex = DebugLogger.compiledPattern(digitRun) else { return [] }
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { match -> (range: NSRange, ascii: String)? in
+            let run = ns.substring(with: match.range)
+            let ascii = asciiForm(of: run)
+            return ascii == run ? nil : (match.range, ascii)
+        }
+    }
+
+    /// `text` with every digit run in ASCII.
+    static func folded(_ text: String) -> String {
+        let runs = foldedRuns(in: text)
+        guard !runs.isEmpty else { return text }
+        let output = NSMutableString(string: text)
+        for run in runs.reversed() {
+            output.replaceCharacters(in: run.range, with: run.ascii)
+        }
+        return output as String
+    }
+
+    private static func asciiForm(of run: String) -> String {
+        String(run.unicodeScalars.map { scalar -> Character in
+            if let separator = separators[scalar] { return separator }
+            guard !scalar.isASCII, scalar.properties.numericType == .decimal,
+                  let digit = scalar.properties.numericValue.map({ Int($0) }) else { return Character(scalar) }
+            return Character(String(digit))
+        })
     }
 }

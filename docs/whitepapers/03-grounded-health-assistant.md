@@ -654,7 +654,7 @@ Behavior is fixed by unit tests in `EmuquTests` (Table 6.1; test-function counts
 - A destructive action, or any write of a value the model supplies, costs the user one extra "yes" message, even when they said the value themselves; a reply that is longer than five words, hedges or adds anything beyond filler and the question's own words cancels it rather than guessing.
 - The 8-call budget is per turn: in the round that crosses it, the calls that still fit run and only the ones past it are refused, and the model then gets one more pass to answer, in which any further tool calls are dropped. That bounds a turn's latency, at the cost of an answer that may lack what the refused calls would have fetched.
 - The coverage gate is one-directional: build-time terms must be covered at runtime, while the runtime lexicon may be broader.
-- Model-drafted email bodies go to the system mail composer for the user to review and send, and auto-extracted memories are written by a background model call; both sit outside the output guard.
+- Model-drafted email bodies go to the system mail composer for the user to review and send, and auto-remember's findings come from a background model call and are kept only when the user taps Keep; both sit outside the output guard.
 - The output guard passes the app's canned safety replies unchanged only as whole replies given from their opening sentence; a model that paraphrases one, or quotes one sentence after its own reasoning, is scrubbed like any other reply.
 - A provider failure falls back to another model only when Apple Intelligence was selected and the routing mode allows it, and never after the turn ran a mutating tool, so a failed cloud pick shows its error rather than an answer from a model the user did not choose.
 

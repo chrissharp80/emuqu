@@ -107,7 +107,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     }
 
     private func resolveAssistantMemoryAdd(_ args: [String: String]) -> FactValue {
-        guard let text = args["text"]?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+        let text = FactTextArgument.singleLine(args["text"])
+        guard !text.isEmpty else {
             return .missing(reason: .invalidParameter, detail: "text required")
         }
         guard text.count <= Self.maxFactLength else {
@@ -391,7 +392,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard let kindStr = args["kind"], let kind = AssistantArtifactStore.Kind(rawValue: kindStr) else {
             return .missing(reason: .invalidParameter, detail: "kind must be one of: bug, feature, decision, note")
         }
-        guard let body = args["body"]?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty else {
+        let body = FactTextArgument.multiLine(args["body"])
+        guard !body.isEmpty else {
             return .missing(reason: .invalidParameter, detail: "body required")
         }
         if let tooLong = Self.artifactBodyProblem(body) { return tooLong }

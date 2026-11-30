@@ -278,12 +278,14 @@ extension MorningProcessingService {
     }
 
     /// Archived overnight entries, other than the base session, that share
-    /// its night's anchor.
+    /// its night's anchor, with starts no further apart than one night
+    /// reaches (`SleepSchedule.isSameNight`).
     private func sameNightEntries(of baseSession: HRVSession, sleepSchedule: SleepSchedule) -> [SessionArchiveEntry] {
         let nightStart = sleepSchedule.overnightWindowStart(relativeTo: baseSession.startDate)
         return archive.store.entries.filter {
             $0.sessionType == .overnight && $0.sessionId != baseSession.id
                 && sleepSchedule.overnightWindowStart(relativeTo: $0.date) == nightStart
+                && abs($0.date.timeIntervalSince(baseSession.startDate)) <= SleepSchedule.nightReach
         }
     }
 
@@ -471,7 +473,7 @@ extension MorningProcessingService {
             // untrustworthy, as acceptance does; the staleness term is
             // measured from the night itself, so a repaired past night is
             // not aged against today.
-            useBaselineHRV: session.hrvDataQuality == .insufficient || session.hrvDataQuality == .preSleep,
+            useBaselineHRV: session.scoresHRVAtBaseline,
             ansBalance: Self.ansBalance(of: result),
             referenceDate: session.endDate ?? session.startDate
         )

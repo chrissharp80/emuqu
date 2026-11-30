@@ -266,5 +266,5 @@ if failed:
 
 count = sum(1 for _ in markdown_files())
 print(f"check_doc_links: clean. {count} Markdown files, all relative links resolve, "
-      f"no budget constants restated, all cited paths exist.")
+      f"no budget constant restated in a shape it reads, all cited paths exist.")
 PY

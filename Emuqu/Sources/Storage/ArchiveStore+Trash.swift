@@ -164,6 +164,36 @@ extension ArchiveStore {
         return true
     }
 
+    /// Removes, under `archiveLock`, every copy of each of `ids` that
+    /// duplicate cleanup moved into quarantine (`parkedCopies(of:)`, the
+    /// Trash file left out): a session deleted forever takes the duplicates
+    /// of it, and of the copies retired into it, with it. A session the
+    /// index lists keeps them, since an interrupted cleanup puts its file
+    /// back from quarantine (`returnInterruptedQuarantines`). An unlisted id whose
+    /// copies this removed, left with no Trash file, leaves the
+    /// re-encryption queue.
+    ///
+    /// True when no quarantined copy of an unlisted id is left. False
+    /// (logged) when the quarantine cannot be listed or a copy could not be
+    /// removed.
+    func discardQuarantined(_ ids: [UUID]) -> Bool {
+        state.archiveLock.lock()
+        defer { state.archiveLock.unlock() }
+        return ids.filter { entryById($0) == nil }.allSatisfy(discardQuarantinedCopies(of:))
+    }
+
+    /// Caller holds the lock: the quarantined copies of the unlisted `id`
+    /// removed, and the id cleared from the re-encryption queue once it has
+    /// no parked copy left. False when the quarantine cannot be listed or a
+    /// copy could not be removed.
+    private func discardQuarantinedCopies(of id: UUID) -> Bool {
+        guard let parked = parkedCopies(of: id) else { return false }
+        let quarantined = parked.filter { $0 != trashURL(for: id) }
+        guard quarantined.allSatisfy({ removeQuietly($0, id: id) }) else { return false }
+        if !quarantined.isEmpty, parkedCopies(of: id)?.isEmpty == true { PendingEncryptionLedger.clear(id) }
+        return true
+    }
+
     /// A delete killed between dropping the session from the index and
     /// moving its file leaves `<id>.json` in the archive folder, tombstoned
     /// and unlisted: restore looks only in the Trash, and the file is not

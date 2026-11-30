@@ -22,10 +22,10 @@ extension AssistantToolRunner {
 
     /// The re-ask for a refusal made without a lookup (`BlindRefusalPolicy`), once per turn.
     private func blindRefusalNudge(_ round: RoundContext, state: inout ToolLoopState, buffer: StreamTextBuffer) async -> ChatTurn? {
-        guard !state.reaskedBlindRefusal, let index = owner.liveTurnIndex(for: round.turnID) else { return nil }
+        guard !state.reaskedBlindRefusal, owner.liveTurnIndex(for: round.turnID) != nil else { return nil }
         let lookedUp = !state.toolRounds.isEmpty || (round.provider.id == .apple && owner.services.appleToolDispatcher.calledAToolThisAttempt)
         guard let reask = await BlindRefusalPolicy.reask(
-            roundText: String(owner.turns[index].text.dropFirst(buffer.roundStartTextLen)),
+            roundText: buffer.roundText,
             question: state.outbound.last { $0.role == .user }?.text, lookedUp: lookedUp, registry: round.factRegistry
         ) else { return nil }
         state.reaskedBlindRefusal = true
@@ -35,22 +35,28 @@ extension AssistantToolRunner {
     }
 
     /// Numbers the reply states that the turn's data doesn't hold
-    /// (`ReplyNumberGrounding`): re-asked once naming them; if the new reply
-    /// still states them, the sentences that do are cut.
-    private func ungroundedNumbersNudge(_ round: RoundContext, state: inout ToolLoopState, buffer: StreamTextBuffer) async -> ChatTurn? {
-        guard let index = owner.liveTurnIndex(for: round.turnID) else { return nil }
-        let replyText = String(owner.turns[index].text.dropFirst(buffer.roundStartTextLen))
+    /// (`ReplyNumberGrounding`), read from the text shown and the text the
+    /// buffer holds for this check: re-asked once naming them, when
+    /// `mayReask`; otherwise the sentences that state them are cut. Only
+    /// then does the held text reach the turn (`releaseHeldText`,
+    /// `replaceRoundText`).
+    func ungroundedNumbersNudge(
+        _ round: RoundContext, state: inout ToolLoopState, buffer: StreamTextBuffer, mayReask: Bool = true
+    ) async -> ChatTurn? {
+        guard owner.liveTurnIndex(for: round.turnID) != nil else { return nil }
+        let replyText = buffer.roundText
         let ungrounded = ReplyNumberGrounding.ungrounded(in: replyText, sources: await groundingSources(round, state: state))
-        guard !ungrounded.isEmpty else { return nil }
+        guard !ungrounded.isEmpty else {
+            buffer.releaseHeldText()
+            return nil
+        }
         debugLog("[Assistant] \(ungrounded.count) number(s) in the reply not found in the turn's data")
-        if !state.reaskedUngrounded {
+        if mayReask, !state.reaskedUngrounded {
             state.reaskedUngrounded = true
             buffer.rewindToRoundStart()
             return ReplyGroundingCheck.reask(naming: ungrounded)
         }
-        let kept = ReplyGroundingCheck.removingSentences(stating: ungrounded, from: replyText)
-        owner.turns[index].text = String(owner.turns[index].text.prefix(buffer.roundStartTextLen)) + kept
-        owner.store.save(owner.turns)
+        buffer.replaceRoundText(with: ReplyGroundingCheck.removingSentences(stating: ungrounded, from: replyText))
         return nil
     }
 

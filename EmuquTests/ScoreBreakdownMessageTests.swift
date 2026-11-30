@@ -12,9 +12,11 @@ import XCTest
 final class ScoreBreakdownMessageTests: XCTestCase {
     private typealias Factor = RecoveryScoreCalculator.ScoreFactor
 
-    private func breakdown(hrv: Double, sleep: Double, vitals: Double) -> RecoveryScoreCalculator.ScoreBreakdown {
+    /// `z` is the night's reading against the baseline, as the HRV factor
+    /// stores it; nil stores none.
+    private func breakdown(hrv: Double, sleep: Double, vitals: Double, z: Double? = nil) -> RecoveryScoreCalculator.ScoreBreakdown {
         let factors = [
-            Factor(label: "HRV", detail: "", score: hrv, weight: 0.6, impact: hrv >= 60 ? .positive : .negative),
+            Factor(label: "HRV", detail: "", score: hrv, weight: 0.6, impact: hrv >= 60 ? .positive : .negative, facts: hrvFacts(z: z)),
             Factor(label: "Sleep", detail: "", score: sleep, weight: 0.25, impact: .positive),
             Factor(label: "Vitals", detail: "", score: vitals, weight: 0.15, impact: .positive)
         ]
@@ -26,7 +28,7 @@ final class ScoreBreakdownMessageTests: XCTestCase {
     /// breakdown and the all-clear lines: the screenshot's numbers must get
     /// the "carrying the score" line, not "all in a good place".
     func testStrongCompositeWithWeakHRVDoesNotSayGoHard() {
-        let b = breakdown(hrv: 71, sleep: 95, vitals: 96)
+        let b = breakdown(hrv: 71, sleep: 95, vitals: 96, z: -1)
         XCTAssertGreaterThanOrEqual(b.compositeScore, 80)
         let message = ScoreBreakdownCopy.message(for: b, loadLevel: .clear)
         XCTAssertFalse(message.contains("Go hard"), message)
@@ -39,7 +41,7 @@ final class ScoreBreakdownMessageTests: XCTestCase {
     /// baseline score must still hold it back.
     func testExcellentCompositeCarriedPastWeakHRVDoesNotSayGoHard() {
         let factors = [
-            Factor(label: "HRV", detail: "", score: 71, weight: 0.2, impact: .negative),
+            Factor(label: "HRV", detail: "", score: 71, weight: 0.2, impact: .negative, facts: hrvFacts(z: -1)),
             Factor(label: "Sleep", detail: "", score: 99, weight: 0.5, impact: .positive),
             Factor(label: "Vitals", detail: "", score: 99, weight: 0.3, impact: .positive)
         ]
@@ -75,7 +77,7 @@ final class ScoreBreakdownMessageTests: XCTestCase {
     /// A sharp load increase outranks every strong-band line, the
     /// "carrying the score" one included.
     func testStrongCompositeUnderAHighLoadSuggestsAnEasierSession() {
-        for b in [breakdown(hrv: 92, sleep: 92, vitals: 95), breakdown(hrv: 71, sleep: 95, vitals: 96)] {
+        for b in [breakdown(hrv: 92, sleep: 92, vitals: 95), breakdown(hrv: 71, sleep: 95, vitals: 96, z: -1)] {
             let message = ScoreBreakdownCopy.message(for: b, loadLevel: .easier)
             XCTAssertTrue(message.contains("an easier session helps your body absorb the work"), message)
         }
@@ -138,5 +140,61 @@ final class ScoreBreakdownMessageTests: XCTestCase {
             penalties: ["No sleep data (−10)"], spo2PenaltyApplied: false
         )
         XCTAssertTrue(b.message.contains("weak HRV"), b.message)
+    }
+}
+
+// MARK: - HRV against the baseline
+
+/// The breakdown says HRV is under its usual level only when the night's
+/// reading is below the baseline on the score's bands, as every other
+/// surface says it, never because resting HR or another adjustment pulled
+/// the HRV factor under the at-baseline score.
+extension ScoreBreakdownMessageTests {
+    private func hrvFacts(z: Double?) -> ScoreFactorFacts? {
+        z.map { ScoreFactorFacts(hrv: .init(rmssd: 40, z: $0, baseScore: Int(RecoveryScoreCalculator.zToRecoveryScore($0).rounded()), adjustments: [])) }
+    }
+
+    func testAReadingAtTheBaselineIsNotCalledUnderItsUsualLevel() {
+        let b = breakdown(hrv: 71, sleep: 95, vitals: 96, z: 0)
+        XCTAssertEqual(ScoreBreakdownCopy.hrvBand(of: b), .within)
+        let message = ScoreBreakdownCopy.message(for: b, loadLevel: .clear)
+        XCTAssertFalse(message.contains("under its usual level"), message)
+        XCTAssertTrue(message.contains("all in a good place"), message)
+    }
+
+    /// Without a z there is no reading against a baseline to name: no
+    /// "under its usual level", and no "Go hard" either while the factor is
+    /// under the at-baseline score.
+    func testAFactorWithNoReadingAgainstTheBaselineMakesNoClaim() {
+        let factors = [
+            Factor(label: "HRV", detail: "", score: 71, weight: 0.2, impact: .positive),
+            Factor(label: "Sleep", detail: "", score: 99, weight: 0.5, impact: .positive),
+            Factor(label: "Vitals", detail: "", score: 99, weight: 0.3, impact: .positive)
+        ]
+        let b = RecoveryScoreCalculator.ScoreBreakdown(compositeScore: 71 * 0.2 + 99 * 0.8, tier: 3, factors: factors, penalties: [])
+        XCTAssertNil(ScoreBreakdownCopy.hrvBand(of: b))
+        let message = ScoreBreakdownCopy.message(for: b, loadLevel: .clear)
+        XCTAssertFalse(message.contains("under its usual level"), message)
+        XCTAssertFalse(message.contains("Go hard"), message)
+        XCTAssertFalse(HolisticDailyReport.allowsGoHard(b))
+    }
+
+    /// The PDF's top tier reads HRV the way the message does.
+    func testThePDFsGoHardFollowsTheReadingsBand() {
+        let atBaseline = [
+            Factor(label: "HRV", detail: "", score: 71, weight: 0.2, impact: .positive, facts: hrvFacts(z: 0)),
+            Factor(label: "Sleep", detail: "", score: 99, weight: 0.8, impact: .positive)
+        ]
+        let below = [
+            Factor(label: "HRV", detail: "", score: 71, weight: 0.2, impact: .positive, facts: hrvFacts(z: -1)),
+            Factor(label: "Sleep", detail: "", score: 99, weight: 0.8, impact: .positive)
+        ]
+        let composite = 71 * 0.2 + 99 * 0.8
+        let kept = RecoveryScoreCalculator.ScoreBreakdown(compositeScore: composite, tier: 2, factors: atBaseline, penalties: [])
+        let held = RecoveryScoreCalculator.ScoreBreakdown(compositeScore: composite, tier: 2, factors: below, penalties: [])
+        XCTAssertTrue(HolisticDailyReport.allowsGoHard(kept))
+        XCTAssertTrue(ScoreBreakdownCopy.message(for: kept, loadLevel: .clear).contains("Go hard"))
+        XCTAssertFalse(HolisticDailyReport.allowsGoHard(held))
+        XCTAssertFalse(ScoreBreakdownCopy.message(for: held, loadLevel: .clear).contains("Go hard"))
     }
 }

@@ -883,3 +883,18 @@ extension CloudKitSyncManagerTests {
         XCTAssertTrue(manager.deletion.tombstoneIsSettled(id))
     }
 }
+
+extension CloudKitSyncManagerTests {
+    /// Delete All My Data deletes zones only in the account this device last
+    /// synced with; with none, in any account unless sync was stopped because
+    /// the device was signed into a different one.
+    func testRemoteDeletionIsHeldToTheLastSyncedAccount() {
+        XCTAssertTrue(CloudAccountIdentity.mayDeleteRemoteData(in: "account-a", lastSynced: "account-a", stopReason: nil))
+        XCTAssertTrue(CloudAccountIdentity.mayDeleteRemoteData(in: "account-a", lastSynced: "account-a", stopReason: .differentAccount))
+        XCTAssertFalse(CloudAccountIdentity.mayDeleteRemoteData(in: "account-b", lastSynced: "account-a", stopReason: nil))
+        XCTAssertFalse(CloudAccountIdentity.mayDeleteRemoteData(in: "account-b", lastSynced: "account-a", stopReason: .iCloudDataDeleted))
+        XCTAssertTrue(CloudAccountIdentity.mayDeleteRemoteData(in: "account-b", lastSynced: nil, stopReason: nil))
+        XCTAssertTrue(CloudAccountIdentity.mayDeleteRemoteData(in: "account-b", lastSynced: nil, stopReason: .iCloudDataDeleted))
+        XCTAssertFalse(CloudAccountIdentity.mayDeleteRemoteData(in: "account-b", lastSynced: nil, stopReason: .differentAccount))
+    }
+}

@@ -415,6 +415,7 @@ extension AIAssistantSettingsPage {
     @ViewBuilder
     var memoryFields: some View {
         rememberedFactsList
+        suggestedFactRows
         addFactRow
         forgetEverythingButton
         autoRememberToggle
@@ -466,6 +467,40 @@ extension AIAssistantSettingsPage {
         if removed.contains(false) { factChangeFailed = true }
     }
 
+    /// What auto-remember found, each saved only when the user taps Keep;
+    /// Discard drops it.
+    var suggestedFactRows: some View {
+        ForEach(facts.suggestions) { suggestion in
+            suggestedFactRow(suggestion)
+        }
+    }
+
+    func suggestedFactRow(_ suggestion: UserFactsStore.Fact) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(String(localized: "Suggested from your chats", bundle: LanguageManager.appBundle))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(suggestion.text)
+                .font(.callout)
+            suggestionButtons(suggestion.id)
+        }
+    }
+
+    /// Borderless, so each button in the row takes its own tap.
+    func suggestionButtons(_ id: UUID) -> some View {
+        HStack(spacing: 16) {
+            Button(String(localized: "Keep", bundle: LanguageManager.appBundle)) { keepSuggestion(id) }
+            Button(String(localized: "Discard", bundle: LanguageManager.appBundle), role: .destructive) { facts.dismissSuggestion(id) }
+        }
+        .buttonStyle(.borderless)
+        .font(.callout)
+    }
+
+    /// A suggestion the store could not save stays listed, and the page says so.
+    func keepSuggestion(_ id: UUID) {
+        if facts.acceptSuggestion(id) == .notSaved { factChangeFailed = true }
+    }
+
     /// The draft is cleared only once the fact is saved.
     func addDraftFact() {
         guard facts.add(newFactText, origin: .user) != .notSaved else {
@@ -508,7 +543,7 @@ extension AIAssistantSettingsPage {
             VStack(alignment: .leading, spacing: 2) {
                 Text(String(localized: "Auto-remember things", bundle: LanguageManager.appBundle))
                     .font(.body)
-                Text(String(localized: "After each chat, ask the model to identify any new facts about you and add them automatically. Free on Apple, ~fraction of a cent on connected models.", bundle: LanguageManager.appBundle))
+                Text(String(localized: "After each chat, ask the model for new facts about you. Each one is listed here, and the AI remembers it only once you tap Keep. Free on Apple, a fraction of a cent on connected models.", bundle: LanguageManager.appBundle))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

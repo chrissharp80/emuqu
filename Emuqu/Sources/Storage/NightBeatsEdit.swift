@@ -5,8 +5,9 @@ import Foundation
 /// it commits is never half-edited: everything indexed into the beats moves
 /// with them, the span follows the beats' tail, and the analysis, window,
 /// quality and score are then computed again from what the night holds
-/// (`requestReanalysis`), at the night's own ScoringVersion. That is the
-/// edit's purpose, not a rescore of history.
+/// (`requestReanalysis`) by this build's scoring (`ScoringVersion.current`),
+/// whatever version scored the night before; the new score carries that
+/// version's stamp. That is the edit's purpose, not a rescore of history.
 ///
 /// A window the user picked is kept while every beat of it is still there;
 /// one whose beats the edit removed no longer describes the night, so the
@@ -54,20 +55,29 @@ enum NightBeatsEdit {
         session.sleepStartMs = session.sleepStartMs.map { min($0, spanMs) }
     }
 
-    /// Asks for the night to be analysed again from what it holds
-    /// (`SessionReanalysisCoordinator.handleRescoreRequest`, which keeps a
-    /// window the user picked and scores it).
-    /// A workout is not a night: its figures are rebuilt by
-    /// `WorkoutRecoveryService`, and nothing is asked here.
-    static func requestReanalysis(of session: HRVSession, detail: String) {
-        guard session.sessionType != .workout else { return }
-        requestReanalysis(of: session.id, detail: detail)
+    /// The score a night held just before the write that changed its beats,
+    /// read under that write's lock. The write can take another copy's score
+    /// with its analysis (`SessionMerger.mergeSessionData`), so the score the
+    /// reanalysis reads afterwards is no longer the one the user last saw;
+    /// the score change it reports (`PendingScoreChange`) counts from this.
+    struct ScoreBeforeEdit: Sendable {
+        let score: Double?
     }
 
-    static func requestReanalysis(of sessionId: UUID, detail: String) {
+    /// The `userInfo` key of the request's `ScoreBeforeEdit`.
+    static let scoreBeforeEditKey = "scoreBeforeEdit"
+
+    /// Asks for the night to be analysed again from what it holds
+    /// (`SessionReanalysisCoordinator.handleRescoreRequest`, which keeps a
+    /// window the user picked and scores it), carrying the score it held
+    /// before the edit (`ScoreBeforeEdit`).
+    /// A workout is not a night: its figures are rebuilt by
+    /// `WorkoutRecoveryService`, and nothing is asked here.
+    static func requestReanalysis(of session: HRVSession, detail: String, scoreBeforeEdit: Double?) {
+        guard session.sessionType != .workout else { return }
         NotificationCenter.default.post(
-            name: .flowRecoveryRescoreNeeded, object: sessionId,
-            userInfo: ["reason": rescoreReason, "detail": detail]
+            name: .flowRecoveryRescoreNeeded, object: session.id,
+            userInfo: ["reason": rescoreReason, "detail": detail, scoreBeforeEditKey: ScoreBeforeEdit(score: scoreBeforeEdit)]
         )
     }
 }

@@ -174,5 +174,5 @@ if problems:
     print("  a reason: // empty-range-ok: <why this cannot be empty>")
     sys.exit(1)
 
-print("check_empty_range_loops: clean. Every count-arithmetic range loop guards its input.")
+print("check_empty_range_loops: clean. Every `1 ..< x.count` and `0 ..< (x.count - n)` loop this scan matches has a guard it recognises or a waiver.")
 PY

@@ -183,7 +183,9 @@ struct RecoveryScoreDetailView: View {
 
     /// Scored as of the night itself, not today: the baseline-staleness
     /// penalty measures from `referenceDate`, and today would grow it with
-    /// every day since the night.
+    /// every day since the night. A reading the scorer left out is left out
+    /// here too (`scoresHRVAtBaseline`), with the night's own rating blended
+    /// in, as the stored score did it.
     private var liveBreakdown: RecoveryScoreCalculator.ScoreBreakdown {
         RecoveryScoreCalculator.calculateWithBreakdown(
             RecoveryScoreCalculator.ScoreInputs(
@@ -194,6 +196,8 @@ struct RecoveryScoreDetailView: View {
             ),
             trainingContext: session.trainingSnapshot,
             config: RecoveryScoreCalculator.ScoringConfiguration(from: settingsManager.settings),
+            useBaselineHRV: session.scoresHRVAtBaseline,
+            perceivedReadiness: session.perceivedReadiness,
             ansBalance: ansBalance,
             referenceDate: session.endDate ?? session.startDate
         )
@@ -299,8 +303,8 @@ struct RecoveryScoreDetailView: View {
 
     @ViewBuilder
     private var bannerAndSections: some View {
-        if isInsufficient {
-            insufficientBanner
+        if let reason = hrvSetAside {
+            setAsideBanner(reason)
         }
         mainSections
     }
@@ -364,7 +368,11 @@ struct RecoveryScoreDetailView: View {
 
     /// Fresh vitals + strap-RHR override (none when the analysis did not
     /// run, so a 0 never stands in for a heart rate). Also re-run from `body`
-    /// when HealthKit delivers new vitals (`vitalsDataVersion`).
+    /// when HealthKit delivers new vitals (`vitalsDataVersion`). The fields
+    /// the stored snapshot lacks are stored by the vitals backfill
+    /// (`VitalsBackfillCoordinator.store`), which fills the same nights
+    /// without this screen when Health delivers vitals or the app becomes
+    /// active; this screen also covers nights older than its span.
     @MainActor
     private func refreshVitals(referenceDate: Date) async {
         let fresh = await collector.healthKit.vitals
@@ -372,24 +380,8 @@ struct RecoveryScoreDetailView: View {
             .withStrapNocturnalRHR(strapSleepHR)
         guard !fresh.isEmpty else { return }
         refreshedVitals = fresh
-        persistMergedVitals(fresh)
-    }
-
-    /// Persist the merge back so other surfaces (Dashboard, Trends, Coach
-    /// context) pick it up too. Only fields the stored snapshot lacks are
-    /// filled, and only when that adds something. The archive read-modify-write runs
-    /// off the main actor: a full retrieve decrypts and decodes the session.
-    /// The check here, on the snapshot this screen holds, only skips a
-    /// write that would add nothing; the merge itself is redone on the
-    /// archived copy under the archive's lock, so a snapshot changed since
-    /// (a dashboard refresh, a re-acceptance) is filled, not overwritten.
-    @MainActor
-    private func persistMergedVitals(_ fresh: RecoveryVitals) {
-        let merged = RecoveryVitalsBackfill.merge(fresh: fresh, into: session)
-        guard RecoveryVitalsBackfill.fieldCount(merged) > RecoveryVitalsBackfill.fieldCount(session.vitalsSnapshot) else { return }
-        let id = session.id
-        let archive = collector.archive
-        Task.detached { RecoveryVitalsBackfill.store(fresh, id: id, archive: archive) }
+        let (backfill, session) = (dependencies.collection.vitalsBackfill, session)
+        Task { await backfill.store(fresh, for: session) }
     }
 
     /// Fallback HR samples for the overnight chart when the strap beat stream
@@ -479,60 +471,6 @@ struct RecoveryScoreDetailView: View {
         fullRRSeries ?? session.rrSeries
     }
 
-}
-
-/// The detail screen's vitals backfill (`persistMergedVitals`): fresh
-/// HealthKit vitals fill only the fields a session's stored snapshot lacks,
-/// and the archived copy is updated only when that adds a field.
-enum RecoveryVitalsBackfill {
-    /// No re-upload request: iCloud payloads leave `vitalsSnapshot` out, so
-    /// a re-upload would carry none of this change. A night folded into one
-    /// already archived is filled there (`SessionArchive.archivedId(of:)`).
-    static func store(_ fresh: RecoveryVitals, id: UUID, archive: SessionArchive) {
-        do {
-            try archive.update(archive.archivedId(of: id), requestingReupload: false) { fill(fresh, in: &$0) }
-        } catch {
-            debugLog("[RecoveryScoreDetail] Merged vitals not persisted for \(id.uuidString.prefix(8)): \(error.localizedDescription)", level: .warning)
-        }
-    }
-
-    /// The merge, redone on the archived copy, written only when it adds a
-    /// field.
-    private static func fill(_ fresh: RecoveryVitals, in stored: inout HRVSession) {
-        let merged = merge(fresh: fresh, into: stored)
-        guard fieldCount(merged) > fieldCount(stored.vitalsSnapshot) else { return }
-        stored.vitalsSnapshot = merged
-    }
-
-    /// Fills only the fields the session's stored snapshot lacks. A stored
-    /// value is what the score was frozen with at acceptance and is never
-    /// replaced. SpO₂ is not filled under a frozen score with no stored
-    /// breakdown: that snapshot is the only record of whether the score took
-    /// the SpO₂ penalty (`RecoveryScoreDetailView.spo2Penalty`).
-    static func merge(fresh: RecoveryVitals, into session: HRVSession) -> RecoveryVitals {
-        let stored = session.vitalsSnapshot
-        let fillsSpO2 = session.recoveryScore == nil || session.scoreBreakdown != nil
-        return RecoveryVitals(
-            respiratoryRate: stored?.respiratoryRate ?? fresh.respiratoryRate,
-            respiratoryRateBaseline: stored?.respiratoryRateBaseline ?? fresh.respiratoryRateBaseline,
-            oxygenSaturation: stored?.oxygenSaturation ?? (fillsSpO2 ? fresh.oxygenSaturation : nil),
-            oxygenSaturationMin: stored?.oxygenSaturationMin ?? (fillsSpO2 ? fresh.oxygenSaturationMin : nil),
-            wristTemperature: stored?.wristTemperature ?? fresh.wristTemperature,
-            wristTemperatureBaseline: stored?.wristTemperatureBaseline ?? fresh.wristTemperatureBaseline,
-            restingHeartRate: stored?.restingHeartRate ?? fresh.restingHeartRate
-        )
-    }
-
-    /// Every field a merge can fill counts, baselines and the SpO₂ minimum
-    /// included, so a merge that adds only those is persisted too.
-    static func fieldCount(_ v: RecoveryVitals?) -> Int {
-        guard let v else { return 0 }
-        let fields: [Double?] = [
-            v.respiratoryRate, v.respiratoryRateBaseline, v.oxygenSaturation, v.oxygenSaturationMin,
-            v.wristTemperature, v.wristTemperatureBaseline, v.restingHeartRate
-        ]
-        return fields.count { $0 != nil }
-    }
 }
 
 // MARK: - File-scope helpers

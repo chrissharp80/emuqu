@@ -58,6 +58,7 @@ final class ChatNumberVerificationTests: XCTestCase {
         buffer.flush(force: true, thisRoundIsEmpty: true)
         if rewind { buffer.rewindToRoundStart() }
         buffer.commitCorrections()
+        buffer.releaseHeldText()
         return (shown, model.turns.first { $0.id == turn.id }?.text ?? "")
     }
 
@@ -84,6 +85,18 @@ final class ChatNumberVerificationTests: XCTestCase {
         defer { broker.clear() }
         XCTAssertEqual(VoiceServices(.current).verifiedAppState.liveWorkout?.heartRate, 171)
         XCTAssertEqual(ChatServices(.current).verifiedAppState.liveWorkout?.heartRate, 171)
+    }
+
+    /// A claim in Arabic-Indic, fullwidth or other-script digits is read
+    /// and checked, and its range is the claim as written.
+    func testAClaimInAnotherScriptsDigitsIsChecked() {
+        let snapshot = live(heartRate: 162)
+        for (text, claim) in [("Your HR is ١٥٠ bpm.", "١٥٠ bpm"), ("Your HR is １５０ bpm.", "１５０ bpm"), ("Your HR is 𝟏𝟓𝟎 bpm.", "𝟏𝟓𝟎 bpm")] {
+            let found = MetricsVerifier.verify(text, againstLive: snapshot)
+            XCTAssertEqual(found.map(\.metric), ["HR"], text)
+            XCTAssertEqual(found.first.map { String(text[$0.range]) }, claim, text)
+            XCTAssertEqual(MetricsVerifier.correctedText(from: text, applying: found), "Your HR is 162 bpm.", text)
+        }
     }
 
     /// The broker carries the drift, so a drift claim is checked in chat too.

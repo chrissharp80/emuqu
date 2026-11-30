@@ -285,8 +285,7 @@ final class BaselineTracker: @unchecked Sendable {
     ) -> RecoveryBaselineStats? {
         lock.lock()
         defer { lock.unlock() }
-        let night = sleepSchedule.nightKey(for: session.startDate)
-        return Self.stats(from: historicalData.filter { sleepSchedule.nightKey(for: $0.date) < night })
+        return Self.stats(from: historicalData.filter { sleepSchedule.isNight(of: $0.date, beforeNightOf: session.startDate) })
     }
 
     /// The 60 most recent points, or nil below `minimumDays`.
@@ -660,8 +659,7 @@ final class BaselineTracker: @unchecked Sendable {
     func deviation(for session: HRVSession, sleepSchedule: SleepSchedule) -> BaselineDeviation? {
         lock.lock()
         defer { lock.unlock() }
-        let night = sleepSchedule.nightKey(for: session.startDate)
-        let earlier = historicalData.filter { sleepSchedule.nightKey(for: $0.date) < night }
+        let earlier = historicalData.filter { sleepSchedule.isNight(of: $0.date, beforeNightOf: session.startDate) }
         guard let baseline = Self.makeBaseline(from: Array(earlier.suffix(Self.baselineWindowDays))),
               let result = session.analysisResult else { return nil }
         return deviation(of: result, against: baseline)
@@ -991,7 +989,8 @@ extension BaselineTracker {
     func recoveryBaselineStats(
         excludingNightOf session: HRVSession, sleepSchedule: SleepSchedule, in nights: PendingNights
     ) -> RecoveryBaselineStats? {
-        let night = sleepSchedule.nightKey(for: session.startDate)
-        return Self.stats(from: nights.points.filter { sleepSchedule.nightKey(for: $0.date) < night }.sorted { $0.date < $1.date })
+        return Self.stats(
+            from: nights.points.filter { sleepSchedule.isNight(of: $0.date, beforeNightOf: session.startDate) }.sorted { $0.date < $1.date }
+        )
     }
 }

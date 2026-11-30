@@ -41,10 +41,11 @@ extension CloudDeletionCoordinator {
     ///
     /// On success: resets local sync state, clears the sanitize-drip
     /// bookkeeping (a future re-enable must start clean — those record
-    /// ids no longer exist remotely), and returns true. On failure:
-    /// logs and returns false; the caller surfaces "retry on network".
-    func deleteAllRemoteData() async -> Bool {
-        var deleted = false
+    /// ids no longer exist remotely), and returns `.deleted`. Otherwise it
+    /// logs and returns why nothing was deleted (`RemoteDeletionOutcome`),
+    /// which the purge reports to the user.
+    func deleteAllRemoteData() async -> RemoteDeletionOutcome {
+        var deleted = RemoteDeletionOutcome.failed
         await manager.syncSerializer.run { [self] in
             deleted = await performDeleteAllRemoteData()
         }
@@ -67,50 +68,100 @@ extension CloudDeletionCoordinator {
     /// also clears `zoneCreated` and sets `syncState = .idle`.
     ///
     /// Zones are deleted only in an account this device may delete from
-    /// (`mayDeleteInSignedInAccount`); in any other the remote step reports
-    /// failure, deletes nothing, and the purge tells the user to run it again
-    /// signed into their iCloud account. The account check runs inside the
-    /// same 30 s cap.
-    private func performDeleteAllRemoteData() async -> Bool {
+    /// (`mayDeleteInSignedInAccount`); in a different account the remote
+    /// step deletes nothing and returns `.differentAccount`, and the purge
+    /// tells the user to sign into the account this device used and run it
+    /// again. The account check runs inside the same 30 s cap.
+    private func performDeleteAllRemoteData() async -> RemoteDeletionOutcome {
         let zoneNames = allCustomZoneIDs.map(\.zoneName).joined(separator: ", ")
-        let outcome: Result<Bool, Error> = await manager.withTimeoutResult(seconds: 30) {
-            guard await self.mayDeleteInSignedInAccount() else { return false }
-            return try await self.deleteCustomZonesOnce()
+        let attempt = await manager.withTimeoutResult(seconds: 30) { () async throws -> RemoteDeletionOutcome in
+            switch await self.mayDeleteInSignedInAccount() {
+            case .mayDelete: return try await self.deleteCustomZonesOnce() ? .deleted : .failed
+            case .differentAccount: return .differentAccount
+            case .unavailable: return .failed
+            }
         }
-        guard Self.remoteDeletionSucceeded(outcome) else { return false }
+        let outcome = Self.remoteDeletionOutcome(attempt)
+        guard outcome == .deleted else { return outcome }
         manager.settingsManager.settings.iCloudSyncEnabled = false
-        CloudAccountIdentity.forget()
+        CloudAccountIdentity.forgetLastSynced()
         manager.resetLocalSyncState()
         manager.forgetICloudSessions()
         clearSanitizeDripState()
         forgetConfirmedTombstones()
         debugLog("[CloudKit] Remote deletion complete — zones [\(zoneNames)] removed from private DB; sync turned off, local sync manager.state reset")
-        return true
+        return .deleted
+    }
+
+    /// What the remote step of "Delete All My Data" did.
+    enum RemoteDeletionOutcome: Equatable, Sendable {
+        /// The app's zones are gone from the account this device used.
+        case deleted
+        /// Nothing was deleted: the signed-in iCloud account is not one this
+        /// device may delete from (`mayDeleteInSignedInAccount`). Running it
+        /// again succeeds only once the user signs into the account this
+        /// device used.
+        case differentAccount
+        /// Nothing was deleted: iCloud could not be reached, the account
+        /// could not be checked, or the deletion failed or timed out.
+        case failed
+    }
+
+    /// The account check's answer: deletion may go ahead, the signed-in
+    /// account is a different one, or the account could not be checked.
+    private enum AccountCheck: Equatable, Sendable {
+        case mayDelete, differentAccount, unavailable
     }
 
     /// Whether "Delete All My Data" may delete the app's zones in the
-    /// signed-in iCloud account: it is the account sync is enabled for
-    /// (`CloudAccountGuard.confirmAccount`, which adopts an unrecorded one as
-    /// a sync would), or no account is recorded and nothing shows the
-    /// signed-in one to be another person's (a reinstall, sync never turned
-    /// on). Not when the check finds a different account (and resets the
-    /// bookkeeping), when the app stopped sync earlier because the device was
-    /// signed into a different account, or when the account cannot be
+    /// signed-in iCloud account: the account check passes
+    /// (`CloudAccountGuard.confirmAccount`, which adopts an unrecorded account
+    /// as a sync would) or finds sync stopped, and the signed-in account is
+    /// the one this device last synced with, or this device has synced with
+    /// none and sync was not stopped for a different account
+    /// (`CloudAccountIdentity.mayDeleteRemoteData`). The last-synced account
+    /// is read before the check, which may forget or adopt one.
+    /// `.differentAccount` when the check finds a different account (and
+    /// resets the bookkeeping) or the signed-in account is not one this
+    /// device may delete from; `.unavailable` when the account cannot be
     /// checked.
-    private func mayDeleteInSignedInAccount() async -> Bool {
+    private func mayDeleteInSignedInAccount() async -> AccountCheck {
+        let lastSynced = CloudAccountIdentity.lastSyncedAccount
+        let stopReason = CloudAccountIdentity.stopReason
+        let current: String?
         switch await manager.accountGuard.confirmAccount() {
         case .confirmed:
-            return true
-        case .unavailable, .differentAccount:
-            debugLog("[CloudKit] Remote deletion skipped — the signed-in iCloud account could not be checked, or is not the one this device synced with", level: .warning)
-            return false
+            // Confirmed this launch: the recorded account is the signed-in one.
+            current = CloudAccountIdentity.recordedAccount
         case .stopped:
-            // Nothing is recorded here (`CloudAccountIdentity.Verdict.awaitingOptIn`).
-            let mayDelete = CloudAccountIdentity.stopReason != .differentAccount
-            if !mayDelete {
-                debugLog("[CloudKit] Remote deletion skipped — sync was stopped for a different iCloud account", level: .warning)
-            }
-            return mayDelete
+            current = await signedInAccount()
+        case .unavailable:
+            return Self.skipped(.unavailable, because: "could not be checked")
+        case .differentAccount:
+            return Self.skipped(.differentAccount, because: "is not the one this device synced with")
+        }
+        guard let current else { return .unavailable }
+        guard CloudAccountIdentity.mayDeleteRemoteData(in: current, lastSynced: lastSynced, stopReason: stopReason) else {
+            return Self.skipped(.differentAccount, because: "is not the one this device last synced with")
+        }
+        return .mayDelete
+    }
+
+    /// `check`, logging that the remote deletion was skipped because the
+    /// signed-in iCloud account `reason`.
+    private static func skipped(_ check: AccountCheck, because reason: String) -> AccountCheck {
+        debugLog("[CloudKit] Remote deletion skipped — the signed-in iCloud account \(reason)", level: .warning)
+        return check
+    }
+
+    /// The signed-in account's `userRecordID().recordName`, or nil when it
+    /// cannot be fetched.
+    private func signedInAccount() async -> String? {
+        do {
+            return try await manager.container.userRecordID().recordName
+        } catch {
+            debugLog("[CloudKit] Could not check the iCloud account: \(error.localizedDescription)", level: .warning)
+            return nil
         }
     }
 
@@ -120,20 +171,20 @@ extension CloudDeletionCoordinator {
         UserDefaults.standard.removeObject(forKey: Self.confirmedTombstonesKey)
     }
 
-    /// A zone-already-gone error counts as success: the remote data the user
-    /// asked us to delete doesn't exist, which IS the requested end state.
-    private static func remoteDeletionSucceeded(_ outcome: Result<Bool, Error>) -> Bool {
-        switch outcome {
-        case .success(true):
-            return true
-        case .success(false):
-            return false
+    /// The remote step's outcome from the timed attempt. A zone-already-gone
+    /// error counts as deleted: the remote data the user asked us to delete
+    /// doesn't exist, which IS the requested end state. Any other error,
+    /// the timeout among them, is `.failed`.
+    private static func remoteDeletionOutcome(_ attempt: Result<RemoteDeletionOutcome, Error>) -> RemoteDeletionOutcome {
+        switch attempt {
+        case let .success(outcome):
+            return outcome
         case let .failure(error):
             guard isZoneAlreadyGoneError(error) else {
                 debugLog("[CloudKit] Remote deletion failed: \(error.localizedDescription)", level: .error)
-                return false
+                return .failed
             }
-            return true
+            return .deleted
         }
     }
 

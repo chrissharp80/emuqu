@@ -79,7 +79,8 @@ extension PDFReportGenerator {
             biologicalSex: settings.biologicalSex,
             liveLoadSnapshot: inputs.adviceLiveLoad,
             canonicalBaselineRMSSD: inputs.baselineStats.map { exp($0.lnRmssdMean) },
-            canonicalBaselineHR: inputs.baselineStats.map(\.meanHRBaseline)
+            canonicalBaselineHR: inputs.baselineStats.map(\.meanHRBaseline),
+            canonicalBaselineLnSD: inputs.baselineStats.map(\.lnRmssdSD)
         )
         return generator.generate()
     }

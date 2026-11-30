@@ -217,7 +217,10 @@ extension AssistantViewModel {
 
     /// Runs after a response completes when the user has enabled auto-extraction.
     /// Asks the cheapest available model to identify any new persistent facts
-    /// about the user from the recent exchange and adds them to the store.
+    /// about the user from the recent exchange and offers them to the user as
+    /// suggestions (`UserFactsStore.suggestions`). Nothing it finds is stored:
+    /// a model-supplied write needs the user's confirmation, and a reply can
+    /// repeat text a web page planted.
     /// Strict JSON output makes parsing reliable; on parse failure we no-op.
     /// Free on Apple, ~$0.0005/turn on Haiku.
     ///
@@ -230,8 +233,8 @@ extension AssistantViewModel {
     /// on and its notice accepted (`aiIsAllowed`), and the provider can take
     /// a turn and is not switched off (`ProviderRegistry.canSend`).
     ///
-    /// The facts it saves come from a model's output, so they are stored as
-    /// `.inferred`, never under the label of facts the user set.
+    /// A suggestion the user keeps is saved as theirs; one they dismiss, or
+    /// leave until the app quits, is never stored.
     func runAutoFactExtraction(userText: String, assistantText: String) async {
         // Prefer Apple (free + private) for extraction; fall back to whatever
         // the user has configured.
@@ -247,7 +250,7 @@ extension AssistantViewModel {
         )
         guard let collected = await Self.collect(stream, timeoutSec: 8),
               let facts = Self.parseExtractedFacts(collected) else { return }
-        await MainActor.run { self.store(extractedFacts: facts, startedIn: epoch) }
+        await MainActor.run { self.suggest(extractedFacts: facts, startedIn: epoch) }
     }
 
     /// The gates fact extraction passes before it sends anything, each
@@ -265,11 +268,12 @@ extension AssistantViewModel {
         return true
     }
 
-    /// Add every candidate that survives the auto-extract shape filter,
-    /// unless, since the extraction started, auto-remember was switched off,
-    /// the memory was forgotten or the conversation cleared.
+    /// Offer every candidate that survives the auto-extract shape filter as a
+    /// suggestion for the user to keep or dismiss, unless, since the
+    /// extraction started, auto-remember was switched off, the memory was
+    /// forgotten or the conversation cleared. Nothing is saved here.
     @MainActor
-    func store(extractedFacts facts: [String], startedIn epoch: Int) {
+    func suggest(extractedFacts facts: [String], startedIn epoch: Int) {
         guard factsStore.autoExtractEnabled, factsStore.extractionEpoch == epoch else {
             debugLog("[Assistant] extracted facts dropped — memory was cleared or auto-remember changed during the extraction")
             return
@@ -277,14 +281,14 @@ extension AssistantViewModel {
         for fact in facts {
             let trimmed = fact.trimmingCharacters(in: .whitespacesAndNewlines)
             guard Self.factPassesAutoExtractFilter(trimmed) else { continue }
-            factsStore.add(trimmed, origin: .inferred)
+            factsStore.suggest(trimmed)
         }
     }
 
     /// The extraction instruction, with the exchange and the already-known
     /// facts inlined so the model can skip repeats.
     private func extractionPrompt(userText: String, assistantText: String) -> String {
-        let knownFacts = factsStore.facts.map { "- \($0.text)" }.joined(separator: "\n")
+        let knownFacts = (factsStore.facts + factsStore.suggestions).map { "- \($0.text)" }.joined(separator: "\n")
         return """
         Look at the user's latest message and the assistant's reply. Identify any NEW persistent \
         facts about the USER that should be remembered across future conversations — things like \
@@ -612,6 +616,13 @@ final class StreamTextBuffer {
     /// next prompt only once the round ends with that text still shown
     /// (`commitCorrections`): text the round rewinds was never the reply.
     private var stagedCorrections: [MetricsVerifier.Discrepancy] = []
+    /// This round's text from its first sentence that states a number on,
+    /// checked by the guard and the metric verifier but kept off the turn:
+    /// not shown, saved, copyable or spoken until the turn's grounding check
+    /// (`ReplyNumberGrounding`) has passed and `releaseHeldText` adds it.
+    /// Everything after that sentence waits behind it, so the reply never
+    /// appears out of order. A round that ends any other way drops it.
+    private(set) var heldText = ""
 
     init(owner: any AssistantTranscript, turnID: UUID, verifiedState: (@MainActor () -> MetricsVerifier.AppState)? = nil) {
         self.owner = owner
@@ -634,7 +645,9 @@ final class StreamTextBuffer {
 
     /// Appends pendingChunks to the live turn, resets the buffer, and
     /// re-runs the speakable-cursor advance check on the just-published
-    /// delta.
+    /// delta. A piece that states a number, and every piece after it, goes
+    /// to `heldText` instead, unseen and unsaved until the turn's grounding
+    /// check has passed.
     ///
     /// Resolve the live turn by id. If it's been removed
     /// (cleared / regenerated), drop the buffered text rather than appending
@@ -659,6 +672,10 @@ final class StreamTextBuffer {
             return
         }
         guard let publishable = takePublishableText(force: force) else { return }
+        guard heldText.isEmpty, !Self.statesANumberToCheck(publishable) else {
+            heldText.append(publishable)
+            return
+        }
         owner.turns[index].text.append(publishable)
         if thisRoundIsEmpty, publishable.contains(where: { CoachVoiceGuard.sentenceTerminators.contains($0) }),
            !holdsANumberForTheTurnCheck(owner.turns[index].text) {
@@ -668,12 +685,42 @@ final class StreamTextBuffer {
         owner.store.save(owner.turns)
     }
 
+    /// Whether `text` states a number the turn's grounding check would have
+    /// to find in the turn's data (`ReplyNumberGrounding`).
+    static func statesANumberToCheck(_ text: String) -> Bool {
+        !ReplyNumberGrounding.ungrounded(in: text, sources: []).isEmpty
+    }
+
+    /// The round's reply as the checks read it: the text shown since the
+    /// round started, then the text held for the grounding check.
+    var roundText: String {
+        let shown = currentIndex.map { String(owner.turns[$0].text.dropFirst(roundStartTextLen)) } ?? ""
+        return shown + heldText
+    }
+
+    /// The grounding check passed: the held text joins the turn and is saved.
+    func releaseHeldText() {
+        defer { heldText = "" }
+        guard !heldText.isEmpty, let index = currentIndex else { return }
+        owner.turns[index].text.append(heldText)
+        owner.store.save(owner.turns)
+    }
+
+    /// The round's reply becomes `kept` (the grounding check cut sentences
+    /// from `roundText`), shown and saved; nothing stays held.
+    func replaceRoundText(with kept: String) {
+        heldText = ""
+        guard let index = currentIndex else { return }
+        owner.turns[index].text = String(owner.turns[index].text.prefix(roundStartTextLen)) + kept
+        owner.store.save(owner.turns)
+    }
+
     /// Whether the text not yet released to voice states a number: it waits
     /// for the end-of-round check against the turn's data
     /// (`ReplyNumberGrounding`) before it may be spoken.
     private func holdsANumberForTheTurnCheck(_ text: String) -> Bool {
         let released = min(max(owner.speakableTextCursor[turnID] ?? 0, roundStartTextLen), text.count)
-        return !ReplyNumberGrounding.ungrounded(in: String(text.dropFirst(released)), sources: []).isEmpty
+        return Self.statesANumberToCheck(String(text.dropFirst(released)))
     }
 
     /// The FDA output perimeter, applied BEFORE the text becomes visible.
@@ -728,7 +775,7 @@ final class StreamTextBuffer {
     /// bullet in this one is about.
     private func numbersVerified(_ text: String) -> String {
         guard let state = verifiedState?() else { return text }
-        let shown = currentIndex.map { owner.turns[$0].text } ?? ""
+        let shown = (currentIndex.map { owner.turns[$0].text } ?? "") + heldText
         let result = MetricsVerifier.verifyReply(text, after: shown, against: state)
         guard !result.discrepancies.isEmpty else { return text }
         debugLog(MetricsVerifier.formatForLog(result.discrepancies), level: .warning)
@@ -764,6 +811,7 @@ final class StreamTextBuffer {
         // and was never the reply, so its corrections are not reported.
         safetyCopy = CoachVoiceGuard.SafetyCopyProgress()
         stagedCorrections.removeAll()
+        heldText = ""
         // Resolve the live turn by id.
         guard let index = currentIndex else { return }
         if let cursor = owner.speakableTextCursor[turnID], cursor > roundStartTextLen {

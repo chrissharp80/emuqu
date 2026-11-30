@@ -9,8 +9,7 @@ extension BaselineTracker {
     /// could hold a baseline night), so none was trimmed (`maxHistoricalPoints`).
     func holdsRecoveryWindow(forNightOf session: HRVSession, sleepSchedule: SleepSchedule, oldestArchivedNight: Date?) -> Bool {
         let stored = pendingNights().points
-        let night = sleepSchedule.nightKey(for: session.startDate)
-        let before = stored.filter { sleepSchedule.nightKey(for: $0.date) < night }
+        let before = stored.filter { sleepSchedule.isNight(of: $0.date, beforeNightOf: session.startDate) }
         guard before.count < Self.recoveryWindowNights else { return true }
         guard let oldestArchivedNight, let oldestStored = stored.first else { return oldestArchivedNight == nil }
         return sleepSchedule.nightKey(for: oldestStored.date) <= oldestArchivedNight
@@ -32,9 +31,8 @@ extension BaselineTracker {
     static func nights(
         rebuiltFrom sessions: [HRVSession], beforeNightOf session: HRVSession, sleepSchedule: SleepSchedule
     ) -> [BaselineDataPoint] {
-        let night = sleepSchedule.nightKey(for: session.startDate)
         let points = sessions
-            .filter { isBaselineCandidate($0) && sleepSchedule.nightKey(for: $0.startDate) < night }
+            .filter { isBaselineCandidate($0) && sleepSchedule.isNight(of: $0.startDate, beforeNightOf: session.startDate) }
             .sorted { $0.startDate < $1.startDate }
             .compactMap { candidate in candidate.analysisResult.map { dataPoint(session: candidate, result: $0) } }
         var nights: [BaselineDataPoint] = []

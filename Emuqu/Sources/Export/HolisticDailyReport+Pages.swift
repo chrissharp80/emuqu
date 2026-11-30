@@ -238,10 +238,15 @@ extension HolisticDailyReport {
         guard let rmssd = overnightSession?.rmssd else { return nil }
         var sub: String?
         var subColor: UIColor?
-        if let pct = analysis().hrvPercentVsBaseline {
+        if analysis().overnightReplacedByBaseline != nil {
+            sub = ScoreBreakdownCopy.setAsideLabel
+            subColor = config.textSecondary
+        } else if let pct = analysis().hrvPercentVsBaseline {
             let dir = pct >= 0 ? "+" : ""
             sub = String(localized: "\(dir)\(Int(pct.rounded()))% vs your recent baseline", bundle: bundle)
-            subColor = pct >= 5 ? config.sage : (pct <= -5 ? config.primary : config.textSecondary)
+            // Coloured by the score's own band, not a fixed percentage.
+            subColor = analysis().isRecoveryAboveBaseline
+                ? config.sage : (analysis().isRecoveryBelowBaseline ? config.primary : config.textSecondary)
         }
         return GlanceRow(String(localized: "HRV (RMSSD)", bundle: bundle), "\(Int(rmssd.rounded())) ms", sub, subColor)
     }

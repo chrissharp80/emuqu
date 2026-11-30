@@ -380,6 +380,19 @@ final class SleepClaimVerificationTests: XCTestCase {
         XCTAssertEqual(found.first?.actual, "6 hours and 55 minutes")
     }
 
+    /// Advice or another night in a later clause is about another number:
+    /// the claim before it is still checked.
+    func testAMarkerInALaterClauseDoesNotExemptTheClaim() {
+        let texts = [
+            "You slept 5 hours and 10 minutes, so I recommend 8 hours tonight.",
+            "Last night you slept 5 hours and 10 minutes, compared with 7 hours on Monday."
+        ]
+        for text in texts {
+            let found = MetricsVerifier.sleepDiscrepancies(in: text, nightMinutes: nightMinutes, efficiency: efficiency)
+            XCTAssertEqual(found.first?.actual, "6 hours and 55 minutes", text)
+        }
+    }
+
     /// Last night is the night these checks read.
     func testLastNightClaimsAreChecked() {
         let text = "Last night you slept 5 hours and 10 minutes."

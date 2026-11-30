@@ -100,6 +100,11 @@ final class AnalysisSummaryGenerator {
     /// baseline to pass it is nil, and the generator falls back to a GEOMETRIC
     /// mean of the recent sessions, still ln-consistent.
     let canonicalBaselineRMSSD: Double?
+    /// The SD of that baseline's ln(RMSSD) (`lnRmssdSD`), the spread the
+    /// score's bands are drawn in. With it, above, within or below the
+    /// baseline is the score's own band (`tonightBand`); without it the
+    /// fixed-percentage bands stand in.
+    let canonicalBaselineLnSD: Double?
     /// Canonical resting-HR baseline (BaselineTracker.meanHRBaseline) the
     /// score's RHR adjustment uses — reconciles the narrative RHR delta with
     /// the Vitals card (#9). nil → fall back to arithmetic avgHR.
@@ -129,6 +134,7 @@ final class AnalysisSummaryGenerator {
         liveLoadSnapshot: TrainingLoadRegistry.TrainingLoad? = nil,
         canonicalBaselineRMSSD: Double? = nil,
         canonicalBaselineHR: Double? = nil,
+        canonicalBaselineLnSD: Double? = nil,
         referenceDate: Date = Date()
     ) {
         self.result = result
@@ -149,6 +155,7 @@ final class AnalysisSummaryGenerator {
         self.liveLoadSnapshot = liveLoadSnapshot
         self.canonicalBaselineRMSSD = canonicalBaselineRMSSD
         self.canonicalBaselineHR = canonicalBaselineHR
+        self.canonicalBaselineLnSD = canonicalBaselineLnSD
         self.referenceDate = min(referenceDate, max(session.startDate, session.endDate ?? session.startDate))
     }
 

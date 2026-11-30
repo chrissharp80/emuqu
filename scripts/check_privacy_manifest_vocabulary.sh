@@ -190,4 +190,4 @@ if (( checked == 0 )); then
     echo "check_privacy_manifest_vocabulary: read ${#manifests[@]} manifest(s) but checked no values; refusing to report clean." >&2
     exit 2
 fi
-echo "check_privacy_manifest_vocabulary: clean. ${#manifests[@]} manifest(s), $checked value(s), all Apple-defined."
+echo "check_privacy_manifest_vocabulary: clean. ${#manifests[@]} manifest(s), $checked value(s), all on the Apple-defined list in this script."

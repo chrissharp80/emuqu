@@ -143,5 +143,5 @@ if failures:
     print("\n  Reordered arguments need positional specifiers: \"%2$@ de %1$lld\".", file=sys.stderr)
     raise SystemExit(1)
 
-print("check_localization_format_args: clean. Every translation reads its arguments as the types the code passes.")
+print("check_localization_format_args: clean. Every translation's format specifiers match its key's in type and order, or are numbered.")
 PY
