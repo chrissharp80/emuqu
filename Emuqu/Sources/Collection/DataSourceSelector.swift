@@ -275,7 +275,9 @@ enum DataSourceSelector {
         guard let first = device.first, let last = device.last else { return streamed }
         let endMs = last.timeMs + Int64(last.point.rr_ms)
         return streamed.filter { beat in
-            guard beat.timeMs >= first.timeMs, beat.timeMs <= endMs else { return true }
+            // A beat starting where the device's last beat ends follows it:
+            // the span runs up to, not through, that moment.
+            guard beat.timeMs >= first.timeMs, beat.timeMs < endMs else { return true }
             return gaps.contains { beat.timeMs >= $0.startMs && beat.timeMs <= $0.endMs }
         }
     }
