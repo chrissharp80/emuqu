@@ -74,7 +74,8 @@ jobs:
   codeql:
     name: CodeQL (Swift)
     runs-on: macos-26
-    timeout-minutes: 60
+    # measured 47-57 min for the build and analysis; a hung macOS job bills at 10x, so this is a cost ceiling as much as a liveness one.
+    timeout-minutes: 90
     permissions:
       contents: read
       security-events: write

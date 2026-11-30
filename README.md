@@ -8,7 +8,6 @@ score in plain language. It reports only what it measured.
 [![Gates](https://github.com/chrissharp80/emuqu/actions/workflows/gates.yml/badge.svg)](https://github.com/chrissharp80/emuqu/actions/workflows/gates.yml)
 ![Swift](https://img.shields.io/badge/Swift-6%20language%20mode-orange)
 ![iOS](https://img.shields.io/badge/iOS-17%2B-blue)
-![Tests](https://img.shields.io/badge/unit%20tests-4%2C000%2B-brightgreen)
 ![Locales](https://img.shields.io/badge/locales-17-informational)
 ![License](https://img.shields.io/badge/license-PolyForm--Strict--1.0.0-lightgrey)
 

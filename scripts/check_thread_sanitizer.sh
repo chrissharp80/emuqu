@@ -47,6 +47,8 @@ source "$(dirname "$0")/lib/xcodebuild.sh"
 # leave the rest of the suite to a relaunched process the canary never
 # vouched for. So the host gets `TSAN_OPTIONS=halt_on_error=0`, the canary's
 # report and any other land in the same log, and every report other than the
+# canary's, from this run or an earlier blind one, fails the gate.
+#
 # `verify_gates_fail.sh` plants a race, a blind host, parallel testing, a
 # canary that is not asked to race and the halt left on, against a stand-in
 # xcodebuild.
