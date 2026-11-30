@@ -100,8 +100,10 @@ enum RecoveryScoreCalculator {
         /// identities still decode.
         static func identity(for label: String) -> UUID {
             var bytes = Array(SHA256.hash(data: Data(label.utf8)).prefix(16))
-            // RFC 4122 name-based (v5) variant and version bits, so the value
-            // is a well-formed UUID rather than 16 arbitrary bytes.
+            // Name-based from a SHA-256 digest of the label, with the version-5
+            // and RFC 4122 variant bits set so the value is a well-formed UUID.
+            // Standard v5 hashes a namespace with SHA-1; stored breakdowns carry
+            // these values, so the digest stays SHA-256.
             bytes[6] = (bytes[6] & 0x0F) | 0x50
             bytes[8] = (bytes[8] & 0x3F) | 0x80
             return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }

@@ -8,7 +8,7 @@
 # and a claim needs a gate: the day the app starts calling into the vulnerable
 # path, the allowance becomes a hole. This fails that day.
 #
-# GHSA-g454-wj9r-jpg4 (CVE-2023-39138), Zip <= 2.1.2, no patched release:
+# GHSA-g454-wj9r-jpg4 (CVE-2023-39135), Zip <= 2.1.2, no patched release:
 # `Zip.unzipFile` can write outside its destination for a crafted archive.
 # Zip reaches the app only through polar-ble-sdk, which calls it in one place,
 # `PolarFirmwareUpdateUtils.unzipFirmwarePackage`, reached only from the
