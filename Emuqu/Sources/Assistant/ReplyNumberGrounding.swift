@@ -64,10 +64,15 @@ enum ReplyNumberGrounding {
     ]
 
     /// Words that put a clause on the user's own data: "your RMSSD", "yours",
-    /// "you slept", "you've averaged", "last night", "this week". "Your age"
-    /// is a norm's population, not data. Flo's own "I" and "my" are advice.
+    /// "you slept", "you've averaged", "you're at", "you typically sit", "for
+    /// you", "last night", "this week". "Your age" is a norm's population, not
+    /// data. Advice to the user in the present tense ("we recommend you get
+    /// 150 minutes", "if you sleep under 6 hours") is a norm. Flo's own "I" and
+    /// "my" are advice.
     private static let usersDataMarker =
-        #"\byours?\b(?!\s+age\b)|\byou(?:['’]ve)?\s+(?:\w+ed|slept|ran|rode|swam|had|got|hit|did|took|spent|went|kept|burnt)\b|\b(?:this\s+(?:week|morning)|last\s+(?:night|week)|today|yesterday)\b"#
+        #"\byours?\b(?!\s+age\b)|\byou(?:['’]ve)?\s+(?:\w+ed|slept|ran|rode|swam|had|got|hit|did|took|spent|went|kept|burnt)\b|"#
+            + #"\byou(?:['’]re|\s+are)\b|\byou\s+(?:usually|typically|normally|tend\s+to|sit|average|run|hover)\b|\bfor\s+you\b|"#
+            + #"\b(?:this\s+(?:week|morning)|last\s+(?:night|week)|today|yesterday)\b"#
 
     /// Where one clause of a sentence ends and the next begins: a semicolon,
     /// an em dash, or a comma before a joining word ("62 ms, so I recommend").

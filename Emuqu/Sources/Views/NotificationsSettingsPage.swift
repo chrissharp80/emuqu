@@ -165,7 +165,7 @@ struct NotificationsSettingsPage: View {
             ))
             if settingsManager.settings.dailyReportDelivery == .smart {
                 Text(String(
-                    localized: "Auto sends a short teaser until you have 30 nights of readings, then the score and guidance, but only if Show Previews in iPhone Settings → Notifications is not set to Always, so they stay off the Lock Screen. Choose Full readout to always get them.",
+                    localized: "Auto keeps the score out of the push until you've said how you feel that morning, until you have 30 nights of readings, and while your Lock Screen shows previews, so it usually sends a short teaser. Choose Full readout to always get the score.",
                     bundle: LanguageManager.appBundle
                 ))
             }
@@ -295,14 +295,16 @@ struct NotificationsSettingsPage: View {
     /// What the user will actually receive: in Fixed mode the number-free
     /// set-time push, in Smart mode the wake push in the chosen format,
     /// resolved by the same rule the scheduler sends with (`.auto` becomes
-    /// full or teaser by the night count and the previews setting).
+    /// full or teaser by the night count and the previews setting). The wake
+    /// push comes before the morning's feeling is asked, so Auto is shown as
+    /// that push reads then.
     private var previewBody: String {
         guard settingsManager.settings.dailyReportDelivery == .smart else {
             return MorningNotificationScheduler.buildPayload().1
         }
         let format = MorningNotificationScheduler.resolvedFormat(
             settingsManager.settings.dailyReportFormat, archive: dependencies.storage.sessionArchive,
-            previewsHiddenWhileLocked: previewsHiddenWhileLocked
+            previewsHiddenWhileLocked: previewsHiddenWhileLocked, feelingGiven: false
         )
         return format == .full
             ? String(localized: "Recovery 84 · A good score — normal training fits today.", bundle: LanguageManager.appBundle)

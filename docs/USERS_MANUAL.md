@@ -120,7 +120,7 @@ On a night Apple Health returns no sleep (Sleep Focus off, or no Apple Watch wor
 
 Three icons live in the top-right toolbar:
 
-- **🔔 Notifications** — opens the Notifications settings page. Its **Daily morning report** has a **Format** picker: **Teaser** never shows the score; **Full readout** always does; **Auto** (the default) sends a teaser until you have 30 nights of readings, then the score and guidance, but only while Show Previews in iPhone Settings → Notifications is not set to Always, so the score stays off the Lock Screen.
+- **🔔 Notifications** — opens the Notifications settings page. Its **Daily morning report** has a **Format** picker: **Teaser** never shows the score; **Full readout** always does; **Auto** (the default) keeps the score out of the push until you have said how you feel that morning, until you have 30 nights of readings, and while Show Previews in iPhone Settings → Notifications is set to Always, so it usually sends the teaser: the score never reaches you before the feeling question or onto a Lock Screen that shows previews.
 - **📤 Send Report** (paperplane icon) — menu offering:
   - **Send recovery report** — today's overnight session as a PDF. Disabled if no overnight session exists.
   - **Send daily report** — today's combined daily summary as a PDF (recovery + workout pairing for the day). Disabled if no daily pair exists.
