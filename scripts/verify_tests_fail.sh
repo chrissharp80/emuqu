@@ -872,6 +872,140 @@ mutate "strap_kept_in_background_outside_a_session" "EmuquTests/StrapBackgroundR
     "Emuqu/Sources/Collection/PolarManager+Discovery.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/PolarManager+Discovery.swift');s=p.read_text();o='              deviceRecording.recordingState == .idle, deviceRecording.activeTransfer == nil else { return false }';assert s.count(o)==1;p.write_text(s.replace(o,'              deviceRecording.recordingState == .idle, deviceRecording.activeTransfer == nil, false else { return false }'))"
 
+# A beat from the standard Heart Rate Service arrives before the SDK's link.
+# Showing "Connecting" over it is the bpm the user waited minutes for.
+mutate "badge_hides_a_beat_while_connecting" "EmuquTests/StrapConnectionBadgeTests" \
+    "Emuqu/Sources/Views/ConnectionPanelViews.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Views/ConnectionPanelViews.swift');s=p.read_text();o='        if state != .disconnected, let heartRate { return beating(heartRate) }\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# A reading the strap stopped sending is not a heart rate to show.
+mutate "stale_reading_shown_as_current" "EmuquTests/StrapConnectionBadgeTests" \
+    "Emuqu/Sources/Collection/StrapLinkState.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkState.swift');s=p.read_text();o='now.timeIntervalSince(currentHeartRateAt) <= StrapFeedHealth.liveSilenceSec';assert s.count(o)==1;p.write_text(s.replace(o,'now.timeIntervalSince(currentHeartRateAt) <= .infinity'))"
+
+# The SDK's connect and heart rate start together. Holding the SDK's connect
+# back for heart rate delays every Polar feature behind it.
+mutate "sdk_connect_waits_for_heart_rate" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift');s=p.read_text();o='            preLink.start(deviceId: deviceId)\n            connectRadio(deviceId)\n';assert s.count(o)==1;p.write_text(s.replace(o,'            preLink.start(deviceId: deviceId)\n'))"
+
+# Heart rate waiting for the SDK's link is the minutes-long connect.
+mutate "heart_rate_waits_for_the_sdk_link" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift');s=p.read_text();o='            preLink.start(deviceId: deviceId)\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# A first pairing or a reinstall has no saved identifier; without the lookup
+# by name it gets no heart rate until the SDK has finished.
+mutate "strap_without_saved_id_never_found" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapPreLinkHeartRate.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapPreLinkHeartRate.swift');s=p.read_text();o='let named = await api.findHeartRatePeripheral(deviceId, within: Self.searchSec)';assert s.count(o)==1;p.write_text(s.replace(o,'let named = await api.findHeartRatePeripheral(deviceId, within: Self.searchSec).flatMap { _ in UUID?.none }'))"
+
+# A saved identifier iOS no longer answers to is retried for ever.
+mutate "stale_saved_id_retried_for_ever" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapPreLinkHeartRate.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapPreLinkHeartRate.swift');s=p.read_text();o='if let saved, failures < Self.attemptsOnSavedId { return saved }';assert s.count(o)==1;p.write_text(s.replace(o,'if let saved, failures < Int.max { return saved }'))"
+
+# A heart-rate attempt that never delivers is ended and tried again; one left
+# open waits on a connect that may never complete.
+mutate "silent_attempt_never_ended" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapPreLinkHeartRate.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapPreLinkHeartRate.swift');s=p.read_text();o='                drain.cancel()\n                return\n';assert s.count(o)==1;p.write_text(s.replace(o,'                _ = drain\n                return\n'))"
+
+# A subscription on a strap whose connect has not completed re-issues the
+# connect; waiting on it leaves a stuck connect stuck.
+mutate "stuck_connect_waited_on" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StandardHeartRateLink.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StandardHeartRateLink.swift');s=p.read_text();o='heldId == wanted && heldState == .connected ? .subscribe : .connect';assert s.count(o)==1;p.write_text(s.replace(o,'heldId == wanted && heldState != .disconnected ? .subscribe : .connect'))"
+
+# Polar straps advertise their device id last in the name.
+mutate "strap_name_matched_on_the_wrong_word" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StandardHeartRateLink.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StandardHeartRateLink.swift');s=p.read_text();o='guard let last = name?.split(separator: \" \").last else { return false }';assert s.count(o)==1;p.write_text(s.replace(o,'guard let last = name?.split(separator: \" \").first else { return false }'))"
+
+# A connect that drops before the link is the SDK's to retry. Abandoning it
+# shows Disconnected while the SDK links minutes later, out of step.
+mutate "pre_link_drop_abandons_the_connect" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapLinkCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkCoordinator.swift');s=p.read_text();o='        keepConnecting(to: deviceId)\n        return true\n';assert s.count(o)==1;p.write_text(s.replace(o,'        return false\n'))"
+
+# Once the SDK's link is up its feed owns the subscription; attempts that go
+# on take it away from the feed.
+mutate "heart_rate_attempts_outlive_the_link" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapPreLinkHeartRate.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapPreLinkHeartRate.swift');s=p.read_text();o='state.connectionState == .connecting && state.pendingDeviceId == deviceId';assert s.count(o)==1;p.write_text(s.replace(o,'state.pendingDeviceId == deviceId || state.connectedDeviceId == deviceId'))"
+
+# A connect to another strap left pending in the SDK can link the strap the
+# user moved away from.
+mutate "pending_connect_left_to_the_sdk" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift');s=p.read_text();o='                try link.radio.strapAPI?.disconnectFromDevice(pending)\n';assert s.count(o)==1;p.write_text(s.replace(o,'                try link.radio.strapAPI?.connectToDevice(pending)\n'))"
+
+# A lost pairing can give the strap a new identifier; keeping the old one
+# points every later connect at a strap iOS no longer knows.
+mutate "pairing_loss_keeps_a_stale_identifier" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapLinkCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkCoordinator.swift');s=p.read_text();o='        StrapPairingStore.removePeripheralId(for: deviceId)\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# Only the user can repair a lost pairing, and only if the app says how.
+mutate "lost_pairing_not_explained" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapLinkCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkCoordinator.swift');s=p.read_text();o='        state.pairingLostDeviceId = deviceId\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# A strap that links again is repaired; the notice must go with it.
+mutate "repair_notice_outlives_the_link" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapLinkCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkCoordinator.swift');s=p.read_text();o='        state.pairingLostDeviceId = nil\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# The app's own Forget must forget the strap's identifier too.
+mutate "forget_keeps_the_identifier" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapPairingStore.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapPairingStore.swift');s=p.read_text();o='        StrapPairingStore.removePeripheralId(for: id)\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# Outside a session a stall keeps being re-subscribed, which re-issues a
+# Heart Rate Service connect that never completed.
+mutate "outside_session_stall_never_retried" "EmuquTests/StrapFeedHealthTests" \
+    "Emuqu/Sources/Collection/StrapFeedHealth.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapFeedHealth.swift');s=p.read_text();o='!inputs.sessionActive && resubscribeHadItsChance ? .resubscribe : .none';assert s.count(o)==1;p.write_text(s.replace(o,'!inputs.sessionActive && resubscribeHadItsChance ? .none : .none'))"
+
+# A trip to Settings and back keeps the strap; letting it go at once makes
+# every return a fresh connect.
+mutate "strap_let_go_without_a_grace" "EmuquTests/StrapBackgroundReleaseTests" \
+    "Emuqu/Sources/Collection/PolarManager+Discovery.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/PolarManager+Discovery.swift');s=p.read_text();o='        linkRuntime.backgroundReleaseAt = Date().addingTimeInterval(grace)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = releaseStrapForBackground()\n'+o))"
+
+# Only a strap whose beats wake the app is held; anything else, held while
+# the app is suspended, stays open for hours.
+mutate "background_hold_without_beats" "EmuquTests/StrapBackgroundReleaseTests" \
+    "Emuqu/Sources/Collection/PolarManager+Discovery.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/PolarManager+Discovery.swift');s=p.read_text();o='        guard connectionState == .connected, feedStatus == .live else {';assert s.count(o)==1;p.write_text(s.replace(o,'        guard connectionState == .connected else {'))"
+
+# The hold is judged by the wall clock on each beat; a timer frozen by
+# suspension would let it outlast the grace.
+mutate "background_hold_judged_by_a_frozen_timer" "EmuquTests/StrapBackgroundReleaseTests" \
+    "Emuqu/Sources/Collection/StrapLinkControl.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkControl.swift');s=p.read_text();o='        if let releaseAt = runtime.backgroundReleaseAt, date >= releaseAt { runtime.signal.fire() }\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# A strap that drops during the hold is let go, not chased in the background.
+mutate "background_drop_left_chasing" "EmuquTests/StrapBackgroundReleaseTests" \
+    "Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift');s=p.read_text();o='                try link.radio.strapAPI?.disconnectFromDevice(target)\n';assert s.count(o)==1;p.write_text(s.replace(o,'                try link.radio.strapAPI?.connectToDevice(target)\n'))"
+
+# Moving to another strap lets go of the first on the app's own connection.
+mutate "moved_away_strap_kept_on_the_app_connection" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapDiscoveryCoordinator.swift');s=p.read_text();o='            }\n            preLink.end()\n        }\n';assert s.count(o)==1;p.write_text(s.replace(o,'            }\n        }\n'))"
+
+# A link from the strap the user moved away from must not be adopted over
+# the pending connect.
+mutate "other_strap_link_adopted" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapLinkCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkCoordinator.swift');s=p.read_text();o='if !rejectsOtherStrap(deviceId) { linkEstablished(deviceId: deviceId, name: name, peripheralId: peripheralId) }';assert s.count(o)==1;p.write_text(s.replace(o,'linkEstablished(deviceId: deviceId, name: name, peripheralId: peripheralId)'))"
+
+# A drop of another strap is not the pending connect's to end.
+mutate "other_strap_drop_ends_the_connect" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapLinkCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkCoordinator.swift');s=p.read_text();o='        guard deviceId == pending else { return true }\n';assert s.count(o)==1;p.write_text(s.replace(o,'        guard deviceId == pending else { return false }\n'))"
+
 # A refresh the user accepted in the sleep editor gated as an automatic update
 # is dropped whenever Apple's night is not longer, or the night was edited.
 mutate "accepted_sleep_refresh_gated_as_automatic" "EmuquTests/ReanalysisServiceTests" \

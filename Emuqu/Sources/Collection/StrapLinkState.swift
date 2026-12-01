@@ -56,6 +56,23 @@ final class StrapLinkState {
         currentHeartRateAt = nil
     }
 
+    /// The strap's reading while it is current: sent within
+    /// `StrapFeedHealth.liveSilenceSec`, the same allowance after which a
+    /// linked feed counts as stalled. It does not depend on the link: a beat
+    /// from the standard Heart Rate Service while the SDK is still connecting
+    /// is as current as one on a finished link.
+    func freshHeartRate(at now: Date = Date()) -> Int? {
+        guard let currentHeartRate, let currentHeartRateAt,
+              now.timeIntervalSince(currentHeartRateAt) <= StrapFeedHealth.liveSilenceSec
+        else { return nil }
+        return currentHeartRate
+    }
+
+    /// The strap whose last drop was a lost pairing, until it links again or
+    /// is forgotten. Only the user can repair it, by forgetting the strap in
+    /// iOS Settings → Bluetooth and connecting again.
+    var pairingLostDeviceId: String?
+
     /// User-visible revision (prefers DIS software revision, falls back to firmware revision).
     var firmwareVersion: String?
     var hasReceivedSoftwareRevision = false

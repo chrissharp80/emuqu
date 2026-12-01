@@ -436,26 +436,27 @@ private struct StrapStatusPill: View {
     }
 
     /// Connected-but-no-beats gets its own glyph, so the state isn't carried
-    /// by colour alone.
+    /// by colour alone. A beat arriving, from any state, is the live glyph.
     private var icon: String {
-        switch polarManager.connectionState {
-        case .connected:
-            polarManager.feedStatus == .live ? "sensor.tag.radiowaves.forward.fill" : "exclamationmark.triangle.fill"
-        default:
-            polarManager.knownDevices.isEmpty ? "antenna.radiowaves.left.and.right.slash" : "antenna.radiowaves.left.and.right"
-        }
+        if badge.color == .green { return "sensor.tag.radiowaves.forward.fill" }
+        if polarManager.connectionState == .connected { return "exclamationmark.triangle.fill" }
+        return polarManager.knownDevices.isEmpty ? "antenna.radiowaves.left.and.right.slash" : "antenna.radiowaves.left.and.right"
+    }
+
+    /// The Record tab's badge: the bpm as soon as a beat arrives, in any state.
+    private var badge: (color: Color, text: String) {
+        ConnectionStatusBadge.content(state: polarManager.connectionState, feed: polarManager.feedStatus, heartRate: polarManager.freshHeartRate)
     }
 
     /// The short label plus, once connected, whether heart rate is arriving.
     private var accessibilityText: String {
-        guard polarManager.connectionState == .connected else { return label }
-        let status = ConnectionStatusBadge.content(
-            state: .connected, feed: polarManager.feedStatus, heartRate: polarManager.currentHeartRate
-        ).text
-        return label + ", " + status
+        guard polarManager.connectionState == .connected, polarManager.freshHeartRate == nil else { return label }
+        return label + ", " + badge.text
     }
 
+    /// The bpm once a beat arrives; otherwise the strap or the state.
     private var label: String {
+        if polarManager.freshHeartRate != nil, badge.color == .green { return badge.text }
         switch polarManager.connectionState {
         case .connected:
             // The connected model, from `connectedDeviceType`. Short label,
@@ -478,11 +479,8 @@ private struct StrapStatusPill: View {
     /// up reads orange, as the Record tab's badge does.
     private var color: Color {
         switch polarManager.connectionState {
-        case .connected:
-            return ConnectionStatusBadge.content(
-                state: .connected, feed: polarManager.feedStatus, heartRate: polarManager.currentHeartRate
-            ).color
-        case .connecting, .scanning: return .blue
+        case .connected: return badge.color
+        case .connecting, .scanning: return polarManager.freshHeartRate == nil ? .blue : badge.color
         case .disconnected:
             return polarManager.knownDevices.isEmpty ? .gray : .orange
         }

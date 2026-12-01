@@ -301,7 +301,7 @@ struct SensorManagementSheet: View {
     // MARK: - Polar visual
 
     private var polarIcon: String {
-        polarManager.connectionState == .connected
+        polarManager.connectionState == .connected || polarManager.freshHeartRate != nil
             ? "sensor.tag.radiowaves.forward.fill"
             : "sensor.tag.radiowaves.forward"
     }
@@ -309,8 +309,9 @@ struct SensorManagementSheet: View {
     private var polarColor: Color {
         switch polarManager.connectionState {
         case .connected: return linkedBadge.color
-        case .connecting, .scanning: return .blue
+        case .connecting, .scanning: return polarManager.freshHeartRate == nil ? .blue : linkedBadge.color
         case .disconnected:
+            if polarManager.strapNeedsRepair { return .red }
             return polarManager.knownDevices.isEmpty ? .gray : .orange
         }
     }
@@ -332,6 +333,7 @@ struct SensorManagementSheet: View {
         case .connecting: return String(localized: "Connecting…", bundle: LanguageManager.appBundle)
         case .scanning: return String(localized: "Scanning for nearby straps…", bundle: LanguageManager.appBundle)
         case .disconnected:
+            if polarManager.strapNeedsRepair { return PolarManager.PolarError.pairingLost.localizedDescription }
             return polarManager.knownDevices.isEmpty
                 ? String(localized: "No strap paired", bundle: LanguageManager.appBundle)
                 : String(localized: "Tap Reconnect to bring it back", bundle: LanguageManager.appBundle)
@@ -349,26 +351,29 @@ struct SensorManagementSheet: View {
 
     private var badgeText: String {
         switch polarManager.connectionState {
-        case .connected: return linkedBadge.text
-        case .connecting: return String(localized: "Connecting", bundle: LanguageManager.appBundle)
-        case .scanning: return String(localized: "Scanning", bundle: LanguageManager.appBundle)
-        case .disconnected: return String(localized: "Off", bundle: LanguageManager.appBundle)
+        case .connected, .connecting, .scanning: return linkedBadge.text
+        case .disconnected:
+            if polarManager.strapNeedsRepair { return String(localized: "Not paired", bundle: LanguageManager.appBundle) }
+            return String(localized: "Off", bundle: LanguageManager.appBundle)
         }
     }
 
-    /// A link is not a feed: "streaming RR" only once beats are arriving. The
-    /// same rule as the Record tab's badge.
+    /// A link is not a feed: "streaming RR" only once beats are arriving, and
+    /// the bpm as soon as one does, while the strap is still connecting too.
+    /// The same rule as the Record tab's badge.
     private var linkedBadge: (color: Color, text: String) {
         ConnectionStatusBadge.content(
-            state: .connected, feed: polarManager.feedStatus, heartRate: polarManager.currentHeartRate
+            state: polarManager.connectionState, feed: polarManager.feedStatus, heartRate: polarManager.freshHeartRate
         )
     }
 
+    /// With a beat already shown, the setup still running is "Setting up".
     private var linkedSubtitle: String {
         switch polarManager.feedStatus {
         case .live: return String(localized: "Connected — streaming RR", bundle: LanguageManager.appBundle)
         case .stalled: return String(localized: "No heart rate from strap", bundle: LanguageManager.appBundle)
         case .settingUp, .waitingForStrap:
+            guard polarManager.freshHeartRate == nil else { return String(localized: "Setting up", bundle: LanguageManager.appBundle) }
             return String(localized: "Waiting for the strap's first heartbeat...", bundle: LanguageManager.appBundle)
         }
     }

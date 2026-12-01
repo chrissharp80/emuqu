@@ -70,6 +70,15 @@ final class StrapLinkRuntime {
     var statusCheckTask: Task<Void, Never>?
     /// Ends a session's wait for a strap that is not coming back.
     var reconnectDeadlineTask: Task<Void, Never>?
+    /// Lets go of the strap once the app has been in the background for the
+    /// grace period (`PolarManager.holdStrapForBackground`).
+    var backgroundReleaseTask: Task<Void, Never>?
+    /// The wall-clock moment that hold ends. Judged by the clock, not by a
+    /// timer, which does not run while the app is suspended.
+    var backgroundReleaseAt: Date?
+    /// The strap was let go in the background and is connected again on the
+    /// way back.
+    var releasedForBackground = false
 
     var linkedAt: Date?
     /// The linked strap's CoreBluetooth identifier, set with each link.
@@ -91,7 +100,7 @@ final class StrapLinkRuntime {
     /// freed was not allocated") when the owner is released on the main
     /// actor under XCTest.
     deinit {
-        [deliveryTask, feedTask, healthTask, settleTask, statusCheckTask, reconnectDeadlineTask]
+        [deliveryTask, feedTask, healthTask, settleTask, statusCheckTask, reconnectDeadlineTask, backgroundReleaseTask]
             .forEach { $0?.cancel() }
         pump.finish()
     }

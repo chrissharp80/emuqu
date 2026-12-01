@@ -11,7 +11,8 @@ import Foundation
 /// the connection, and every reconnect makes the SDK enumerate the strap's
 /// services again, which on an H10 under load has taken tens of seconds. So a
 /// reset is only for a recording session, only after a re-subscribe has had
-/// its chance, and never twice in quick succession.
+/// its chance, and never twice in quick succession. Outside a session the
+/// re-subscribe is repeated instead, since nothing there is worth a reset.
 enum StrapFeedHealth {
     /// The feed as the UI should describe it.
     enum Status: Equatable, Sendable {
@@ -99,11 +100,22 @@ enum StrapFeedHealth {
         }
         guard inputs.sessionActive,
               inputs.now.timeIntervalSince(resubscribedAt) >= resubscribeGraceSec
-        else { return .none }
+        else { return repeatedResubscribe(inputs, resubscribedAt: resubscribedAt) }
         if let reset = inputs.lastLinkResetAt, inputs.now.timeIntervalSince(reset) < linkResetCooldownSec {
             return .none
         }
         return .resetLink
+    }
+
+    /// Outside a session a stall that outlasts a re-subscribe is re-subscribed
+    /// again every `resubscribeGraceSec`, for as long as it lasts. A
+    /// re-subscribe connects the Heart Rate Service afresh when its connect
+    /// has not completed (`StandardHeartRateLink.attachStep`), which is the
+    /// retry a stuck connect needs, and it costs the SDK's link nothing. A
+    /// session escalates to a link reset instead, so it is left to that.
+    private static func repeatedResubscribe(_ inputs: Inputs, resubscribedAt: Date) -> Action {
+        let resubscribeHadItsChance = inputs.now.timeIntervalSince(resubscribedAt) >= resubscribeGraceSec
+        return !inputs.sessionActive && resubscribeHadItsChance ? .resubscribe : .none
     }
 
     /// Delay before re-opening a subscription that ended. The failures this

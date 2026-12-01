@@ -156,11 +156,11 @@ struct StrapLinkControl {
 
     /// The standard Heart Rate Service subscription holds its own connection to
     /// the strap. It lets go whenever the SDK's link ends — a drop, the user's
-    /// disconnect, a deliberate reset — or it would keep the physical link up
-    /// after the app meant it to go down.
+    /// disconnect, a deliberate reset — or a connect is abandoned, or it would
+    /// keep the physical link up after the app meant it to go down.
     func releaseStandardHeartRate() {
         #if canImport(PolarBleSdk)
-            radio.standardHeartRate.releaseAll()
+            radio.strapAPI?.releaseHeartRate()
         #endif
     }
 
@@ -191,8 +191,11 @@ struct StrapLinkControl {
     ///
     /// The first one on a link is logged with how long the link took to
     /// deliver it — the number a slow connect is judged by.
+    ///
+    /// A beat past the end of a background hold wakes the hold to let go.
     func noteSample(at date: Date = Date()) {
         runtime.lastSampleAt = date
+        if let releaseAt = runtime.backgroundReleaseAt, date >= releaseAt { runtime.signal.fire() }
         guard state.feedStatus != .live else { return }
         let wasSettingUp = state.feedStatus == .settingUp
         state.feedStatus = .live

@@ -1804,7 +1804,9 @@ Recover sessions that have raw backups but aren't in the main archive.
 - **Disconnects during recording**: Check strap/band fit, ensure electrodes are moist (H10)
 - **No devices found**: H10 must be worn; Verity Sense must be turned on
 - **Removing a device**: Long press or swipe left on a known device to remove it
-- **Using the strap with another app**: When Emuqu goes to the background with no session running, it lets go of the strap, so Polar Flow or another app can connect to it. Emuqu connects again when you come back to it, and shows heart rate first while the rest of the strap's setup finishes. During a session Emuqu keeps the strap.
+- **Heart rate on Connect**: Emuqu shows your heart rate as soon as the strap sends it, while the rest of the strap's setup is still finishing. A strap Emuqu has not connected before is found by its name.
+- **Using the strap with another app**: When Emuqu goes to the background with no session running, it keeps a strap that is sending heart rate for up to two and a half minutes, so a quick trip to Settings or another app needs no reconnect. A strap that is still connecting or sends nothing is let go straight away. After that it lets go of the strap, so Polar Flow or another app can connect to it, and connects again when you come back. During a session Emuqu keeps the strap.
+- **"The strap's Bluetooth pairing was lost"**: The phone and the strap no longer share a working pairing, and Emuqu stops reconnecting. In iOS Settings → Bluetooth, forget the Polar strap, then connect it again from Emuqu.
 
 ### Poor Signal Quality
 - High artifact percentage indicates poor signal
