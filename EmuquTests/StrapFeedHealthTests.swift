@@ -8,7 +8,8 @@ import XCTest
 /// too eagerly keeps the strap permanently setting up and never delivering.
 /// These pin the escalation: describe, re-subscribe over the same link, and
 /// only for a recording session, only after that has had its chance, and
-/// never twice in quick succession, reset the link.
+/// never twice in quick succession, reset the link. Outside a session the
+/// re-subscribe repeats instead.
 final class StrapFeedHealthTests: XCTestCase {
     private typealias Health = StrapFeedHealth
 
@@ -106,11 +107,22 @@ final class StrapFeedHealthTests: XCTestCase {
         XCTAssertEqual(decide(inputs(now: 150, lastSampleAt: 100, lastResubscribeAt: 120)).action, .resetLink)
     }
 
-    /// Outside a session nothing is being lost, so the link is left alone.
-    func testWithoutASessionTheLinkIsNeverReset() {
+    /// Outside a session nothing is being lost, so the link is never reset.
+    /// The stall is re-subscribed again each time the last re-subscribe has
+    /// had its chance, which connects the Heart Rate Service afresh when its
+    /// connect never completed.
+    func testWithoutASessionTheLinkIsNeverResetAndTheResubscribeRepeats() {
+        XCTAssertEqual(
+            decide(inputs(now: 149, lastSampleAt: 100, lastResubscribeAt: 120, sessionActive: false)).action,
+            .none
+        )
+        XCTAssertEqual(
+            decide(inputs(now: 150, lastSampleAt: 100, lastResubscribeAt: 120, sessionActive: false)).action,
+            .resubscribe
+        )
         XCTAssertEqual(
             decide(inputs(now: 1_000, lastSampleAt: 100, lastResubscribeAt: 120, sessionActive: false)).action,
-            .none
+            .resubscribe
         )
     }
 
@@ -138,8 +150,10 @@ final class StrapFeedHealthTests: XCTestCase {
     }
 }
 
-/// Outside a session the app lets go of the strap when it goes to the
-/// background, so another app can have it; a session or work on the strap keeps it.
+/// Outside a session the app lets go of the strap once it has been in the
+/// background for a short grace, so another app can have it; a session or
+/// work on the strap keeps it, and coming back inside the grace needs no
+/// reconnect.
 @MainActor
 final class StrapBackgroundReleaseTests: XCTestCase {
     private let deviceId = "H10-BACKGROUND"
@@ -180,5 +194,111 @@ final class StrapBackgroundReleaseTests: XCTestCase {
         let manager = PolarManager()
         manager.radio.radioForTesting = FakeStrapRadio()
         XCTAssertFalse(manager.releaseStrapForBackground())
+    }
+
+    // MARK: - The grace
+
+    private func liveManager(_ radio: FakeStrapRadio) -> PolarManager {
+        let manager = connectedManager(radio)
+        manager.linkState.feedStatus = .live
+        manager.pairings.knownDevices = []
+        return manager
+    }
+
+    private func waitForRelease(_ radio: FakeStrapRadio, within seconds: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !radio.calls.contains(.disconnect(deviceId)), Date() < deadline {
+            await sleepQuietly(20_000_000, context: "test wait")
+        }
+        return radio.calls.contains(.disconnect(deviceId))
+    }
+
+    /// A trip to Settings and back keeps a strap that is delivering, with
+    /// nothing to reconnect.
+    func testComingBackInsideTheGraceKeepsTheStrap() {
+        let radio = FakeStrapRadio()
+        let manager = liveManager(radio)
+
+        manager.holdStrapForBackground(grace: 60)
+        XCTAssertFalse(radio.calls.contains(.disconnect(deviceId)), "the strap was let go at once")
+        manager.strapReturnedToForeground()
+
+        XCTAssertNil(manager.linkRuntime.backgroundReleaseTask)
+        XCTAssertFalse(radio.calls.contains(.disconnect(deviceId)))
+        XCTAssertFalse(radio.calls.contains(.connect(deviceId)), "a strap still held was connected again")
+        XCTAssertEqual(manager.connectionState, .connected)
+    }
+
+    /// No beats, nothing wakes the suspended app: the strap goes at once.
+    func testAStrapWithNoBeatsIsLetGoAtOnce() {
+        let radio = FakeStrapRadio()
+        let manager = connectedManager(radio)
+        manager.linkState.feedStatus = .settingUp
+
+        manager.holdStrapForBackground(grace: 60)
+
+        XCTAssertTrue(radio.calls.contains(.disconnect(deviceId)), "a silent strap was held in the background")
+        XCTAssertTrue(manager.linkRuntime.releasedForBackground)
+    }
+
+    /// A connect still pending is cancelled at once, not left open for hours.
+    func testAConnectStillPendingIsCancelledAtOnce() {
+        let radio = FakeStrapRadio()
+        let manager = PolarManager()
+        manager.radio.radioForTesting = radio
+        manager.linkState.connectionState = .connecting
+        manager.linkState.pendingDeviceId = deviceId
+
+        manager.holdStrapForBackground(grace: 60)
+
+        XCTAssertTrue(radio.calls.contains(.disconnect(deviceId)))
+        XCTAssertEqual(manager.connectionState, .disconnected)
+    }
+
+    /// The hold is judged by the wall clock: a beat past its end lets the
+    /// strap go, however long the app's timers were frozen.
+    func testABeatPastTheWallClockEndLetsTheStrapGo() async {
+        let radio = FakeStrapRadio()
+        let manager = liveManager(radio)
+        manager.holdStrapForBackground(grace: 60)
+        await sleepQuietly(50_000_000, context: "test: the hold starts waiting")
+
+        manager.linkRuntime.backgroundReleaseAt = Date().addingTimeInterval(-1)
+        manager.stream.ingestHeartRate([StrapHRSample(hr: 58, rrsMs: [1_034], rrAvailable: true)])
+
+        let released = await waitForRelease(radio, within: 1)
+        XCTAssertTrue(released, "a beat past the end of the hold did not end it")
+        XCTAssertNil(manager.linkRuntime.backgroundReleaseAt)
+    }
+
+    /// A drop during the hold lets go of the strap rather than chasing it.
+    func testADropDuringTheHoldAbandonsTheReconnect() async {
+        let radio = FakeStrapRadio()
+        let manager = liveManager(radio)
+        manager.holdStrapForBackground(grace: 60)
+        await sleepQuietly(50_000_000, context: "test: the hold starts waiting")
+
+        manager.linkEvents.apply(.disconnected(deviceId: deviceId, loss: .connectionLost))
+
+        let released = await waitForRelease(radio, within: 1)
+        XCTAssertTrue(released, "the SDK kept chasing the strap in the background")
+        XCTAssertNil(manager.linkRuntime.reconnectTargetId)
+    }
+
+    func testTheStrapIsLetGoOnceTheGraceRunsOut() async {
+        let radio = FakeStrapRadio()
+        let manager = liveManager(radio)
+
+        manager.holdStrapForBackground(grace: 0.05)
+
+        let released = await waitForRelease(radio, within: PolarManager.backgroundHoldCheckSec + 2)
+        XCTAssertTrue(released, "the strap was kept past the grace")
+        XCTAssertTrue(manager.linkRuntime.releasedForBackground)
+        manager.strapReturnedToForeground()
+        XCTAssertFalse(manager.linkRuntime.releasedForBackground)
+    }
+
+    func testTheGraceIsTwoAndAHalfMinutes() {
+        XCTAssertEqual(PolarManager.backgroundGraceSec, 150)
     }
 }

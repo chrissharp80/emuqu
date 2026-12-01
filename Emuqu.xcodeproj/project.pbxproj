@@ -16,6 +16,8 @@
 		CK197937001 /* TurnReferentVerificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB873884000 /* TurnReferentVerificationTests.swift */; };
 		CK728482001 /* ReplyNumberGrounding+Units.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC681853000 /* ReplyNumberGrounding+Units.swift */; };
 		A1438054001 /* MetricsVerifier+Turn.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK354062001 /* MetricsVerifier+Turn.swift */; };
+		CK565360000 /* StrapConnectHeartRateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC798248001 /* StrapConnectHeartRateTests.swift */; };
+		UC606062001 /* StrapPreLinkHeartRate.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF869531000 /* StrapPreLinkHeartRate.swift */; };
 		CK250160001 /* CloudKitSyncManager+SessionsHeld.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC384900000 /* CloudKitSyncManager+SessionsHeld.swift */; };
 		EF960801000 /* CloudSessionPayloadNestedFieldsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC248024001 /* CloudSessionPayloadNestedFieldsTests.swift */; };
 		EF532901001 /* ArchiveIntegrityTests+PermanentDelete.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF311728001 /* ArchiveIntegrityTests+PermanentDelete.swift */; };
@@ -1397,6 +1399,8 @@
 		OB873884000 /* TurnReferentVerificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TurnReferentVerificationTests.swift"; sourceTree = "<group>"; };
 		UC681853000 /* ReplyNumberGrounding+Units.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReplyNumberGrounding+Units.swift"; sourceTree = "<group>"; };
 		CK354062001 /* MetricsVerifier+Turn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MetricsVerifier+Turn.swift"; sourceTree = "<group>"; };
+		UC798248001 /* StrapConnectHeartRateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StrapConnectHeartRateTests.swift"; sourceTree = "<group>"; };
+		EF869531000 /* StrapPreLinkHeartRate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StrapPreLinkHeartRate.swift"; sourceTree = "<group>"; };
 		UC384900000 /* CloudKitSyncManager+SessionsHeld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudKitSyncManager+SessionsHeld.swift"; sourceTree = "<group>"; };
 		UC248024001 /* CloudSessionPayloadNestedFieldsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudSessionPayloadNestedFieldsTests.swift"; sourceTree = "<group>"; };
 		RF311728001 /* ArchiveIntegrityTests+PermanentDelete.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ArchiveIntegrityTests+PermanentDelete.swift"; sourceTree = "<group>"; };
@@ -2951,6 +2955,7 @@ OB194889000 /* CoachCueSpeech.swift */,
 CK824844000 /* RawBackupRetentionTests.swift */,
 											A1365677001 /* ConfirmationTargetTests.swift */,
 OB873884000 /* TurnReferentVerificationTests.swift */,
+							UC798248001 /* StrapConnectHeartRateTests.swift */,
 UC248024001 /* CloudSessionPayloadNestedFieldsTests.swift */,
 																																																																																																																																																								RF311728001 /* ArchiveIntegrityTests+PermanentDelete.swift */,
 OB141535000 /* NightIdentityTimeZoneTests.swift */,
@@ -3511,7 +3516,8 @@ CK806304001 /* BaselineTracker+NightReplacement.swift */,
 		A0000000009 /* Collection */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																																																																																P2409879000 /* HealthSourceLabel.swift */,
+																																																																																																																																																				EF869531000 /* StrapPreLinkHeartRate.swift */,
+P2409879000 /* HealthSourceLabel.swift */,
 A1946748000 /* StrapRescueLedger.swift */,
 RF103367001 /* VitalsBackfillCoordinator.swift */,
 CK469293000 /* WorkoutSampleHistory.swift */,
@@ -4573,6 +4579,7 @@ RF174812000 /* RawBackupRetention.swift in Sources */,
 																																																																																																																																																																																																																																																																																																RF657145001 /* ImportErrorLog.swift in Sources */,
 CK728482001 /* ReplyNumberGrounding+Units.swift in Sources */,
 A1438054001 /* MetricsVerifier+Turn.swift in Sources */,
+																																																																																																																																																																																																																																																																																								UC606062001 /* StrapPreLinkHeartRate.swift in Sources */,
 CK250160001 /* CloudKitSyncManager+SessionsHeld.swift in Sources */,
 																																																																																																																																																																																																																																																																																																								P2598611000 /* HealthSourceLabel.swift in Sources */,
 P2218152001 /* VitalsNamespace+Completion.swift in Sources */,
@@ -5493,6 +5500,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 OB269226001 /* RawBackupRetentionTests.swift in Sources */,
 											OB768885001 /* ConfirmationTargetTests.swift in Sources */,
 CK197937001 /* TurnReferentVerificationTests.swift in Sources */,
+							CK565360000 /* StrapConnectHeartRateTests.swift in Sources */,
 EF960801000 /* CloudSessionPayloadNestedFieldsTests.swift in Sources */,
 																																																																																																																																																								EF532901001 /* ArchiveIntegrityTests+PermanentDelete.swift in Sources */,
 RF820080001 /* NightIdentityTimeZoneTests.swift in Sources */,

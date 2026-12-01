@@ -10,10 +10,12 @@ final class StrapDiscoveryState {
     var discoveredDevices: [PolarManager.DiscoveredDevice] = []
     #if canImport(PolarBleSdk)
         @ObservationIgnored var searchTask: Task<Void, Never>?
-        /// Heart rate subscribed ahead of the SDK's connect, and the strap it
-        /// is for until the SDK has been asked to connect.
+        /// Heart rate from the standard Heart Rate Service while the SDK
+        /// connects (`StrapPreLinkHeartRate`), and the strap it was started for.
         @ObservationIgnored var heartRateFirstTask: Task<Void, Never>?
         @ObservationIgnored var heartRateFirstDeviceId: String?
+        /// How long one of those attempts has for a beat. Tests shorten it.
+        @ObservationIgnored var preLinkAttemptSec = StrapPreLinkHeartRate.attemptSec
     #endif
 }
 
@@ -99,99 +101,56 @@ struct StrapDiscoveryCoordinator {
     /// device's data while connecting. `connectedDeviceId` is NOT set here —
     /// that waits for the `deviceConnected` callback, which prevents a brief
     /// state inconsistency where the UI shows connected before it's true.
+    ///
+    /// The SDK's connect and the heart rate from the standard Heart Rate
+    /// Service (`StrapPreLinkHeartRate`) start together: the SDK waits for an
+    /// advertisement and sets every service up, which can take minutes, and
+    /// the bpm does not wait for it.
     func connect(deviceId: String) {
         #if canImport(PolarBleSdk)
             prepareRadio()
             stopScanning()
             guard state.connectionState != .connected else { return }
+            abandonPendingConnect(otherThan: deviceId)
             state.batteryLevel = nil
             state.firmwareVersion = nil
             state.hasReceivedSoftwareRevision = false
             state.pendingDeviceId = deviceId
             state.connectionState = .connecting
-            if let peripheralId = StrapPairingStore.peripheralId(for: deviceId) {
-                connectHeartRateFirst(deviceId: deviceId, peripheralId: peripheralId)
-            } else {
-                connectRadio(deviceId)
-            }
+            preLink.start(deviceId: deviceId)
+            connectRadio(deviceId)
         #else
             state.lastError = PolarManager.PolarError.sdkNotAvailable
         #endif
     }
 
     #if canImport(PolarBleSdk)
-        /// How long heart rate has on its own before the SDK connects anyway:
-        /// one service, one characteristic and one switch take seconds on a
-        /// link nothing else is using.
-        static let heartRateFirstWindowSec: TimeInterval = 15
-
-        /// The SDK's connect starts its whole setup of the strap (every service,
-        /// its file and streaming channels, battery), and on a slow link the
-        /// one subscription heart rate needs waits behind all of it, the better
-        /// part of a minute. With the strap's identifier known from an earlier
-        /// link, heart rate is subscribed alone first, the way a plain
-        /// heart-rate app does, and the SDK connects once the first beat is in,
-        /// or after `heartRateFirstWindowSec` without one (a strap out of range,
-        /// or one iOS no longer knows). The SDK's link then takes the
-        /// subscription over on the same connection.
-        private func connectHeartRateFirst(deviceId: String, peripheralId: UUID) {
-            let coordinator = self
-            let beats = link.radio.standardHeartRate.samples(peripheralId: peripheralId)
-            debugLog("[PolarManager] Subscribing to heart rate on \(deviceId) before the SDK connects")
-            found.heartRateFirstTask?.cancel()
-            found.heartRateFirstDeviceId = deviceId
-            found.heartRateFirstTask = Task {
-                let window = Task { await coordinator.handOverAfterWindow(deviceId) }
-                await coordinator.forward(beats, handingOver: deviceId)
-                window.cancel()
-            }
+        private var preLink: StrapPreLinkHeartRate {
+            StrapPreLinkHeartRate(link: link, found: found, stream: stream)
         }
 
-        private func handOverAfterWindow(_ deviceId: String) async {
-            await sleepQuietly(UInt64(Self.heartRateFirstWindowSec * 1_000_000_000), context: "heartRateFirstWindow")
-            guard !Task.isCancelled else { return }
-            handOverToRadio(deviceId, reason: "no beat in \(Int(Self.heartRateFirstWindowSec)) s")
-        }
-
-        /// Shows each beat, and asks the SDK to connect at the first.
-        private func forward(_ beats: AsyncThrowingStream<[StrapHRSample], Error>, handingOver deviceId: String) async {
+        /// A connect to one strap replaces one still pending for another, so
+        /// neither the SDK's parked attempt nor the Heart Rate Service's own
+        /// connection keeps the strap the user moved away from.
+        private func abandonPendingConnect(otherThan deviceId: String) {
+            guard state.connectionState == .connecting, let pending = state.pendingDeviceId, pending != deviceId else { return }
             do {
-                for try await batch in beats {
-                    stream.ingestHeartRate(batch)
-                    handOverToRadio(deviceId, reason: "first beat in")
-                }
-                handOverToRadio(deviceId, reason: "subscription ended")
+                try link.radio.strapAPI?.disconnectFromDevice(pending)
             } catch {
-                handOverToRadio(deviceId, reason: "\(error)")
+                debugLog("[PolarManager] Abandoning the connect to \(pending) refused (non-critical): \(error)")
             }
-        }
-
-        /// Once per connect: a connect the user cancelled meanwhile stays cancelled.
-        private func handOverToRadio(_ deviceId: String, reason: String) {
-            guard found.heartRateFirstDeviceId == deviceId else { return }
-            found.heartRateFirstDeviceId = nil
-            guard state.connectionState == .connecting, state.pendingDeviceId == deviceId else { return }
-            debugLog("[PolarManager] Connecting the SDK to \(deviceId) (\(reason))")
-            connectRadio(deviceId)
+            preLink.end()
         }
 
         private func connectRadio(_ deviceId: String) {
             do {
                 try link.radio.strapAPI?.connectToDevice(deviceId)
             } catch {
+                preLink.end()
                 state.lastError = error
                 state.pendingDeviceId = nil
                 state.connectionState = .disconnected
             }
-        }
-
-        /// Ends a heart-rate-first subscription the SDK never took over.
-        private func endHeartRateFirst() {
-            found.heartRateFirstTask?.cancel()
-            found.heartRateFirstTask = nil
-            guard found.heartRateFirstDeviceId != nil else { return }
-            found.heartRateFirstDeviceId = nil
-            link.radio.standardHeartRate.releaseAll()
         }
     #endif
 
@@ -220,12 +179,32 @@ struct StrapDiscoveryCoordinator {
         #endif
     }
 
+    /// Lets go of a strap the app is chasing after a drop
+    /// (`StrapLinkRuntime.reconnectTargetId`) with no link up: the SDK's
+    /// pending connect and the Heart Rate Service's connection both end. True
+    /// when there was one.
+    func abandonReconnect() -> Bool {
+        #if canImport(PolarBleSdk)
+            guard state.connectionState != .connected, let target = link.runtime.reconnectTargetId else { return false }
+            link.noteUserDisconnect()
+            state.connectionState = .disconnected
+            do {
+                try link.radio.strapAPI?.disconnectFromDevice(target)
+            } catch {
+                debugLog("[PolarManager] Abandoning the reconnect refused (non-critical): \(error)")
+            }
+            return true
+        #else
+            return false
+        #endif
+    }
+
     /// Cancel an in-progress connection attempt. Safe to call from any state —
     /// only acts when `.connecting` with a known pending device.
     func cancelConnection() {
         #if canImport(PolarBleSdk)
             guard state.connectionState == .connecting, let deviceId = state.pendingDeviceId else { return }
-            endHeartRateFirst()
+            preLink.end()
             link.noteUserDisconnect()
             do {
                 try link.radio.strapAPI?.disconnectFromDevice(deviceId)

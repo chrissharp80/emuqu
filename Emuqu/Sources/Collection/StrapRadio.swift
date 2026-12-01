@@ -14,7 +14,7 @@ import Foundation
     /// the strap overnight and looking at the result the next day. A night is a
     /// slow unit test, and a wrong answer costs the user the night.
     ///
-    /// Seventeen calls is the app's entire surface on the strap. Behind this
+    /// Nineteen calls is the app's entire surface on the strap. Behind this
     /// protocol, `StrapAPI` forwards live heart rate to the standard Heart Rate
     /// Service and every other call to Polar; in tests a fake strap answers
     /// them, so the sequencing around them — readiness, retries, date
@@ -35,11 +35,20 @@ import Foundation
         /// Live heart rate, from the strap's standard Heart Rate Service — not
         /// the SDK's, which delivers only after its full setup of the strap
         /// (`StandardHeartRateLink`). `peripheralId` is the strap's
-        /// CoreBluetooth identifier, reported with the SDK's connection.
+        /// CoreBluetooth identifier: reported with the SDK's connection, saved
+        /// from an earlier one, or found by the strap's advertised name.
         @MainActor func startHrStreaming(
             _ identifier: String, peripheralId: UUID?
         ) -> AsyncThrowingStream<[StrapHRSample], Error>
         func startPpiStreaming(_ identifier: String) -> AsyncThrowingStream<PolarPpiData, Error>
+        /// The CoreBluetooth identifier of the strap `identifier`, found by its
+        /// advertised name, for a strap with none saved from an earlier link;
+        /// nil after `seconds` without it (`StandardHeartRateLink.findPeripheral`).
+        @MainActor func findHeartRatePeripheral(_ identifier: String, within seconds: TimeInterval) async -> UUID?
+        /// Lets go of the strap on the Heart Rate Service's own connection:
+        /// its subscription, a connect still pending and a lookup still
+        /// scanning (`StandardHeartRateLink.releaseAll`).
+        @MainActor func releaseHeartRate()
 
         // MARK: H10 exercise recording
         func startRecording(
@@ -89,6 +98,12 @@ import Foundation
         func startPpiStreaming(_ identifier: String) -> AsyncThrowingStream<PolarPpiData, Error> {
             sdk.startPpiStreaming(identifier)
         }
+
+        @MainActor func findHeartRatePeripheral(_ identifier: String, within seconds: TimeInterval) async -> UUID? {
+            await heartRate.findPeripheral(deviceId: identifier, within: seconds)
+        }
+
+        @MainActor func releaseHeartRate() { heartRate.releaseAll() }
 
         func startRecording(
             _ identifier: String, exerciseId: String, interval: RecordingInterval, sampleType: SampleType

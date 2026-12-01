@@ -83,7 +83,7 @@ private struct ConnectionPanelHeader: View {
         let (color, text) = ConnectionStatusBadge.content(
             state: polarManager.connectionState,
             feed: polarManager.feedStatus,
-            heartRate: polarManager.currentHeartRate
+            heartRate: polarManager.freshHeartRate
         )
         return HStack(spacing: 6) {
             Circle().fill(color).frame(width: 8, height: 8)
@@ -101,14 +101,20 @@ private struct ConnectionPanelHeader: View {
 
 /// What the connection badge says.
 ///
-/// A link is not a working strap: green means beats are arriving, and shows
-/// the latest one. A link with no beat yet reads "Setting up", and one whose
-/// beats have stopped says so, so the two are never mistaken for each other
-/// or for a working strap.
+/// Green means beats are arriving, and shows the latest one, as soon as one
+/// arrives: `heartRate` is the strap's current reading
+/// (`StrapLinkState.freshHeartRate`), which comes from the standard Heart Rate
+/// Service while the SDK is still connecting or setting the strap up, so a
+/// beat is shown in every state but disconnected, where no link is held. A
+/// link with no beat yet reads "Setting up", and one whose beats have stopped
+/// says so, so the two are never mistaken for each other or for a working
+/// strap. The setup state stays on the surfaces' secondary text.
 enum ConnectionStatusBadge {
     static func content(
         state: PolarManager.ConnectionState, feed: StrapFeedHealth.Status, heartRate: Int?
     ) -> (color: Color, text: String) {
+        if state == .connected, feed == .stalled { return linked(feed: feed, heartRate: heartRate) }
+        if state != .disconnected, let heartRate { return beating(heartRate) }
         switch state {
         case .disconnected: return (.gray, String(localized: "Disconnected", bundle: LanguageManager.appBundle))
         case .scanning: return (.yellow, String(localized: "Scanning", bundle: LanguageManager.appBundle))
@@ -117,11 +123,15 @@ enum ConnectionStatusBadge {
         }
     }
 
+    private static func beating(_ heartRate: Int) -> (color: Color, text: String) {
+        (.green, String(localized: "\(heartRate) bpm", bundle: LanguageManager.appBundle))
+    }
+
     private static func linked(feed: StrapFeedHealth.Status, heartRate: Int?) -> (color: Color, text: String) {
         switch feed {
         case .live:
             guard let heartRate else { return (.green, String(localized: "Connected", bundle: LanguageManager.appBundle)) }
-            return (.green, String(localized: "\(heartRate) bpm", bundle: LanguageManager.appBundle))
+            return beating(heartRate)
         case .stalled:
             return (.orange, String(localized: "No heart rate from strap", bundle: LanguageManager.appBundle))
         case .settingUp, .waitingForStrap:
@@ -175,6 +185,10 @@ private struct ConnectionPanelDisconnected: View {
 
     @ViewBuilder
     private var deviceDiscoveryList: some View {
+        if polarManager.strapNeedsRepair {
+            Text(PolarManager.PolarError.pairingLost.localizedDescription)
+                .font(.caption).foregroundColor(.red).multilineTextAlignment(.center)
+        }
         ForEach(filteredKnownDevices) { device in
             KnownDeviceRow(
                 device: device,

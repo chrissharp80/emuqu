@@ -31,9 +31,9 @@ import Foundation
 /// drop (idempotent in the SDK), stops for a lost pairing, and gives a session
 /// a bounded window before declaring the strap gone.
 ///
-/// Outside a session the app lets the strap go when it goes to the background
-/// (`PolarManager.releaseStrapForBackground`), so another app can have it, and
-/// connects again on the way back.
+/// Outside a session the app lets the strap go a short while after it goes to
+/// the background (`PolarManager.holdStrapForBackground`), so another app can
+/// have it, and connects again on the way back.
 ///
 /// One per `PolarManager`, which holds it. Every task it starts captures it
 /// weakly, so an event or timer that fires after the manager is gone does
@@ -88,7 +88,7 @@ final class StrapLinkCoordinator {
         switch event {
         case let .connecting(deviceId): noteConnecting(deviceId)
         case let .connected(deviceId, name, peripheralId):
-            linkEstablished(deviceId: deviceId, name: name, peripheralId: peripheralId)
+            if !rejectsOtherStrap(deviceId) { linkEstablished(deviceId: deviceId, name: name, peripheralId: peripheralId) }
         case let .disconnected(deviceId, loss): linkDropped(deviceId: deviceId, loss: loss)
         case let .featureReady(deviceId, feature): featureReported(deviceId: deviceId, feature: feature)
         case let .readinessSummary(deviceId, ready, unavailable):
@@ -133,6 +133,25 @@ final class StrapLinkCoordinator {
         startRecordingStatusCheck(generation: generation, deviceId: deviceId, deviceType: deviceType)
     }
 
+    /// A link from one strap while the user's connect to another is pending
+    /// is the SDK's parked attempt at the strap the user moved away from. It
+    /// is disconnected rather than adopted, so the pending connect stays the
+    /// one the UI waits for. With nothing pending, or the pending strap
+    /// itself, the link is adopted: an unprompted reconnect, and a session's.
+    /// True when it was rejected.
+    private func rejectsOtherStrap(_ deviceId: String) -> Bool {
+        guard let pending = state.pendingDeviceId, pending != deviceId else { return false }
+        debugLog("[PolarManager] \(deviceId) linked while the connect to \(pending) is pending; letting it go")
+        #if canImport(PolarBleSdk)
+            do {
+                try link.radio.strapAPI?.disconnectFromDevice(deviceId)
+            } catch {
+                debugLog("[PolarManager] Letting go of \(deviceId) refused (non-critical): \(error)")
+            }
+        #endif
+        return true
+    }
+
     /// A new link supersedes everything the previous one was doing, and ends
     /// any wait for the strap to come back.
     private func clearPreviousLink() {
@@ -152,6 +171,7 @@ final class StrapLinkCoordinator {
         state.connectedDeviceId = deviceId
         state.connectedDeviceType = deviceType
         state.pendingDeviceId = nil
+        state.pairingLostDeviceId = nil
         state.connectionState = .connected
         pairings.lastConnectedTime = Date()
         pairings.saveLastConnectedTime()
@@ -166,6 +186,9 @@ final class StrapLinkCoordinator {
     /// session's provenance and the reconnect both need it. The H10's own
     /// recording state is never touched — the strap keeps recording through a
     /// drop.
+    ///
+    /// Before the link, a connect the user started is handled apart
+    /// (`dropBeforeTheLink`).
     private func linkDropped(deviceId: String, loss: StrapLinkLoss) {
         let wasLinked = state.readiness.isLinked
         guard wasLinked || state.connectionState == .connecting,
@@ -174,6 +197,7 @@ final class StrapLinkCoordinator {
             runtime.userDisconnectRequested = false
             return
         }
+        guard !dropBeforeTheLink(deviceId: deviceId, loss: loss, wasLinked: wasLinked) else { return }
         let wasStreaming = stream.isStreaming
         runtime.cancelLinkTasks()
         link.releaseStandardHeartRate()
@@ -183,6 +207,29 @@ final class StrapLinkCoordinator {
         PolarSDKLogBridge.narrateDisconnect(wasStreaming: wasStreaming, pairingError: loss.needsUserRepair)
         clearLinkReadings(preserveDeviceIdentity: wasStreaming)
         respondToDrop(deviceId: deviceId, loss: loss, wasLinked: wasLinked, wasStreaming: wasStreaming)
+    }
+
+    /// With a connect the user started still pending: a drop of the pending
+    /// strap that is not a lost pairing keeps connecting, and a drop of any
+    /// other strap (the one the user moved away from) is not this connect's.
+    /// True when handled here.
+    private func dropBeforeTheLink(deviceId: String, loss: StrapLinkLoss, wasLinked: Bool) -> Bool {
+        guard !wasLinked, let pending = state.pendingDeviceId else { return false }
+        guard deviceId == pending else { return true }
+        guard loss == .connectionLost else { return false }
+        keepConnecting(to: deviceId)
+        return true
+    }
+
+    /// Out of range, or the strap still waking: the SDK retries the connect,
+    /// which is asserted again here, and the heart rate from the strap's
+    /// standard Heart Rate Service keeps coming, or keeps being retried
+    /// (`StrapPreLinkHeartRate`). The state stays `.connecting` with the
+    /// pending strap, so the SDK's link, whenever it comes, is the one the UI
+    /// is waiting for.
+    private func keepConnecting(to deviceId: String) {
+        debugLog("[PolarManager] The connect to \(deviceId) dropped before the link came up; still connecting")
+        requestReconnect(to: deviceId)
     }
 
     private func respondToDrop(deviceId: String, loss: StrapLinkLoss, wasLinked: Bool, wasStreaming: Bool) {
@@ -195,7 +242,7 @@ final class StrapLinkCoordinator {
             runtime.reconnectTargetId = nil
             if wasStreaming { stream.reconnectExhausted = true }
         case let .pairingLost(reason):
-            pairingLost(reason: reason, wasStreaming: wasStreaming)
+            pairingLost(deviceId: deviceId, reason: reason, wasStreaming: wasStreaming)
         case .connectionLost:
             // A connection attempt that never became a link is the SDK's to
             // retry; only a real link is chased.
@@ -226,12 +273,17 @@ final class StrapLinkCoordinator {
     }
 
     /// A lost pairing is not retried, and a session waiting on the strap is
-    /// told now rather than after the reconnect window.
-    private func pairingLost(reason: String, wasStreaming: Bool) {
+    /// told now rather than after the reconnect window. The connection
+    /// surfaces say how to repair it until the strap links again, and the
+    /// saved CoreBluetooth identifier goes, since iOS can know the strap by a
+    /// new one once it is paired again.
+    private func pairingLost(deviceId: String, reason: String, wasStreaming: Bool) {
         debugLog("[PolarManager] Strap pairing lost (\(reason)) — not reconnecting; the user has to pair again", level: .warning)
         runtime.reconnectTargetId = nil
         state.lastError = PolarManager.PolarError.pairingLost
         if wasStreaming { stream.reconnectExhausted = true }
+        state.pairingLostDeviceId = deviceId
+        StrapPairingStore.removePeripheralId(for: deviceId)
     }
 
     /// Everything that describes the live link is stale the moment it drops,

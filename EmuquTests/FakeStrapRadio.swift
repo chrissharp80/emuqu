@@ -4,7 +4,7 @@ import PolarBleSdk
 
 /// A strap that isn't there.
 ///
-/// Answers the sixteen calls the app makes on the Polar SDK (`StrapRadio`) from
+/// Answers the nineteen calls the app makes on the strap (`StrapRadio`) from
 /// a script, so the sequences that only ever ran on a chest — arming the H10's
 /// overnight recording, the morning fetch, a Verity night — can be driven in a
 /// test. It records what was asked of it, in order, so a test can assert the
@@ -59,6 +59,13 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         /// Calls that never answer, the way the SDK's continuations never
         /// fire on a stale link.
         var hanging: Set<String> = []
+        /// What a lookup by advertised name finds, and how many were made.
+        var namedPeripheral: UUID?
+        var peripheralLookups = 0
+        /// How long a lookup takes to answer, so a test can act while one is
+        /// in flight.
+        var lookupDelay: TimeInterval = 0
+        var heartRateReleases = 0
     }
 
     /// Runs as each exercise fetch is served, so a test can act mid-transfer.
@@ -78,6 +85,17 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
     var calls: [Call] { withState { $0.calls } }
     /// The peripheral each heart-rate subscription was asked to attach to.
     var hrPeripheralIds: [UUID?] { withState { $0.hrPeripheralIds } }
+    /// How many times the strap was looked up by its advertised name.
+    var peripheralLookups: Int { withState { $0.peripheralLookups } }
+
+    /// How many times the Heart Rate Service's connection was let go.
+    var heartRateReleases: Int { withState { $0.heartRateReleases } }
+
+    /// The identifier a lookup by advertised name answers with, after
+    /// `delay`; nil finds nothing.
+    func advertise(peripheralId: UUID?, after delay: TimeInterval = 0) {
+        withState { $0.namedPeripheral = peripheralId; $0.lookupDelay = delay }
+    }
 
     func setRecording(ongoing: Bool, entryId: String = "") {
         withState { $0.recordingOngoing = ongoing; $0.recordingEntryId = entryId }
@@ -167,6 +185,19 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
             // Stays open, like the real subscription: the feed treats a stream
             // that ends as something to re-open.
         }
+    }
+
+    func findHeartRatePeripheral(_: String, within _: TimeInterval) async -> UUID? {
+        let delay = withState {
+            $0.peripheralLookups += 1
+            return $0.lookupDelay
+        }
+        if delay > 0 { await sleepQuietly(UInt64(delay * 1_000_000_000), context: "fake lookup") }
+        return withState { $0.namedPeripheral }
+    }
+
+    func releaseHeartRate() {
+        withState { $0.heartRateReleases += 1 }
     }
 
     func startPpiStreaming(_: String) -> AsyncThrowingStream<PolarPpiData, Error> {

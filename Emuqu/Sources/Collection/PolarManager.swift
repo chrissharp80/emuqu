@@ -123,6 +123,15 @@ final class PolarManager: NSObject {
     var firmwareVersion: String? { linkState.firmwareVersion }
     /// The strap's own heart-rate reading, live whenever a strap is linked.
     var currentHeartRate: Int? { linkState.currentHeartRate }
+    /// The strap's reading while it is current, in any connection state: what
+    /// every connection surface shows as the bpm.
+    var freshHeartRate: Int? { linkState.freshHeartRate() }
+    /// A paired strap whose pairing was lost. The connection surfaces ask the
+    /// user to forget it in iOS Settings → Bluetooth and connect again.
+    var strapNeedsRepair: Bool {
+        guard let deviceId = linkState.pairingLostDeviceId else { return false }
+        return knownDevices.contains { $0.id == deviceId }
+    }
 
     /// Whether heart rate is actually arriving, as opposed to merely connected.
     var feedStatus: StrapFeedHealth.Status { linkState.feedStatus }
