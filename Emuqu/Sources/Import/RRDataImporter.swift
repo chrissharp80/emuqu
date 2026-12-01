@@ -275,7 +275,7 @@ final class RRDataImporter: Sendable {
         do {
             data = try Data(contentsOf: url)
         } catch {
-            debugLog("[Import] Failed to read a .\(url.pathExtension) file: \(error.localizedDescription)")
+            debugLog("[Import] Failed to read \(ImportErrorLog.file(url)): \(ImportErrorLog.describe(error))")
             throw ImportError.unreadableFile
         }
         guard data.count <= Self.maxFileBytes else { throw ImportError.tooLarge }
@@ -293,12 +293,12 @@ final class RRDataImporter: Sendable {
         do {
             size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
         } catch {
-            debugLog("[Import] A .\(url.pathExtension) file's size is unreadable: \(error.localizedDescription)", level: .warning)
+            debugLog("[Import] The size of \(ImportErrorLog.file(url)) is unreadable: \(ImportErrorLog.describe(error))", level: .warning)
             throw ImportError.unreadableFile
         }
         guard let size else { throw ImportError.unreadableFile }
         guard size > maxBytes else { return }
-        debugLog("[Import] A .\(url.pathExtension) file is \(size / 1_048_576) MB, over the import limit", level: .warning)
+        debugLog("[Import] \(ImportErrorLog.file(url)) is \(size / 1_048_576) MB, over the import limit", level: .warning)
         throw ImportError.tooLarge
     }
 

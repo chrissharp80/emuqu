@@ -339,13 +339,17 @@ extension WorkoutLiveCoachingNamespace {
     static func unconfirmedAddress(
         _ address: String, action: String, question: String, context: AssistantMemoryNamespace.DestructiveActionContext
     ) -> FactValue? {
-        guard address.count <= maxAddressLength else {
-            return .missing(
-                reason: .invalidParameter,
-                detail: "the address is \(address.count) characters; keep it to \(maxAddressLength) or fewer and call again"
-            )
-        }
+        if let tooLong = addressTooLong(address) { return tooLong }
         return context.gate(action: action, target: address, question: question)
+    }
+
+    /// The refusal for an address longer than `maxAddressLength`, else nil.
+    static func addressTooLong(_ address: String) -> FactValue? {
+        guard address.count > maxAddressLength else { return nil }
+        return .missing(
+            reason: .invalidParameter,
+            detail: "the address is \(address.count) characters; keep it to \(maxAddressLength) or fewer and call again"
+        )
     }
 
     static func setAddressQuestion(_ address: String) -> String {
@@ -407,8 +411,8 @@ extension WorkoutLiveCoachingNamespace {
             description: Self.directionsRouteToDescription,
             parameters: [
                 ActionParam("destination", Self.directionsRouteToDestinationDescription),
-                ActionParam("address", "Required when destination=='address'. Free-text address — Apple's geocoder handles loose phrasings like 'corner of Elm Pkwy and Hill Rd, Springfield'. Ignored for the other destinations."),
-                ActionParam("mode", "Transport mode. 'walking' (default — best for breadcrumb-back / get-me-help scenarios) or 'driving'.")
+                ActionParam("address", "Required when destination=='address'. Free-text address — Apple's geocoder handles loose phrasings like 'corner of Elm Pkwy and Hill Rd, Springfield'. Ignored for the other destinations.", required: false),
+                ActionParam("mode", "Transport mode. 'walking' (default — best for breadcrumb-back / get-me-help scenarios) or 'driving'.", required: false)
             ],
             writes: Self.directionsRouteToWrites
         ) { args in await self.resolveDirectionsRouteTo(args) }
@@ -419,8 +423,9 @@ extension WorkoutLiveCoachingNamespace {
     / 'walk me back to the trailhead' / 'hospital nearest me' / 'lead me home'. The breadcrumb origin only exists when the user has engaged Get Me Back mode (see the Fitness tab's 'Get Me Back' card) — if the user hasn't, the 'origin' \
     destination returns notRecorded; route to a typed address or a POI category instead. Returns destination label, lat/lon, total distance in meters, expected travel time in seconds, transport mode, and the first 1–3 turn-by-turn \
     step instructions ready to read aloud. Network-required: MKLocalSearch + MKDirections both call out, so this tool returns notRecorded when offline (the offline compass-arrow back to the breadcrumb origin lives in the Get \
-    Me Back screen, not this tool). For destination='address' the first call routes nothing and returns status=confirmation_required with an \
-    ask_user question: ask it and end your reply; call again with the same address only if their next message is a plain yes.
+    Me Back screen, not this tool). For destination='address', and for any destination while directions are already engaged, the first call routes nothing \
+    and returns status=confirmation_required with an ask_user question: ask it and end your reply; call again with the same arguments only if their next \
+    message is a plain yes.
     """
 
     private static let directionsRouteToDestinationDescription = """
@@ -445,6 +450,7 @@ extension WorkoutLiveCoachingNamespace {
         case let .failed(value): return value
         }
         let safetyFirst = medicalSafetyNotice(for: destination)
+        if let ask = routeUnconfirmed(destination, typed: destinationKey == "address") { return Self.withSafetyNotice(ask, safetyFirst) }
         guard let userLoc = await routingUserLocation() else {
             let noFix = FactValue.missing(reason: .notRecorded, detail: "couldn't get a current location fix to route from — open the app foreground or start a workout to warm up the GPS pipeline")
             return Self.withSafetyNotice(noFix, safetyFirst)
@@ -557,17 +563,17 @@ extension WorkoutLiveCoachingNamespace {
     }
 
     /// A typed address engages turn-by-turn guidance to it, so the user
-    /// confirms it first: an address the model took from what it read (a web
-    /// page, a pasted email) would otherwise lead them somewhere they never
-    /// asked to go. Home, the start point and the nearby-place kinds are the
-    /// app's own places and need no question.
+    /// confirms it first (`routeUnconfirmed`): an address the model took from
+    /// what it read (a web page, a pasted email) would otherwise lead them
+    /// somewhere they never asked to go. Home, the start point and the
+    /// nearby-place kinds are the app's own places and are asked about only
+    /// while directions are engaged.
     private func addressDestination(_ args: [String: String]) -> DestinationResolution {
         let addr = FactTextArgument.singleLine(args["address"])
         guard !addr.isEmpty else {
             return .failed(.missing(reason: .invalidParameter, detail: "address is required when destination=='address'"))
         }
-        let unconfirmed = Self.unconfirmedAddress(addr, action: "directions.routeTo", question: Self.routeToAddressQuestion(addr), context: .live(services))
-        if let unconfirmed { return .failed(unconfirmed) }
+        if let tooLong = Self.addressTooLong(addr) { return .failed(tooLong) }
         return .resolved(.address(addr))
     }
 

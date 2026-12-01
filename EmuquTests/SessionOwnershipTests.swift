@@ -26,6 +26,29 @@ final class SessionOwnershipTests: XCTestCase {
         XCTAssertEqual(HistoryViewModel.chainWinner([resumed, paused])?.sessionId, resumed.sessionId)
     }
 
+    // MARK: - The night the morning sleep refresh heals
+
+    /// A night paused after ten minutes and resumed archives the paused
+    /// segment and the final session under the same start. The sleep refresh
+    /// takes the final session, which spans the night; the paused segment's
+    /// ten minutes could never take the night's sleep.
+    func testTheSleepRefreshTakesTheResumedNightNotItsPausedSegment() {
+        let paused = entry(start: 0, end: 600, score: 7.8)
+        let resumed = entry(start: 0, end: 8 * 3600, score: 6.2, links: [paused.sessionId])
+        let morning = night.addingTimeInterval(9 * 3600)
+        XCTAssertEqual(SessionReanalysisCoordinator.todaysOvernightEntry(in: [paused, resumed], now: morning)?.sessionId, resumed.sessionId)
+        XCTAssertEqual(SessionReanalysisCoordinator.todaysOvernightEntry(in: [resumed, paused], now: morning)?.sessionId, resumed.sessionId)
+    }
+
+    /// The newest night still wins over a longer, older one in the window.
+    func testTheSleepRefreshTakesTheNewestNight() {
+        let earlier = entry(start: -3 * 3600, end: 5 * 3600)
+        let later = entry(start: 0, end: 4 * 3600)
+        let morning = night.addingTimeInterval(9 * 3600)
+        XCTAssertEqual(SessionReanalysisCoordinator.todaysOvernightEntry(in: [earlier, later], now: morning)?.sessionId, later.sessionId)
+        XCTAssertNil(SessionReanalysisCoordinator.todaysOvernightEntry(in: [later], now: night.addingTimeInterval(23 * 3600)))
+    }
+
     // MARK: - The night a recovered recording joins
 
     /// Recovery merges only into an overnight of the same night of the sleep

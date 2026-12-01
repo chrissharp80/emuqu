@@ -56,6 +56,7 @@ final class ViewSnapshotTests: XCTestCase {
         meta.distanceMeters = 10_800
         meta.elevationGainMeters = 60
         meta.elevationLossMeters = 12
+        meta.activeSeconds = 2_400
         var session = HRVSession(startDate: anchor, sessionType: .workout)
         session.endDate = anchor.addingTimeInterval(2_400)
         session.state = .complete
@@ -116,6 +117,20 @@ final class ViewSnapshotTests: XCTestCase {
             + "supplying what the rows are computed from, and the snapshots "
             + "above are asserting less than they appear to."
         )
+    }
+
+    /// A rate row is over moving time: the same climb in half the moving
+    /// time, the wall clock unchanged, is twice the VAM.
+    func testDerivedRatesAreOverMovingTime() throws {
+        let settings = UserSettingsBridge.snapshot(of: AppDependencies.current.app.settingsManager)
+        func vam(activeSeconds: Double) throws -> Double {
+            var session = makeSession()
+            session.workoutMetadata?.activeSeconds = activeSeconds
+            let row = try XCTUnwrap(ThresholdCards(session: session, settings: settings)
+                .derivedMetricRows(samples: makeSamples()).first { $0.label == "VAM" })
+            return try XCTUnwrap(Double(row.value.filter(\.isNumber)))
+        }
+        XCTAssertEqual(try vam(activeSeconds: 1_200), try vam(activeSeconds: 2_400) * 2, accuracy: 1)
     }
 
     // MARK: - Alpha1ReportCards

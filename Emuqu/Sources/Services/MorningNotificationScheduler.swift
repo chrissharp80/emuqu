@@ -299,7 +299,7 @@ final class MorningNotificationScheduler {
         guard format == .full else {
             return WakePayload(title: title, body: String(localized: "Your recovery is in.", bundle: LanguageManager.appBundle), hasReading: true)
         }
-        let prescription = shortPrescription(for: ScoreVerdict(score: Double(scoreInt)))
+        let prescription = Self.shortPrescription(for: ScoreVerdict(score: Double(scoreInt)), goHardAllowed: reading.goHardAllowed)
         return WakePayload(title: title, body: String(localized: "Recovery \(scoreInt) · \(prescription)", bundle: LanguageManager.appBundle), hasReading: true)
     }
 
@@ -358,8 +358,9 @@ final class MorningNotificationScheduler {
     /// the longest of the night's sessions first, so the push and the
     /// dashboard show the same number.
     ///
-    /// With the score comes whether that night's feeling has been given.
-    private static func todaysReading(in archive: SessionArchive) -> (score: Int, feelingGiven: Bool)? {
+    /// With the score comes whether that night's feeling has been given, and
+    /// whether the push may say to train hard (`goHardAllowed(for:)`).
+    private static func todaysReading(in archive: SessionArchive) -> (score: Int, feelingGiven: Bool, goHardAllowed: Bool)? {
         let calendar = Calendar.current
         let entries = archive.store.entries
             .filter { $0.sessionType == .overnight && $0.isReliableForHRVAggregates && calendar.isDateInToday($0.endDate ?? $0.date) }
@@ -368,10 +369,23 @@ final class MorningNotificationScheduler {
         for entry in entries {
             if let session = archive.retrieveLightweightOrLog(entry.sessionId),
                let score10 = session.recoveryScore {
-                return (ScoreVerdict.safeDisplayScore(score10 * 10), session.morningFeeling != nil)
+                return (ScoreVerdict.safeDisplayScore(score10 * 10), session.morningFeeling != nil, goHardAllowed(for: session))
             }
         }
         return nil
+    }
+
+    /// Whether the push may say to train hard: the training advice gate
+    /// allows a hard day on the morning's score and the load frozen with it
+    /// (`TrainingAdviceGate.allowsPush`), and the score's own breakdown says
+    /// "Go hard" (`HolisticDailyReport.allowsGoHard`, the rule the score
+    /// detail and the report follow), so the lock screen never says to train
+    /// hard on a morning the app's other surfaces hold back.
+    nonisolated static func goHardAllowed(for session: HRVSession) -> Bool {
+        guard let score10 = session.recoveryScore else { return false }
+        let load = (session.trainingSnapshot ?? session.analysisResult?.trainingContext).map { TrainingAdviceGate.Load(context: $0) }
+        guard TrainingAdviceGate.allowsPush(recoveryScore: score10 * 10, load: load) else { return false }
+        return session.scoreBreakdown.map(HolisticDailyReport.allowsGoHard) ?? true
     }
 
     private static func recordedSeconds(_ entry: SessionArchiveEntry) -> TimeInterval {
@@ -402,12 +416,14 @@ final class MorningNotificationScheduler {
     /// rules: observe-don't-diagnose, suggest-not-prescribe for
     /// health, prescribe for training. All are <60 chars to fit on the
     /// lock-screen notification preview without truncation.
-    private func shortPrescription(for verdict: ScoreVerdict) -> String {
+    /// An Excellent score says to train hard only when `goHardAllowed`;
+    /// otherwise it reads as a good one.
+    nonisolated static func shortPrescription(for verdict: ScoreVerdict, goHardAllowed: Bool) -> String {
         let bundle = LanguageManager.appBundle
         switch verdict {
-        case .excellent:
+        case .excellent where goHardAllowed:
             return String(localized: "A high score — a good day to train hard.", bundle: bundle)
-        case .good:
+        case .excellent, .good:
             return String(localized: "A good score — normal training fits today.", bundle: bundle)
         case .fair:
             return String(localized: "A middling score — see how you feel.", bundle: bundle)

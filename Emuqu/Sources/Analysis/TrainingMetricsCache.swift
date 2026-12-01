@@ -574,7 +574,8 @@ final class TrainingMetricsCache {
     /// before them are dropped once they have done their job.
     nonisolated private static func lastDays(_ days: Int, of series: [Date: DaySample], reference: Date) -> [Date: DaySample] {
         let calendar = Calendar.current
-        guard let oldest = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: reference)) else {
+        guard let oldest = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: reference))
+            .map({ calendar.startOfDay(for: $0) }) else {
             return series
         }
         return series.filter { $0.key >= oldest }

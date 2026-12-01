@@ -177,7 +177,7 @@ final class MorningProcessingService {
     ) async -> (windowResult: WindowSelector.WindowSelectionResult?, analysisResult: HRVAnalysisResult?) {
         let window = await Self.selectWindow(
             in: series, flags: flags, sleepResult: sleepResult,
-            baselineStats: windowBaseline(for: session, settings: settings)
+            ranking: WindowSelector.Tier1Ranking(baselineStats: windowBaseline(for: session, settings: settings), night: session)
         )
         let analysisResult = await Self.withOrganizedZones(window.zones, on: timedAnalysis(
             analyzingSession: session, series: series, flags: flags,

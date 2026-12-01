@@ -235,7 +235,7 @@ struct LiveReadiness {
         if liftedByRecovery {
             return String(localized: "Fatigue is dissipating through the day — readiness is up about \(lift) from this morning.", bundle: NarrativeLanguage.bundle)
         }
-        return ReadinessScoring.readinessMessage(for: score / 10, load: adviceLoad)
+        return ReadinessScoring.readinessMessage(for: score / 10, recoveryScore: morningRecovery, load: adviceLoad)
     }
 
     /// Optional one-liner for the Today's Loop card under the medallion, in

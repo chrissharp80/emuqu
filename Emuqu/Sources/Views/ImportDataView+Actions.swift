@@ -22,7 +22,7 @@ extension ImportDataView {
             isImporting = true
             Task { await loadFile(at: url) }
         case let .failure(error):
-            log("ERROR: File picker error - \(error.localizedDescription)")
+            log("ERROR: File picker error - \(ImportErrorLog.describe(error))")
             errorMessage = error.localizedDescription
         }
     }
@@ -40,7 +40,8 @@ extension ImportDataView {
     /// screen.
     private func loadFile(at url: URL) async {
         do {
-            updateStatus(String(localized: "Opening file: \(url.lastPathComponent)", bundle: LanguageManager.appBundle))
+            importStatusMessage = String(localized: "Opening file: \(url.lastPathComponent)", bundle: LanguageManager.appBundle)
+            log("Opening \(ImportErrorLog.file(url))")
             let importer = importer
             let parsed = try await Task.detached(priority: .userInitiated) {
                 try Self.parseFile(at: url, importer: importer)
@@ -51,7 +52,7 @@ extension ImportDataView {
             case .standardRR(let result): showStandardRR(result)
             }
         } catch {
-            log("ERROR: \(error.localizedDescription)")
+            log("ERROR: \(ImportErrorLog.describe(error))")
             await MainActor.run {
                 errorMessage = error.localizedDescription
                 isImporting = false
@@ -134,7 +135,8 @@ extension ImportDataView {
         guard let result = importResult, let startDate = result.recordingDate ?? importRecordingDate else { return }
         isAnalyzing = true
         updateStatus(String(localized: "Creating session from imported data...", bundle: LanguageManager.appBundle))
-        log("Source file type: .\((result.originalFileName as NSString).pathExtension), RR intervals: \(result.beatCount)")
+        let source = ImportErrorLog.file(named: result.originalFileName)
+        log("Source: \(source), RR intervals: \(result.beatCount)")
         guard var session = await makeImportedSession(from: result, startingAt: startDate) else { return }
         updateStatus(String(localized: "Running HRV analysis...", bundle: LanguageManager.appBundle))
         guard let analysisResult = await pipelineAnalysis(of: session, sleep: ImportSleepWindow.Offsets()) else {
@@ -367,7 +369,8 @@ extension ImportDataView {
         _ summaries: [RRDataImporter.EliteHRVSummaryResult.SessionSummary],
         originalFileName: String
     ) async -> [HRVSession] {
-        log("Source file type: .\((originalFileName as NSString).pathExtension)")
+        let source = ImportErrorLog.file(named: originalFileName)
+        log("Source: \(source)")
         var sessions: [HRVSession] = []
         for (index, summary) in summaries.enumerated() {
             await MainActor.run { batchImportProgress = (index + 1, summaries.count) }

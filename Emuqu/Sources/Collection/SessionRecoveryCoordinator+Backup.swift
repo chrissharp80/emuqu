@@ -188,13 +188,36 @@ extension SessionRecoveryCoordinator {
         }
     }
 
+    /// The launch's 90-day Trash expiry, run once iCloud's restores have been
+    /// read (`TrashExpiryTrigger`): at once, or at the first pull of the
+    /// launch that reads iCloud to its end with no error.
+    func expireTrashOnceICloudIsRead() {
+        trashExpiry.arm()
+    }
+
+    /// The expiry over the sessions expired now, listed off the main actor.
+    func startTrashExpiry() {
+        let archive = archive
+        Task {
+            let expired = await Task.detached(priority: .background) { archive.store.expiredDeletionIds() }.value
+            await permanentlyDeleteExpired(expired)
+        }
+    }
+
     /// The 90-day Trash expiry: `permanentlyDelete(_:)` for each id still
     /// due when its turn comes (`SessionRecoveryService.isExpiryStillDue`).
+    /// Nothing is deleted until iCloud's restores have been read this launch
+    /// (`CloudKitSyncManager.mayExpireTrash`), and an entry a record left
+    /// unread may restore is kept (`SessionRecoveryService.trashEntriesMayExpire`).
     @discardableResult
     func permanentlyDeleteExpired(_ ids: [UUID]) async -> TrashDeletionOutcome {
+        guard cloudSyncManager.mayExpireTrash else {
+            debugLog("[Recovery] Trash expiry held: iCloud has not been read whole this launch, and may hold a restore of an expired session", level: .info)
+            return TrashDeletionOutcome()
+        }
         let service = recoveryService
         return await service.permanentlyDelete(
-            ids, stillDue: { service.isExpiryStillDue($0) },
+            service.trashEntriesMayExpire(ids, unread: cloudSyncManager.state.unreadThisLaunch), stillDue: { service.isExpiryStillDue($0) },
             removeHealthSamples: { id, span in await self.removeHealthExports(of: id, over: span) }
         )
     }
@@ -342,6 +365,10 @@ extension SessionRecoveryCoordinator {
     struct PulledStrapRecording {
         let recording: StrapRecording
         let points: [RRPoint]
+        /// `points` leave out beats of `recording` that are not the session's
+        /// (`SessionRecoveryCoordinator.withinNight`), so saving the session
+        /// does not save the whole recording.
+        var leftBeatsOut = false
     }
 
     /// A session that could not be saved with the strap's beats must not

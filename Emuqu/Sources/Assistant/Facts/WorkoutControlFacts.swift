@@ -90,7 +90,7 @@ struct WorkoutControlNamespace: FactNamespaceResolver {
     private func muteCoach(_ recorder: WorkoutRecorder) -> FactValue {
         guard !recorder.voiceCoach.isMuted else { return ConfirmationAudit.unchanged("the spoken coach was already muted") }
         let question = String(localized: "Mute the spoken coach for the rest of this workout? Your alerts won't be spoken either.", bundle: LanguageManager.appBundle)
-        if let ask = confirmations.gate(action: "workout.control.mute_coach", target: "active", question: question) { return ask }
+        if let ask = confirmations.gate(action: "workout.control.mute_coach", target: Self.workoutTarget(recorder), question: question) { return ask }
         return Self.mute(recorder, true)
     }
 
@@ -100,13 +100,30 @@ struct WorkoutControlNamespace: FactNamespaceResolver {
         return .record(["done": .string(muted ? "muted the spoken coach for this workout" : "the spoken coach is talking again")])
     }
 
+    /// What a yes to muting the coach or adding an alert is bound to: the
+    /// workout recording when the app asked, by when it started. A yes never
+    /// changes a workout started after the question.
+    @MainActor
+    private static func workoutTarget(_ recorder: WorkoutRecorder) -> String {
+        "workout started \(recorder.lifecycle.sessionStartDate?.timeIntervalSince1970 ?? 0)"
+    }
+
+    /// What a yes to clearing the alerts is bound to: the `workout` and the
+    /// exact alerts it holds. A yes never clears an alert added or swapped
+    /// after the question, even when the count the question names is the
+    /// same.
+    static func clearAlertsTarget(workout: String, alerts: [WorkoutThreshold]) -> String {
+        ([workout] + alerts.map(\.id.uuidString).sorted()).joined(separator: " ")
+    }
+
     /// Removes every alert of this workout once the user has confirmed.
     @MainActor
     private func clearAlerts(_ recorder: WorkoutRecorder) -> FactValue {
         let count = recorder.coaching.thresholds.thresholds.count
         guard count > 0 else { return ConfirmationAudit.unchanged("this workout has no alerts") }
         let question = String(localized: "Clear all \(count) alerts for this workout? You won't be warned when you cross them.", bundle: LanguageManager.appBundle)
-        if let ask = confirmations.gate(action: "workout.control.clear_alerts", target: "\(count)", question: question) { return ask }
+        let target = Self.clearAlertsTarget(workout: Self.workoutTarget(recorder), alerts: recorder.coaching.thresholds.thresholds)
+        if let ask = confirmations.gate(action: "workout.control.clear_alerts", target: target, question: question) { return ask }
         recorder.coaching.thresholds = WorkoutThresholdWatch()
         return .record(["done": .string("cleared every alert for this workout"), "cleared": .integer(count)])
     }
@@ -137,7 +154,8 @@ struct WorkoutControlNamespace: FactNamespaceResolver {
         guard let alert = WorkoutThreshold.parsePlainText(text) else {
             return .missing(reason: .invalidParameter, detail: "couldn't read '\(text)' as an alert; it understands heart rate, power, elevation, grade, time and distance, e.g. 'keep my heart rate under 150'")
         }
-        if let ask = confirmations.gate(action: "workout.control.add_alert", target: text, question: Self.addAlertQuestion(text)) { return ask }
+        let target = "\(Self.workoutTarget(recorder)) \(text)"
+        if let ask = confirmations.gate(action: "workout.control.add_alert", target: target, question: Self.addAlertQuestion(text)) { return ask }
         recorder.coaching.thresholds.add(alert)
         return .record([
             "done": .string("added the alert"), "alert": .string(text), "metric": .string(alert.metric.rawValue),

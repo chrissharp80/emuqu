@@ -63,6 +63,41 @@ final class TrainingLoadConsistencyTests: XCTestCase {
         XCTAssertNil(daily[day(3)])
     }
 
+    /// Santiago moves its clocks at midnight, so the day of the change
+    /// starts at 01:00. Every day of the window is keyed by its own start of
+    /// day, before and after the change, and a workout two days after it
+    /// lands in its day rather than in no day at all.
+    func testDayKeysAreEachDaysStartAcrossAMidnightDaylightSavingChange() throws {
+        var santiago = Calendar(identifier: .gregorian)
+        santiago.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        let yearStart = try XCTUnwrap(santiago.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+        let change = try XCTUnwrap(
+            (0 ..< 366).lazy
+                .compactMap { santiago.date(byAdding: .day, value: $0, to: yearStart) }
+                .map { santiago.startOfDay(for: $0) }
+                .first { santiago.component(.hour, from: $0) != 0 },
+            "America/Santiago skips a midnight in 2026, or this test cannot reach the change"
+        )
+        let firstDay = try XCTUnwrap(santiago.date(byAdding: .day, value: -3, to: change))
+        let lastDay = try XCTUnwrap(santiago.date(byAdding: .day, value: 5, to: change))
+        let afterChange = try XCTUnwrap(santiago.date(byAdding: .day, value: 2, to: change)).addingTimeInterval(11 * 3600)
+        let run = HealthKitManager.WorkoutSummary(
+            date: afterChange, type: .running, durationMinutes: 60,
+            caloriesBurned: nil, averageHR: 140, maxHR: nil, precomputedLoad: 60
+        )
+
+        let daily = TrainingLoadSeries.dailyLoad(
+            workouts: [run], firstDay: firstDay, lastDay: lastDay,
+            anchors: TrainingLoadSeries.HeartRateAnchors(restingHR: 50, maxHR: 185), calendar: santiago
+        )
+
+        XCTAssertEqual(daily.count, 9)
+        for key in daily.keys {
+            XCTAssertEqual(key, santiago.startOfDay(for: key), "a day keyed off its start: \(key)")
+        }
+        XCTAssertEqual(daily[santiago.startOfDay(for: afterChange)], 60, "the workout after the change was left out")
+    }
+
     func testDailyLoadIsCappedAtTheDailyCeiling() {
         let anchors = TrainingLoadSeries.HeartRateAnchors(restingHR: 50, maxHR: 185)
         let daily = TrainingLoadSeries.dailyLoad(

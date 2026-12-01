@@ -11089,103 +11089,305 @@
         }
       }
     },
-    "Replace this note: “%@”?" : {
-      "comment" : "Confirmation before the assistant replaces a session's note. The argument is the note being replaced.",
+    "Remove the note “%@” from your reading from %@?" : {
+      "comment" : "Confirmation before the assistant removes a recorded session's note. The first argument is the note, the second the session's date.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "هل تريد استبدال هذه الملاحظة: «%@»؟"
+            "value" : "هل تريد إزالة الملاحظة «%1$@» من قراءتك بتاريخ %2$@؟"
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erstat denne note: “%@”?"
+            "value" : "Fjern noten “%1$@” fra din måling fra %2$@?"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Notiz ersetzen: „%@“?"
+            "value" : "Die Notiz „%1$@“ von deiner Messung vom %2$@ entfernen?"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Reemplazar esta nota: «%@»?"
+            "value" : "¿Quitar la nota «%1$@» de tu medición del %2$@?"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Korvataanko tämä muistiinpano: ”%@”?"
+            "value" : "Poistetaanko muistiinpano ”%1$@” mittauksestasi %2$@?"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remplacer cette note : « %@ » ?"
+            "value" : "Retirer la note « %1$@ » de votre mesure du %2$@ ?"
           }
         },
         "is" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skipta út þessari athugasemd: „%@“?"
+            "value" : "Fjarlægja athugasemdina „%1$@“ af mælingunni þinni frá %2$@?"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sostituire questa nota: «%@»?"
+            "value" : "Rimuovere la nota «%1$@» dalla tua misurazione del %2$@?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このメモを置き換えますか：「%@」"
+            "value" : "%2$@の測定からメモ「%1$@」を削除しますか？"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 메모를 바꿀까요: “%@”?"
+            "value" : "%2$@ 측정에서 메모 “%1$@”을(를) 삭제할까요?"
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erstatte dette notatet: «%@»?"
+            "value" : "Fjerne notatet «%1$@» fra målingen din fra %2$@?"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deze notitie vervangen: ‘%@’?"
+            "value" : "De notitie ‘%1$@’ verwijderen van je meting van %2$@?"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Substituir esta nota: “%@”?"
+            "value" : "Remover a nota “%1$@” da sua medição de %2$@?"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Заменить эту заметку: «%@»?"
+            "value" : "Удалить заметку «%1$@» из вашего замера от %2$@?"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ersätta den här anteckningen: ”%@”?"
+            "value" : "Ta bort anteckningen ”%1$@” från din mätning från %2$@?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要替换这条备注吗：“%@”？"
+            "value" : "要从你 %2$@ 的测量中移除备注“%1$@”吗？"
+          }
+        }
+      }
+    },
+    "Rate your workout from %@ %lld out of 5 and remove its note “%@”?" : {
+      "comment" : "Confirmation before the assistant records how the user felt about a workout and removes the workout's note. The first argument is the workout's date, the second the rating from 1 to 5, the third the note removed.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد تقييم تمرينك بتاريخ %1$@ بـ %2$lld من 5 وإزالة ملاحظته «%3$@»؟"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giv din træning fra %1$@ %2$lld ud af 5 og fjern dens note “%3$@”?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Training vom %1$@ mit %2$lld von 5 bewerten und seine Notiz „%3$@“ entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Valorar tu entrenamiento del %1$@ con un %2$lld de 5 y quitar su nota «%3$@»?"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annetaanko harjoituksellesi %1$@ arvosana %2$lld/5 ja poistetaanko sen muistiinpano ”%3$@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noter votre entraînement du %1$@ %2$lld sur 5 et retirer sa note « %3$@ » ?"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gefa æfingunni þinni frá %1$@ %2$lld af 5 og fjarlægja athugasemdina „%3$@“?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valutare il tuo allenamento del %1$@ %2$lld su 5 e rimuovere la sua nota «%3$@»?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@のワークアウトを5段階中%2$lldと評価し、メモ「%3$@」を削除しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 운동을 5점 만점에 %2$lld점으로 평가하고 메모 “%3$@”을(를) 삭제할까요?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gi treningsøkten din fra %1$@ %2$lld av 5 og fjerne notatet «%3$@»?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je training van %1$@ een %2$lld uit 5 geven en de notitie ‘%3$@’ verwijderen?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaliar seu treino de %1$@ com %2$lld de 5 e remover a nota “%3$@”?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оценить вашу тренировку от %1$@ на %2$lld из 5 и удалить заметку «%3$@»?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ge ditt träningspass från %1$@ %2$lld av 5 och ta bort anteckningen ”%3$@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要将 %1$@ 的训练评为 %2$lld 分（满分 5 分），并删除备注“%3$@”吗？"
+          }
+        }
+      }
+    },
+    "Rate your workout from %@ %lld out of 5, replacing the note “%@” with “%@”?" : {
+      "comment" : "Confirmation before the assistant records how the user felt about a workout and replaces the workout's note. The first argument is the workout's date, the second the rating from 1 to 5, the third the note replaced, the fourth the new note.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد تقييم تمرينك بتاريخ %1$@ بـ %2$lld من 5، واستبدال الملاحظة «%3$@» بـ «%4$@»؟"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giv din træning fra %1$@ %2$lld ud af 5 og erstat noten “%3$@” med “%4$@”?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Training vom %1$@ mit %2$lld von 5 bewerten und die Notiz „%3$@“ durch „%4$@“ ersetzen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Valorar tu entrenamiento del %1$@ con un %2$lld de 5 y reemplazar la nota «%3$@» por «%4$@»?"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annetaanko harjoituksellesi %1$@ arvosana %2$lld/5 ja korvataanko muistiinpano ”%3$@” tekstillä ”%4$@”?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noter votre entraînement du %1$@ %2$lld sur 5 et remplacer la note « %3$@ » par « %4$@ » ?"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gefa æfingunni þinni frá %1$@ %2$lld af 5 og skipta athugasemdinni „%3$@“ út fyrir „%4$@“?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valutare il tuo allenamento del %1$@ %2$lld su 5 e sostituire la nota «%3$@» con «%4$@»?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@のワークアウトを5段階中%2$lldと評価し、メモ「%3$@」を「%4$@」に置き換えますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 운동을 5점 만점에 %2$lld점으로 평가하고 메모 “%3$@”을(를) “%4$@”(으)로 바꿀까요?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gi treningsøkten din fra %1$@ %2$lld av 5 og erstatte notatet «%3$@» med «%4$@»?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je training van %1$@ een %2$lld uit 5 geven en de notitie ‘%3$@’ vervangen door ‘%4$@’?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avaliar seu treino de %1$@ com %2$lld de 5 e substituir a nota “%3$@” por “%4$@”?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оценить вашу тренировку от %1$@ на %2$lld из 5 и заменить заметку «%3$@» на «%4$@»?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ge ditt träningspass från %1$@ %2$lld av 5 och ersätta anteckningen ”%3$@” med ”%4$@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要将 %1$@ 的训练评为 %2$lld 分（满分 5 分），并将备注“%3$@”替换为“%4$@”吗？"
           }
         }
       }
@@ -462898,6 +463100,106 @@
         }
       }
     },
+    "Training load leaves room, but your recovery score holds back a hard day — keep the effort moderate" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حمل التدريب يترك مجالًا، لكن درجة تعافيك لا تسمح بيوم شاق — حافظ على جهد معتدل"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Træningsbelastningen giver plads, men din restitutionsscore holder en hård dag tilbage — hold indsatsen moderat"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Trainingsbelastung lässt Spielraum, aber dein Erholungs-Score hält einen harten Tag zurück — halte die Anstrengung moderat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La carga de entrenamiento deja margen, pero tu puntuación de recuperación frena un día intenso — mantén un esfuerzo moderado"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Harjoituskuorma jättää tilaa, mutta palautumispisteesi ei salli kovaa päivää — pidä rasitus kohtalaisena"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La charge d’entraînement laisse de la marge, mais votre score de récupération retient une journée intense — gardez un effort modéré"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Æfingaálagið gefur svigrúm, en endurheimtarstigið þitt heldur aftur af erfiðum degi — haltu áreynslunni hóflegri"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il carico di allenamento lascia margine, ma il tuo punteggio di recupero frena una giornata intensa — mantieni uno sforzo moderato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トレーニング負荷には余裕がありますが、回復スコアがハードな日を控えるよう示しています — 強度は中程度に"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "훈련 부하에는 여유가 있지만 회복 점수가 고강도 운동을 막고 있어요 — 강도는 중간 정도로 유지하세요"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Treningsbelastningen gir rom, men restitusjonspoengsummen din holder igjen en hard dag — hold innsatsen moderat"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De trainingsbelasting laat ruimte, maar je herstelscore houdt een zware dag tegen — houd de inspanning gematigd"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A carga de treino deixa margem, mas sua pontuação de recuperação segura um dia intenso — mantenha o esforço moderado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тренировочная нагрузка оставляет запас, но оценка восстановления не позволяет тяжёлый день — держите умеренное усилие"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Träningsbelastningen ger utrymme, men ditt återhämtningsvärde håller tillbaka en hård dag — håll ansträngningen måttlig"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "训练负荷仍有余地，但你的恢复评分不支持高强度的一天 — 保持中等强度"
+          }
+        }
+      }
+    },
     "Training load paused" : {
       "localizations" : {
         "ar" : {
@@ -498251,6 +498553,511 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你出发的地方"
+          }
+        }
+      }
+    },
+    "the nearest parking lot" : {
+      "comment" : "The place the assistant asks to route to, shown in quotes inside \"Get directions to “%@”?\" when directions already engaged would be replaced.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أقرب موقف سيارات"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste parkeringsplads"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nächster Parkplatz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aparcamiento más cercano"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lähin pysäköintialue"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parking le plus proche"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "næsta bílastæði"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parcheggio più vicino"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最寄りの駐車場"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가장 가까운 주차장"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste parkeringsplass"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dichtstbijzijnde parkeerplaats"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "estacionamento mais próximo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ближайшая парковка"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "närmaste parkering"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的停车场"
+          }
+        }
+      }
+    },
+    "the nearest park" : {
+      "comment" : "The place the assistant asks to route to, shown in quotes inside \"Get directions to “%@”?\" when directions already engaged would be replaced.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أقرب حديقة"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste park"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nächster Park"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parque más cercano"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lähin puisto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parc le plus proche"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "næsti garður"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parco più vicino"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最寄りの公園"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가장 가까운 공원"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste park"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dichtstbijzijnde park"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parque mais próximo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ближайший парк"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "närmaste park"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的公园"
+          }
+        }
+      }
+    },
+    "the nearest hospital" : {
+      "comment" : "The place the assistant asks to route to, shown in quotes inside \"Get directions to “%@”?\" when directions already engaged would be replaced.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أقرب مستشفى"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste hospital"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nächstes Krankenhaus"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hospital más cercano"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lähin sairaala"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hôpital le plus proche"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "næsta sjúkrahús"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ospedale più vicino"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最寄りの病院"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가장 가까운 병원"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste sykehus"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dichtstbijzijnde ziekenhuis"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hospital mais próximo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ближайшая больница"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "närmaste sjukhus"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的医院"
+          }
+        }
+      }
+    },
+    "the nearest police station" : {
+      "comment" : "The place the assistant asks to route to, shown in quotes inside \"Get directions to “%@”?\" when directions already engaged would be replaced.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أقرب مركز شرطة"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste politistation"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nächste Polizeiwache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "comisaría más cercana"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lähin poliisiasema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "commissariat le plus proche"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "næsta lögreglustöð"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "stazione di polizia più vicina"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最寄りの警察署"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가장 가까운 경찰서"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste politistasjon"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dichtstbijzijnde politiebureau"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "delegacia mais próxima"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ближайший полицейский участок"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "närmaste polisstation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的派出所"
+          }
+        }
+      }
+    },
+    "the nearest fire station" : {
+      "comment" : "The place the assistant asks to route to, shown in quotes inside \"Get directions to “%@”?\" when directions already engaged would be replaced.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أقرب مركز إطفاء"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste brandstation"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nächste Feuerwache"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parque de bomberos más cercano"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lähin paloasema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "caserne de pompiers la plus proche"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "næsta slökkvistöð"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "caserma dei vigili del fuoco più vicina"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最寄りの消防署"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가장 가까운 소방서"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nærmeste brannstasjon"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dichtstbijzijnde brandweerkazerne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "corpo de bombeiros mais próximo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ближайшая пожарная часть"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "närmaste brandstation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近的消防站"
           }
         }
       }

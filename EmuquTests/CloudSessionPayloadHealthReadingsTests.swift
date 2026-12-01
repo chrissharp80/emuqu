@@ -1,3 +1,4 @@
+import CloudKit
 @testable import Emuqu
 import HealthKit
 import XCTest
@@ -83,6 +84,7 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
         XCTAssertNil(analysis.trainingContext?.vo2Max)
         XCTAssertNil(analysis.trainingContext?.recentWorkouts)
         XCTAssertNil(analysis.ansMetrics?.daytimeRestingHR)
+        XCTAssertNil(analysis.ansMetrics?.nocturnalHRDip, "the dip and the nocturnal median give the daytime resting heart rate back")
         XCTAssertNil(analysis.analysisSegmentLabel)
         XCTAssertNil(payload.autoWindowResult)
         XCTAssertEqual(payload.scoreBreakdown?.spo2PenaltyApplied, false)
@@ -103,7 +105,6 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
         XCTAssertEqual(payload.scoreBreakdown?.compositeScore, 62)
         XCTAssertEqual(payload.scoreBreakdown?.factors.first { $0.label == "Vitals" }?.score, 55)
         XCTAssertEqual(analysis.trainingContext?.ctl, 50)
-        XCTAssertEqual(analysis.ansMetrics?.nocturnalHRDip, 12)
         XCTAssertEqual(analysis.ansMetrics?.nocturnalMedianHR, 57)
         XCTAssertEqual(analysis.timeDomain.rmssd, night.analysisResult?.timeDomain.rmssd)
         XCTAssertEqual(analysis.overnightNadirHR, 49)
@@ -122,6 +123,7 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
         XCTAssertEqual(analysis.trainingContext?.vo2Max, 52)
         XCTAssertEqual(analysis.trainingContext?.recentWorkouts?.count, 1)
         XCTAssertEqual(analysis.ansMetrics?.daytimeRestingHR, 65)
+        XCTAssertEqual(analysis.ansMetrics?.nocturnalHRDip, 12)
         XCTAssertEqual(analysis.analysisSegmentLabel, "Segment 2 (6:30–9:00 AM)")
         XCTAssertEqual(merged.scoreBreakdown?.spo2PenaltyApplied, true)
         XCTAssertEqual(merged.scoreBreakdown?.penalties, local.scoreBreakdown?.penalties)
@@ -149,6 +151,7 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
 
         XCTAssertNil(merged.analysisResult?.analysisSegmentLabel)
         XCTAssertNil(merged.analysisResult?.ansMetrics?.daytimeRestingHR)
+        XCTAssertNil(merged.analysisResult?.ansMetrics?.nocturnalHRDip)
         XCTAssertEqual(merged.analysisResult?.trainingContext?.vo2Max, 52)
     }
 
@@ -322,25 +325,13 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
         XCTAssertEqual(merged.workoutMetadata?.laps?.first?.averageHR, 160)
     }
 
-    /// The health scrub's list: without the previous list's progress or the archive's index, every
-    /// uploaded id is rewritten.
-    func testHealthScrubIdsToRewriteTable() {
-        let (workout, night, pending) = (UUID(), UUID(), UUID())
-        let uploaded: Set<UUID> = [workout, night, pending]
-        let all = uploaded.map(\.uuidString).sorted()
-        let rows: [(previous: Set<String>?, workouts: Set<UUID>?, expected: [String])] = [
-            (nil, [workout], all),
-            ([pending.uuidString], nil, all),
-            ([pending.uuidString], [workout], [workout, pending].map(\.uuidString).sorted()),
-            ([], [workout], [workout.uuidString]),
-            ([], [], [])
-        ]
-        for row in rows {
-            XCTAssertEqual(
-                CloudHealthScrubCoordinator.idsToRewrite(uploaded: uploaded, previousRemaining: row.previous, workoutIds: row.workouts),
-                row.expected
-            )
-        }
+    /// The health scrub's list holds every uploaded id, nights and workouts
+    /// alike: the nocturnal dip is on the analysis of any session type.
+    func testHealthScrubListsEveryUploadedRecord() {
+        let (workout, night, nap) = (UUID(), UUID(), UUID())
+        let uploaded: Set<UUID> = [workout, night, nap]
+        XCTAssertEqual(CloudHealthScrubCoordinator.idsToRewrite(uploaded: uploaded), uploaded.map(\.uuidString).sorted())
+        XCTAssertEqual(CloudHealthScrubCoordinator.idsToRewrite(uploaded: []), [])
     }
 
     // MARK: - Copies keep every field
@@ -380,6 +371,33 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
         XCTAssertNil(scrubbed.biologicalSex)
         XCTAssertEqual(scrubbed.bodyWeightKg, 82, "A value that differs from Health's was entered by hand")
         XCTAssertEqual(scrubbed.profileFieldsFromHealth, [.birthday, .biologicalSex])
+    }
+
+    // MARK: - The uploaded record
+
+    /// The record's sealed asset holds the payload `uploadable` makes, not
+    /// the session: opened the way the pull path opens it
+    /// (`CloudPullCoordinator.decodeSessionAsset`), it carries none of the
+    /// night's Apple Health readings and keeps what the app measured.
+    func testTheUploadedAssetCarriesTheStrippedPayload() throws {
+        standInForConfirmedICloudAccount()
+        let night = makeNight()
+        let assetURL = try XCTUnwrap(CloudKitSyncManager.sessionAsset(for: night).fileURL)
+        addTeardownBlock { try FileManager.default.removeItem(at: assetURL) }
+        let uploaded = try CloudPullCoordinator.decodeSessionAsset(at: assetURL, archiveKey: .shared)
+
+        XCTAssertEqual(uploaded.id, night.id)
+        XCTAssertEqual(uploaded.rrSeries?.points.count, night.rrSeries?.points.count)
+        XCTAssertEqual(uploaded.recoveryScore, night.recoveryScore)
+        XCTAssertNil(uploaded.sleepSnapshot, "the uploaded record carries the night's Apple Health sleep")
+        XCTAssertNil(uploaded.vitalsSnapshot, "the uploaded record carries the night's Apple Health vitals")
+        XCTAssertNil(uploaded.sleepStartMs)
+        XCTAssertNil(uploaded.autoWindowResult)
+        XCTAssertNil(uploaded.trainingSnapshot?.vo2Max)
+        XCTAssertNil(uploaded.analysisResult?.ansMetrics?.daytimeRestingHR)
+        XCTAssertNil(uploaded.analysisResult?.ansMetrics?.nocturnalHRDip, "the dip and the nocturnal median give the daytime resting heart rate back")
+        XCTAssertEqual(uploaded.analysisResult?.ansMetrics?.nocturnalMedianHR, night.analysisResult?.ansMetrics?.nocturnalMedianHR)
+        XCTAssertEqual(uploaded.scoreBreakdown?.spo2PenaltyApplied, false)
     }
 
     // MARK: - Fixtures

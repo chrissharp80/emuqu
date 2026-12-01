@@ -9,7 +9,7 @@ extension CloudPullCoordinator {
     // MARK: - Pull (Fetch Remote Changes)
 
     /// The tally one pull produced.
-    private struct PullCounts {
+    struct PullCounts {
         var newSessions = 0
         var deleted = 0
         /// Sessions replaced by a newer copy from iCloud.
@@ -19,10 +19,15 @@ extension CloudPullCoordinator {
         var backfillIds: [UUID] = []
         /// Records sealed with a key this device does not hold yet.
         var awaitingKey = 0
+        /// Sessions whose records were left unread without an error
+        /// (`RecordOutcome.unreadId`).
+        var unreadIds: Set<UUID> = []
     }
 
-    /// List every record and process each; then re-queue what iCloud lacks,
-    /// save the sync state and run the post-pull backfills. When the stall
+    /// List every record and process each, noting what the pull read
+    /// (`notePullRead`); then
+    /// re-queue what iCloud lacks, save the sync state and run the post-pull
+    /// backfills. When the stall
     /// watchdog fired, or the iCloud account changed, partway, the pull stops
     /// there: a partial pull, which the next sync redoes for the right
     /// account. A zone found gone is `handleMissingZone`'s.
@@ -32,13 +37,12 @@ extension CloudPullCoordinator {
             let results = try await fetchAllRemoteRecords()
             let counts = await processRemoteRecords(results)
             guard !Task.isCancelled, CloudAccountIdentity.isConfirmed else { return }
+            notePullRead(counts)
             manager.recordsAwaitingKeyCount = counts.awaitingKey
             reuploadSessionsMissingFromCloud(results)
             await manager.state.saveSyncStateAsync()
             await manager.state.savePendingQueueAsync()
-            if counts.newSessions > 0 || counts.refreshed > 0 {
-                await runPostPullBackfills(counts)
-            }
+            if counts.newSessions > 0 || counts.refreshed > 0 { await runPostPullBackfills(counts) }
             if counts.newSessions > 0 || counts.deleted > 0 || counts.refreshed > 0 {
                 manager.pullVersion += 1
             }
@@ -47,6 +51,17 @@ extension CloudPullCoordinator {
         } catch {
             handlePullFailure(error)
         }
+    }
+
+    /// A pull that ran to its end with no error has read iCloud, apart from
+    /// the records it left unread without one (`PullCounts.unreadIds`:
+    /// awaiting their key, or from a newer app version). Noted with those ids
+    /// (`CloudKitSyncManager.notePullRead`): an unread record may be another
+    /// device's restore of a session this device holds deleted, which the
+    /// Trash expiry then leaves alone, and expires everything else.
+    func notePullRead(_ counts: PullCounts) {
+        guard manager.lastPullErrorMessage == nil else { return }
+        manager.notePullRead(leavingUnread: counts.unreadIds)
     }
 
     /// Only the fields that decide what to do with a record. The backup file
@@ -120,7 +135,7 @@ extension CloudPullCoordinator {
     /// The sessions deleted forever (`ForgottenSessions`) are read once per
     /// pull, not once per record. An account change during the pull stops it
     /// at the next record: nothing from another Apple ID is imported.
-    private func processRemoteRecords(
+    func processRemoteRecords(
         _ results: [(CKRecord.ID, Result<CKRecord, Error>)]
     ) async -> PullCounts {
         var counts = PullCounts()
@@ -136,6 +151,7 @@ extension CloudPullCoordinator {
             counts.deleted += outcome.deleted
             counts.refreshed += outcome.refreshed
             counts.awaitingKey += outcome.awaitingKey
+            if let id = outcome.unreadId { counts.unreadIds.insert(id) }
             if let id = outcome.backfillId { counts.backfillIds.append(id) }
         }
         return counts
@@ -408,15 +424,17 @@ extension CloudPullCoordinator {
     }
 
     /// A record that could not be imported: waiting for its key and from a
-    /// newer app version are skipped quietly (see `importPulledSession`);
-    /// anything else is reported.
+    /// newer app version are skipped quietly (see `importPulledSession`) and
+    /// named as unread (`RecordOutcome.unreadId`); anything else is reported.
     func importFailure(_ error: Error, sessionIdString: String) -> RecordOutcome {
+        let unread = UUID(uuidString: sessionIdString)
         if let codecError = error as? CloudPayloadCodec.CodecError, case .noMatchingKey = codecError {
             debugLogExternal("iCloud record \(sessionIdString.prefix(8)) is waiting for its backup key to sync to this device", cause: .iCloud)
-            return RecordOutcome(awaitingKey: 1)
+            return RecordOutcome(awaitingKey: 1, unreadId: unread)
         } else if let archiveError = error as? SessionArchive.ArchiveError,
                   case .newerSchemaVersion(let version) = archiveError {
             debugLog("[CloudKit] Pull: \(sessionIdString.prefix(8)) is from a newer app version (schema v\(version)) — skipped until the app is updated", level: .warning)
+            return RecordOutcome(unreadId: unread)
         } else if !Task.isCancelled {
             // A pull the stall watchdog abandoned reports nothing into the next one.
             manager.lastPullErrorMessage = String(localized: "A session from iCloud couldn't be imported: \(error.localizedDescription)", bundle: LanguageManager.appBundle)

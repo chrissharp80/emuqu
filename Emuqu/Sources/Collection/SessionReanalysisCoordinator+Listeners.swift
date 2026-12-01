@@ -215,27 +215,36 @@ extension SessionReanalysisCoordinator {
         } while autoRefreshSleepPending
     }
 
-    /// The most recent overnight session, if it ended within the last 18 hours.
-    ///
-    /// Bounded by end time, not by `startOfDay(for: entry.date) == today`:
-    /// overnight sessions normally start the previous EVENING, so a start-day
-    /// filter would never match. The most recent overnight session ending
-    /// within ~18 h covers any bedtime before or after midnight.
+    /// The most recent overnight night that ended within the last 18 hours,
+    /// as the recording that stands for it (`todaysOvernightEntry`).
     ///
     /// Decoded off the main actor: this runs on every morning foreground, and
     /// the full retrieve (disk read + AES-GCM decrypt + JSON decode of the
     /// overnight session) would freeze the UI on resume. A read that throws is
     /// logged at `.error` and treated as no session.
     private func loadTodaysOvernightSession() async -> HRVSession? {
-        let candidateEntry = archive.store.entries
-            .filter { $0.sessionType == .overnight }
-            .sorted { $0.date > $1.date }
-            .first { Date().timeIntervalSince($0.endDate ?? $0.date) < 18 * 60 * 60 }
-        guard let candidateEntry else { return nil }
+        guard let candidateEntry = Self.todaysOvernightEntry(in: archive.store.entries, now: Date()) else { return nil }
         let archiveRef = archive
         return await Task.detached {
             ArchivedSessionRead.read(candidateEntry.sessionId, from: archiveRef, caller: "AutoRescore.sleep").session
         }.value
+    }
+
+    /// Of the overnights that ended within the last 18 hours, the newest
+    /// night's recording that spans it (`DashboardSessionPolicy.newestNight`).
+    ///
+    /// Bounded by end time, not by `startOfDay(for: entry.date) == today`:
+    /// overnight sessions normally start the previous EVENING, so a start-day
+    /// filter would never match. The window covers any bedtime before or
+    /// after midnight. A paused-and-resumed night archives its paused segment
+    /// and its final session under the same start; the final session spans
+    /// the night, and the paused segment's few minutes could never take the
+    /// night's sleep, so the refresh would stop there and the night it scored
+    /// would never get its sleep.
+    nonisolated static func todaysOvernightEntry(in entries: [SessionArchiveEntry], now: Date) -> SessionArchiveEntry? {
+        DashboardSessionPolicy.newestNight(in: entries.filter {
+            $0.sessionType == .overnight && now.timeIntervalSince($0.endDate ?? $0.date) < 18 * 60 * 60
+        })
     }
 
     /// Re-read HealthKit sleep for today's overnight session and, when the new

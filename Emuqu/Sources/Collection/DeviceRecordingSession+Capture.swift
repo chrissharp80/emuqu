@@ -229,8 +229,8 @@ extension DeviceRecordingSession {
         let verifyResult = verification.verify(series, flags: flags)
         let sleepContext = await sleepContext(for: placement, series: series, recordingEnd: analyzingSession.endDate ?? Date())
         await morning.fetchTrainingLoadIfEnabled()
-        let windowResult = windowSelector.findBestWindowWithCapacity(
-            in: series, flags: flags,
+        let windowResult = selectWindow(
+            for: analyzingSession, in: series, flags: flags,
             sleepStartMs: sleepContext.sleepStartMs, wakeTimeMs: sleepContext.wakeTimeMs
         )
         let analysis = DeviceAnalysisOutcome(
@@ -240,6 +240,20 @@ extension DeviceRecordingSession {
         return await assembleFinalSession(
             analyzingSession: analyzingSession, placement: placement, series: series,
             outcome: AssemblyOutcome(analysis: analysis, sleepContext: sleepContext, summary: summary)
+        )
+    }
+
+    /// The night's recovery window, ranked against the baseline its score is
+    /// computed against (`SessionScoringContext.scoringBaselineStats(for:)`,
+    /// the nights before this one), as the morning route ranks it
+    /// (`MorningProcessingService.selectWindow`), so a night downloaded from
+    /// the strap gets the window and score it would get from the phone's copy.
+    func selectWindow(
+        for session: HRVSession, in series: RRSeries, flags: [ArtifactFlags], sleepStartMs: Int64?, wakeTimeMs: Int64?
+    ) -> WindowSelector.WindowSelectionResult? {
+        windowSelector.findBestWindowWithCapacity(
+            in: series, flags: flags, sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs,
+            ranking: WindowSelector.Tier1Ranking(baselineStats: scoring.scoringBaselineStats(for: session), night: session)
         )
     }
 

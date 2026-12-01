@@ -772,9 +772,11 @@ final class StreamTextBuffer {
     /// `text` with each number that contradicts the app's values replaced,
     /// the correction staged for the next prompt. The reply already shown is
     /// read with it: a heading published in an earlier piece decides what a
-    /// bullet in this one is about.
+    /// bullet in this one is about. So are the user's messages it answers:
+    /// a reply to a question about another night is not checked against
+    /// last night (`MetricsVerifier.AppState.answering(replyAt:in:)`).
     private func numbersVerified(_ text: String) -> String {
-        guard let state = verifiedState?() else { return text }
+        guard let state = verifiedState?().answering(replyAt: currentIndex, in: owner.turns) else { return text }
         let shown = (currentIndex.map { owner.turns[$0].text } ?? "") + heldText
         let result = MetricsVerifier.verifyReply(text, after: shown, against: state)
         guard !result.discrepancies.isEmpty else { return text }

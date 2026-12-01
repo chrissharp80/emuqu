@@ -293,7 +293,7 @@ final class DailyLoopAnalysisTests: XCTestCase {
     func testHighRecoveryEasySessionIsUnderloading() {
         let a = makeAnalysis(
             workout: makeWorkout(alphas: [0.95], peakHR: 110, trimp: 30, tsb: 5, atl: 30, ctl: 40),
-            overnight: makeOvernight(rmssd: 90),
+            overnight: makeOvernight(rmssd: 90, recoveryScore: 8.5),
             recent: highBaselineFixture
         )
         XCTAssertEqual(a.loopState, .underloading)
@@ -308,7 +308,7 @@ final class DailyLoopAnalysisTests: XCTestCase {
     func testUnderloadingDropsTheGreenLightWhenTheGateHoldsThePush() {
         var a = makeAnalysis(
             workout: makeWorkout(alphas: [0.95], peakHR: 110, trimp: 30, tsb: 8, atl: 32, ctl: 40),
-            overnight: makeOvernight(rmssd: 90),
+            overnight: makeOvernight(rmssd: 90, recoveryScore: 8.5),
             recent: highBaselineFixture
         )
         XCTAssertEqual(a.loopState, .underloading)
@@ -400,7 +400,7 @@ final class DailyLoopAnalysisTests: XCTestCase {
         let fixtures: [(String, DailyLoopAnalysis)] = [
             ("underloading", makeAnalysis(
                 workout: makeWorkout(alphas: [0.95], peakHR: 110, trimp: 30, tsb: 5, atl: 30, ctl: 40),
-                overnight: makeOvernight(rmssd: 90), recent: highBaselineFixture
+                overnight: makeOvernight(rmssd: 90, recoveryScore: 8.5), recent: highBaselineFixture
             )),
             ("absorbing", makeAnalysis(
                 workout: makeWorkout(alphas: [0.40], peakHR: 180, trimp: 200),
@@ -573,7 +573,8 @@ final class DailyLoopAnalysisTests: XCTestCase {
     private func makeOvernight(
         rmssd: Double,
         quality: HRVDataQuality = .good,
-        date: Date = Date(timeIntervalSince1970: 1_700_000_000)
+        date: Date = Date(timeIntervalSince1970: 1_700_000_000),
+        recoveryScore: Double? = nil
     ) -> HRVSession {
         let timeDomain = TimeDomainMetrics(
             meanRR: 1000, sdnn: 55, rmssd: rmssd, pnn50: 20,
@@ -593,6 +594,7 @@ final class DailyLoopAnalysisTests: XCTestCase {
         session.analysisResult = result
         session.hrvDataQuality = quality
         session.state = .complete
+        session.recoveryScore = recoveryScore
         return session
     }
 
@@ -696,5 +698,25 @@ extension DailyLoopAnalysisTests {
         XCTAssertFalse(replaced.isRecoveryAboveBaseline)
         XCTAssertTrue(replaced.loopParagraph.contains("before you fell asleep"), replaced.loopParagraph)
         XCTAssertFalse(replaced.loopParagraph.contains("below baseline"), replaced.loopParagraph)
+    }
+}
+
+// The advice gate's recovery half on the loop's push copy.
+extension DailyLoopAnalysisTests {
+    /// HRV above its baseline on a morning whose recovery score is under the
+    /// well-recovered line the advice gate asks of a hard day (a short night
+    /// pulling the composite to 72): no "room to push", no green light, no
+    /// window for intervals.
+    func testHRVAboveBaselineWithoutAWellRecoveredScoreDoesNotInviteAHardDay() {
+        let a = makeAnalysis(
+            workout: makeWorkout(alphas: [0.95], peakHR: 110, trimp: 30, tsb: 8, atl: 32, ctl: 40),
+            overnight: makeOvernight(rmssd: 90, recoveryScore: 7.2),
+            recent: highBaselineFixture
+        )
+        XCTAssertNotEqual(a.loopState, .underloading)
+        XCTAssertFalse(a.verdict.label.contains("push"), a.verdict.label)
+        XCTAssertFalse(a.loopParagraph.contains("green light"), a.loopParagraph)
+        XCTAssertFalse(a.tomorrowAction.contains("open window"), a.tomorrowAction)
+        XCTAssertFalse(a.tomorrowAction.contains("quality session if your plan"), a.tomorrowAction)
     }
 }

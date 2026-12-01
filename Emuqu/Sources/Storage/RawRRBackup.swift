@@ -88,8 +88,8 @@ final class RawRRBackup: @unchecked Sendable {
     /// That is the file that exists so a mid-night crash doesn't lose the
     /// recording, so a corrupting race here defeats the whole mechanism. The
     /// re-seal of plain files (`RawBackupSealer.reencrypt`), the index reconcile, and
-    /// `discardBackup` / `purgeOldBackups` run here too, so none of them
-    /// races an append.
+    /// `discardBackup` / `discardBackups(stillAsRead:)` run here too, so none
+    /// of them races an append.
     ///
     /// Same shape as `SettingsManager.settingsWriteQueue`. `sync` rather than
     /// `async` because callers rely on the returned Bool, and the queue is
@@ -668,24 +668,38 @@ final class RawRRBackup: @unchecked Sendable {
         }
     }
 
-    /// Purge old archived backups (keep last N days). A backup whose files
-    /// will not all go keeps its row (`removeEveryFile`), so a purge never
-    /// leaves beats that nothing lists. On `appendQueue`, like `discardBackup`.
-    /// - Parameter keepDays: Number of days to keep archived backups
-    func purgeOldBackups(keepDays: Int = 90) throws {
-        guard let cutoffDate = Calendar.current.date(byAdding: .day, value: -keepDays, to: Date()) else { return }
-        try appendQueue.sync { try purgeArchivedBackups(before: cutoffDate) }
+    /// The index rows of the backups captured before `cutoff`.
+    func rows(capturedBefore cutoff: Date) -> [BackupIndex] {
+        indexLock.withLock { index.filter { $0.captureDate < cutoff } }
     }
 
-    /// Body of `purgeOldBackups`, run on `appendQueue`: drops the rows of
-    /// archived backups captured before `cutoff` whose files all went.
-    private func purgeArchivedBackups(before cutoff: Date) throws {
-        let old = indexLock.withLock { index.filter { $0.archived && $0.captureDate < cutoff } }
-        let removed = Set(old.map(\.id).filter(removedEveryFile(of:)))
-        guard !removed.isEmpty else { return }
+    /// Removes each backup of `rows` whose index row is still as it was
+    /// (`isUnchanged`): a backup written since its row was read is not the one
+    /// the caller checked (`RawBackupRetention`). A backup whose files will
+    /// not all go keeps its row (`removeEveryFile`), so nothing is left that
+    /// nothing lists. On `appendQueue`, like `discardBackup`. Returns how many
+    /// went.
+    @discardableResult
+    func discardBackups(stillAsRead rows: [BackupIndex]) throws -> Int {
+        try appendQueue.sync { try discardUnchanged(rows) }
+    }
+
+    /// Body of `discardBackups(stillAsRead:)`, run on `appendQueue`.
+    private func discardUnchanged(_ rows: [BackupIndex]) throws -> Int {
+        let removed = Set(rows.filter(isUnchanged).map(\.id).filter(removedEveryFile(of:)))
+        guard !removed.isEmpty else { return 0 }
         indexLock.withLock { index.removeAll { removed.contains($0.id) } }
         try saveIndex()
-        debugLog("[RawRRBackup] Purged \(removed.count) of \(old.count) old archived backups")
+        debugLog("[RawRRBackup] Purged \(removed.count) of \(rows.count) old backups whose beats the archive holds")
+        return removed.count
+    }
+
+    /// Whether the index still holds `read` as it was: the same file, hash
+    /// and beat counts.
+    private func isUnchanged(_ read: BackupIndex) -> Bool {
+        guard let current = existingIndexEntry(read.id) else { return false }
+        return current.fileName == read.fileName && current.hash == read.hash
+            && current.beatCount == read.beatCount && current.backedUpCount == read.backedUpCount
     }
 
     /// Whether every file of the session went (`removeEveryFile`); a failure

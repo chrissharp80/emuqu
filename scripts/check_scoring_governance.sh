@@ -18,7 +18,7 @@
 #    leave Analysis/CauseDetection.
 #
 # 2. The code that decides a stored score is hashed token by token
-#    (scripts/lib/scoring_hash.py, scheme `stored-defuse-keys`). Nothing in it is
+#    (scripts/lib/scoring_hash.py, scheme `stored-defuse-generics`). Nothing in it is
 #    listed by hand. It starts from the expressions a stored score field is
 #    given (the score, its breakdown, the analysis result, the frozen
 #    readiness, the training, vitals and sleep snapshots, the HRV quality,
@@ -28,7 +28,9 @@
 #    call (into their return expressions), the locals they read back to
 #    where they are defined, the parameters they read back to the argument
 #    each caller passes, the closures a caller hands over back to where they
-#    are invoked, the properties they read back to every write of them, and
+#    are invoked, the properties they read back to every write of them
+#    (a property holding a number, a date, an app value type or a generic
+#    parameter of its type, such as an accumulator's `[[T]]`), and
 #    a value stored by key (UserDefaults, the Keychain, a file) that a hashed
 #    reader loads back to the write that stores it.
 #    Receivers are typed by inference; where a receiver's type is unknown, a

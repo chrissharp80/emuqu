@@ -329,6 +329,23 @@ final class WorkoutReportSmokeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(withLater.analysis().hrvZScore), try XCTUnwrap(withoutLater.analysis().hrvZScore), accuracy: 1e-9)
     }
 
+    /// A 30-minute run with 10 minutes paused: the workout PDF's Duration,
+    /// the daily report's workout line and the route card's pace baseline
+    /// read the 20 minutes of moving time (`HRVSession.activeWorkoutSeconds`),
+    /// as the summary card does, not the wall clock with the pause in it.
+    func testReportDurationsLeaveOutPauses() throws {
+        var session = workoutSession()
+        session.workoutMetadata?.activeSeconds = 1_200
+        let report = workoutReport(session: session)
+
+        let duration = try XCTUnwrap(report.execSummaryMetrics().first { $0.0 == String(localized: "Duration", bundle: LanguageManager.appBundle) })
+        XCTAssertEqual(duration.1, report.drawing.formatDuration(1_200))
+        let daily = holisticReport(workout: session, overnight: nil)
+        let line = try XCTUnwrap(daily.workoutSummaryRow(bundle: LanguageManager.appBundle))
+        XCTAssertTrue(line.value.hasSuffix(daily.formatDuration(1_200)), line.value)
+        XCTAssertEqual(RouteBaseline(priorRuns: [session]).totalDuration, 1_200)
+    }
+
     func testAsOfDisplayIsEitherAStringOrHonestlyAbsent() {
         // The cover page stamps "data as of …". It reads a cache, so in a
         // clean test environment nil is the correct answer — the contract is
@@ -340,5 +357,51 @@ final class WorkoutReportSmokeTests: XCTestCase {
         if let label {
             XCTAssertFalse(label.trimmingCharacters(in: .whitespaces).isEmpty)
         }
+    }
+
+    /// An edit rebuilds the stored snapshot over moving time: a climb's VAM
+    /// leaves out the pause.
+    func testAnEditRebuildsTheSnapshotOverMovingTime() throws {
+        let start = Date(timeIntervalSince1970: 1_780_000_000)
+        var meta = WorkoutMetadata(sport: .hike)
+        meta.samples = (0 ..< 30).map { WorkoutSample(offsetSec: $0 * 10, heartRate: 120) }
+        meta.activeSeconds = 1_800
+        meta.elevationGainMeters = 100
+        var session = HRVSession(startDate: start, sessionType: .workout)
+        session.endDate = start.addingTimeInterval(3_600)
+        session.workoutMetadata = meta
+        let settings = UserSettingsBridge.snapshot(of: AppDependencies.current.app.settingsManager)
+
+        rebuildAnalysisSnapshot(&session, settings: settings)
+
+        let vam = try XCTUnwrap(session.workoutMetadata?.analysisSnapshot?.vamMetersPerHour)
+        XCTAssertEqual(vam, 200, accuracy: 0.5, "100 m climbed in 30 moving minutes, a 30-minute pause left out")
+    }
+
+    /// A rebuilt analysis snapshot is stored when the archived workout's
+    /// moving time is the duration it was built over, pauses left out as
+    /// the snapshot built at Stop leaves them; one built over the wall
+    /// clock is not.
+    func testARebuiltSnapshotIsStoredAgainstMovingTime() {
+        let start = Date(timeIntervalSince1970: 1_780_000_000)
+        var meta = WorkoutMetadata(sport: .run)
+        meta.samples = (0 ..< 30).map { WorkoutSample(offsetSec: $0 * 10, heartRate: 140) }
+        meta.activeSeconds = 3_000
+        var session = HRVSession(startDate: start, sessionType: .workout)
+        session.endDate = start.addingTimeInterval(3_600)
+        session.workoutMetadata = meta
+        func inputs(_ seconds: TimeInterval) -> WorkoutAnalysisSnapshotBuilder.Inputs {
+            WorkoutAnalysisSnapshotBuilder.Inputs(
+                sport: .run, durationSec: seconds, distanceMeters: nil, elevationGainMeters: nil, elevationLossMeters: nil,
+                meanHR: nil, userMaxHR: 190, bodyWeightKg: 70, samples: meta.samples ?? [], splits: [], load: nil,
+                decouplingPercent: nil
+            )
+        }
+        let moving = inputs(3_000)
+        var stored = session
+        XCTAssertTrue(FitnessPostSummaryView.store(WorkoutAnalysisSnapshotBuilder.build(moving), in: &stored, ifBuiltFrom: moving))
+        let wallClock = inputs(3_600)
+        var other = session
+        XCTAssertFalse(FitnessPostSummaryView.store(WorkoutAnalysisSnapshotBuilder.build(wallClock), in: &other, ifBuiltFrom: wallClock))
     }
 }

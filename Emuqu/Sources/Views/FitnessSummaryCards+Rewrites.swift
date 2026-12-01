@@ -374,12 +374,14 @@ extension FitnessSummaryCards {
 
 /// Replaces the stored analysis snapshot with one built from `stored` as
 /// it now stands, so the figures and narratives the assistant and the PDF
-/// read follow an in-place edit of samples, splits or elevation. Leaves the
-/// old snapshot when the workout has no samples or no duration to build from.
-private func rebuildAnalysisSnapshot(_ stored: inout HRVSession, settings: UserSettingsBridge) {
+/// read follow an in-place edit of samples, splits or elevation. Built over
+/// moving time (`HRVSession.activeWorkoutSeconds`), as the snapshot built at
+/// Stop is. Leaves the old snapshot when the workout has no samples or no
+/// duration to build from.
+func rebuildAnalysisSnapshot(_ stored: inout HRVSession, settings: UserSettingsBridge) {
     guard let meta = stored.workoutMetadata,
           let samples = meta.samples, !samples.isEmpty,
-          let duration = stored.duration
+          let duration = stored.activeWorkoutSeconds
     else { return }
     let snapshot = WorkoutAnalysisSnapshotBuilder.build(.init(
         sport: meta.sport, durationSec: duration, distanceMeters: meta.distanceMeters,

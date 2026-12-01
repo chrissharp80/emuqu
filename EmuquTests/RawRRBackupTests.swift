@@ -179,19 +179,25 @@ final class RawRRBackupTests: XCTestCase {
         XCTAssertEqual(backup.unarchivedBackupCount, initialCount - 1)
     }
 
-    // MARK: - Purge Old Backups
+    // MARK: - Removing old backups
 
-    func testPurgeOldBackups_keepsRecentBackups() throws {
-        let sessionId = UUID()
-        let points = makePoints(count: 50)
-        try backup.backup(points: points, sessionId: sessionId)
-        backup.markAsArchived(sessionId)
+    /// Only backups older than the cutoff are read for removal, and a row
+    /// read before its backup was written again is not the backup the caller
+    /// checked (`RawBackupRetention`): it is kept. One still as read goes,
+    /// files and row.
+    func testDiscardRemovesOnlyBackupsStillAsRead() throws {
+        let rewritten = UUID()
+        let unchanged = UUID()
+        try backup.backup(points: makePoints(count: 50), sessionId: rewritten)
+        try backup.backup(points: makePoints(count: 50), sessionId: unchanged)
+        XCTAssertTrue(backup.rows(capturedBefore: Date().addingTimeInterval(-60)).isEmpty, "a backup captured now was read as old")
+        let read = backup.rows(capturedBefore: Date().addingTimeInterval(60))
+        try backup.backup(points: makePoints(count: 80), sessionId: rewritten)
 
-        // Purge with 90 day window — recent backup should survive
-        try backup.purgeOldBackups(keepDays: 90)
+        XCTAssertEqual(try backup.discardBackups(stillAsRead: read), 1)
 
-        let retrieved = try backup.retrieve(sessionId)
-        XCTAssertNotNil(retrieved)
+        XCTAssertEqual(try backup.retrieve(rewritten)?.points.count, 80, "a backup written since it was read was removed")
+        XCTAssertNil(try backup.retrieve(unchanged))
     }
 
     // MARK: - Export to CSV

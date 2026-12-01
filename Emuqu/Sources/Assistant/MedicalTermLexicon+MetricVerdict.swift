@@ -5,7 +5,8 @@ import Foundation
 //
 // `MedicalTermLexicon.all` and `.scrubFromOutput` list it, so
 // `check_perimeter_sync.sh` and `CoachVoiceGuardTests` see it — an extension
-// does not hide a `static let` from either.
+// does not hide a `static let` from either. `.neverInStaticCopy` lists it too,
+// and the copy linter reads its block from this file.
 
 extension MedicalTermLexicon {
     /// Verdicts a metric cannot support: ranking one reading as more "real"

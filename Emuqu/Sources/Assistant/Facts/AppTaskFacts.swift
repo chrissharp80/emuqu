@@ -135,20 +135,27 @@ struct AppTaskNamespace: FactNamespaceResolver {
         return FactTextArgument.label(raw, limit: maxTrailLabelLength)
     }
 
+    /// What a yes to ending or discarding a trail is bound to: the trail
+    /// recording when the app asked, by when it started. A yes never ends or
+    /// discards a trail started after the question.
+    static func trailTarget(_ trail: BreadcrumbTrail) -> String {
+        "trail started \(trail.startedAt.timeIntervalSince1970)"
+    }
+
     @MainActor
     private func endTrail() -> FactValue {
-        guard services.breadcrumbRecorder.activeTrail != nil else { return .missing(reason: .notRecorded, detail: "no Get Me Back trail is recording") }
+        guard let trail = services.breadcrumbRecorder.activeTrail else { return .missing(reason: .notRecorded, detail: "no Get Me Back trail is recording") }
         let question = String(localized: "End this Get Me Back trail? The way back stops being recorded; the trail is kept in your history.", bundle: LanguageManager.appBundle)
-        if let ask = confirmations.gate(action: "app.task.end_trail", target: "active", question: question) { return ask }
+        if let ask = confirmations.gate(action: "app.task.end_trail", target: Self.trailTarget(trail), question: question) { return ask }
         guard services.breadcrumbRecorder.endAndArchive() else { return .missing(reason: .internalError, detail: "the trail could not be saved; it is still recording") }
         return .record(["done": .string("ended the trail and kept it in the history")])
     }
 
     @MainActor
     private func discardTrail() -> FactValue {
-        guard services.breadcrumbRecorder.activeTrail != nil else { return .missing(reason: .notRecorded, detail: "no Get Me Back trail is recording") }
+        guard let trail = services.breadcrumbRecorder.activeTrail else { return .missing(reason: .notRecorded, detail: "no Get Me Back trail is recording") }
         let question = String(localized: "Discard this Get Me Back trail? It is deleted forever.", bundle: LanguageManager.appBundle)
-        if let ask = confirmations.gate(action: "app.task.discard_trail", target: "active", question: question) { return ask }
+        if let ask = confirmations.gate(action: "app.task.discard_trail", target: Self.trailTarget(trail), question: question) { return ask }
         guard services.breadcrumbRecorder.clearTrail() else { return .missing(reason: .internalError, detail: "the trail could not be discarded") }
         return .record(["done": .string("discarded the trail")])
     }

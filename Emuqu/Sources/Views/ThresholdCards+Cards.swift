@@ -271,15 +271,19 @@ extension ThresholdCards {
         let sub: String?
     }
 
+    /// The rates (VAM, grade-adjusted pace, calories an hour, stride) are
+    /// over moving time (`HRVSession.activeWorkoutSeconds`), as the analysis
+    /// snapshot's are; the moving-time share is of the whole session.
     func derivedMetricRows(samples: [WorkoutSample]) -> [DerivedRow] {
-        let duration = session.duration ?? 0
+        let wallClock = session.duration ?? 0
+        let moving = session.activeWorkoutSeconds ?? wallClock
         let meta = session.workoutMetadata
         return [
-            movingTimeRow(samples: samples, duration: duration),
-            vamRow(meta: meta, duration: duration),
-            gradeAdjustedPaceRow(samples: samples, meta: meta, duration: duration),
-            calorieRateRow(samples: samples, duration: duration),
-            strideLengthRow(samples: samples, meta: meta, duration: duration),
+            movingTimeRow(samples: samples, duration: wallClock),
+            vamRow(meta: meta, duration: moving),
+            gradeAdjustedPaceRow(samples: samples, meta: meta, duration: moving),
+            calorieRateRow(samples: samples, duration: moving),
+            strideLengthRow(samples: samples, meta: meta, duration: moving),
             powerToHRRow(meta: meta)
         ].compactMap { $0 }
     }

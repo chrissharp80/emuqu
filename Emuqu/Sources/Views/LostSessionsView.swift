@@ -343,8 +343,10 @@ struct LostSessionsView: View {
         pendingDeleteIds = Set(offsets.map { lostSessions[$0].id })
     }
 
-    /// Removes from the list only the rows whose deletion mark was stored;
-    /// the rest stay, selected rows stay selected, and the alert counts them.
+    /// Removes from the list only the rows that left it: marked deleted, or
+    /// archived since the list was read, which stay archived
+    /// (`SessionRecoveryService.deleteLostSessions`). The rest stay, selected
+    /// rows stay selected, and the alert counts them.
     private func deleteSessions(_ idsToDelete: Set<UUID>) {
         pendingDeleteIds = nil
         let deleted = collector.recovery.recoveryService.deleteLostSessions(Array(idsToDelete))

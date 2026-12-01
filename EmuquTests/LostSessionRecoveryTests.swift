@@ -199,6 +199,84 @@ final class LostSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(deleted.first?.beatCount, 300)
     }
 
+    /// Lost Sessions reads its list once. A night a sync or a recovery
+    /// archived after that, under its own id or folded into another night,
+    /// is not marked deleted by its row's Delete: the mark would drop it at
+    /// the next launch and delete it on every device. Its row still leaves
+    /// the list, as it is not lost; a backup nothing holds is marked.
+    func testDeletingARowArchivedSinceTheListWasReadLeavesTheNightArchived() async throws {
+        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-3600)
+        let night = HRVSession(
+            id: UUID(), startDate: start, endDate: start.addingTimeInterval(7 * 3600), state: .complete,
+            sessionType: .overnight, rrSeries: nil, analysisResult: nil, artifactFlags: nil
+        )
+        let folded = UUID()
+        let orphan = UUID()
+        for id in [night.id, folded, orphan] { try backup(id) }
+        let listed = await collector.recovery.checkForLostSessions()
+        XCTAssertEqual(Set(listed.map(\.id)), [night.id, folded, orphan])
+        try archive.archive(night, skipSameNightMerge: true)
+        archive.archiveLock.withLock { archive.state.recordFold(of: folded, into: night.id) }
+
+        let left = collector.recovery.recoveryService.deleteLostSessions([night.id, folded, orphan])
+
+        XCTAssertEqual(left, [night.id, folded, orphan])
+        XCTAssertFalse(archive.store.wasIntentionallyDeleted(night.id), "an archived night was marked deleted")
+        XCTAssertFalse(archive.store.wasIntentionallyDeleted(folded), "a recording folded into an archived night was marked deleted")
+        XCTAssertTrue(archive.store.wasIntentionallyDeleted(orphan))
+        XCTAssertNotNil(try archive.retrieve(night.id))
+    }
+
+    /// The Trash expiry leaves what an iCloud record this launch could not
+    /// read may restore: the record's own session, and the night it is kept
+    /// under. Every other expired entry goes.
+    func testTheTrashExpiryLeavesWhatAnUnreadRecordMayRestore() throws {
+        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-120 * 86_400)
+        let night = HRVSession(
+            id: UUID(), startDate: start, endDate: start.addingTimeInterval(7 * 3600), state: .complete,
+            sessionType: .overnight, rrSeries: nil, analysisResult: nil, artifactFlags: nil
+        )
+        try archive.archive(night, skipSameNightMerge: true)
+        let foldedUnread = UUID()
+        archive.archiveLock.withLock { archive.state.recordFold(of: foldedUnread, into: night.id) }
+        try archive.delete(night.id)
+        let unreadItself = UUID()
+        let other = UUID()
+
+        let expirable = collector.recovery.recoveryService.trashEntriesMayExpire(
+            [night.id, unreadItself, other], unread: [foldedUnread, unreadItself]
+        )
+
+        XCTAssertEqual(expirable, [other], "the expiry took a Trash entry an unread record may restore")
+        XCTAssertEqual(collector.recovery.recoveryService.trashEntriesMayExpire([night.id, other], unread: []), [night.id, other])
+    }
+
+    /// A Trash restore that could not be written puts the deletion mark back
+    /// unless the session's own entry is archived again. A duplicate the
+    /// cleanup retired into its keeper is held only under that keeper: it
+    /// gets its mark back, so its Trash entry stays.
+    func testAFailedRestoreOfARetiredDuplicateKeepsItInTheTrash() throws {
+        func night(daysAgo: Double) -> HRVSession {
+            let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-daysAgo * 86_400)
+            return HRVSession(
+                id: UUID(), startDate: start, endDate: start.addingTimeInterval(7 * 3600), state: .complete,
+                sessionType: .overnight, rrSeries: nil, analysisResult: nil, artifactFlags: nil
+            )
+        }
+        let keeper = night(daysAgo: 3)
+        let restoredHere = night(daysAgo: 6)
+        try archive.archive(keeper, skipSameNightMerge: true)
+        try archive.archive(restoredHere, skipSameNightMerge: true)
+        let retired = UUID()
+        archive.archiveLock.withLock { archive.state.recordFold(of: retired, into: keeper.id) }
+
+        collector.recovery.recoveryService.restoreFromTrashFailed(retired)
+        collector.recovery.recoveryService.restoreFromTrashFailed(restoredHere.id)
+
+        XCTAssertTrue(archive.store.wasIntentionallyDeleted(retired), "a retired duplicate lost its Trash entry when its restore failed")
+        XCTAssertFalse(archive.store.wasIntentionallyDeleted(restoredHere.id), "a session archived again was marked deleted")
+    }
+
     // MARK: - Interrupted workout
 
     /// The persisted marker of a workout that was never archived names the

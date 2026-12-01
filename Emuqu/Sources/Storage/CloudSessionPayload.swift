@@ -173,8 +173,8 @@ enum CloudSessionPayload {
 
     private static func analysisWithoutHealthKitReadings(_ result: HRVAnalysisResult) -> HRVAnalysisResult {
         var stripped = result
-        if let metrics = result.ansMetrics, metrics.daytimeRestingHR != nil {
-            stripped = result.withANSMetrics(metrics.withDaytimeRestingHR(nil))
+        if let metrics = result.ansMetrics, metrics.daytimeRestingHR != nil || metrics.nocturnalHRDip != nil {
+            stripped = result.withANSMetrics(metrics.withDaytimeRestingHR(nil, nocturnalHRDip: nil))
         }
         stripped.trainingContext = result.trainingContext.map(trainingWithoutHealthKitReadings)
         stripped.analysisSegmentLabel = nil
@@ -278,7 +278,8 @@ enum CloudSessionPayload {
     }
 
     /// The local training context, and, when both copies are the same
-    /// analysis, the local daytime resting heart rate and sleep-segment label.
+    /// analysis, the local daytime resting heart rate with the dip computed
+    /// from it, and the sleep-segment label.
     private static func restoring(_ remote: HRVAnalysisResult, from local: HRVAnalysisResult?) -> HRVAnalysisResult {
         guard let local else { return remote }
         var merged = remote
@@ -287,7 +288,9 @@ enum CloudSessionPayload {
         merged.analysisSegmentLabel = remote.analysisSegmentLabel ?? local.analysisSegmentLabel
         if let metrics = remote.ansMetrics, metrics.daytimeRestingHR == nil,
            let held = local.ansMetrics?.daytimeRestingHR {
-            merged = merged.withANSMetrics(metrics.withDaytimeRestingHR(held))
+            merged = merged.withANSMetrics(metrics.withDaytimeRestingHR(
+                held, nocturnalHRDip: metrics.nocturnalHRDip ?? local.ansMetrics?.nocturnalHRDip
+            ))
         }
         return merged
     }
@@ -425,12 +428,15 @@ extension HRVAnalysisResult {
 }
 
 extension ANSMetrics {
-    /// These metrics with the daytime resting heart rate replaced. The dip
-    /// computed from it is kept.
-    func withDaytimeRestingHR(_ heartRate: Double?) -> ANSMetrics {
+    /// These metrics with the daytime resting heart rate and the nocturnal
+    /// dip computed from it replaced together. The dip and the nocturnal
+    /// median, which stays, give the heart rate back
+    /// (`HRVAnalysisPipeline.nocturnalHRDip`), so neither travels without
+    /// the other.
+    func withDaytimeRestingHR(_ heartRate: Double?, nocturnalHRDip dip: Double?) -> ANSMetrics {
         ANSMetrics(
             stressIndex: stressIndex, pnsIndex: pnsIndex, snsIndex: snsIndex, readinessScore: readinessScore,
-            respirationRate: respirationRate, nocturnalHRDip: nocturnalHRDip,
+            respirationRate: respirationRate, nocturnalHRDip: dip,
             daytimeRestingHR: heartRate, nocturnalMedianHR: nocturnalMedianHR
         )
     }

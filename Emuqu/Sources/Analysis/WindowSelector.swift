@@ -147,6 +147,24 @@ final class WindowSelector: Sendable {
         let peakCapacity: PeakCapacity?
     }
 
+    /// What organized windows are ranked against: the baseline the night's
+    /// score is computed against, and the date that score measures the
+    /// baseline's staleness to (`RecoveryScoreCalculator.baselineStalenessPenalty`),
+    /// the night's own end. Ranking an old night against today's date would
+    /// score its windows with a staleness the night's score never had.
+    struct Tier1Ranking {
+        let baselineStats: BaselineTracker.RecoveryBaselineStats
+        let referenceDate: Date
+
+        /// The ranking for `night`, dated as its score is (its end, else its
+        /// start); nil without a baseline, when windows rank by RMSSD.
+        init?(baselineStats: BaselineTracker.RecoveryBaselineStats?, night: HRVSession) {
+            guard let baselineStats else { return nil }
+            self.baselineStats = baselineStats
+            self.referenceDate = night.endDate ?? night.startDate
+        }
+    }
+
     init(config: Config = .default) {
         self.config = config
     }

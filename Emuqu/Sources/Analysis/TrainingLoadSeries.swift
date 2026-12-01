@@ -80,7 +80,11 @@ enum TrainingLoadSeries {
     }
 
     /// Load per local calendar day from `firstDay` through `lastDay`, every
-    /// day present (rest days 0, so the EWMA decays across them).
+    /// day present (rest days 0, so the EWMA decays across them), each keyed
+    /// by its start of day. A day whose midnight a daylight-saving change
+    /// skips starts at 01:00, and a day added to it keeps that hour, so every
+    /// step is taken back to its start of day, where `startOfDay` files the
+    /// workouts.
     ///
     /// Each workout adds its `effectiveLoad`, on the TSS scale whatever its
     /// source (power TSS, hrTSS, METs load, or a TRIMP placed on that scale at
@@ -102,7 +106,7 @@ enum TrainingLoadSeries {
         while day <= end {
             daily[day] = 0
             guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
-            day = next
+            day = calendar.startOfDay(for: next)
         }
         for workout in workouts {
             let workoutDay = calendar.startOfDay(for: workout.date)

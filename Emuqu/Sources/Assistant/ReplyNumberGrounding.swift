@@ -195,7 +195,7 @@ enum ReplyNumberGrounding {
 
     /// Sentences with their trailing punctuation and space, so joining them
     /// rebuilds the text. A decimal point is not a sentence end, nor is the
-    /// period of a month abbreviation ("Sept. 23"). "。", "！" and "？" end a
+    /// period of a month abbreviation ("Sept. 23") or of "kl." ("kl. 23"). "。", "！" and "？" end a
     /// sentence with no space after them.
     static func replySentences(_ text: String) -> [String] {
         var sentences: [String] = []
@@ -203,7 +203,7 @@ enum ReplyNumberGrounding {
         var previous: Character = " "
         for character in text {
             let spaced = (previous == "." || previous == "!" || previous == "?" || previous == "\n") && (character == " " || character == "\n")
-            let ends = (spaced && !endsWithAMonthAbbreviation(current)) || "。！？".contains(previous)
+            let ends = (spaced && !endsWithAnAbbreviation(current)) || "。！？".contains(previous)
             if ends, !current.isEmpty {
                 sentences.append(current)
                 current = ""
@@ -215,8 +215,9 @@ enum ReplyNumberGrounding {
         return sentences
     }
 
-    /// Whether `text` ends with a month's abbreviation and its period.
-    private static func endsWithAMonthAbbreviation(_ text: String) -> Bool {
-        text.range(of: #"\b(?i:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.$"#, options: .regularExpression) != nil
+    /// Whether `text` ends with a month's abbreviation and its period, or
+    /// with the "kl." of a Danish or Norwegian clock time ("kl. 23").
+    private static func endsWithAnAbbreviation(_ text: String) -> Bool {
+        text.range(of: #"\b(?i:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|kl)\.$"#, options: .regularExpression) != nil
     }
 }

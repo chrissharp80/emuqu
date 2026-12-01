@@ -562,8 +562,12 @@ extension RecoveryScoreDetailView {
     /// shared advice gate, so the actions and the message above them weigh
     /// recovery and load the way every other advice surface does.
     var adviceLoad: TrainingAdviceGate.Assessment {
-        let context = session.trainingSnapshot ?? session.analysisResult?.trainingContext
-        return TrainingAdviceGate.assess(context.map { TrainingAdviceGate.Load(context: $0) })
+        TrainingAdviceGate.assess(adviceGateLoad)
+    }
+
+    /// The load `adviceLoad` assesses.
+    var adviceGateLoad: TrainingAdviceGate.Load? {
+        (session.trainingSnapshot ?? session.analysisResult?.trainingContext).map { TrainingAdviceGate.Load(context: $0) }
     }
 
     func buildActions() -> [String] {
@@ -588,7 +592,9 @@ extension RecoveryScoreDetailView {
     /// `hrvExplanation` reads it for "Below your baseline", and never from a
     /// reading the score replaced with the baseline. Handing out "the green
     /// light is there" beside that explanation is a contradiction visible on
-    /// one screen; so is handing it out while the load gate says to ease off.
+    /// one screen; so is handing it out while the load gate says to ease off,
+    /// or on a Good score under the well-recovered line the gate asks of a
+    /// hard day (`TrainingAdviceGate.allowsPush`).
     func goodDayActions(load: TrainingAdviceGate.Assessment) -> [String] {
         let lead = load.level == .easier
             ? String(localized: "Easy aerobic work is the safe bet today.", bundle: LanguageManager.appBundle)
@@ -601,9 +607,9 @@ extension RecoveryScoreDetailView {
                 sleep
             ]
         }
-        let second = load.reasonLine(bundle: LanguageManager.appBundle)
-            ?? String(localized: "If you wanted a hard session, the green light is there.", bundle: LanguageManager.appBundle)
-        return [lead, second, sleep]
+        if let reason = load.reasonLine(bundle: LanguageManager.appBundle) { return [lead, reason, sleep] }
+        guard TrainingAdviceGate.allowsPush(recoveryScore: compositeScore, load: adviceGateLoad) else { return [lead, sleep] }
+        return [lead, String(localized: "If you wanted a hard session, the green light is there.", bundle: LanguageManager.appBundle), sleep]
     }
 
     /// Fair and below — progressively firmer advice to ease up.

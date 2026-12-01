@@ -18,7 +18,7 @@ import re
 import sys
 from decimal import Decimal, InvalidOperation
 
-CURRENT_SCHEME = "stored-defuse-keys"
+CURRENT_SCHEME = "stored-defuse-generics"
 
 # --- static-lets ----------------------------------------------------------
 # `static let <name> = <number>` declarations only, in two files and two
@@ -1036,6 +1036,7 @@ class Program:
 
     def _read_types(self):
         self.types, self.nominal, self.supers, self.kinds = set(), set(), {}, {}
+        self.type_params = {}
         for decl, refs in self.decls.items():
             for name, key in refs:
                 if key.endswith("#"):
@@ -1062,7 +1063,9 @@ class Program:
             while j < len(toks) and toks[j] == ".":
                 j += 2
             if j < len(toks) and toks[j] == "<":
-                j = _skip_balanced(raw, j)
+                end = _skip_balanced(raw, j)
+                self.type_params.setdefault(tpath, set()).update(self._generic_names(toks, j, end))
+                j = end
             if j < len(toks) and toks[j] == ":":
                 j += 1
                 while j < len(toks) and IDENT_RE.match(toks[j]):
@@ -1073,6 +1076,28 @@ class Program:
                     if j >= len(toks) or toks[j] != ",":
                         break
                     j += 1
+
+    @staticmethod
+    def _generic_names(toks, start, end):
+        """The parameter names of the generic clause `<` at toks[start]
+        through toks[end - 1]: each name that opens the clause or follows a
+        comma at its top level."""
+        names, depth = set(), 0
+        for k in range(start, min(end, len(toks))):
+            tok = toks[k]
+            if tok == "<":
+                depth += 1
+            elif tok == ">":
+                depth -= 1
+            if depth == 1 and toks[k - 1] in ("<", ",") and k > start and IDENT_RE.match(tok):
+                names.add(tok)
+        return names
+
+    def is_type_param(self, name, context):
+        """Whether `name` is a generic parameter of the type `context` or of
+        a type it is nested in."""
+        parts = context.split(".") if context else []
+        return any(name in self.type_params.get(".".join(parts[:k]), ()) for k in range(1, len(parts) + 1))
 
     @staticmethod
     def _dotted(toks, j):
@@ -2230,7 +2255,7 @@ def _segment_results(scan, start, stop):
     return spans
 
 
-def _trace(program, item, writers, callers, traced_fields):
+def _trace(program, item, writers, callers, traced_fields, generic_fields=False):
     """The items one expression leads to, and the declarations it names."""
     decl, scan, (start, end), upward = item
     spans = [(start, end)] + scan.controls(start)
@@ -2244,7 +2269,7 @@ def _trace(program, item, writers, callers, traced_fields):
                 refs.update(d for d in found if _in_analysis(program, d) or program.is_case(d))
             if k in scan.precise_at:
                 for member in found:
-                    if member not in traced_fields and _traceable_field(program, member):
+                    if member not in traced_fields and _traceable_field(program, member, generic_fields):
                         traced_fields.add(member)
                         more.extend(writers.get(member, ()))
         for name in scan._idents(a, b):
@@ -2305,7 +2330,7 @@ def _in_analysis(program, decl):
     return any(name.startswith("Emuqu/Sources/Analysis/") for name, _ in program.decls[decl])
 
 
-def _traceable_field(program, member):
+def _traceable_field(program, member, generic_fields=False):
     """A property (stored, or computed with a setter) of a type other than
     the reading itself, whose writers are traced when a traced expression
     reads it: a value carried through a struct or an analyzer's state is
@@ -2317,7 +2342,11 @@ def _traceable_field(program, member):
     if program.is_function(member) or _is_excluded(program, member):
         return False
     held = {name.strip("[]") for name in program.declared_type(member)}
-    return bool(held) and all(name in _TRACED_LIBRARY or program.kinds.get(name) in ("struct", "enum") for name in held)
+    return bool(held) and all(
+        name in _TRACED_LIBRARY or program.kinds.get(name) in ("struct", "enum")
+        or (generic_fields and program.is_type_param(name, owner))
+        for name in held
+    )
 
 
 # Library types a traced property may hold: numbers and times. A flag, a
@@ -2367,7 +2396,7 @@ def _argument_items(scan, decl, name, callers, onward=True):
     return out
 
 
-def stored_defuse(program):
+def stored_defuse(program, generic_fields=False):
     """(hashed declarations, names the traced expressions read)."""
     fields, types = program.stored_values()
     roots, writers, callers = _defuse_index(program, fields, types)
@@ -2395,7 +2424,7 @@ def stored_defuse(program):
         a, b = item[2]
         read = {t for t in item[1].toks[a:b] if IDENT_RE.match(t)}
         names |= read
-        more, refs = _trace(program, item, writers, callers, traced_fields)
+        more, refs = _trace(program, item, writers, callers, traced_fields, generic_fields)
         work.extend(more)
         for name in read:
             refs |= analysis.get(name, set())
@@ -2493,14 +2522,17 @@ def _persisted_hand_offs(program, persisted, hashed, handed_off):
 
 
 _STORED_DEFUSE = {}
+_PROGRAMS = {}
 
 
-def _stored_defuse_program():
+def _stored_defuse_program(generic_fields=False):
     root = str(pathlib.Path(TOKEN_SOURCE_ROOT).resolve())
-    if root not in _STORED_DEFUSE:
-        program = _STORED_REACH[root][0] if root in _STORED_REACH else Program(_reach_index())
-        _STORED_DEFUSE[root] = (program,) + stored_defuse(program)
-    return _STORED_DEFUSE[root]
+    if (root, generic_fields) not in _STORED_DEFUSE:
+        if root not in _PROGRAMS:
+            _PROGRAMS[root] = _STORED_REACH[root][0] if root in _STORED_REACH else Program(_reach_index())
+        program = _PROGRAMS[root]
+        _STORED_DEFUSE[(root, generic_fields)] = (program,) + stored_defuse(program, generic_fields)
+    return _STORED_DEFUSE[(root, generic_fields)]
 
 
 def stored_defuse_items():
@@ -2576,8 +2608,8 @@ def _with_decisive_literals(program, name, entry):
     return merged
 
 
-def stored_defuse_keys_items():
-    program, hashed, _ = _stored_defuse_program()
+def stored_defuse_keys_items(generic_fields=False):
+    program, hashed, _ = _stored_defuse_program(generic_fields)
     merged = {}
     for name, key in sorted(ref for decl in hashed for ref in program.decls[decl]):
         merged.setdefault(key, []).extend(_with_decisive_literals(program, name, program.index[name][key]))
@@ -2586,6 +2618,23 @@ def stored_defuse_keys_items():
 
 def stored_defuse_keys_hash():
     return _tokens_digest(stored_defuse_keys_items())
+
+
+# --- stored-defuse-generics -----------------------------------------------
+# `stored-defuse-keys`, with a property whose type is a generic parameter of
+# its type traced like one holding a value type. A generic accumulator holds
+# the sleep split's state: `SleepMergingPipeline.AwakeSplitState<T>` builds
+# its groups in `result: [[T]]`, and `T` is neither a library number nor an
+# app struct, so under `stored-defuse-keys` the writes to `result` are not
+# followed, and the rule that decides whether an awake stretch splits the
+# night (`predominantlyAwake`, `closeStreak`) is outside the hash while it
+# decides the sleep snapshot the score reads.
+def stored_defuse_generics_items():
+    return stored_defuse_keys_items(generic_fields=True)
+
+
+def stored_defuse_generics_hash():
+    return _tokens_digest(stored_defuse_generics_items())
 
 
 # --- stored-reach self-check ----------------------------------------------
@@ -2707,16 +2756,16 @@ def stored_reach_self_check():
             + _named_analysis_problems(program, reached))
 
 
-def stored_defuse_self_check():
+def stored_defuse_self_check(generic_fields=False):
     """Problems with the stored-defuse hash's coverage; empty when sound."""
-    program, hashed, names = _stored_defuse_program()
+    program, hashed, names = _stored_defuse_program(generic_fields)
     return (_attribution_problems(program, hashed) + _planted_problems(program, hashed)
             + _named_analysis_problems(program, hashed, names))
 
 
 def self_check():
     """The current scheme's coverage problems."""
-    return stored_defuse_self_check()
+    return stored_defuse_self_check(generic_fields=True)
 
 
 SCHEMES = {
@@ -2724,7 +2773,8 @@ SCHEMES = {
     "decl-tokens": decl_tokens_hash, "decl-flow": decl_flow_hash,
     "stored-flow": stored_flow_hash, "stored-reach": stored_reach_hash,
     "stored-defuse": stored_defuse_hash,
-    CURRENT_SCHEME: stored_defuse_keys_hash,
+    "stored-defuse-keys": stored_defuse_keys_hash,
+    CURRENT_SCHEME: stored_defuse_generics_hash,
 }
 
 
@@ -2736,7 +2786,7 @@ def scheme_of(fields):
 if __name__ == "__main__":
     scheme = sys.argv[1] if len(sys.argv) > 1 else CURRENT_SCHEME
     if scheme == "--dump":
-        for key, values in sorted(stored_defuse_keys_items().items()):
+        for key, values in sorted(stored_defuse_generics_items().items()):
             print(f"{key}={' '.join(values)}")
         raise SystemExit(0)
     if scheme == "--self-check":

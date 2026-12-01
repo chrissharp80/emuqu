@@ -35,6 +35,18 @@ struct CloudKitSyncState {
     /// only: a relaunch starts every session's backoff over.
     var uploadFailureCounts: [UUID: Int] = [:]
 
+    /// A pull has read iCloud to its end with no error during this launch
+    /// (`CloudKitSyncManager.notePullRead`). In memory only: the Trash
+    /// expiry waits for it (`CloudKitSyncManager.mayExpireTrash`).
+    var pullCompletedThisLaunch = false
+
+    /// The sessions whose iCloud records the latest such pull left unread
+    /// without an error: awaiting their key, or from a newer app version.
+    /// In memory only: the Trash expiry leaves them, and the nights they are
+    /// kept under, until a pull reads them
+    /// (`SessionRecoveryService.trashEntriesMayExpire`).
+    var unreadThisLaunch: Set<UUID> = []
+
     /// The server record version (`CKRecord.recordChangeTag`) each session's
     /// copy here matches: set when this device saves the record or imports
     /// it. Two copies stamped in the same second are told apart by it

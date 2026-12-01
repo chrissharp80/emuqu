@@ -223,13 +223,25 @@ extension EmuquApp {
     /// On every route in, not the purchase flag alone: that flag starts each
     /// launch from the last real purchase, so a trial, beta or developer user
     /// met the paywall whenever a refresh finished after a newer one began.
+    /// Not while the launch holds the paywall for an interrupted recording:
+    /// a cover over that alert would drop it.
     @MainActor
     private func presentPaywallIfNowRequired() {
         guard StoreKitManager.paywallEnabled, !storeKitManager.hasActiveAccess,
               settingsManager.settings.hasCompletedOnboarding,
-              activeModal == nil
+              activeModal == nil, !paywallHeldForRecovery
         else { return }
         activeModal = .paywall
+    }
+
+    /// The launch paywall held for an interrupted recording, once that
+    /// recording has been offered and answered (or there was none): the gate
+    /// is read again, so access gained meanwhile lets the user straight in.
+    func presentHeldPaywall() {
+        guard paywallHeldForRecovery, interruptedSessionAlert == nil, recoveryResultMessage == nil else { return }
+        paywallHeldForRecovery = false
+        guard activeModal == nil else { return }
+        activeModal = paywallModal()
     }
 
     /// Ensure HealthKit authorization has been requested, off the launch path.
@@ -427,23 +439,17 @@ extension EmuquApp {
     /// file-protection walk leads them for the same reason. Always runs (not
     /// periodic — they self-terminate via UserDefaults flag). The one-shot
     /// session-data repairs that follow are each gated by a UserDefaults flag
-    /// after a successful run. The archive job also applies the 90-day Trash
-    /// retention: each expired deleted session is permanently deleted
-    /// (`SessionRecoveryCoordinator.permanentlyDeleteExpired`, which skips one
-    /// restored or being restored since the list was made: its breadcrumb route,
-    /// trashed file, raw backup here and in iCloud, and its HRV in Apple
-    /// Health; the deletion mark once iCloud has confirmed it).
+    /// after a successful run. The 90-day Trash retention runs after the
+    /// iCloud sync (`trashExpiryWork`).
     private func scheduleMigrationJobs(lowPower: Bool) {
         // Sendable locals for the detached launch jobs (avoid capturing the
         // non-Sendable App `self`).
         let archiveRef = collector.archive
-        let collectorJob = collector
         let coord = launchServices.launchCoordinator()
         coord.run(phase: .housekeeping, priority: .background, skipInLowPower: false, lowPower: lowPower) {
             NSLog("[App][bg] archive migrations — start")
             archiveRef.state.upgradeExistingFileProtection()
             archiveRef.migrations.runDeferredMigrations()
-            await collectorJob.recovery.permanentlyDeleteExpired(archiveRef.store.expiredDeletionIds())
             NSLog("[App][bg] archive migrations — done")
         }
         let reanalysisJob = reanalysis
@@ -467,14 +473,18 @@ extension EmuquApp {
     ///
     /// Housekeeping, not launch-critical: the count is a diagnostic, and being
     /// right one second later costs nothing.
+    ///
+    /// The same job then removes the backups older than 90 days whose beats
+    /// their archived night verifiably holds (`RawBackupRetention`), off the
+    /// main actor: without it the backups grow by a night's beats every night.
     private func scheduleBackupReconcile(
         coord: LaunchCoordinator, archive: SessionArchive, backup: RawRRBackup, lowPower: Bool
     ) {
         coord.run(phase: .housekeeping, priority: .background, skipInLowPower: false, lowPower: lowPower) {
-            let archived = Set(archive.store.entries.map(\.sessionId))
-            let corrected = backup.reconcileArchived(against: archived)
-            guard corrected > 0 else { return }
-            NSLog("[App][bg] backup reconcile — %d backup(s) were already archived", corrected)
+            let corrected = backup.reconcileArchived(against: Set(archive.store.entries.map(\.sessionId)))
+            if corrected > 0 { NSLog("[App][bg] backup reconcile — %d backup(s) were already archived", corrected) }
+            let purged = RawBackupRetention(archive: archive, rawBackup: backup).purgeCoveredBackups()
+            if purged > 0 { NSLog("[App][bg] backup retention — %d old backup(s) the archive holds were removed", purged) }
         }
     }
 
@@ -484,18 +494,42 @@ extension EmuquApp {
     /// take the other). As separate jobs, the rescore (minutes of CPU) and
     /// the backfill (which awaits the 400-day historical series) could take
     /// both slots first and hold back for minutes the sync that has to run at
-    /// launch to heal a broken zone. In Low Power Mode only the sync runs.
+    /// launch to heal a broken zone. The Trash expiry is armed after the sync
+    /// (`trashExpiryWork`). In Low Power Mode only the sync and the expiry
+    /// run.
     private func scheduleSyncThenTrainingJobs(lowPower: Bool) {
         let sync = launchSyncWork()
+        let expireTrash = trashExpiryWork()
         let backfill = workoutLoadBackfillWork()
         let rescore = tempAsymmetryRescoreWork()
         launchServices.launchCoordinator().run(
             phase: .housekeeping, priority: .background, skipInLowPower: false, lowPower: lowPower
         ) {
             await sync?()
+            await expireTrash()
             guard !lowPower else { return }
             await backfill()
             await rescore?()
+        }
+    }
+
+    /// The 90-day Trash retention: each expired deleted session is
+    /// permanently deleted (`SessionRecoveryCoordinator.permanentlyDeleteExpired`,
+    /// which skips one restored or being restored since the list was made:
+    /// its breadcrumb route, trashed file, raw backup here and in iCloud, and
+    /// its HRV in Apple Health; the deletion mark once iCloud has confirmed
+    /// it). A pull brings in a session another device restored from its
+    /// Trash, so the expiry runs once a pull of this launch has read iCloud
+    /// with no error, the launch sync's or a later one's, leaving what a
+    /// record it could not read may restore, or at once when iCloud cannot
+    /// hold such a restore
+    /// (`SessionRecoveryCoordinator.expireTrashOnceICloudIsRead`). Armed
+    /// after the launch sync, which usually makes that pull.
+    private func trashExpiryWork() -> @Sendable () async -> Void {
+        let collectorJob = collector
+        return {
+            NSLog("[App][bg] Trash expiry — armed")
+            await collectorJob.recovery.expireTrashOnceICloudIsRead()
         }
     }
 
@@ -661,6 +695,10 @@ extension EmuquApp {
 
     /// Onboarding, then the paywall, then the trial reminder, then the
     /// one-time score-architecture disclosure — first gate that applies wins.
+    /// The paywall waits for the interrupted-recording check: a recording a
+    /// crash interrupted is the user's own data, offered (to save, not to
+    /// resume) before the gate, which follows once that is answered
+    /// (`presentHeldPaywall`).
     ///
     /// The score-architecture disclosure fires after the
     /// onboarding/paywall/trial gates are satisfied so a brand-new user never
@@ -673,7 +711,7 @@ extension EmuquApp {
             return
         }
         if let gated = paywallModal() {
-            activeModal = gated
+            presentGate(gated)
             return
         }
         if !settingsManager.settings.hasAcknowledgedScoreArchitectureChange {
@@ -682,6 +720,17 @@ extension EmuquApp {
         } else {
             debugLog("[App][launch] no modal needed — checking for interrupted session", level: .info)
         }
+        checkForInterruptedSession()
+    }
+
+    /// `gated` now, or, for the paywall, once an interrupted recording has
+    /// been offered and answered (`presentHeldPaywall`).
+    private func presentGate(_ gated: LaunchModal) {
+        guard PaywallGatePolicy.waitsForInterruptedRecording(gated) else {
+            activeModal = gated
+            return
+        }
+        paywallHeldForRecovery = true
         checkForInterruptedSession()
     }
 

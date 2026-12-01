@@ -355,6 +355,8 @@ extension ArchiveMigrations {
     ///    (`carryUserContent`); a copy that cannot be read for it is not
     ///    retired this pass. The tombstone deletes the copy on every device,
     ///    so content left on it is lost everywhere.
+    /// 7. A copy holding more beats than its keeper is never retired
+    ///    (`keeperCovers`, `FullerCopy`).
     func removeDuplicates() {
         guard archive.state.mergeSettings.mode() != .off else { return }
         let (quarantineWork, changedKeepers) = duplicateQuarantineWork()
@@ -524,33 +526,47 @@ extension ArchiveMigrations {
         var retirable: [UUID] = []
         var changedKeepers: Set<UUID> = []
         for (keeperId, group) in Dictionary(grouping: retirements, by: \.keeper) {
-            guard let changed = carryUserContent(of: group.map(\.loser), intoKeeper: keeperId) else { continue }
-            if changed { changedKeepers.insert(keeperId) }
-            retirable += group.map(\.loser)
+            guard let carried = carryUserContent(of: group.map(\.loser), intoKeeper: keeperId) else { continue }
+            if carried.changed { changedKeepers.insert(keeperId) }
+            retirable += carried.retired
         }
         return (retirable, changedKeepers)
     }
 
-    /// Carry the content of the copies `loserIds` into the keeper and write it
-    /// stamped when that changed it; true when it did. Nil, logged, when a
-    /// session cannot be read or the keeper cannot be written. Caller holds
-    /// `archiveLock`.
-    private func carryUserContent(of loserIds: [UUID], intoKeeper keeperId: UUID) -> Bool? {
+    /// Carry into the keeper the content of the copies `loserIds` whose beats
+    /// it covers (`keeperCovers`), and write it stamped when that changed it.
+    /// Returns those copies, the only ones retired, and whether the keeper
+    /// changed. Nil, logged, when a session cannot be read or the keeper
+    /// cannot be written. Caller holds `archiveLock`.
+    private func carryUserContent(of loserIds: [UUID], intoKeeper keeperId: UUID) -> (retired: [UUID], changed: Bool)? {
         do {
-            guard var keeper = try archive.store._retrieve(keeperId) else { return false }
+            guard var keeper = try archive.store._retrieve(keeperId) else { return nil }
+            let losers = try loserIds.compactMap { try archive.store._retrieve($0) }
+            let retired = losers.filter { Self.keeperCovers(keeper, $0) }
             var changed = false
-            for loser in try loserIds.compactMap({ try archive.store._retrieve($0) }) {
+            for loser in retired {
                 changed = SessionMerger.carryUserContent(from: loser, into: &keeper) || changed
             }
-            guard changed else { return false }
+            guard changed else { return (retired.map(\.id), false) }
             keeper.modifiedAt = CloudKitSessionFreshness.stamp()
             archive.noteReuploadIntent([keeperId])
             _ = try archive.store._archive(keeper, skipSameNightMerge: true)
-            return true
+            return (retired.map(\.id), true)
         } catch {
             debugLog("[Archive] dedupe: could not carry the content of \(loserIds.count) duplicate(s) into \(keeperId.uuidString.prefix(8)) — kept this pass: \(error)", level: .warning)
             return nil
         }
+    }
+
+    /// Whether the keeper holds at least as many beats as the copy it would
+    /// retire (`FullerCopy`). The ranking reads the index, which holds no
+    /// beat count, so a copy holding more of the night than its keeper is
+    /// kept, logged; retiring it tombstones it on every device. The keeper
+    /// choice is not changed, so every device still keeps the same copy.
+    private static func keeperCovers(_ keeper: HRVSession, _ loser: HRVSession) -> Bool {
+        guard !FullerCopy.covers(keeper.rrSeries?.points.count ?? 0, loser.rrSeries?.points.count ?? 0) else { return true }
+        debugLog("[Archive] dedupe: \(loser.id.uuidString.prefix(8)) holds more beats than keeper \(keeper.id.uuidString.prefix(8)) — kept", level: .warning)
+        return false
     }
 
     /// Move each duplicate's file into QuarantinedDuplicates/, returning where
@@ -718,48 +734,6 @@ extension ArchiveMigrations {
         debugLog("[Archive] dedupe: \(entry.sessionId.uuidString.prefix(8)) overlaps keeper \(keeper.sessionId.uuidString.prefix(8)) by \(Int((max(0, overlap) / max(loserDuration, 1)) * 100))% — treating as split-night segment, leaving for relink")
         return false
     }
-
-    /// Create the duplicate-quarantine folder and its explanatory README
-    /// on first use. The README is the "well-labeled" contract: anyone
-    /// (including a future debugging session) opening the folder on disk
-    /// can tell exactly what these files are and how to restore one.
-    private func prepareQuarantineDirectory(at dir: URL) {
-        if !archive.fileManager.fileExists(atPath: dir.path) {
-            do {
-                try archive.fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
-            } catch {
-                debugLog("[Archive] ⚠️ Failed to create QuarantinedDuplicates directory: \(error)")
-                return
-            }
-        }
-        let readme = dir.appendingPathComponent("README.txt")
-        guard !archive.fileManager.fileExists(atPath: readme.path) else { return }
-        do {
-            try Self.quarantineReadme.data(using: .utf8)?
-                .write(to: readme, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch {
-            debugLog("[Archive] ⚠️ Failed to write quarantine README: \(error)")
-        }
-    }
-
-    private static let quarantineReadme = """
-    QUARANTINED DUPLICATE SESSIONS — nothing in this folder is lost.
-
-    Each .json file here is a complete archived HRV session (same
-    encrypted format as the parent folder) that the duplicate-cleanup
-    migration retired because its time range was ≥85% contained in a
-    better-ranked session from the same night. The data was moved
-    here instead of deleted so a wrong call can always be undone.
-
-    To restore a session:
-    1. Move its .json file back into the parent archive folder.
-    2. Remove its UUID (the start of the filename) from deleted.json in
-       the parent folder — the tombstone otherwise blocks re-adoption.
-    3. Relaunch the app; the orphan-file reconciler re-indexes it.
-
-    Files here are never read by the app and may be deleted manually
-    once you are confident the kept sessions are correct.
-    """
 
     /// One night's parent session and the ids it should be linked to.
     private struct RelinkWork {

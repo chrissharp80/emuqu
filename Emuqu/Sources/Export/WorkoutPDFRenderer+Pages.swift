@@ -475,7 +475,7 @@ extension WorkoutPDFRenderer {
         let peakHR = report.session.workoutMetadata?.samples?.compactMap { $0.heartRate }.max()
         let pctMax = peakHR.map { report.userMaxHR > 0 ? Double($0) / Double(report.userMaxHR) : 0 } ?? 0
         let hrr = report.session.workoutMetadata?.hrrSamples?.bestAtOneMinute?.drop ?? 0
-        let durationMin = Int((report.session.duration ?? 0) / 60)
+        let durationMin = Int((report.session.activeWorkoutSeconds ?? 0) / 60)
         if let verdict = alphaVerdict(stats: stats, durationMin: durationMin, bundle: bundle) {
             return verdict
         }

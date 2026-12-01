@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - Categorical autonomic-state claims (output side)
 //
-// Kept apart from `MedicalTermLexicon.swift`, which the copy linter parses for
-// `neverInStaticCopy`; this concept is output-only and not in that group.
+// Kept apart from `MedicalTermLexicon.swift` for length. `neverInStaticCopy`
+// names it, and the copy linter reads its block from this file.
 extension MedicalTermLexicon {
     /// Categorical claims about an autonomic or recovery *state*.
     ///

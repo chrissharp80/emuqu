@@ -558,6 +558,7 @@ final class MedicalQueryGuardTests: XCTestCase {
         XCTAssertNil(MedicalQueryGuard.classify("what was my stroke rate in that swim"))
         XCTAssertNil(MedicalQueryGuard.classify("how many total strokes did I take"))
         XCTAssertNil(MedicalQueryGuard.classify("that PB was a stroke of luck"))
+        XCTAssertNil(MedicalQueryGuard.classify("I had a stroke rate of 34 in the pool"))
         XCTAssertEqual(MedicalQueryGuard.classify("am I having a stroke"), .symptom)
         XCTAssertEqual(MedicalQueryGuard.classify("I had a stroke last year"), .symptom)
     }

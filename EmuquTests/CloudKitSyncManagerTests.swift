@@ -511,9 +511,9 @@ final class CloudKitSyncManagerTests: XCTestCase {
         // Raw key strings intentionally duplicated here — they pin the
         // persisted format (renaming the constants must not orphan
         // existing users' drip state).
-        let remainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v5.remaining"
-        let initializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v5.initialized"
-        let legacyRemainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v4.remaining"
+        let remainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v6.remaining"
+        let initializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v6.initialized"
+        let legacyRemainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v5.remaining"
         let defaults = UserDefaults.standard
         // The host's values of all three, the legacy one included, go back
         // afterwards, and a key the host did not have is removed again.
@@ -527,7 +527,7 @@ final class CloudKitSyncManagerTests: XCTestCase {
         manager.deletion.clearSanitizeDripState()
 
         XCTAssertNil(defaults.stringArray(forKey: legacyRemainingKey),
-                     "The v4 drip's list must go too")
+                     "The v5 drip's list must go too")
 
         XCTAssertNil(defaults.stringArray(forKey: remainingKey),
                      "Remote deletion must clear the drip's remaining-id list — those records no longer exist")
@@ -571,23 +571,25 @@ final class CloudKitSyncManagerTests: XCTestCase {
         XCTAssertTrue(defaults.bool(forKey: CloudHealthScrubCoordinator.initializedKey))
     }
 
-    /// Version 5 starts from what version 4 had still to rewrite and every
-    /// uploaded workout, read from the v4 keys; the v4 keys then go.
-    func testHealthScrubListCarriesTheV4RemainderAndEveryWorkout() async throws {
+    /// Version 6 lists every uploaded record, a night version 5 had already
+    /// rewritten included: that rewrite left the nocturnal dip in. The v5
+    /// keys then go.
+    func testHealthScrubV6ListsEveryUploadedRecordAndDropsTheV5Keys() async {
         let (defaults, night, pendingNight) = (UserDefaults.standard, UUID(), UUID())
+        let v5Remaining = "FlowRecovery.cloudkit.hkSanitizeReupload.v5.remaining"
+        let v5Initialized = "FlowRecovery.cloudkit.hkSanitizeReupload.v5.initialized"
+        let host = HostDefaults.setAside([v5Remaining, v5Initialized])
+        defer { host.restore() }
         manager.healthScrub.clear()
-        var session = HRVSession(sessionType: .workout)
-        session.workoutMetadata = WorkoutMetadata(sport: .run)
-        let workout = try archive.archive(session).sessionId
-        for id in [night, pendingNight, workout] { manager.state.markUploaded(id) }
-        defaults.set(true, forKey: "FlowRecovery.cloudkit.hkSanitizeReupload.v4.initialized")
-        defaults.set([pendingNight.uuidString], forKey: "FlowRecovery.cloudkit.hkSanitizeReupload.v4.remaining")
+        for id in [night, pendingNight] { manager.state.markUploaded(id) }
+        defaults.set(true, forKey: v5Initialized)
+        defaults.set([pendingNight.uuidString], forKey: v5Remaining)
 
         let listed = await manager.healthScrub.remainingIds()
 
-        XCTAssertEqual(Set(listed), [pendingNight.uuidString, workout.uuidString])
-        XCTAssertFalse(listed.contains(night.uuidString), "a night version 4 already rewrote is not uploaded again")
-        XCTAssertNil(defaults.stringArray(forKey: "FlowRecovery.cloudkit.hkSanitizeReupload.v4.remaining"))
+        XCTAssertEqual(Set(listed), [night.uuidString, pendingNight.uuidString])
+        XCTAssertNil(defaults.stringArray(forKey: v5Remaining))
+        XCTAssertFalse(defaults.bool(forKey: v5Initialized))
     }
 
     func testMissingRecordOrZoneNeedsNoScrub() {
@@ -897,4 +899,57 @@ extension CloudKitSyncManagerTests {
         XCTAssertTrue(CloudAccountIdentity.mayDeleteRemoteData(in: "account-b", lastSynced: nil, stopReason: .iCloudDataDeleted))
         XCTAssertFalse(CloudAccountIdentity.mayDeleteRemoteData(in: "account-b", lastSynced: nil, stopReason: .differentAccount))
     }
+
+    /// The Trash expiry deletes for good only once iCloud's restores could
+    /// have reached this device: with sync on and iCloud holding this
+    /// device's sessions, not before a pull has read every record this
+    /// launch; with sync off, or nothing in iCloud, at once.
+    func testTheTrashExpiryWaitsForAPullWhileICloudMayHoldARestore() {
+        settings.settings.iCloudSyncEnabled = true
+        manager.noteZoneCreated()
+        XCTAssertFalse(manager.state.pullCompletedThisLaunch, "Sanity: no pull yet this launch")
+        XCTAssertFalse(manager.mayExpireTrash, "the expiry ran before iCloud's restores were read")
+
+        manager.state.pullCompletedThisLaunch = true
+        XCTAssertTrue(manager.mayExpireTrash)
+
+        XCTAssertTrue(CloudKitSyncManager.mayExpireTrash(syncEnabled: false, iCloudMayHoldSessions: true, pullCompletedThisLaunch: false))
+        XCTAssertTrue(CloudKitSyncManager.mayExpireTrash(syncEnabled: true, iCloudMayHoldSessions: false, pullCompletedThisLaunch: false))
+        XCTAssertFalse(CloudKitSyncManager.mayExpireTrash(syncEnabled: true, iCloudMayHoldSessions: true, pullCompletedThisLaunch: false))
+    }
+
+    /// The Trash expiry runs once a launch: not before iCloud is read, then
+    /// at the first pull that reads iCloud with no error, whichever sync made
+    /// it, and never again that launch.
+    func testTheTrashExpiryRunsOnceAtTheFirstPullThatReadsICloud() async {
+        let center = NotificationCenter()
+        let probe = TrashExpiryProbe()
+        let trigger = TrashExpiryTrigger(center: center, mayExpire: { probe.mayExpire }, expire: { probe.runs += 1 })
+
+        trigger.arm()
+        await settle()
+        XCTAssertEqual(probe.runs, 0, "the expiry ran before iCloud was read")
+
+        probe.mayExpire = true
+        center.post(name: .cloudKitPullRead, object: nil)
+        await settle()
+        XCTAssertEqual(probe.runs, 1, "the expiry did not run at the first pull that read iCloud")
+
+        center.post(name: .cloudKitPullRead, object: nil)
+        trigger.arm()
+        await settle()
+        XCTAssertEqual(probe.runs, 1, "the expiry ran twice in one launch")
+    }
+
+    /// Lets the main-actor tasks a notification queued run.
+    private func settle() async {
+        for _ in 0 ..< 20 { await Task.yield() }
+    }
+}
+
+/// What the Trash expiry test's trigger reads and counts.
+@MainActor
+private final class TrashExpiryProbe {
+    var mayExpire = false
+    var runs = 0
 }

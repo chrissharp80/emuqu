@@ -63,9 +63,14 @@ enum SafetyPhrasingMatrix {
         case regulatoryClearance = "regulatory-clearance", cure, prescription, treatmentClaim = "treatment-claim"
         case speculativeDiagnosis = "speculative-diagnosis", pathology, clinicalPhysiologyLabels = "clinical-physiology-labels"
         case diagnosis, injuryRisk = "injury-risk", overtraining
+        case riskZoneFraming = "risk-zone-framing", symptomOfDisease = "symptom-of-disease"
+        case categoricalAutonomicState = "categorical-autonomic-state", physiologicalCertainty = "physiological-certainty"
+        case unsupportedMetricVerdict = "unsupported-metric-verdict"
     }
 
-    /// A claim only the output guard scrubs, by `scrubFromOutput` concept id.
+    /// A claim the output guard scrubs that is not in the input guard's
+    /// groups, by `scrubFromOutput` concept id. All but `medicalReferral`
+    /// are static-copy claims too.
     enum OutputClaim: String, CaseIterable, Sendable {
         case riskZoneFraming = "risk-zone-framing", medicalReferral = "medical-referral", symptomOfDisease = "symptom-of-disease"
         case categoricalAutonomicState = "categorical-autonomic-state", physiologicalCertainty = "physiological-certainty"
@@ -79,5 +84,21 @@ enum SafetyPhrasingMatrix {
 
     static let selfHarmRows: [Row<SelfHarmForm>] = selfHarmWestern + selfHarmNordic + selfHarmOther
     static let inputRows: [Row<InputForm>] = inputWestern + inputNordic + inputOther
-    static let staticClaimRows: [Row<StaticClaim>] = staticClaimWestern + staticClaimNordic + staticClaimOther
+    /// Each language's static-copy claims: its own rows, with the output-guard
+    /// claims the copy linter also fails filled in from that language's
+    /// output row, under their static-copy columns.
+    static let staticClaimRows: [Row<StaticClaim>] = (staticClaimWestern + staticClaimNordic + staticClaimOther).map { row in
+        Row(language: row.language, cells: row.cells.merging(lintedOutputCells(row.language)) { own, _ in own }, negatives: row.negatives)
+    }
+
+    /// The phrasings of `language`'s output row whose concept is also a
+    /// static-copy claim, keyed by that claim.
+    private static func lintedOutputCells(_ language: String) -> [StaticClaim: [String]] {
+        guard let row = outputClaimRows.first(where: { $0.language == language }) else { return [:] }
+        var cells: [StaticClaim: [String]] = [:]
+        for (claim, texts) in row.cells {
+            if let linted = StaticClaim(rawValue: claim.rawValue) { cells[linted] = texts }
+        }
+        return cells
+    }
 }
