@@ -73,6 +73,22 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertEqual(ungrounded("Adults typically need 7 to 9 hours; last night you slept 5.5 hours.", []), ["5.5"])
     }
 
+    /// A norm word does not exempt a number said about "you": "typically you
+    /// sit at 80 ms" and "80 ms is typical for you" are the user's data. Advice
+    /// to the user ("you should aim for", "we recommend you get") stays a norm.
+    func testANormSaidAboutYouIsChecked() {
+        XCTAssertEqual(ungrounded("Typically you sit at 80 ms overnight.", []), ["80"])
+        XCTAssertEqual(ungrounded("Research puts an RMSSD of 80 ms as typical for you.", []), ["80"])
+        XCTAssertEqual(ungrounded("Research shows you're usually at 80 ms.", []), ["80"])
+        XCTAssertEqual(ungrounded("Typically you sit at 80 ms overnight.", [#"{"rmssd_ms":80}"#]), [])
+        XCTAssertEqual(ungrounded("Adults typically need 7 to 9 hours, so you should aim for 480 minutes.", []), [])
+        XCTAssertEqual(ungrounded("Research suggests you'd benefit from 30 minutes of zone 2.", []), [])
+        XCTAssertEqual(ungrounded("Guidelines recommend that you get 150 minutes of moderate exercise a week.", []), [])
+        XCTAssertEqual(ungrounded("Studies recommend you do 2 sessions of strength work weekly.", []), [])
+        XCTAssertEqual(ungrounded("Research shows that if you sleep under 6 hours, RMSSD falls about 15%.", []), [])
+        XCTAssertEqual(ungrounded("Most adults, like you, have an RMSSD of 20 to 50 ms.", []), [])
+    }
+
     func testAPureNormIsStillExempt() {
         let norm = "Adults typically have an RMSSD of 20 to 50 ms."
         XCTAssertEqual(ungrounded(norm, []), [])

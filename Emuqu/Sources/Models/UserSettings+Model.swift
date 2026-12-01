@@ -443,7 +443,8 @@ struct UserSettings: Codable, Equatable {
         case full
         /// "Your recovery is in."
         case teaser
-        /// Auto-pick based on session count: teaser for D1–D29, full for D30+.
+        /// Auto-pick: teaser until 30 nights, then full once the morning's
+        /// feeling is given and the Lock Screen hides previews.
         case auto
     }
 

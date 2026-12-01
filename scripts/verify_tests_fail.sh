@@ -749,6 +749,11 @@ mutate "same_night_merge_falls_through_on_read_failure" "EmuquTests/ArchiveInteg
     "Emuqu/Sources/Storage/ArchiveStore+Internal.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+Internal.swift');s=p.read_text();o='this pass\", level: .warning)'+ chr(10) + '            throw error';assert s.count(o)==1;p.write_text(s.replace(o,'this pass\", level: .warning)'+chr(10)+'            return nil'))"
 
+# Auto's wake push keeps the score off until the morning's feeling is given.
+mutate "auto_push_shows_the_score_before_the_feeling" "EmuquTests/MorningNotificationPayloadTests" \
+    "Emuqu/Sources/Services/MorningNotificationScheduler.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/MorningNotificationScheduler.swift');s=p.read_text();o='previewsHiddenWhileLocked && feelingGiven && nights';assert s.count(o)==1;p.write_text(s.replace(o,'previewsHiddenWhileLocked && nights'))"
+
 # iOS replays a repeating notification's content unchanged every morning, so a
 # score baked into the fixed-time fallback is stale from the second day on.
 mutate "repeating_push_bakes_in_a_score" "EmuquTests/MorningNotificationPayloadTests" \
@@ -2344,6 +2349,7 @@ mutate "grounding_converts_into_any_unit" "EmuquTests/ReplyNumberGroundingTests"
 mutate "grounding_checks_general_norms" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='.filter { !statesAGeneralNorm(';assert s.count(o)==1;p.write_text(s.replace(o,'.filter { !statesAGeneralNorm(\"\") || !statesAGeneralNorm('))"
 mutate "grounding_norm_exempts_the_whole_sentence" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='return replyClauses(sentence).filter';assert s.count(o)==1;p.write_text(s.replace(o,'return [sentence].filter'))"
 mutate "grounding_norm_exempts_the_users_numbers" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='compiledPattern(usersDataMarker, options: [.caseInsensitive])';assert s.count(o)==1;p.write_text(s.replace(o,'compiledPattern(usersDataMarker, options: [])'))"
+mutate "grounding_exempts_a_norm_said_about_you" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='to|sit|average';assert s.count(o)==1;p.write_text(s.replace(o,'to|xsit|average'))"
 mutate "grounding_reads_only_ascii_digits" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/SpelledNumberNormalizer.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/SpelledNumberNormalizer.swift');s=p.read_text();o='numericType == .decimal';assert s.count(o)==1;p.write_text(s.replace(o,'numericType == .digit'))"
 mutate "grounding_cuts_with_unfolded_digits" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='let reply = SpelledNumberNormalizer.normalizeWithRewrites(reply).text';assert s.count(o)==1;p.write_text(s.replace(o,'let reply = String(reply)'))"
 mutate "grounding_reads_digits_only" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='let reply = SpelledNumberNormalizer.normalizeWithRewrites(reply).text';assert s.count(o)==1;p.write_text(s.replace(o,'let reply = DigitFolding.folded(reply)'))"

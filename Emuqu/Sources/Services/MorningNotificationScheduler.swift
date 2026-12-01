@@ -23,9 +23,11 @@ import UserNotifications
 ///     is archived, with a short prescription from the verdict bands.
 ///   • Auto format: teaser ("Your recovery is in.") until 30 nights of
 ///     reliable overnight readings, the full readout after, and only while
-///     iOS hides notification previews on the locked screen. The score is
-///     health data; Auto is the default, so it never puts it on a Lock
-///     Screen that shows previews. Full readout is the explicit choice.
+///     iOS hides notification previews on the locked screen and the morning's
+///     feeling has been given. The score is health data; Auto is the default,
+///     so it never puts it on a Lock Screen that shows previews, nor in front
+///     of the question asked before the score. Full readout is the explicit
+///     choice.
 ///   • Authorization request flow: caller (Settings page or
 ///     scheduler call site) invokes `requestAuthorizationIfNeeded`
 ///     before scheduling.
@@ -286,10 +288,14 @@ final class MorningNotificationScheduler {
         let title = "Emuqu"
         // The score is looked for first: the teaser said "Your recovery is
         // in." on mornings with no reading at all.
-        guard let scoreInt = Self.todaysScore(in: archive) else {
+        guard let reading = Self.todaysReading(in: archive) else {
             return WakePayload(title: title, body: String(localized: "Open Emuqu for this morning's recovery score.", bundle: LanguageManager.appBundle), hasReading: false)
         }
-        let format = Self.resolvedFormat(settings.dailyReportFormat, archive: archive, previewsHiddenWhileLocked: previewsHiddenWhileLocked)
+        let scoreInt = reading.score
+        let format = Self.resolvedFormat(
+            settings.dailyReportFormat, archive: archive,
+            previewsHiddenWhileLocked: previewsHiddenWhileLocked, feelingGiven: reading.feelingGiven
+        )
         guard format == .full else {
             return WakePayload(title: title, body: String(localized: "Your recovery is in.", bundle: LanguageManager.appBundle), hasReading: true)
         }
@@ -306,14 +312,29 @@ final class MorningNotificationScheduler {
     /// Screen it stays a teaser. `.full` is the user's explicit choice and
     /// shows the number regardless. The count comes off a lock-safe snapshot —
     /// raw `index` reads outside `archiveLock` race locked mutations.
+    ///
+    /// Auto also waits for the morning's feeling (`feelingGiven`): the app
+    /// asks how you feel before it shows the score, so the answer is not
+    /// anchored to the number, and a push carrying the score first would
+    /// undo that.
     static func resolvedFormat(
-        _ format: UserSettings.DailyReportFormat, archive: SessionArchive, previewsHiddenWhileLocked: Bool
+        _ format: UserSettings.DailyReportFormat, archive: SessionArchive, previewsHiddenWhileLocked: Bool, feelingGiven: Bool
     ) -> UserSettings.DailyReportFormat {
         switch format {
         case .full: .full
         case .teaser: .teaser
-        case .auto: previewsHiddenWhileLocked && overnightNights(in: archive) >= 30 ? .full : .teaser
+        case .auto:
+            autoShowsTheScore(
+                previewsHiddenWhileLocked: previewsHiddenWhileLocked, feelingGiven: feelingGiven, nights: overnightNights(in: archive)
+            ) ? .full : .teaser
         }
+    }
+
+    /// Auto's rule: the score only behind a locked screen that hides
+    /// previews, after the morning's feeling is given, once 30 nights of
+    /// readings stand behind it.
+    nonisolated static func autoShowsTheScore(previewsHiddenWhileLocked: Bool, feelingGiven: Bool, nights: Int) -> Bool {
+        previewsHiddenWhileLocked && feelingGiven && nights >= 30
     }
 
     private static func overnightNights(in archive: SessionArchive) -> Int {
@@ -336,7 +357,9 @@ final class MorningNotificationScheduler {
     /// reliable for HRV aggregates (not `.insufficient` / `.preSleep`), and
     /// the longest of the night's sessions first, so the push and the
     /// dashboard show the same number.
-    private static func todaysScore(in archive: SessionArchive) -> Int? {
+    ///
+    /// With the score comes whether that night's feeling has been given.
+    private static func todaysReading(in archive: SessionArchive) -> (score: Int, feelingGiven: Bool)? {
         let calendar = Calendar.current
         let entries = archive.store.entries
             .filter { $0.sessionType == .overnight && $0.isReliableForHRVAggregates && calendar.isDateInToday($0.endDate ?? $0.date) }
@@ -345,7 +368,7 @@ final class MorningNotificationScheduler {
         for entry in entries {
             if let session = archive.retrieveLightweightOrLog(entry.sessionId),
                let score10 = session.recoveryScore {
-                return ScoreVerdict.safeDisplayScore(score10 * 10)
+                return (ScoreVerdict.safeDisplayScore(score10 * 10), session.morningFeeling != nil)
             }
         }
         return nil
