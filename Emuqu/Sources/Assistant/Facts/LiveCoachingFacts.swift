@@ -407,7 +407,7 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
 extension WorkoutLiveCoachingNamespace {
     /// Routing to a place the app holds rather than one the model names.
     private static let fixedPlace = ActionWrite.unconfirmed(
-        reason: "routes to a place the app holds (the Get Me Back pin, the saved home) or the nearest service of that kind, which nothing the model read can name; the user ends the directions with one tap"
+        reason: "routes to a place the app holds (the Get Me Back pin, the saved home) or the nearest service of that kind, which nothing the model read can name; the user ends the directions with one tap. While directions are engaged it asks first, since routing replaces them"
     )
 
     /// What each operation may change, and whether the user confirms it first.
@@ -430,10 +430,65 @@ extension WorkoutLiveCoachingNamespace {
     @MainActor func clearDirections() -> FactValue {
         let session = services.activeRouteSession
         guard let engaged = session.snapshot() else { return ConfirmationAudit.unchanged("no directions are engaged") }
-        let question = String(localized: "Stop the directions to “\(engaged.destinationLabel)”?", bundle: LanguageManager.appBundle)
+        let question = Self.stopDirectionsQuestion(engaged.destinationLabel)
         let context = AssistantMemoryNamespace.DestructiveActionContext.live(services)
         if let ask = context.gate(action: "directions.clear", target: engaged.destinationLabel, question: question) { return ask }
         session.disengage()
         return .record(["status": .string("cleared")])
+    }
+
+    static func stopDirectionsQuestion(_ destination: String) -> String {
+        String(localized: "Stop the directions to “\(destination)”?", bundle: LanguageManager.appBundle)
+    }
+
+    /// Nil once routing to `destination` may go ahead. A `typed` address is
+    /// confirmed every time; a place the app holds only while directions are
+    /// engaged, which routing replaces. The question then asks to stop those
+    /// directions first (`replacingEngaged`), and the yes is bound to them.
+    @MainActor func routeUnconfirmed(_ destination: DirectionsService.Destination, typed: Bool) -> FactValue? {
+        let engaged = services.activeRouteSession.snapshot()?.destinationLabel
+        guard typed || engaged != nil else { return nil }
+        let name = Self.destinationName(destination)
+        let question = Self.replacingEngaged(engaged, then: Self.routeToAddressQuestion(name))
+        let context = AssistantMemoryNamespace.DestructiveActionContext.live(services)
+        return context.gate(action: "directions.routeTo", target: Self.engagedTarget(name, replacing: engaged), question: question)
+    }
+
+    /// `question` after the question to stop the directions `engaged`, so the
+    /// user's yes covers both changes: engaging directions replaces the ones
+    /// being followed, which mid-run may be the way back. `question` alone
+    /// when none are engaged.
+    static func replacingEngaged(_ engaged: String?, then question: String) -> String {
+        guard let engaged else { return question }
+        return stopDirectionsQuestion(engaged) + " " + question
+    }
+
+    /// What a yes to engaging directions is bound to: the directions engaged
+    /// when the app asked, then `target`. A yes never stops directions
+    /// engaged after the question.
+    static func engagedTarget(_ target: String, replacing engaged: String?) -> String {
+        "\(engaged ?? "no directions") → \(target)"
+    }
+
+    /// A destination as the app's question names it, in the app's language.
+    static func destinationName(_ destination: DirectionsService.Destination) -> String {
+        switch destination {
+        case .origin: String(localized: "where you started", bundle: LanguageManager.appBundle)
+        case let .address(text): text
+        case let .poi(query): poiName(query)
+        }
+    }
+
+    /// The nearest place of the kind `query` searches for, as the app's
+    /// question names it.
+    private static func poiName(_ query: String) -> String {
+        switch query {
+        case "parking lot": String(localized: "the nearest parking lot", bundle: LanguageManager.appBundle)
+        case "park": String(localized: "the nearest park", bundle: LanguageManager.appBundle)
+        case "hospital": String(localized: "the nearest hospital", bundle: LanguageManager.appBundle)
+        case "police station": String(localized: "the nearest police station", bundle: LanguageManager.appBundle)
+        case "fire station": String(localized: "the nearest fire station", bundle: LanguageManager.appBundle)
+        default: query
+        }
     }
 }

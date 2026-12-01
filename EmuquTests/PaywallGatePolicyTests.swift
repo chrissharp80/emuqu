@@ -4,6 +4,23 @@ import XCTest
 /// The paywall gate at launch: who sees the paywall, who sees the trial
 /// reminder, and who sees nothing.
 final class PaywallGatePolicyTests: XCTestCase {
+    /// A user whose access has ended is still offered the recording a crash
+    /// interrupted before the paywall: it is their own data. The offer is to
+    /// save it, not to resume recording behind the gate. Only the paywall
+    /// waits; the trial reminder does not.
+    func testTheLaunchPaywallWaitsForAnInterruptedRecording() {
+        XCTAssertTrue(PaywallGatePolicy.waitsForInterruptedRecording(.paywall))
+        XCTAssertFalse(PaywallGatePolicy.waitsForInterruptedRecording(.trialReminder))
+        XCTAssertFalse(PaywallGatePolicy.waitsForInterruptedRecording(.onboarding))
+
+        let night = InterruptedSessionInfo(sessionId: UUID(), startTime: Date().addingTimeInterval(-600), sessionType: .overnight)
+        XCTAssertTrue(night.isResumable, "control: a recent night is resumable")
+        let behindTheGate = InterruptedSessionInfo(
+            sessionId: UUID(), startTime: Date().addingTimeInterval(-600), sessionType: .overnight, resumeAllowed: false
+        )
+        XCTAssertFalse(behindTheGate.isResumable)
+    }
+
     func testNoAccessMeansThePaywall() {
         XCTAssertEqual(PaywallGatePolicy.launchModal(
             hasAccess: false, hasPermanentAccess: false, isInTrial: false,

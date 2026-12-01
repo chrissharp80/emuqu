@@ -21,8 +21,9 @@ budget deleted or made non-numeric) that lacks a `budget-raise-ok:` trailer
 naming the file and the reason in some commit of the compared range. The
 baseline is the target branch on a pull request and the tip before the push on
 a push to main, so every commit of a multi-commit push is inside the range.
-Only when that tip is missing from the checkout (a branch-creating or forced
-push) does the gate fall back to the parent commit, and it says so.
+A forced push leaves that tip outside the checkout; the gate fetches it by its
+SHA and fails when it cannot. Only a branch-creating push, whose tip before is
+the null SHA, is compared with the parent commit, and the gate says so.
 
 No directive escapes a rule: the SwiftLint budget gate fails on any
 `swiftlint:disable` in the app or watch sources. The refactor-spec gate's

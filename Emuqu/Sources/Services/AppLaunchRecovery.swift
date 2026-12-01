@@ -44,7 +44,9 @@ extension EmuquApp {
     ///
     /// The alert is raised only with no launch modal on screen; an alert under
     /// a full-screen cover can be dropped. `EmuquApp.handleLaunchModalChange`
-    /// runs the check again when the cover closes.
+    /// runs the check again when the cover closes. A launch paywall held for
+    /// this check (`paywallHeldForRecovery`) is presented once no alert is
+    /// raised, or once the alert is answered.
     func checkForInterruptedSession() {
         let archiveBoot = LaunchArchiveBoot.start(collector.archive)
         Task { @MainActor in
@@ -54,7 +56,7 @@ extension EmuquApp {
                 debugLog("[App] Interrupted-session check deferred — a launch modal is on screen")
                 return
             }
-            presentInterruptedSessionAlertIfNeeded()
+            if !presentInterruptedSessionAlertIfNeeded() { presentHeldPaywall() }
         }
     }
 
@@ -63,28 +65,27 @@ extension EmuquApp {
     /// user discarding the same session over and over. So both the alert AND
     /// the termination report are skipped once this session has been
     /// dismissed. The backup is still recoverable via Settings → iCloud & Data → Recover Lost Sessions
-    /// for users who change their mind.
-    private func presentInterruptedSessionAlertIfNeeded() {
-        guard let state = collector.recordingStore.load() else { return }
+    /// for users who change their mind. Returns whether the alert was raised.
+    private func presentInterruptedSessionAlertIfNeeded() -> Bool {
+        guard let state = collector.recordingStore.load() else { return false }
         // Only alert if the session isn't already archived (e.g. auto-archived
         // on background), under its own id or folded into a night already held.
         guard !collector.archive.holdsNight(state.sessionId) else {
             collector.recordingStore.clear(ifItIs: state.sessionId)
-            return
+            return false
         }
         guard !PersistedRecordingState.isDismissed(state.sessionId) else {
             debugLog("[App] Skipping interrupted-session alert for \(state.sessionId.uuidString.prefix(8)) — user dismissed previously")
-            return
+            return false
         }
         debugLog("[App] Detected interrupted session: \(state.sessionId.uuidString.prefix(8)) started \(state.startTime)")
         // Write a termination report — iOS SIGKILL can't be caught by signal handlers
-        launchServices.crashLogManager().recordTermination(
-            sessionId: state.sessionId, sessionStart: state.startTime,
-            sessionType: state.sessionType.rawValue
-        )
+        launchServices.crashLogManager().recordTermination(sessionId: state.sessionId, sessionStart: state.startTime, sessionType: state.sessionType.rawValue)
         interruptedSessionAlert = InterruptedSessionInfo(
-            sessionId: state.sessionId, startTime: state.startTime, sessionType: state.sessionType
+            sessionId: state.sessionId, startTime: state.startTime, sessionType: state.sessionType,
+            resumeAllowed: !paywallHeldForRecovery
         )
+        return true
     }
 
     /// Resume: recover backup data into paused state so the user can continue recording.
@@ -251,6 +252,7 @@ extension EmuquApp {
             PersistedRecordingState.markDismissed(info.sessionId)
         }
         interruptedSessionAlert = nil
+        presentHeldPaywall()
     }
 
     /// UI-test fresh-install reset.

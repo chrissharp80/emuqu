@@ -937,4 +937,22 @@ extension RRDataImporterTests {
         let date = try XCTUnwrap(importer.parseDate("13/05/2024", slashOrder: RRDataImporter.slashDateOrder(of: ["13/05/2024"])))
         XCTAssertEqual(dayAndMonth(date), [13, 5])
     }
+
+    /// The debug log, kept on disk and exported from Settings, names a picked
+    /// file's type and never its name, which is the user's own text. A
+    /// file-system error, whose description names the file, is logged by its
+    /// domain and code.
+    func testTheImportLogNeverNamesThePickedFile() {
+        let url = URL(fileURLWithPath: "/tmp/Jane Doe night.csv")
+        XCTAssertEqual(ImportErrorLog.file(url), "a .csv file")
+        XCTAssertEqual(ImportErrorLog.file(URL(fileURLWithPath: "/tmp/Jane.Doe")), "a file of another type", "a name's tail is not a type")
+        XCTAssertEqual(ImportErrorLog.file(named: "Jane.Doe"), "a file of another type")
+        let quoted = RRDataImporter.ImportError.invalidTimestamps(session: "Jane Doe's night")
+        XCTAssertFalse(ImportErrorLog.describe(quoted).contains("Jane"), "an import error's text taken from the file is not logged")
+        let error = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError, userInfo: [NSFilePathErrorKey: url.path])
+        XCTAssertTrue(error.localizedDescription.contains("Jane Doe"), "Sanity: the error's description names the file")
+        let logged = ImportErrorLog.describe(error)
+        XCTAssertFalse(logged.contains("Jane"), logged)
+        XCTAssertTrue(logged.hasSuffix("code \(NSFileReadNoSuchFileError)"), logged)
+    }
 }

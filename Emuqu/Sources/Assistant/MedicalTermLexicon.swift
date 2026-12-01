@@ -884,8 +884,14 @@ extension MedicalTermLexicon {
     /// This is the subset with no such overlap: naming a cardiac or
     /// neurovascular condition, claiming a cure, a prescription, a treatment,
     /// a regulatory clearance, a diagnosis, a speculative diagnosis, an
-    /// injury prediction or overtraining is never something this app's copy
-    /// does, in any language, so any match fails the check. The software
+    /// injury prediction or overtraining, framing a value as a danger zone,
+    /// tying a symptom to a disease, or asserting certainty about the user's
+    /// body, their autonomic state or a metric's authority is never something
+    /// this app's copy does, in any language, so any match fails the check.
+    /// The symptom concepts stay out: the app's safety replies name chest pain
+    /// or fainting to send the user to emergency care. So does
+    /// `irregularHeartbeat`, whose spoken forms match the app's own
+    /// explanation of how the heart beats. The software
     /// sense of "diagnostic" ("Diagnostic Tools") is allowlisted by catalogue
     /// key in `prohibited_terms.json`, and each translation of it as the exact
     /// text approved for its locale (`allowlist_translations`).
@@ -893,6 +899,8 @@ extension MedicalTermLexicon {
         atrialFibrillation, arrhythmia, namedCardiacCondition, acuteCardiacEvent,
         neurovascularEvent, regulatoryClearance, cure, prescription,
         treatmentClaim, speculativeDiagnosis, pathology, clinicalPhysiologyLabels,
+        riskZoneFraming, symptomOfDisease, physiologicalCertainty, categoricalAutonomicState,
+        unsupportedMetricVerdict,
         diagnosis, injuryRisk, overtraining
     ]
 

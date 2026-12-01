@@ -325,7 +325,7 @@ enum ReadinessScoring {
 
     /// The readiness band as a stable English identifier ("Ready",
     /// "Moderate", "Fatigued", "Rest") that code switches on
-    /// (`PostExerciseCopy`). Screens show `displayReadinessLabel(for:load:)`.
+    /// (`PostExerciseCopy`). Screens show `displayReadinessLabel(for:recoveryScore:load:)`.
     ///
     /// Expects 0-10 scale input, but "expects" is not enough of a contract:
     /// `calculateReadiness` returns 0-100, so a caller that forgets
@@ -353,19 +353,23 @@ enum ReadinessScoring {
         static let rest = "Rest"
     }
 
-    /// The band, held to "Moderate" when the training advice gate says to
-    /// ease off, so the label never reads "Ready" beside a message that
-    /// asks for a lighter session. The number and the zone bar are the
+    /// The band, held to "Moderate" unless the training advice gate allows
+    /// a hard day (`TrainingAdviceGate.allowsPush`: a well-recovered
+    /// morning score, 0-100 `recoveryScore`, and a clear load), so the label
+    /// never reads "Ready" beside advice that holds the push. Readiness is
+    /// modelled from the load and keeps part of the gap above a low recovery
+    /// score, so a light week can put it in the Ready band on a morning the
+    /// recovery score says to hold back. The number and the zone bar are the
     /// score's; only the word follows the advice.
-    static func readinessLabel(for score: Double, load: TrainingAdviceGate.Load?) -> String {
+    static func readinessLabel(for score: Double, recoveryScore: Double, load: TrainingAdviceGate.Load?) -> String {
         let label = readinessLabel(for: score)
-        guard label == Band.ready, TrainingAdviceGate.level(load) == .easier else { return label }
+        guard label == Band.ready, !TrainingAdviceGate.allowsPush(recoveryScore: recoveryScore, load: load) else { return label }
         return Band.moderate
     }
 
-    /// `readinessLabel(for:load:)` in `NarrativeLanguage`.
-    static func displayReadinessLabel(for score: Double, load: TrainingAdviceGate.Load?) -> String {
-        displayLabel(readinessLabel(for: score, load: load))
+    /// `readinessLabel(for:recoveryScore:load:)` in `NarrativeLanguage`.
+    static func displayReadinessLabel(for score: Double, recoveryScore: Double, load: TrainingAdviceGate.Load?) -> String {
+        displayLabel(readinessLabel(for: score, recoveryScore: recoveryScore, load: load))
     }
 
     private static func displayLabel(_ label: String) -> String {
@@ -388,7 +392,11 @@ enum ReadinessScoring {
     /// input), in `NarrativeLanguage`, with the whole load the training
     /// advice gate reads: the ratio (trusted once the chronic load is
     /// established), the form and the monotony. A load reason always
-    /// outranks the score's message.
+    /// outranks the score's message. The two messages that invite a hard day
+    /// are given only when the gate allows one
+    /// (`TrainingAdviceGate.allowsPush`, from the 0-100 morning
+    /// `recoveryScore`); otherwise a high readiness says the load leaves room
+    /// but recovery holds the hard day back.
     ///
     /// Does not surface the literal ACWR number in the
     /// coaching copy. ACWR is a sports-science term, not user-friendly,
@@ -396,10 +404,14 @@ enum ReadinessScoring {
     /// than the original Gabbett framing claimed. The function still
     /// consults the ratio to decide messaging; the display string
     /// describes the state rather than exposing the raw number.
-    static func readinessMessage(for rawReadiness: Double, load: TrainingAdviceGate.Load?) -> String {
+    static func readinessMessage(for rawReadiness: Double, recoveryScore: Double, load: TrainingAdviceGate.Load?) -> String {
         if let loadMessage = recentLoadMessage(TrainingAdviceGate.assess(load), acwr: load?.acwr) { return loadMessage }
         // Same 0-10 domain as `readinessLabel`, clamped for the same reason.
         let readiness = tenScaleClamped(rawReadiness)
+        if readiness >= RecoveryScoreConstants.ReadinessLabels.goodCapacity,
+           !TrainingAdviceGate.allowsPush(recoveryScore: recoveryScore, load: load) {
+            return String(localized: "Training load leaves room, but your recovery score holds back a hard day — keep the effort moderate", bundle: NarrativeLanguage.bundle)
+        }
         if readiness >= RecoveryScoreConstants.ReadinessLabels.highCapacity {
             return String(localized: "Well within your capacity — great day for intense training", bundle: NarrativeLanguage.bundle)
         }

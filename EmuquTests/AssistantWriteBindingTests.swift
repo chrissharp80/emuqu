@@ -217,6 +217,7 @@ final class AssistantWriteBindingTests: XCTestCase {
         dependencies.overrides.assistantViewModel = viewModel
         let installed = AppDependencies.install(dependencies)
         defer { installed.end() }
+        ActiveRouteSession.shared.disengage()
         let router = CompactToolRouter(registry: AppFactResolverFactory.build(
             archive: SessionArchive(directory: directory), settings: { UserSettings() }, services: FactServices(.current)
         ))

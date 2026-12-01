@@ -16,32 +16,28 @@ import Foundation
 ///     of Apple Health whole has its record deleted (`scrubInPlace`). No local
 ///     session and no record that is not already in iCloud is written.
 ///
-/// Version 5 of the list covers the Apple Watch heart rate a strap workout
-/// fell back to while its strap was silent (the AI snapshot's current and
-/// peak heart rate, the α1 crossing's heart rate, a lap spanning a wrist row,
-/// a strap recovery measured from a wrist heart rate at Stop), and the
-/// per-second heart rate of a Watch workout stored before its rows were
-/// listed, which version 4 left in. It holds what version 4 had still to
-/// rewrite and every uploaded workout (`idsToRewrite`).
+/// Version 6 of the list covers the nocturnal heart-rate dip, which with the
+/// nocturnal median gives back Apple Health's daytime resting heart rate and
+/// which version 5 left in. Any analysed session can hold it, so the list
+/// holds every uploaded id (`idsToRewrite`).
 ///
 /// A strong reference: the manager builds a fresh coordinator for each use.
 @MainActor
 struct CloudHealthScrubCoordinator {
     let manager: CloudKitSyncManager
 
-    static let remainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v5.remaining"
-    static let initializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v5.initialized"
-    /// The previous list's keys, read once when version 5 starts.
-    static let previousRemainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v4.remaining"
-    static let previousInitializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v4.initialized"
-    /// Earlier lists' keys, removed when version 5 starts and by a remote wipe.
+    static let remainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v6.remaining"
+    static let initializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v6.initialized"
+    /// Earlier lists' keys, removed when version 6 starts and by a remote wipe.
     static let legacyKeys = [
         "FlowRecovery.cloudkit.hkSanitizeReupload.v2.remaining",
         "FlowRecovery.cloudkit.hkSanitizeReupload.v2.initialized",
         "FlowRecovery.cloudkit.hkSanitizeReupload.v3.remaining",
         "FlowRecovery.cloudkit.hkSanitizeReupload.v3.initialized",
-        previousRemainingKey,
-        previousInitializedKey
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v4.remaining",
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v4.initialized",
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v5.remaining",
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v5.initialized"
     ]
     /// Records handled per sync.
     static let batchSize = 10
@@ -77,29 +73,18 @@ struct CloudHealthScrubCoordinator {
     /// Snapshot the ids to rewrite as the list. Async for its callers' sake;
     /// it reads and writes only `UserDefaults` and the in-memory state.
     private func initialize() async {
-        let previous = defaults.bool(forKey: Self.previousInitializedKey)
-            ? Set(defaults.stringArray(forKey: Self.previousRemainingKey) ?? []) : nil
-        let workouts = manager.archive.hasCompleteIndex
-            ? Set(manager.archive.store.entries.filter { $0.sessionType == .workout }.map(\.sessionId)) : nil
-        let snapshot = Self.idsToRewrite(
-            uploaded: manager.state.uploadedSessionIds, previousRemaining: previous, workoutIds: workouts
-        )
+        let snapshot = Self.idsToRewrite(uploaded: manager.state.uploadedSessionIds)
         defaults.set(snapshot, forKey: Self.remainingKey)
         defaults.set(true, forKey: Self.initializedKey)
         Self.legacyKeys.forEach(defaults.removeObject(forKey:))
         debugLog("[CloudKit] Health scrub list initialized — \(snapshot.count) records to rewrite")
     }
 
-    /// The uploaded ids this version rewrites: what the previous list had
-    /// still to rewrite, and every workout, the only sessions this version's
-    /// rule changes. Every uploaded id when either is unknown: the previous
-    /// list never started (`previousRemaining` nil, so none of its rewrites
-    /// ran), or the archive's index is not loaded (`workoutIds` nil).
-    static func idsToRewrite(uploaded: Set<UUID>, previousRemaining: Set<String>?, workoutIds: Set<UUID>?) -> [String] {
-        guard let previousRemaining, let workoutIds else { return uploaded.map(\.uuidString).sorted() }
-        return uploaded
-            .filter { workoutIds.contains($0) || previousRemaining.contains($0.uuidString) }
-            .map(\.uuidString).sorted()
+    /// The uploaded ids this version rewrites: every one, since the dip is
+    /// on the analysis of any session type. The list a previous version had
+    /// still to rewrite is inside it.
+    static func idsToRewrite(uploaded: Set<UUID>) -> [String] {
+        uploaded.map(\.uuidString).sorted()
     }
 
     // MARK: - iCloud Sync on

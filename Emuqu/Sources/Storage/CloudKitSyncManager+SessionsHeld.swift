@@ -26,9 +26,48 @@ extension CloudKitSyncManager {
         UserDefaults.standard.set(true, forKey: UserDefaultsKeys.cloudKitMayHoldSessions)
     }
 
+    /// Whether the 90-day Trash expiry may delete sessions for good now: iCloud
+    /// Sync is off, iCloud holds nothing from this device, or a pull has read
+    /// iCloud to its end with no error during this launch
+    /// (`pullCompletedThisLaunch`). Another device may have restored a
+    /// session from its Trash, and only a pull brings that restore here
+    /// (`TrashRestoreCoordinator`); deleted for good first, the session is
+    /// remembered as deleted forever and the restore is never taken in. The
+    /// expiry waits for that pull (`TrashExpiryTrigger`), and leaves the
+    /// records it could not read (`unreadThisLaunch`).
+    var mayExpireTrash: Bool {
+        Self.mayExpireTrash(
+            syncEnabled: settingsManager.settings.iCloudSyncEnabled,
+            iCloudMayHoldSessions: iCloudMayHoldSessions,
+            pullCompletedThisLaunch: state.pullCompletedThisLaunch
+        )
+    }
+
+    /// A pull read iCloud to its end with no error, leaving `unread` (records
+    /// it could not read without an error, `CloudPullCoordinator.notePullRead`):
+    /// noted for this launch, the latest pull's unread ids replacing the
+    /// last, and announced (`cloudKitPullRead`) for the Trash expiry waiting
+    /// on it, whichever sync made the pull.
+    func notePullRead(leavingUnread unread: Set<UUID>) {
+        state.pullCompletedThisLaunch = true
+        state.unreadThisLaunch = unread
+        NotificationCenter.default.post(name: .cloudKitPullRead, object: self)
+    }
+
+    /// `mayExpireTrash`'s rule.
+    nonisolated static func mayExpireTrash(syncEnabled: Bool, iCloudMayHoldSessions: Bool, pullCompletedThisLaunch: Bool) -> Bool {
+        !syncEnabled || !iCloudMayHoldSessions || pullCompletedThisLaunch
+    }
+
     /// The app's zone is known gone: Delete All My Data removed it, or a sync
     /// found it deleted. Nothing this device sent is left in iCloud.
     func forgetICloudSessions() {
         UserDefaults.standard.removeObject(forKey: UserDefaultsKeys.cloudKitMayHoldSessions)
     }
+}
+
+extension Notification.Name {
+    /// Posted on the main actor by `CloudKitSyncManager.notePullRead`, with
+    /// the manager as its object.
+    static let cloudKitPullRead = Notification.Name("cloudKitPullRead")
 }

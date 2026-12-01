@@ -88,6 +88,29 @@ final class RecoveryCompletenessTests: XCTestCase {
         XCTAssertEqual(data?.sessionStart, parentStart)
     }
 
+    /// A resumed segment rebuilt to its pause after a crash holds its
+    /// parent's beats, and names the parent first, as a pause of the live
+    /// segment keeps its links: the parent then reads as held, so a later
+    /// Resume or Stop does not merge it in again as a segment of its own.
+    func testASegmentRecoveredToItsPauseLinksTheParentItHolds() async throws {
+        let childId = UUID()
+        var parent = night(UUID(), points: beats(300), state: .paused, start: parentStart)
+        parent.linkedSessionIds = [childId]
+        _ = try archive.archive(parent, skipSameNightMerge: true)
+        _ = try collector.rawBackup.backup(points: beats(200, rr: 800), sessionId: childId, captureDate: parentStart.addingTimeInterval(3600))
+
+        let recovered = await collector.recovery.recoveryService.recoverToPausedState(
+            childId, sessionType: .overnight, analyze: { _, _, _, _ in nil }, analyzeWithCapacity: { _, _ in nil }
+        )
+
+        XCTAssertEqual(recovered?.rrSeries?.points.count, 500, "the fixture expects the parent's beats in front")
+        XCTAssertEqual(try archive.retrieve(childId)?.linkedSessionIds, [parent.id], "the rebuilt segment does not name the parent it holds")
+        XCTAssertTrue(
+            SessionLinks.absorbedIds(in: archive.store.entries).contains(parent.id),
+            "the parent reads as a segment of its own beside the segment holding its beats"
+        )
+    }
+
     /// The merge repair rebuilds only a child that lost its parent's beats:
     /// one that holds exactly them (resumed and paused before a beat) is not
     /// given them twice.

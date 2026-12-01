@@ -150,7 +150,7 @@ final class WorkoutPDFReport: Sendable {
         let bundle = LanguageManager.appBundle
         let meta = session.workoutMetadata
         let sport = meta.map { Self.sportNoun($0.sport) } ?? String(localized: "session", bundle: bundle)
-        let durationMin = Int((session.duration ?? 0) / 60)
+        let durationMin = Int((session.activeWorkoutSeconds ?? 0) / 60)
 
         var paragraphs = [effortParagraph(sport: sport, durationMin: durationMin, bundle: bundle)]
         let auto = autonomicSentences(meta: meta, bundle: bundle)
@@ -439,7 +439,7 @@ final class WorkoutPDFReport: Sendable {
         let meta = session.workoutMetadata
         return [
             (String(localized: "Distance", bundle: bundle), meta?.distanceMeters.map { units.formatDistance(meters: $0) } ?? "—", nil),
-            (String(localized: "Duration", bundle: bundle), session.duration.map { drawing.formatDuration(Int($0)) } ?? "—", nil),
+            (String(localized: "Duration", bundle: bundle), session.activeWorkoutSeconds.map { drawing.formatDuration(Int($0)) } ?? "—", nil),
             (String(localized: "Avg Pace", bundle: bundle), drawing.avgPaceString(), nil),
             (String(localized: "Elev Gain", bundle: bundle), meta?.elevationGainMeters.map { units.formatElevation(meters: $0) } ?? "—", nil),
             (String(localized: "Avg HR", bundle: bundle), session.meanHR.map { String(localized: "\(Int($0.rounded())) bpm", bundle: bundle) } ?? "—", nil),

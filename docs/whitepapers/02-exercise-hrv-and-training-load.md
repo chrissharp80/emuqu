@@ -352,7 +352,7 @@ On rest days ATL already carries yesterday's load, and the freshness bonus handl
    - Fatigued: ≥ 2;
    - Rest: below 2.
 
-   "Ready" becomes "Moderate" when a separate advice gate recommends an easier session.
+   "Ready" becomes "Moderate" unless a separate advice gate allows a hard day: a recovery score of at least 80 and a training load with no reason to hold back. The readiness messages that invite a hard day follow the same gate.
 
 #### 3.5.2 Frozen morning value and live interpolation
 

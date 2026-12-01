@@ -296,7 +296,7 @@ extension HolisticDailyReport {
         let meta = workoutSession.workoutMetadata
         let sport = meta?.sport.localizedName ?? String(localized: "Workout", bundle: bundle)
         let dist = meta?.distanceMeters.map { units.formatDistance(meters: $0) } ?? "—"
-        let durSec = workoutSession.duration ?? 0
+        let durSec = workoutSession.activeWorkoutSeconds ?? 0
         let durStr = formatDuration(Int(durSec))
         return GlanceRow(sport.uppercased(with: LanguageManager.appLocale), "\(dist) · \(durStr)", nil, nil)
     }

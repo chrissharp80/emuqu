@@ -98,7 +98,7 @@ extension MorningProcessingService {
         in series: RRSeries,
         flags: [ArtifactFlags],
         sleepResult: SleepPollResult,
-        baselineStats: BaselineTracker.RecoveryBaselineStats?
+        ranking: WindowSelector.Tier1Ranking?
     ) async -> (result: WindowSelector.WindowSelectionResult?, zones: [HRVAnalysisResult.TimeRange]) {
         let started = Date()
         let sleepStartMs = sleepResult.sleepStartMs
@@ -106,7 +106,7 @@ extension MorningProcessingService {
         let selected = await Task.detached(priority: .userInitiated) {
             let selector = WindowSelector()
             let result = selector.findBestWindowWithCapacity(
-                in: series, flags: flags, sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs, baselineStats: baselineStats
+                in: series, flags: flags, sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs, ranking: ranking
             )
             return (result: result, zones: selector.lastOrganizedZones)
         }.value

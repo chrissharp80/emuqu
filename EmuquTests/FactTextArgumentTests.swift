@@ -65,6 +65,14 @@ final class FactTextArgumentTests: XCTestCase {
         XCTAssertTrue(question.contains("Late dinner"), question)
     }
 
+    /// Clearing a note asks to remove it, naming the note and the reading's
+    /// day, never to "replace" it with nothing shown.
+    func testClearingANoteAsksToRemoveItFromThatReading() {
+        let question = SessionEditNamespace.noteQuestion("", replacing: "Late dinner", day: "Nov 3")
+        XCTAssertEqual(question, String(localized: "Remove the note “\("Late dinner")” from your reading from \("Nov 3")?", bundle: LanguageManager.appBundle))
+        XCTAssertTrue(question.contains("Nov 3"), question)
+    }
+
     /// A morning rating's question names the tags it saves, and the tags a
     /// rating without any removes from the night.
     func testAMorningRatingNamesTheTagsItStoresOrRemoves() {
@@ -79,10 +87,22 @@ final class FactTextArgumentTests: XCTestCase {
     /// A workout rating names the workout and the note it saves; with no
     /// note it asks about the rating alone and leaves the stored note.
     func testAWorkoutRatingNamesItsNoteAndKeepsTheStoredOneWithout() {
-        let withNote = SessionEditNamespace.workoutFeelingQuestion(3, note: "legs heavy", day: "Nov 3")
+        let withNote = SessionEditNamespace.workoutFeelingQuestion(3, note: "legs heavy", replacing: "", day: "Nov 3")
         XCTAssertTrue(withNote.contains("legs heavy"), withNote)
-        let without = SessionEditNamespace.workoutFeelingQuestion(3, note: nil, day: "Nov 3")
+        let without = SessionEditNamespace.workoutFeelingQuestion(3, note: nil, replacing: "felt fine", day: "Nov 3")
         XCTAssertEqual(without, String(localized: "Rate your workout from \("Nov 3") \(3) out of 5?", bundle: LanguageManager.appBundle))
+    }
+
+    /// A workout rating whose note replaces or removes the one the workout
+    /// holds names that note, so the yes covers what is lost.
+    func testAWorkoutRatingNamesTheNoteItReplacesOrRemoves() {
+        let replacing = SessionEditNamespace.workoutFeelingQuestion(3, note: "legs heavy", replacing: "felt fine", day: "Nov 3")
+        XCTAssertTrue(replacing.contains("legs heavy") && replacing.contains("felt fine"), replacing)
+        let removing = SessionEditNamespace.workoutFeelingQuestion(3, note: "", replacing: "felt fine", day: "Nov 3")
+        XCTAssertTrue(removing.contains("felt fine"), removing)
+        XCTAssertNotEqual(removing, SessionEditNamespace.workoutFeelingQuestion(3, note: nil, replacing: "felt fine", day: "Nov 3"))
+        let same = SessionEditNamespace.workoutFeelingQuestion(3, note: "felt fine", replacing: "felt fine", day: "Nov 3")
+        XCTAssertEqual(same, SessionEditNamespace.workoutFeelingQuestion(3, note: nil, replacing: "felt fine", day: "Nov 3"))
     }
 
     func testOverlongTagsAndNotesAreRefused() {

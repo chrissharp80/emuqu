@@ -434,14 +434,23 @@ final class SessionRecoveryService {
     /// The backup behind a Trash entry could not be read back. Puts the
     /// deletion mark back that `restoreFromTrash` removed, so the entry stays
     /// in the Trash exactly as before instead of leaving it with nothing
-    /// archived.
+    /// archived, and drops the queued restore. A session whose own entry the
+    /// archive holds again by then (a pull adopted a restore made on another
+    /// device) is restored: it gets no mark
+    /// (`ArchiveStore.markAsDeletedUnlessArchived`), and its restore stays
+    /// queued to replace the iCloud tombstone. A copy kept only under another
+    /// night (a duplicate retired into its keeper) is not restored: it gets
+    /// its mark back, its Trash entry stays, and its restore is dropped.
     func restoreFromTrashFailed(_ sessionId: UUID) {
-        cloudSyncManager.trashRestore.abandon(sessionId)
         do {
-            try archive.store.markAsDeleted(sessionId)
+            guard try archive.store.markAsDeletedUnlessArchived(sessionId, followingFolds: false) else {
+                debugLog("[SessionRecoveryService] \(sessionId.uuidString.prefix(8)) is archived again after a failed restore — no deletion mark put back", level: .warning)
+                return
+            }
         } catch {
             debugLog("[SessionRecoveryService] Failed to re-mark session \(sessionId.uuidString.prefix(8)) as deleted after a failed restore: \(error)", level: .error)
         }
+        cloudSyncManager.trashRestore.abandon(sessionId)
     }
 
     /// The span a deleted session's recording covers, which its Apple Health
@@ -483,6 +492,19 @@ final class SessionRecoveryService {
         Task { await cloudSyncManager.deleteLiveBackup(sessionId: sessionId) }
         forgetDeletionIfSettled(sessionId)
         return true
+    }
+
+    /// `ids` without the Trash entries an iCloud record this launch left
+    /// unread (`unread`, `CloudKitSyncState.unreadThisLaunch`) may restore:
+    /// the record's own session, the night it is kept under
+    /// (`SessionArchive.archivedId`), and a night holding it
+    /// (`SessionArchive.idsKept(under:)`). Those wait for a later launch
+    /// whose pull reads the record (the expiry runs once a launch); every
+    /// other expired entry goes.
+    func trashEntriesMayExpire(_ ids: [UUID], unread: Set<UUID>) -> [UUID] {
+        guard !unread.isEmpty else { return ids }
+        let held = unread.union(unread.map { archive.archivedId(of: $0) })
+        return ids.filter { !held.contains($0) && unread.isDisjoint(with: archive.idsKept(under: $0)) }
     }
 
     func beginRestore(_ sessionId: UUID) { restoresInProgress.insert(sessionId) }
@@ -585,22 +607,32 @@ final class SessionRecoveryService {
         }
     }
 
-    /// Mark sessions as intentionally deleted. Returns the ids whose mark was
-    /// stored; an id whose mark could not be saved is left out (and stays a
-    /// lost session), so the caller removes only what was really dismissed.
+    /// Mark lost sessions as intentionally deleted. Returns the ids that are
+    /// no longer lost (`dismissLostSession`); an id whose mark could not be
+    /// saved is left out (and stays a lost session), so the caller removes
+    /// only the rows that really left the list.
     @discardableResult
     func deleteLostSessions(_ sessionIds: [UUID]) -> Set<UUID> {
-        var marked: Set<UUID> = []
-        for id in sessionIds {
-            do {
-                try archive.store.markAsDeleted(id)
-                marked.insert(id)
-            } catch {
-                debugLog("[SessionRecoveryService] \u{26a0}\u{fe0f} Failed to mark session \(id.uuidString.prefix(8)) as deleted: \(error)")
+        let dismissed = Set(sessionIds.filter { dismissLostSession($0) })
+        debugLog("[SessionRecoveryService] \(dismissed.count) of \(sessionIds.count) lost sessions left the list")
+        return dismissed
+    }
+
+    /// Whether `id` left the lost list: marked deleted, or found archived
+    /// under the archive's lock (`ArchiveStore.markAsDeletedUnlessArchived`).
+    /// The list is read once, so a sync or a recovery can archive a listed
+    /// night before its Delete; that night is not lost and is left archived,
+    /// unmarked. False (logged) when the mark could not be saved.
+    private func dismissLostSession(_ id: UUID) -> Bool {
+        do {
+            if try !archive.store.markAsDeletedUnlessArchived(id, followingFolds: true) {
+                debugLog("[SessionRecoveryService] \(id.uuidString.prefix(8)) was archived after Lost Sessions listed it — kept, not marked deleted", level: .warning)
             }
+            return true
+        } catch {
+            debugLog("[SessionRecoveryService] \u{26a0}\u{fe0f} Failed to mark session \(id.uuidString.prefix(8)) as deleted: \(error)")
+            return false
         }
-        debugLog("[SessionRecoveryService] Marked \(marked.count) of \(sessionIds.count) lost sessions as deleted")
-        return marked
     }
 
     // MARK: - Shared Backup Helpers
@@ -612,6 +644,19 @@ final class SessionRecoveryService {
         let flags: [ArtifactFlags]
         let sessionStart: Date
         let endDate: Date?
+        /// The resume parent whose beats lead `series`
+        /// (`pointsOnParentClock`); nil for a session with no parent.
+        var parentId: UUID?
+
+        /// The links a session rebuilt from this backup starts with: its
+        /// resume parent first, as a resumed segment's own links name it
+        /// (`SessionLinks.isResumeParent`). The parent's beats are in the
+        /// rebuilt session, and without the link every same-night read
+        /// (`SessionLinks.absorbedIds`) takes the parent as a separate
+        /// segment and puts its beats in twice.
+        var parentLinks: [UUID]? {
+            parentId.map { [$0] }
+        }
     }
 
     /// Artifact detection runs off the main actor: it walks every beat of
@@ -619,14 +664,15 @@ final class SessionRecoveryService {
     /// alert and for each backup "Recover All" goes through.
     func retrieveBackupWithParentMerge(_ sessionId: UUID) async -> BackupData? {
         guard let backup = storedBackup(sessionId) else { return nil }
-        let (allPoints, sessionStart) = pointsOnParentClock(backup, sessionId: sessionId)
-        let series = RRSeries(points: allPoints, sessionId: sessionId, startDate: sessionStart)
+        let merged = onParentClock(backup, sessionId: sessionId)
+        let series = RRSeries(points: merged.points, sessionId: sessionId, startDate: merged.start)
         return BackupData(
             backup: backup,
             series: series,
             flags: await detectedArtifacts(in: series),
-            sessionStart: sessionStart,
-            endDate: Self.backupEndDate(backup)
+            sessionStart: merged.start,
+            endDate: Self.backupEndDate(backup),
+            parentId: merged.parentId
         )
     }
 
@@ -635,14 +681,21 @@ final class SessionRecoveryService {
     /// A backup that already holds the parent (`backupHoldsParent`) is not
     /// merged again.
     func pointsOnParentClock(_ backup: RawRRBackup.BackupEntry, sessionId: UUID) -> (points: [RRPoint], start: Date) {
+        let merged = onParentClock(backup, sessionId: sessionId)
+        return (merged.points, merged.start)
+    }
+
+    /// `pointsOnParentClock`, with the id of the parent whose beats lead the
+    /// points; nil for a session with no parent.
+    private func onParentClock(_ backup: RawRRBackup.BackupEntry, sessionId: UUID) -> (points: [RRPoint], start: Date, parentId: UUID?) {
         guard let parent = parentSession(of: sessionId, endingAt: Self.backupEndDate(backup) ?? backup.captureDate),
-              let parentSeries = parent.rrSeries, !parentSeries.points.isEmpty else { return (backup.points, backup.captureDate) }
+              let parentSeries = parent.rrSeries, !parentSeries.points.isEmpty else { return (backup.points, backup.captureDate, nil) }
         let points = Self.parentMergedPoints(
             parentSeries: parentSeries, parentStart: parent.startDate,
             childPoints: backup.points, childStart: backup.captureDate
         )
         debugLog("[SessionRecoveryService] Parent \(parent.id.uuidString.prefix(8)) on the clock of \(sessionId.uuidString.prefix(8)): \(points.count) beats from a backup of \(backup.beatCount)")
-        return (points, parent.startDate)
+        return (points, parent.startDate, parent.id)
     }
 
     /// The series' artifact flags, detected off the main actor.
@@ -769,10 +822,10 @@ final class SessionRecoveryService {
         analyze: (_ session: HRVSession, _ window: WindowSelector.RecoveryWindow, _ flags: [ArtifactFlags], _ peakCapacity: PeakCapacity?) async -> HRVAnalysisResult?,
         analyzeWithCapacity: (_ session: HRVSession, _ peakCapacity: PeakCapacity?) async -> HRVAnalysisResult?
     ) async {
-        let baseline = windowBaselineStats(for: session)
+        let ranking = WindowSelector.Tier1Ranking(baselineStats: windowBaselineStats(for: session), night: session)
         let selector = windowSelector
         let selection = await Task.detached(priority: .userInitiated) {
-            selector.findBestWindowWithCapacity(in: series, flags: flags, baselineStats: baseline)
+            selector.findBestWindowWithCapacity(in: series, flags: flags, ranking: ranking)
         }.value
         guard let windowResult = selection else {
             debugLog("[SessionRecoveryService] No qualifying window in the backup — falling back to full-session analysis")

@@ -30,10 +30,12 @@ extension RecoveryScoreCalculator {
         // `Calendar.date(byAdding:)` can return nil at calendar discontinuities
         // (DST shifts, minority-calendar leap-month edges); compactMap + a count
         // check keeps this safe on those edges and returns nil rather than
-        // crashing.
+        // crashing. Each day is taken back to its start of day, the key `byDay`
+        // uses: counting back from a day a daylight-saving change starts at
+        // 01:00 keeps that hour.
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: referenceDate)
-        let last7 = (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+        let last7 = (0 ..< 7).compactMap { calendar.date(byAdding: .day, value: -$0, to: today).map { calendar.startOfDay(for: $0) } }
         guard last7.count == 7 else { return nil }
         // Keys are re-normalised to local start of day (summing any that land
         // on the same day), so a key that is not exactly midnight, or was

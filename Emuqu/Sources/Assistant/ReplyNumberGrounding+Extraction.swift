@@ -4,9 +4,10 @@ import Foundation
 /// clock times, dates, years, ordinals, model names and small counts.
 extension ReplyNumberGrounding {
     /// "4h12m", "4 h 12 min", "7 hours 30 minutes", "7時間30分", "7小时30分钟",
-    /// "7시간 30분": one duration, in minutes.
+    /// "7시간 30분", "7 Stunden 30 Minuten": one duration, in minutes.
     private static let compoundDuration =
-        #"(\d+)\s*(?:h(?:rs?|ours?)?|時間|小时|小時|시간)\s*(\d+)\s*(?:m(?:in(?:ute)?s?)?\b|分|분)"#
+        #"(\d+)\s*(?:h(?:rs?|ours?)?|時間|小时|小時|个小时|個小時|시간|"# + localizedDurationWords("hours")
+            + #")\s*(\d+)\s*(?:m(?:in(?:ute)?s?)?\b|分|분|(?:"# + localizedDurationWords("min") + #")(?!\p{L}))"#
     /// A pace as the app writes it, "8:33 /mi" or "5:20 per km": minutes and
     /// seconds per mile or kilometre.
     private static let statedPace = #"(?<![\d:])(\d{1,2}):(\d{2})\s*(?:/|min/|min per |per )\s*(mi|mile|km|kilomet)"#
@@ -29,10 +30,10 @@ extension ReplyNumberGrounding {
     /// A "/" opens a rate ("12/h").
     private static let measurementUnit =
         #"^\s*/?\s*(?:%|percent|bpm|ms|km|mi|miles?|kilomet|met|m\b|ft|feet|kg|lb|°|degrees|w\b|watts|kcal|cal|breaths|beats|min|minutes|hours?|h\b|sec|seconds|points?|"#
-            + #"時間|小时|小時|시간|分|분|秒|초|キロ|公里|킬로|マイル|英里|마일|％|パーセント|퍼센트|点|점|度|℃|拍)"#
+            + #"時間|个小时|個小時|小时|小時|시간|分|분|秒|초|キロ|公里|千米|킬로|マイル|英里|마일|フィート|英尺|피트|％|パーセント|퍼센트|点|점|度|℃|拍)"#
     /// After a number: a clock marker, an ordinal, a range's second number,
     /// or a period label ("30-day average", "7-night").
-    private static let nonMeasurementAfter = #"^(?:\s*(?:am|pm|a\.m\.|p\.m\.)\b|st\b|nd\b|rd\b|th\b|-\d|-(?:day|night|week|month|year)s?\b)"#
+    private static let nonMeasurementAfter = #"^(?:\s*(?:am|pm|a\.m\.|p\.m\.|uhr)\b|st\b|nd\b|rd\b|th\b|-\d|-(?:day|night|week|month|year)s?\b)"#
     /// After a number in Japanese, Chinese or Korean: a year, month or day,
     /// or a clock hour ("22時", "22点30分", "10시"). "時間", "小时" and "시간"
     /// are hours of a duration; "72点" alone is a score.
@@ -173,11 +174,34 @@ extension ReplyNumberGrounding {
     /// unit; a small count. A negative number is never a count. `before`
     /// and `after` are as written: a month is told from "may" by its case.
     private static func isNotAMeasurement(value: Double, text: String, before: String, after: String) -> Bool {
-        if isADatePartOrClock(before: before, after: after) { return true }
+        if isADatePartOrClock(before: before, after: after) || isAClockHour(before: before, after: after) { return true }
         if isADay(value, text: text), isBesideAMonth(before: before, after: after) || matches(dateRangeBefore, before) { return true }
         let wholeNumber = !groundingNormalized(text).contains(".")
         if wholeNumber, (1900 ... 2100).contains(value), !matches(measurementUnit, after) { return true }
-        return wholeNumber && (0 ... 12).contains(value) && !matches(measurementUnit, after)
+        return wholeNumber && (0 ... 12).contains(value) && !makesASmallNumberAMeasurement(after)
+    }
+
+    /// Whether `after` makes a small whole number a measurement: any unit
+    /// but an hour word of another language. "À 7 heures", "om 7 uur", "в 7
+    /// часов" are as often a time of day as seven hours, and nothing in the
+    /// sentence tells which, so such a number stays a count, as it is with
+    /// no unit. A fraction or a number above 12 is checked in hours.
+    private static func makesASmallNumberAMeasurement(_ after: String) -> Bool {
+        if matches(measurementUnit, after) { return true }
+        guard let unit = localizedUnit(openingWith: after.lowercased().drop { $0 == " " }) else { return false }
+        return storedValueFactors(forUnit: unit) != storedValueFactors(forUnit: "hours")
+    }
+
+    /// Before a number: a word that only ever opens a time of day, "alle
+    /// ore 23", "klockan 23.30", "kello 23,30", "klokken 23". Spanish "a
+    /// las" also opens "llegó a las 165 pulsaciones", so it is not here.
+    private static let clockOnlyBefore =
+        #"(?<!\p{L})(?:alle\s+ore|kl\.|klokken|klokka|klockan|kello|klo|klukkan)\s*$"#
+
+    /// A time of day: a number after `clockOnlyBefore` ("klockan 23 och").
+    /// "Um 22 Uhr" is read by `nonMeasurementAfter`.
+    private static func isAClockHour(before: String, after: String) -> Bool {
+        matches(clockOnlyBefore, before)
     }
 
     private static func isADatePartOrClock(before: String, after: String) -> Bool {
@@ -197,16 +221,19 @@ extension ReplyNumberGrounding {
     /// Units written in Japanese, Chinese or Korean, longest first, as the
     /// unit word the conversions read.
     private static let cjkUnits: [(written: String, unit: String)] = [
-        ("時間", "hours"), ("小时", "hours"), ("小時", "hours"), ("시간", "hours"), ("分钟", "min"), ("分鐘", "min"), ("分", "min"),
-        ("분", "min"), ("秒", "sec"), ("초", "sec"), ("キロ", "km"), ("公里", "km"), ("킬로", "km"), ("マイル", "mi"), ("英里", "mi"),
-        ("마일", "mi"), ("％", "%"), ("パーセント", "%"), ("퍼센트", "%")
+        ("時間", "hours"), ("个小时", "hours"), ("個小時", "hours"), ("小时", "hours"), ("小時", "hours"), ("시간", "hours"),
+        ("分钟", "min"), ("分鐘", "min"), ("分", "min"), ("분", "min"), ("秒", "sec"), ("초", "sec"), ("キロ", "km"), ("公里", "km"),
+        ("千米", "km"), ("킬로", "km"), ("マイル", "mi"), ("英里", "mi"), ("마일", "mi"), ("フィート", "ft"), ("英尺", "ft"),
+        ("피트", "ft"), ("％", "%"), ("パーセント", "%"), ("퍼센트", "%")
     ]
 
     /// The unit written right after a number: "mi" in "3.96 mi", "%" in
-    /// "92%", "km" in "3.96kmです", "/min" in "172/min", "hours" in "7時間".
+    /// "92%", "km" in "3.96kmです", "/min" in "172/min", "hours" in "7時間"
+    /// and in "7 Stunden".
     private static func unitWord(after text: String) -> String {
         let trimmed = text.drop { $0 == " " }
         if let written = cjkUnits.first(where: { trimmed.hasPrefix($0.written) }) { return written.unit }
+        if let localized = localizedUnit(openingWith: trimmed) { return localized }
         if trimmed.first == "%" { return "%" }
         let rate = trimmed.first == "/" ? "/" : ""
         return rate + String(trimmed.dropFirst(rate.count).prefix { $0 == "°" || ($0.isLetter && $0.isASCII) })

@@ -34,6 +34,14 @@ enum PaywallGatePolicy {
         return .trialReminder
     }
 
+    /// Whether the launch holds `modal` back until an interrupted recording
+    /// has been offered and answered: the paywall does, so a user whose
+    /// access has ended can still save the recording a crash interrupted
+    /// (their own data) before the gate; the other launch modals do not.
+    static func waitsForInterruptedRecording(_ modal: LaunchModal) -> Bool {
+        modal == .paywall
+    }
+
     /// The paywall's "Free Trial · N days remaining" note is for a user whose
     /// access ends with the trial, never for one who will never pay.
     static func showsTrialClock(hasPermanentAccess: Bool, isTrialActive: Bool) -> Bool {

@@ -75,7 +75,7 @@ extension CoachReportGenerator {
         dateFormatter.dateStyle = .full
         dateFormatter.timeStyle = .short
         let dist = formatDistance(meta.distanceMeters, units: units)
-        let dur = formatDuration(session.duration ?? 0)
+        let dur = formatDuration(session.activeWorkoutSeconds ?? 0)
         let line: String = if let name = meta.recognizedRouteName, !name.isEmpty {
             String(localized: "\(dist) on **\(name)**, \(dur).", bundle: LanguageManager.appBundle)
         } else {

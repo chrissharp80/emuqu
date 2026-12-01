@@ -13,8 +13,10 @@ import Foundation
 /// Used by the raw backup writes (`RawRRBackup.backup`, the streaming format
 /// switch, `OneShotBackupName.isSuperseded`), the iCloud live-backup scan
 /// (`SessionRecoveryService.cloudBackupDisposition`), recovery over an
-/// archived copy (`SessionRecoveryService.archivedCopyHoldingMore`) and the
-/// session sync (`CloudKitSessionFreshness.keepingBeatsOnlyHere`).
+/// archived copy (`SessionRecoveryService.archivedCopyHoldingMore`), the
+/// session sync (`CloudKitSessionFreshness.keepingBeatsOnlyHere`), the
+/// duplicate cleanup (`ArchiveMigrations.keeperCovers`) and the raw backup
+/// retention (`RawBackupRetention`).
 enum FullerCopy {
     /// Whether the copy that stays, holding `kept` beats, covers one holding
     /// `dropped`. A count that is not known (a copy that could not be read)

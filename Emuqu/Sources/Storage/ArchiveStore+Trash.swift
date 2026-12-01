@@ -40,10 +40,10 @@ extension ArchiveStore {
     /// morning feeling and sleep edits, and bring a workout back as an
     /// overnight reading.
     ///
-    /// The moved file is dated now: a move keeps the date of the session's
-    /// last write, and `expiredDeletionIds` falls back to the file's date when no
-    /// deletion time is recorded, which would discard an old session's file at
-    /// the next launch instead of after 90 days.
+    /// The moved file is dated now, the moment it entered this device's
+    /// Trash, which the expiry ages it from (`isPastExpiry`): a move keeps
+    /// the date of the session's last write, which would discard an old
+    /// session's file at the next launch instead of after 90 days.
     ///
     /// Throws when the file could not be moved; it is then left where it was,
     /// so the caller can put the session back in the index. Deleting it there
@@ -86,6 +86,56 @@ extension ArchiveStore {
         }
     }
 
+    /// Marks `id` deleted unless the archive holds it. Asked under
+    /// `archiveLock`, with the mark: nothing is marked while the index lists
+    /// `id`'s own entry, or, with `followingFolds`, the night it was folded
+    /// or retired into (`ArchiveIndexState.resolvedId`), or, while
+    /// `index.json` is unread, while `<id>.json` is on disk. A sync, a
+    /// recovery or a pull can archive the session after the caller looked,
+    /// and a mark on an archived session drops it from the index at the next
+    /// launch (`finishInterruptedDrops`) and deletes it on every device.
+    ///
+    /// The Delete of Lost Sessions follows folds: a recording folded into an
+    /// archived night is held there and is not lost. A Trash restore that
+    /// could not be written does not: a duplicate the cleanup retired into
+    /// its keeper still has its own Trash entry, which the mark keeps.
+    /// True when the mark was stored; false, with nothing marked, for a
+    /// session the archive holds.
+    func markAsDeletedUnlessArchived(_ id: UUID, followingFolds: Bool) throws -> Bool {
+        state.archiveLock.lock()
+        defer { state.archiveLock.unlock() }
+        guard !holdsLocked(id, followingFolds: followingFolds) else { return false }
+        try insertDeletionMark(id)
+        return true
+    }
+
+    /// Whether the archive holds `id`, as `markAsDeletedUnlessArchived`
+    /// reads it. Caller holds `archiveLock`.
+    private func holdsLocked(_ id: UUID, followingFolds: Bool) -> Bool {
+        if entryById(followingFolds ? state.resolvedId(id) : id) != nil { return true }
+        guard state.indexReadFailed || state.indexDecodeFailed else { return false }
+        let file = state.archiveDirectory.appendingPathComponent("\(id.uuidString).json")
+        return state.fileManager.fileExists(atPath: file.path)
+    }
+
+    /// Adds the deletion mark and its time, and saves the deleted list. A
+    /// save that throws takes a mark this call added back out of memory, so
+    /// the session is not hidden for the rest of the run while the file says
+    /// it is not deleted. Caller holds `archiveLock`.
+    func insertDeletionMark(_ id: UUID) throws {
+        let added = state.deletedSessionIds.insert(id).inserted
+        Self.recordDeletionTime(id)
+        do {
+            try state.saveDeletedIndex()
+        } catch {
+            if added {
+                state.deletedSessionIds.remove(id)
+                Self.forgetDeletionTime(id)
+            }
+            throw error
+        }
+    }
+
     /// Moves the deletion time of a session still deleted here up to `time`
     /// (iCloud's time for its tombstone), never down. A deletion with no
     /// recorded time keeps none: it predates restore times and loses to any
@@ -100,10 +150,10 @@ extension ArchiveStore {
     /// Deleted sessions older than `keepDays`: Help says deleted sessions are
     /// kept for 90 days. Covers every deleted id, trashed file or not (a
     /// deleted session with only a raw backup is listed in the Trash too).
-    /// Aged by the recorded deletion time, or the trashed file's own date
-    /// when none was recorded (set to the deletion moment by `moveToTrash`);
-    /// an id with neither is never treated as expired. The caller removes
-    /// each one completely (`SessionRecoveryService.permanentlyDelete`).
+    /// Aged from when the session entered this device's Trash
+    /// (`isPastExpiry`); an id with no date is never treated as expired. The
+    /// caller removes each one completely
+    /// (`SessionRecoveryService.permanentlyDelete`).
     func expiredDeletionIds(keepDays: Int = 90) -> [UUID] {
         let cutoff = Self.expiryCutoff(keepDays: keepDays)
         return deletedIds.union(trashedIds).filter { isPastExpiry($0, cutoff: cutoff) }
@@ -126,8 +176,16 @@ extension ArchiveStore {
         Date().addingTimeInterval(-Double(keepDays) * 86_400)
     }
 
+    /// Aged from the later of the recorded deletion time and the trashed
+    /// file's date, which `moveToTrash` sets to when this device moved it
+    /// into its Trash. A deletion applied from iCloud keeps the time it was
+    /// made on the other device (`delete(_:deletedAt:)`), which can be months
+    /// old when this device keeps a copy with an unsent edit in its Trash;
+    /// aged by that alone, such a copy would be deleted for good at the next
+    /// launch.
     private func isPastExpiry(_ id: UUID, cutoff: Date) -> Bool {
-        (deletionTime(of: id) ?? trashFileDate(id) ?? Date()) < cutoff
+        guard let enteredTrash = [deletionTime(of: id), trashFileDate(id)].compactMap({ $0 }).max() else { return false }
+        return enteredTrash < cutoff
     }
 
     private func trashFileDate(_ id: UUID) -> Date? {

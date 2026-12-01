@@ -17,7 +17,7 @@ struct TrainingReadinessCard: View {
     var frozenReadiness: Double?
 
     private func label(_ readiness: Double) -> String {
-        ReadinessScoring.displayReadinessLabel(for: readiness, load: adviceLoad)
+        ReadinessScoring.displayReadinessLabel(for: readiness, recoveryScore: recoveryScore, load: adviceLoad)
     }
 
     /// Readiness on 0-10 scale (frozen or computed). The recompute is the
@@ -169,7 +169,7 @@ struct TrainingReadinessCard: View {
     }
 
     private func readinessMessage(_ readiness: Double) -> some View {
-        Text(verbatim: ReadinessScoring.readinessMessage(for: readiness, load: adviceLoad))
+        Text(verbatim: ReadinessScoring.readinessMessage(for: readiness, recoveryScore: recoveryScore, load: adviceLoad))
             .font(.caption)
             .foregroundColor(AppTheme.textSecondary)
     }

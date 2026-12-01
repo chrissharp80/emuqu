@@ -88,8 +88,11 @@ struct DailyLoopAnalysis {
         guard workoutSession != nil, hasIntensitySignal, let band = recoveryBand else { return .undetermined }
         switch (band, workoutIntensity) {
         case (.above, .easy):
-            // The one case the cumulative-load guard exists for.
-            return isCumulativelyLoaded ? .absorbing : .underloading
+            // The one case the cumulative-load guard exists for. "Room to
+            // push" also needs the morning's recovery score to allow a hard
+            // day; HRV above its baseline alone does not.
+            if isCumulativelyLoaded { return .absorbing }
+            return recoveryAllowsHardDay ? .underloading : .sustainable
         case (.above, .moderate), (.above, .hard):
             return .absorbing
         case (.within, _):
@@ -162,7 +165,7 @@ struct DailyLoopAnalysis {
     /// is clear. When the gate holds the push, the hero says the load is
     /// still being absorbed and gives the gate's reason instead.
     private var underloadingVerdict: (label: String, blurb: String) {
-        guard loadAllowsPush else {
+        guard allowsHardDay else {
             let reason = TrainingAdviceGate.assess(adviceLoad).reasonLine(bundle: LanguageManager.appBundle)
             return (String(localized: "Absorbing the load", bundle: LanguageManager.appBundle),
                     reason ?? String(localized: "You had the budget for more. Not a problem — recovery is still recovery — but your recent training load says to keep the next session at normal effort rather than going hard.", bundle: LanguageManager.appBundle))
@@ -387,15 +390,25 @@ struct DailyLoopAnalysis {
     /// Room for more today, but a hard day is offered only when the advice
     /// gate finds nothing in the load against it.
     private var underloadingExplanation: String {
-        guard loadAllowsPush else {
+        guard allowsHardDay else {
             return String(localized: "You had the budget for more. Not a problem — recovery is still recovery — but your recent training load says to keep the next session at normal effort rather than going hard.", bundle: LanguageManager.appBundle)
         }
         return String(localized: "You had the budget for more. Not a problem — recovery is still recovery — but if your plan calls for a hard day soon, today is a green light.", bundle: LanguageManager.appBundle)
     }
 
-    /// Whether the shared advice gate leaves room for a hard day.
-    private var loadAllowsPush: Bool {
-        TrainingAdviceGate.level(adviceLoad) == .clear
+    /// Whether the shared advice gate allows a hard day: the morning's
+    /// recovery score well recovered and a clear load
+    /// (`TrainingAdviceGate.allowsPush`). A morning with no score allows none.
+    private var allowsHardDay: Bool {
+        guard let score = overnightSession?.recoveryScore else { return false }
+        return TrainingAdviceGate.allowsPush(recoveryScore: score * 10, load: adviceLoad)
+    }
+
+    /// The recovery half of `TrainingAdviceGate.allowsPush`, which the loop
+    /// state reads before the load is weighed.
+    private var recoveryAllowsHardDay: Bool {
+        guard let score = overnightSession?.recoveryScore else { return false }
+        return TrainingAdviceGate.allowsPush(recoveryScore: score * 10, load: nil)
     }
 
     /// An easy day while absorbing is the past load landing; a harder one is
@@ -432,7 +445,7 @@ struct DailyLoopAnalysis {
     }
 
     private func underloadingAction(tsb: Double?) -> String {
-        guard loadAllowsPush else { return heldLoadAction }
+        guard allowsHardDay else { return heldLoadAction }
         if let tsb, tsb > 5 {
             let tsbText = Self.signed(tsb)
             return String(localized: "TSB is \(tsbText) and recovery is strong — open window for intervals or a long aerobic session.", bundle: LanguageManager.appBundle)
@@ -442,7 +455,7 @@ struct DailyLoopAnalysis {
 
     private func absorbingAction(tsb: Double?) -> String {
         guard workoutIntensity == .easy else {
-            guard loadAllowsPush else { return heldLoadAction }
+            guard allowsHardDay else { return heldLoadAction }
             return String(localized: "Quality session tomorrow if planned, or easy 30-45 min Z2 — both are sustainable from here.", bundle: LanguageManager.appBundle)
         }
         if let tsb, tsb <= -5 {

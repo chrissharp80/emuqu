@@ -446,6 +446,44 @@ extension StrapRescueMergeTests {
         XCTAssertTrue(lost.contains { $0.id == rescueId }, "the declined rescue is not offered in Lost Sessions")
     }
 
+    /// "Pull from strap & re-merge" takes only the strap's beats that end by
+    /// the night's bound: a strap left recording through the morning holds
+    /// the day after the night, which is left out of it, and the download is
+    /// marked as cut, so the whole recording is kept aside rather than saved
+    /// with the night. A recording that ends by the bound is taken whole.
+    func testPullFromStrapLeavesOutTheBeatsAfterTheNight() {
+        let points = (0 ..< 600).map { RRPoint(t_ms: Int64($0) * 1000, rr_ms: 1000) }
+        let pulled = SessionRecoveryCoordinator.PulledStrapRecording(
+            recording: StrapRecording(points: points, startedAt: nightStart), points: points
+        )
+
+        let cut = SessionRecoveryCoordinator.withinNight(pulled, clock: nightStart, endingBy: nightStart.addingTimeInterval(300))
+        let whole = SessionRecoveryCoordinator.withinNight(pulled, clock: nightStart, endingBy: nightStart.addingTimeInterval(600))
+
+        XCTAssertEqual(cut.points.count, 300, "beats after the night were merged into it")
+        XCTAssertTrue(cut.leftBeatsOut, "a cut download would be saved with the night as if it held it all")
+        XCTAssertEqual(cut.recording, pulled.recording)
+        XCTAssertEqual(whole.points.count, 600)
+        XCTAssertFalse(whole.leftBeatsOut)
+    }
+
+    /// Pull from strap & re-merge keeps at most one copy of the download
+    /// aside, whichever of its write and analysis succeed: one when either
+    /// fails, one when a download with beats left out is merged, none when a
+    /// whole download is merged, which is marked saved with the night.
+    func testAReMergeKeepsAtMostOneCopyOfTheDownloadAside() {
+        let paths: [[SessionRecoveryCoordinator.AugmentStep]] = [[.failed], [.written, .failed], [.written, .analysed]]
+        for leftBeatsOut in [true, false] {
+            for path in paths {
+                let kept = path.map { SessionRecoveryCoordinator.downloadKeeping(after: $0, leftBeatsOut: leftBeatsOut) }
+                let merged = path.last == .analysed
+                let name = "\(path), beats left out: \(leftBeatsOut)"
+                XCTAssertEqual(kept.filter { $0 == .rescue }.count, merged && !leftBeatsOut ? 0 : 1, name)
+                XCTAssertEqual(kept.contains(.markSaved), !leftBeatsOut && path.first == .written, name)
+            }
+        }
+    }
+
     /// The strap's recording assembled into the archived night, as Recover
     /// does, leaving it on the review card.
     private func recover(_ points: [RRPoint], into existing: HRVSession) async {

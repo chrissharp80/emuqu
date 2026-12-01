@@ -608,7 +608,7 @@ private struct RoutePicker: View {
     private func importGPX(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let error):
-            debugLog("[Preflight] GPX file picker failed: \(error)")
+            debugLog("[Preflight] GPX file picker failed: \(ImportErrorLog.describe(error))")
             gpxImportError = String(localized: "Couldn't read that GPX file. Check that it contains a track and try again.", bundle: LanguageManager.appBundle)
         case .success(let urls):
             if let url = urls.first { readGPX(at: url) }
@@ -627,7 +627,7 @@ private struct RoutePicker: View {
                     name: url.deletingPathExtension().lastPathComponent, track: track.track, segmentStarts: track.segmentStarts
                 )
             case .failure(let error):
-                debugLog("[Preflight] GPX import failed: \(error)")
+                debugLog("[Preflight] GPX import failed: \(ImportErrorLog.describe(error))")
                 gpxImportError = (error as? GPXImporter.ImportError) == .tooLarge
                     ? error.localizedDescription
                     : String(localized: "Couldn't read that GPX file. Check that it contains a track and try again.", bundle: LanguageManager.appBundle)

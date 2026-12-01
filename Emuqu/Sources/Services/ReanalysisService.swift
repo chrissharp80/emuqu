@@ -216,7 +216,7 @@ final class ReanalysisService {
         method: WindowSelectionMethod,
         sleepStartMs: Int64?,
         wakeTimeMs: Int64?,
-        baselineStats: BaselineTracker.RecoveryBaselineStats?
+        ranking: WindowSelector.Tier1Ranking?
     ) async -> (flags: [ArtifactFlags], result: WindowSelector.WindowSelectionResult) {
         // Artifact detection + window selection are pure CPU work over 20k+
         // RR points. Run them off the main actor so the UI stays responsive
@@ -229,7 +229,7 @@ final class ReanalysisService {
             let windowResult = Self.selectWindow(
                 method: method, series: series, flags: flags,
                 sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs,
-                selector: windowSelector, baselineStats: baselineStats
+                selector: windowSelector, ranking: ranking
             )
             return (flags, windowResult)
         }.value
@@ -244,12 +244,12 @@ final class ReanalysisService {
         sleepStartMs: Int64?,
         wakeTimeMs: Int64?,
         selector: WindowSelector,
-        baselineStats: BaselineTracker.RecoveryBaselineStats?
+        ranking: WindowSelector.Tier1Ranking?
     ) -> WindowSelector.WindowSelectionResult {
         let withCapacity = selector.findBestWindowWithCapacity(
             in: series, flags: flags,
             sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs,
-            baselineStats: baselineStats
+            ranking: ranking
         )
         guard method != .consolidatedRecovery else {
             if let withCapacity { return withCapacity }
@@ -315,7 +315,7 @@ final class ReanalysisService {
         let heavy = await detectAndSelectWindow(
             series: series, method: method,
             sleepStartMs: bounds.sleepStartMs, wakeTimeMs: bounds.wakeTimeMs,
-            baselineStats: scoringBaseline(for: session)
+            ranking: WindowSelector.Tier1Ranking(baselineStats: scoringBaseline(for: session), night: session)
         )
         var updatedSession = session
         updatedSession.rrSeries = series

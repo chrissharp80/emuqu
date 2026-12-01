@@ -473,8 +473,13 @@ extension AnalysisSummaryGenerator {
 
     /// Post-exercise recovery tips when current readiness has dropped below
     /// the morning recovery score due to training done since the reading.
-    func postExerciseSteps(readiness: Double, recoveryScore _: Double) -> [String] {
-        let label = ReadinessScoring.readinessLabel(for: RecoveryScoreCalculator.toTenScale(readiness))
+    /// The band word is the one the Training Readiness card shows, held by
+    /// the same advice gate.
+    func postExerciseSteps(readiness: Double, recoveryScore: Double) -> [String] {
+        let label = ReadinessScoring.readinessLabel(
+            for: RecoveryScoreCalculator.toTenScale(readiness), recoveryScore: recoveryScore,
+            load: .preferring(live: liveLoadSnapshot, frozen: trainingContext ?? result.trainingContext)
+        )
         var steps = sessionCostSteps(readiness: readiness, label: label)
         // Carry forward any relevant sleep tips from the morning analysis.
         if sleep.isShortSleep {

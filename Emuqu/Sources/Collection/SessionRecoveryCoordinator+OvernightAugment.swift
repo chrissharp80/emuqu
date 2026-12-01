@@ -25,7 +25,8 @@ extension SessionRecoveryCoordinator {
             return .alreadyMerged
         }
         guard await reconnectStrapForAugment() else { return .notReachable }
-        guard let strap = await pullStrapRecording(for: session) else { return .noStrapData }
+        guard let pulled = await pullStrapRecording(for: session) else { return .noStrapData }
+        let strap = Self.withinNight(pulled, clock: session.startDate, endingBy: strapBound(of: session))
         let (strapRR, existing) = (strap.points, session.rrSeries?.points ?? [])
         let selection = DataSourceSelector.selectBestSource(
             streamingPoints: existing, internalPoints: strapRR,
@@ -36,6 +37,30 @@ extension SessionRecoveryCoordinator {
                 session: session, mergedPoints: mergedPoints, selection: selection, existingCount: existing.count, strap: strap
               ) else { return .failed }
         return await rescoreAugmentedOvernight(updated, merging: session, strap: strap, streamedCount: existing.count, with: reanalysis)
+    }
+
+    /// The latest a strap beat may end to join `night`: the end of its
+    /// overnight window, the bound a rescued strap recording is merged by
+    /// (`SessionRecoveryService.rescueBound`), or the night's own end when
+    /// that is later. The strap keeps recording until it is stopped or armed
+    /// again, so the recording of a night whose download was skipped can run
+    /// on through the morning and day after it. Merged whole, those beats
+    /// would be the night's, its end would follow them
+    /// (`NightBeatsEdit.replaceBeats`) and Apple Health would get the longer
+    /// night.
+    private func strapBound(of night: HRVSession) -> Date {
+        max(recoveryService.rescueBound(of: night), night.endDate ?? night.startDate)
+    }
+
+    /// `pulled` with only the beats that end by `bound`, read on the real
+    /// clock from `clock` (the session's start, which `pulled`'s points count
+    /// from), marked `leftBeatsOut` when any were cut.
+    nonisolated static func withinNight(_ pulled: PulledStrapRecording, clock: Date, endingBy bound: Date) -> PulledStrapRecording {
+        let boundMs = Int64((bound.timeIntervalSince(clock) * 1000).rounded(.down))
+        let kept = DataSourceSelector.timed(pulled.points).filter { $0.timeMs + Int64($0.point.rr_ms) <= boundMs }.map(\.point)
+        guard kept.count < pulled.points.count else { return pulled }
+        debugLog("[RRCollector] augmentOvernight: \(pulled.points.count - kept.count) strap beats end after the night — left out of it")
+        return PulledStrapRecording(recording: pulled.recording, points: kept, leftBeatsOut: true)
     }
 
     /// The selector's points, or, when it chose nothing, the recovery
@@ -67,6 +92,7 @@ extension SessionRecoveryCoordinator {
             undoOvernightMerge(before, mergedCount: updated.rrSeries?.points.count ?? 0, strap: strap)
             return .failed
         }
+        keepDownload(strap, after: .analysed)
         await MainActor.run { archiveSignal.notifyChanged() }
         reanalysis.service.reexportIfReadingsChanged(from: before, to: rescored)
         let mergedBeatCount = rescored.rrSeries?.points.count ?? 0
@@ -88,7 +114,7 @@ extension SessionRecoveryCoordinator {
     private func undoOvernightMerge(_ before: HRVSession, mergedCount: Int, strap: PulledStrapRecording) {
         let archive = archive
         let restored = attempt("augmentOvernight.undo") { try Self.undoMerge(before, mergedCount: mergedCount, in: archive) }
-        keepUnsavedDownload(strap.recording)
+        keepDownload(strap, after: .failed)
         debugLog("[RRCollector] augmentOvernight: the merged night could not be analysed — \(restored == true ? "merge undone" : "could not undo the merge")", level: .error)
     }
 
@@ -148,8 +174,57 @@ extension SessionRecoveryCoordinator {
             debugLog("[RRCollector] augmentOvernight: archive failed: \(error)")
             written = nil
         }
-        if written == nil { keepUnsavedDownload(strap.recording) } else { strapRecorder.device.noteSaved(strap.recording) }
+        keepDownload(strap, after: written == nil ? .failed : .written)
         return written
+    }
+
+    /// The steps of the merge after which the strap's download is kept.
+    enum AugmentStep {
+        /// The merged beats were written to the night.
+        case written
+        /// The merged night was analysed and scored.
+        case analysed
+        /// The write, or the analysis after it, failed.
+        case failed
+    }
+
+    /// What is done with the strap's download after a step.
+    enum DownloadKeeping: Equatable {
+        /// The strap's copy is on the saved night (`noteSaved`).
+        case markSaved
+        /// Kept as a rescue backup, offered in Lost Sessions.
+        case rescue
+        /// Nothing yet.
+        case nothing
+    }
+
+    /// One rescue backup at most, whichever steps succeed. A whole download
+    /// is on the night once written; a failed analysis after that undoes
+    /// the merge and keeps it aside. A download with beats left out
+    /// (`withinNight`) is not on the night whole: it is kept aside once,
+    /// when the analysis succeeds or when either step fails, never at the
+    /// write, which a failed analysis would follow with a second copy.
+    nonisolated static func downloadKeeping(after step: AugmentStep, leftBeatsOut: Bool) -> DownloadKeeping {
+        switch step {
+        case .written: leftBeatsOut ? .nothing : .markSaved
+        case .analysed: leftBeatsOut ? .rescue : .nothing
+        case .failed: .rescue
+        }
+    }
+
+    /// Does what `downloadKeeping` says for `strap` after `step`.
+    private func keepDownload(_ strap: PulledStrapRecording, after step: AugmentStep) {
+        switch Self.downloadKeeping(after: step, leftBeatsOut: strap.leftBeatsOut) {
+        case .markSaved:
+            strapRecorder.device.noteSaved(strap.recording)
+        case .rescue where step == .failed:
+            keepUnsavedDownload(strap.recording)
+        case .rescue:
+            let keptAside = strapRecorder.device.rescueToBackup(strap.recording)
+            debugLog("[RRCollector] augmentOvernight: the strap's recording runs past the night — \(keptAside ? "kept as a rescue backup" : "the rescue backup failed; the strap keeps it")", level: keptAside ? .info : .warning)
+        case .nothing:
+            break
+        }
     }
 
     /// Puts `points` and `summary` on the archived copy of `sessionId`, with

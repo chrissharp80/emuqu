@@ -92,7 +92,7 @@ extension WindowSelector {
         flags: [ArtifactFlags],
         sleepStartMs: Int64? = nil,
         wakeTimeMs: Int64? = nil,
-        baselineStats: BaselineTracker.RecoveryBaselineStats? = nil
+        ranking: Tier1Ranking? = nil
     ) -> RecoveryWindow? {
         // Clear any zones from a previous call — avoids stale data bleeding
         // into this result if we bail out early or find no organized windows.
@@ -104,7 +104,7 @@ extension WindowSelector {
             series: series, flags: flags, band: band, boundaries: boundaries, requireOrganized: true
         )
         guard !allWindows.isEmpty else { return nil }
-        return selectOrganizedWindow(from: allWindows, baselineStats: baselineStats)
+        return selectOrganizedWindow(from: allWindows, ranking: ranking)
     }
 
     /// Below this the night is too short for a 30-70% band to mean anything.
@@ -197,7 +197,7 @@ extension WindowSelector {
     /// so a non-empty input leaves a non-empty candidate list.
     private func selectOrganizedWindow(
         from allWindows: [ScoredRecoveryBlock],
-        baselineStats: BaselineTracker.RecoveryBaselineStats?
+        ranking: Tier1Ranking?
     ) -> RecoveryWindow? {
         let filteredWindows = withoutIsolatedSpikes(allWindows)
         // STEP 3: Classify and select best organized window
@@ -213,7 +213,7 @@ extension WindowSelector {
             debugLog("[WindowSelector] Returning nil - peak capacity will be captured separately")
             return nil
         }
-        return buildRecoveryWindow(from: organizedWindows, baselineStats: baselineStats)
+        return buildRecoveryWindow(from: organizedWindows, ranking: ranking)
     }
 
     /// Merge adjacent/overlapping organized windows into contiguous ranges for
@@ -284,20 +284,21 @@ extension WindowSelector {
 
     /// Select best organized window and build the final RecoveryWindow result.
     ///
-    /// When `baselineStats` is provided, each organized window is scored with
-    /// `RecoveryScoreCalculator.calculateTier1` and the highest-scoring window
+    /// When `ranking` is provided, each organized window is scored with
+    /// `RecoveryScoreCalculator.calculateTier1`, against the night's baseline
+    /// and dated to the night as its score is, and the highest-scoring window
     /// is selected. A "highest RMSSD wins" heuristic picks windows that the
     /// scorer then plateaus (e.g., RMSSD 53 scoring 80 vs. RMSSD 45 scoring
     /// 85 on the same session — the plateau mapping at z > +0.5 makes
     /// above-baseline RMSSD non-monotonic).
     ///
-    /// When baseline is nil (e.g., first session, baseline not yet built), we
+    /// When `ranking` is nil (e.g., first session, baseline not yet built), we
     /// fall back to RMSSD ranking.
     func buildRecoveryWindow(
         from organizedWindows: [ScoredRecoveryBlock],
-        baselineStats: BaselineTracker.RecoveryBaselineStats? = nil
+        ranking: Tier1Ranking? = nil
     ) -> RecoveryWindow? {
-        let sortedOrganized = baselineStats.map { rankByTier1Score(organizedWindows, baseline: $0) }
+        let sortedOrganized = ranking.map { rankByTier1Score(organizedWindows, ranking: $0) }
             ?? rankByRMSSD(organizedWindows)
         guard let finalBlock = sortedOrganized.first else { return nil }
         debugLog("[WindowSelector] STEP 4: Selected from \(organizedWindows.count) ORGANIZED windows")
@@ -308,12 +309,12 @@ extension WindowSelector {
     /// windows that score identically resolve deterministically.
     private func rankByTier1Score(
         _ organizedWindows: [ScoredRecoveryBlock],
-        baseline: BaselineTracker.RecoveryBaselineStats
+        ranking: Tier1Ranking
     ) -> [ScoredRecoveryBlock] {
         let scored: [(block: ScoredRecoveryBlock, score: Double)] = organizedWindows.map { block in
             let score = RecoveryScoreCalculator.calculateTier1(
                 rmssd: block.rmssd, meanHR: block.meanHR, dfaAlpha1: block.dfaAlpha1,
-                baselineStats: baseline, readiness: nil
+                baselineStats: ranking.baselineStats, readiness: nil, referenceDate: ranking.referenceDate
             )
             return (block, score)
         }
@@ -444,19 +445,19 @@ extension WindowSelector {
     /// exists. Whether recovery was organized is read from the window's
     /// `isOrganizedRecovery`, never from the window being non-nil.
     ///
-    /// `baselineStats` — when provided, organized-window ranking uses Tier 1
+    /// `ranking` — when provided, organized-window ranking uses Tier 1
     /// recovery scoring instead of raw RMSSD. See `buildRecoveryWindow` for why.
     func findBestWindowWithCapacity(
         in series: RRSeries,
         flags: [ArtifactFlags],
         sleepStartMs: Int64? = nil,
         wakeTimeMs: Int64? = nil,
-        baselineStats: BaselineTracker.RecoveryBaselineStats? = nil
+        ranking: Tier1Ranking? = nil
     ) -> WindowSelectionResult? {
         guard series.points.count >= config.beatsPerWindow else { return nil }
         let recoveryWindow = recoveryOrPeakFallback(
             in: series, flags: flags, sleepStartMs: sleepStartMs,
-            wakeTimeMs: wakeTimeMs, baselineStats: baselineStats
+            wakeTimeMs: wakeTimeMs, ranking: ranking
         )
         guard let peakCapacity = findPeakCapacity(in: series, flags: flags) else {
             // No peak window either — with no recovery window there is nothing
@@ -474,12 +475,12 @@ extension WindowSelector {
         flags: [ArtifactFlags],
         sleepStartMs: Int64?,
         wakeTimeMs: Int64?,
-        baselineStats: BaselineTracker.RecoveryBaselineStats?
+        ranking: Tier1Ranking?
     ) -> RecoveryWindow? {
         // Organized recovery first (DFA α1 0.75-1.0 criteria).
         if let organized = findBestWindow(
             in: series, flags: flags, sleepStartMs: sleepStartMs,
-            wakeTimeMs: wakeTimeMs, baselineStats: baselineStats
+            wakeTimeMs: wakeTimeMs, ranking: ranking
         ) {
             debugLog("[WindowSelector] Consolidated recovery window found")
             return organized
@@ -567,7 +568,7 @@ extension WindowSelector {
         switch method {
         case .consolidatedRecovery:
             // Best organized window ranked by RMSSD (no baseline here; Tier 1
-            // ranking is `findBestWindowWithCapacity(baselineStats:)`)
+            // ranking is `findBestWindowWithCapacity(ranking:)`)
             findBestWindow(in: series, flags: flags, sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs)
         case .peakRMSSD:
             // Find window with highest RMSSD (no organization filtering)

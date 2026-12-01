@@ -234,7 +234,8 @@ final class HeatAcclimationCache {
     private func computeStatus() async -> Status {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        let windowStart = calendar.date(byAdding: .day, value: -HeatConstants.replayLookbackDays, to: today) ?? today
+        let windowStart = calendar.date(byAdding: .day, value: -HeatConstants.replayLookbackDays, to: today)
+            .map { calendar.startOfDay(for: $0) } ?? today
         let workouts = await Self.mergingHealthKitWorkouts(into: archivedWorkouts(since: windowStart), from: training)
         guard !workouts.isEmpty else { return .noOutdoorWorkouts }
         let exposuresByDay = Self.exposuresByDay(workouts, calendar: calendar)
@@ -366,8 +367,11 @@ final class HeatAcclimationCache {
             let stimulus = HeatAcclimation.dailyStimulus(exposuresByDay[d] ?? [])
             if stimulus > 0 { hotExposureCount += 1 }
             dayInputs.append(.init(date: d, stimulus: stimulus))
+            // Back to the start of day the exposures are keyed by: a day
+            // added to one a daylight-saving change starts at 01:00 keeps
+            // that hour.
             guard let next = calendar.date(byAdding: .day, value: 1, to: d) else { break }
-            d = next
+            d = calendar.startOfDay(for: next)
         }
         return (dayInputs, hotExposureCount)
     }

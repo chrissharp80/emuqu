@@ -225,7 +225,7 @@ final class HRVAnalysisPipeline: Sendable {
         // `lastOrganizedZones`, so two analyses sharing one could swap them.
         let selector = WindowSelector(config: windowSelector.config)
         guard let windowResult = selector.findBestWindowWithCapacity(
-            in: series, flags: flags, sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs, baselineStats: baselineStats
+            in: series, flags: flags, sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs, ranking: WindowSelector.Tier1Ranking(baselineStats: baselineStats, night: session)
         ) else {
             logPipelineError(.windowSelectionFailed(sessionId: sessionId))
             return nil

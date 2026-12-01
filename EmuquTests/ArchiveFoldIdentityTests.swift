@@ -145,6 +145,36 @@ final class ArchiveFoldIdentityTests: XCTestCase {
         XCTAssertEqual(try archive.retrieve(keeper.id)?.notes, "kept")
     }
 
+    /// The cleanup ranks by the index, which holds no beat count: a scored
+    /// copy outranks an unscored one whatever each holds. A contained copy
+    /// holding more beats than its keeper is the night's fuller copy and is
+    /// not retired; one holding no more is.
+    func testDuplicateCleanupKeepsACopyHoldingMoreBeatsThanItsKeeper() throws {
+        let archive = SessionArchive(directory: directory, sessionMergeModeProvider: { .defaultGap })
+        let start = Calendar.current.startOfDay(for: Date().addingTimeInterval(-30 * 86400)).addingTimeInterval(-3600)
+        func night(_ offset: TimeInterval, hours: Double, beats: Int) -> HRVSession {
+            let id = UUID()
+            let from = start.addingTimeInterval(offset)
+            let points = (0 ..< beats).map { RRPoint(t_ms: Int64($0) * 1000, rr_ms: $0 % 2 == 0 ? 990 : 1010) }
+            return HRVSession(
+                id: id, startDate: from, endDate: from.addingTimeInterval(hours * 3600), state: .complete, sessionType: .overnight,
+                rrSeries: RRSeries(points: points, sessionId: id, startDate: from), analysisResult: nil, artifactFlags: nil
+            )
+        }
+        var keeper = night(0, hours: 8, beats: 200)
+        keeper.recoveryScore = 7.2
+        let fuller = night(3600, hours: 6, beats: 400)
+        let smaller = night(1800, hours: 6, beats: 150)
+        for session in [keeper, fuller, smaller] { _ = try archive.archive(session, skipSameNightMerge: true) }
+
+        archive.migrations.removeDuplicates()
+
+        XCTAssertFalse(archive.store.deletedIds.contains(fuller.id), "the copy holding more beats than its keeper was retired")
+        XCTAssertEqual(try archive.retrieve(fuller.id)?.rrSeries?.points.count, 400)
+        XCTAssertTrue(archive.store.deletedIds.contains(smaller.id), "the fixture expects the copy the keeper covers retired")
+        XCTAssertEqual(archive.archivedId(of: smaller.id), keeper.id)
+    }
+
     /// A cycle in a damaged list ends instead of looping.
     func testAFoldCycleEnds() {
         let archive = SessionArchive(directory: directory)

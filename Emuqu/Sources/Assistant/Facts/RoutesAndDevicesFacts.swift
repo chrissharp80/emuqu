@@ -322,9 +322,12 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         from userLoc: CLLocation
     ) async -> FactValue {
         if let unusable = Self.unusableRoute(saved) { return unusable }
-        let question = String(localized: "Follow your saved route “\(saved.name)” from here?", bundle: LanguageManager.appBundle)
+        let engaged = services.activeRouteSession.snapshot()?.destinationLabel
+        let follow = String(localized: "Follow your saved route “\(saved.name)” from here?", bundle: LanguageManager.appBundle)
+        let question = WorkoutLiveCoachingNamespace.replacingEngaged(engaged, then: follow)
+        let target = WorkoutLiveCoachingNamespace.engagedTarget(saved.id.uuidString, replacing: engaged)
         let context = AssistantMemoryNamespace.DestructiveActionContext.live(services)
-        if let ask = context.gate(action: "routes.library.engage", target: saved.id.uuidString, question: question) { return ask }
+        if let ask = context.gate(action: "routes.library.engage", target: target, question: question) { return ask }
         guard let result = await buildSyntheticRoute(saved, from: userLoc) else {
             return .missing(
                 reason: .notRecorded,

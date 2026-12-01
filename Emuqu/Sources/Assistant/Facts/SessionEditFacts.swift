@@ -151,7 +151,8 @@ struct SessionEditNamespace: FactNamespaceResolver {
         // A rating without a note keeps the note the workout holds.
         let note = args["note"].map { FactTextArgument.multiLine($0) }
         if let note, let tooLong = Self.tooLong("note", note, limit: Self.maxNoteLength) { return tooLong }
-        let question = Self.workoutFeelingQuestion(value, note: note, day: Self.sessionDay(session))
+        let existing = session.workoutMetadata?.workoutFeelingNote ?? ""
+        let question = Self.workoutFeelingQuestion(value, note: note, replacing: existing, day: Self.sessionDay(session))
         let target = "\(session.id.uuidString) \(value) \(note ?? "")"
         if let ask = confirmations.gate(action: "session.edit.set_feeling", target: target, question: question) { return ask }
         return sessionEditWrite(session, "workout feeling set to \(value)") { stored in
@@ -161,13 +162,22 @@ struct SessionEditNamespace: FactNamespaceResolver {
     }
 
     /// The app's question for a workout rating, naming every field stored:
-    /// the rating, and the note when one is given. With no note, the
-    /// workout's note stays as it is.
-    static func workoutFeelingQuestion(_ value: Int, note: String?, day: String) -> String {
-        guard let note, !note.isEmpty else {
+    /// the rating, and the note when one is given, with the `existing` note
+    /// it replaces or removes. With no note, or the note the workout already
+    /// holds, the workout's note stays as it is.
+    static func workoutFeelingQuestion(_ value: Int, note: String?, replacing existing: String, day: String) -> String {
+        guard let note, note != existing else {
             return String(localized: "Rate your workout from \(day) \(value) out of 5?", bundle: LanguageManager.appBundle)
         }
-        return String(localized: "Rate your workout from \(day) \(value) out of 5, with the note “\(note)”?", bundle: LanguageManager.appBundle)
+        guard !existing.isEmpty else {
+            return String(localized: "Rate your workout from \(day) \(value) out of 5, with the note “\(note)”?", bundle: LanguageManager.appBundle)
+        }
+        guard !note.isEmpty else {
+            return String(localized: "Rate your workout from \(day) \(value) out of 5 and remove its note “\(existing)”?", bundle: LanguageManager.appBundle)
+        }
+        return String(
+            localized: "Rate your workout from \(day) \(value) out of 5, replacing the note “\(existing)” with “\(note)”?", bundle: LanguageManager.appBundle
+        )
     }
 
     /// The app's question for a morning rating, naming every field stored:
@@ -184,14 +194,15 @@ struct SessionEditNamespace: FactNamespaceResolver {
         return String(localized: "Rate your reading from \(day) \(value) out of 5?", bundle: LanguageManager.appBundle)
     }
 
-    /// The app's question for a note, naming the text that will be kept: a
-    /// new note, the note replacing an existing one, or the note removed.
+    /// The app's question for a note, naming the reading's day and the text
+    /// that will be kept: a new note, the note replacing an existing one, or
+    /// the note removed.
     static func noteQuestion(_ note: String, replacing existing: String, day: String) -> String {
         if existing.isEmpty {
             return String(localized: "Save the note “\(note)” on your reading from \(day)?", bundle: LanguageManager.appBundle)
         }
         if note.isEmpty {
-            return String(localized: "Replace this note: “\(existing)”?", bundle: LanguageManager.appBundle)
+            return String(localized: "Remove the note “\(existing)” from your reading from \(day)?", bundle: LanguageManager.appBundle)
         }
         return String(localized: "Replace the note “\(existing)” on your reading from \(day) with “\(note)”?", bundle: LanguageManager.appBundle)
     }

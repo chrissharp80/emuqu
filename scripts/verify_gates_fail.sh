@@ -315,6 +315,13 @@ check "copy_perimeter/translated_injury_risk" \
     "Emuqu/Localizable.xcstrings" \
     "import pathlib;p=pathlib.Path('Emuqu/Localizable.xcstrings');s=p.read_text();o='Les segments sont notés indépendamment.';assert s.count(o)==1;p.write_text(s.replace(o,'Les segments montrent un risque de blessure.'))"
 
+# A concept defined outside MedicalTermLexicon.swift is read from its own file
+# of the lexicon family and checked in every locale too.
+check "copy_perimeter/translated_autonomic_state" \
+    "python3 Tools/copy_linter/lint.py" \
+    "Emuqu/Localizable.xcstrings" \
+    "import pathlib;p=pathlib.Path('Emuqu/Localizable.xcstrings');s=p.read_text();o='Les segments sont notés indépendamment.';assert s.count(o)==1;p.write_text(s.replace(o,'Les segments montrent une dominance parasympathique claire.'))"
+
 # An allowlisted catalogue key exempts its own text, and each translation only
 # as the exact text approved for that locale: a translation that turns the
 # disclaimer into a claim is linted like any other value.
@@ -775,6 +782,18 @@ check "budget_monotonicity/silent_raise" \
     ".ci/shared_usage_budget.txt" \
     "import pathlib;p=pathlib.Path('.ci/shared_usage_budget.txt');p.write_text(str(int(p.read_text().strip())+100000)+chr(10))"
 
+# A forced push that raises a budget in its first commit and adds another on
+# top: the parent commit already holds the raise, so only the tip the push
+# replaced (`BUDGET_PUSH_BEFORE`, as gates.yml passes it) shows it. A
+# throwaway clone takes the working copy's budget and gate, rewrites history
+# onto an orphan branch, and runs the gate as a push run does. Unchanged, the
+# rewritten tree's budgets are the replaced tip's, so the case is green before
+# the plant.
+check "budget_monotonicity/forced_push_raise_before_the_last_commit" \
+    'd="$BACKUP_DIR/budget_forced_push_clone"; rm -rf "$d"; git clone -q --no-hardlinks . "$d" && cp .ci/shared_usage_budget.txt "$d/.ci/" && cp scripts/check_budget_monotonicity.sh "$d/scripts/" && (cd "$d" && before="$(git rev-parse HEAD)" && git checkout -q --orphan rewritten && git -c user.name=gate -c user.email=gate@localhost commit -qam "planted forced push" && git -c user.name=gate -c user.email=gate@localhost commit -q --allow-empty -m "after the raise" && env -u GITHUB_BASE_REF -u BUDGET_BASE_REF GITHUB_ACTIONS=true BUDGET_REQUIRE_BASELINE=1 BUDGET_PUSH_BEFORE="$before" ./scripts/check_budget_monotonicity.sh)' \
+    ".ci/shared_usage_budget.txt" \
+    "import pathlib;p=pathlib.Path('.ci/shared_usage_budget.txt');p.write_text(str(int(p.read_text().strip())+100000)+chr(10))"
+
 # `83` -> `83.0` compares equal as a number, but the gates that read a debt
 # ceiling accept only whole numbers.
 check "budget_monotonicity/ceiling_made_decimal" \
@@ -1179,6 +1198,14 @@ check "scoring_governance/hrv_label_written_apart" \
     "./scripts/check_scoring_governance.sh" \
     "Emuqu/Sources/Analysis/ScoreDetailBuilder.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/ScoreDetailBuilder.swift');s=p.read_text();o='label: RecoveryScoreCalculator.ScoreFactor.Label.hrv,';assert s.count(o)==1;p.write_text(s.replace(o,'label: \"Heart rate variability\",'))"
+
+# The sleep split's own rule: whether an awake stretch is a real wake-up,
+# decided inside a generic accumulator (`AwakeSplitState<T>`) whose groups
+# are held as `[[T]]`, splits the night's sleep the score reads.
+check "scoring_governance/sleep_awake_split_rule_edit" \
+    "./scripts/check_scoring_governance.sh" \
+    "Emuqu/Sources/Collection/SleepMergingPipeline.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SleepMergingPipeline.swift');s=p.read_text();o='bufferTotalMinutes > 0 && awakeMinutes * 2 >= bufferTotalMinutes';assert s.count(o)==1;p.write_text(s.replace(o,'bufferTotalMinutes > 0 && awakeMinutes * 3 >= bufferTotalMinutes'))"
 
 check "scoring_governance/sleep_cap_edit" \
     "./scripts/check_scoring_governance.sh" \

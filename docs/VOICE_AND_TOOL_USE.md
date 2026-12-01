@@ -404,7 +404,7 @@ GetMeBackView UI:
 **Score-architecture facts** — let the AI answer
 questions about the v3.oct2026 score change without inferring from
 indirect signals. Live-evaluated, no caching:
-- `score.algorithm.version` — `"v3.12.nov2026"`. Carries the description
+- `score.algorithm.version` — `"v3.13.dec2026"`. Carries the description
   of what changed and the citation behind it (Impellizzeri 2020/2021)
   so the AI has full context when the user asks.
 - `score.history.recomputed_under_v2` — Bool. False when an upgrading
@@ -625,8 +625,9 @@ but the contract is stricter:
    `assistant.artifacts.update_status`, `location.set_address`,
    `routes.library.rename`, `routes.library.save_workout`,
    `routes.library.engage`, every `session.edit`, `directions.routeTo` to a
-   typed address, `directions.clear`, `workout.control`'s `mute_coach`,
-   `add_alert` and `clear_alerts`, and `app.task`'s `end_trail` and
+   typed address or to any place while directions are engaged,
+   `directions.clear`, `workout.control`'s `mute_coach`, `add_alert` and
+   `clear_alerts`, and `app.task`'s `end_trail`, `discard_trail` and
    `import_health_workout` change nothing on the first call, and answer
    `confirmation_required` the same way, every time
    (`DestructiveActionContext.gate`). Each action declares this per
@@ -634,9 +635,11 @@ but the contract is stricter:
    refused before it runs, and the few that change something without asking
    (pausing or resuming a workout, unmuting the coach, starting a trail,
    downloading the strap's recording, opening a report email, routing to a
-   place the app holds) say why. The question names every field that
+   place the app holds while no directions are engaged) say why. The question names every field that
    will be stored (a contact's notes, an artifact's kind, the text a replace
-   overwrites), and the request is bound to all of them and to the question
+   overwrites, the directions a new route stops), and the request is bound
+   to all of them, to the target asked about (the trail recording, the
+   workout and its exact alerts, the directions engaged) and to the question
    itself, so a call with other content, or one whose question would read
    differently (a memory wipe whose count changed), needs a new yes.
    Free text the model fills in is bounded: memory facts 160 characters,

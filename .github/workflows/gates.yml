@@ -85,11 +85,12 @@ jobs:
       # push (`github.event.before`), so every commit in a multi-commit push is
       # inside the compared range and inside the `budget-raise-ok` trailer
       # scan; comparing with HEAD~1 alone let a raise in any commit but the
-      # last go unseen. A push that creates the branch or is forced reports a
-      # before-commit this checkout may not hold, so it falls back to the
-      # parent commit and says so. A root commit has nothing to compare
-      # against and says so. Every comparison requires its baseline: a
-      # ratchet that could not compare fails instead of passing.
+      # last go unseen. A forced push leaves that tip outside the checkout;
+      # the script fetches it by its SHA (`BUDGET_PUSH_BEFORE`) and fails when
+      # it cannot. A push that creates the branch reports a null tip, so it
+      # compares with the parent commit and says so. A root commit has nothing
+      # to compare against and says so. Every comparison requires its
+      # baseline: a ratchet that could not compare fails instead of passing.
       - name: Debt budgets ratchet down only
         env:
           PUSH_BEFORE: ${{ github.event.before }}
@@ -97,12 +98,11 @@ jobs:
           set -euo pipefail
           if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
             BUDGET_REQUIRE_BASELINE=1 ./scripts/check_budget_monotonicity.sh "origin/${GITHUB_BASE_REF}"
-          elif [[ -n "${PUSH_BEFORE:-}" && ! "$PUSH_BEFORE" =~ ^0{40}$ ]] \
-              && git rev-parse --verify --quiet "${PUSH_BEFORE}^{commit}" >/dev/null; then
-            BUDGET_REQUIRE_BASELINE=1 ./scripts/check_budget_monotonicity.sh "$PUSH_BEFORE"
+          elif [[ -n "${PUSH_BEFORE:-}" && ! "$PUSH_BEFORE" =~ ^0{40}$ ]]; then
+            BUDGET_REQUIRE_BASELINE=1 BUDGET_PUSH_BEFORE="$PUSH_BEFORE" ./scripts/check_budget_monotonicity.sh
           elif git rev-parse --verify --quiet HEAD~1 >/dev/null; then
             if [[ -n "${PUSH_BEFORE:-}" ]]; then
-              echo "The tip before this push ('${PUSH_BEFORE}') is a null SHA or not in this checkout; comparing with the parent commit only."
+              echo "The tip before this push is a null SHA (the branch was created); comparing with the parent commit only."
             fi
             BUDGET_REQUIRE_BASELINE=1 ./scripts/check_budget_monotonicity.sh "$(git rev-parse HEAD~1)"
           else

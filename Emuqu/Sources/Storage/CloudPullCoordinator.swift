@@ -32,5 +32,9 @@ struct CloudPullCoordinator {
         var refreshed = 0
         /// 1 when the record is sealed with a key this device does not hold yet.
         var awaitingKey = 0
+        /// The record's session id when it was left unread without an error:
+        /// sealed with a key this device does not hold yet, or saved by a
+        /// newer app version (`importFailure`).
+        var unreadId: UUID?
     }
 }

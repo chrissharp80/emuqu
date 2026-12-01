@@ -354,8 +354,9 @@ extension WorkoutSessionLifecycle {
         )
     }
 
-    /// The reported night (the newest overnight session since
-    /// `reportedNightCutoff`, first when there is one) followed by the
+    /// The reported night (the newest overnight night since
+    /// `reportedNightCutoff`, as the recording that spans it,
+    /// `DashboardSessionPolicy.newestNight`, first when there is one) followed by the
     /// sessions before it, newest first, until they hold 60 baseline nights:
     /// distinct nights before the reported one with a session
     /// `BaselineTracker.isBaselineCandidate` admits. That is the window
@@ -369,7 +370,7 @@ extension WorkoutSessionLifecycle {
         archive: SessionArchive, reportedNightCutoff: Date, sleepSchedule: SleepSchedule
     ) -> [HRVSession] {
         let entries = archive.store.entries.filter { $0.sessionType == .overnight }.sorted { $0.date > $1.date }
-        let reported = entries.first { $0.date >= reportedNightCutoff }
+        let reported = DashboardSessionPolicy.newestNight(in: entries.filter { $0.date >= reportedNightCutoff })
         var nights = reported.flatMap { archive.retrieveLightweightOrLog($0.sessionId, caller: "CoachReport.reportedNight") }
             .map { [$0] } ?? []
         let reportedNight = reported.map { sleepSchedule.nightKey(for: $0.date) } ?? .distantFuture

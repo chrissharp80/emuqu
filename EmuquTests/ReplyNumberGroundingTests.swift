@@ -338,6 +338,19 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertEqual(reply, "Sleep looked steady.")
         XCTAssertEqual(sent.requests.count, 3)
     }
+
+    /// The closing pass after the tool budget is spent is checked like any
+    /// other reply: it is not re-asked, so a sentence stating a number the
+    /// turn's data does not hold is cut before it is shown or spoken.
+    func testTheClosingPassAfterTheToolBudgetIsGrounded() async throws {
+        let calls = (1 ... AssistantToolRunner.maxToolCallsPerTurn + 1).map {
+            AIStreamEvent.toolUse(id: "\($0)", name: "lookup_fact", inputJSON: #"{"key":"nightly.heart_rate"}"#)
+        }
+        let invented: [AIStreamEvent] = [.textDelta("Your lowest was 41.3 bpm. Sleep looked steady."), .done]
+        let (reply, sent) = try await run([calls + [.done], invented])
+        XCTAssertEqual(reply, "Sleep looked steady.")
+        XCTAssertEqual(sent.requests.count, 2, "the closing pass is not asked again")
+    }
 }
 
 /// What the chat showed, and what the saved conversation held, after each
@@ -377,6 +390,71 @@ struct PacedRoundsProvider: AIProvider {
                 continuation.finish()
             }
         }
+    }
+}
+
+// MARK: - Unit words in the app's languages
+
+extension ReplyNumberGroundingTests {
+    private var night: [String] {
+        [#"{"total_sleep_minutes":450,"distance_m":6759,"elevation_gain_m":250,"efficiency_ratio":0.92}"#]
+    }
+
+    /// Flo replies in the user's language: a unit word in any of the app's
+    /// languages converts from the stored value as its English word does.
+    func testUnitWordsInTheAppsLanguagesConvertAsInEnglish() {
+        let replies = [
+            "Du hast 7,5 Stunden geschlafen.", "Tu as dormi 7,5 heures.", "Dormiste 7,5 horas.", "Hai dormito 7,5 ore.",
+            "Je sliep 7,5 uur.", "Du sov 7,5 timer.", "Du sov 7,5 timmar.", "Nukuit 7,5 tuntia.", "Вы спали 7,5 часов.",
+            "نمت 7,5 ساعات.", "Du hast 7 Stunden 30 Minuten geschlafen.", "Вы спали 7 ч 30 мин.", "你睡了7个小时30分钟。",
+            "Du bist 4,2 Meilen gelaufen.", "Du bist 820 Fuß gestiegen.", "Deine Effizienz lag bei 92 Prozent."
+        ]
+        for reply in replies {
+            XCTAssertEqual(ungrounded(reply, night), [], reply)
+        }
+    }
+
+    /// And no further: a duration the data does not hold is still caught,
+    /// and a small number before another language's unit word is a
+    /// measurement, not a count, unless the word is an hour's.
+    func testALocalizedUnitConvertsNoFurtherThanItsEnglishWord() {
+        XCTAssertEqual(ungrounded("Du hast 6,5 Stunden geschlafen.", night), ["6,5"])
+        XCTAssertEqual(ungrounded("Tu as couru 9 kilomètres.", night), ["9"])
+        XCTAssertEqual(ungrounded("Вы пробежали 9 километров.", night), ["9"])
+        XCTAssertEqual(ungrounded("Du hast 7 Stundenpläne.", night), [], "a word that only starts like a unit is not one")
+    }
+
+    /// "À 7 heures", "om 7 uur", "в 7 часов" are as often a time of day as
+    /// seven hours: a small whole number before another language's hour
+    /// word stays a count, so a correct wake time is not cut. A fraction,
+    /// or a number above 12, is checked in hours.
+    func testASmallNumberBeforeAnHourWordIsACount() {
+        for reply in ["Tu t'es réveillé à 5 heures.", "Je werd om 5 uur wakker.", "Вы проснулись в 5 часов.", "Tu t'es réveillé vers 6 heures."] {
+            XCTAssertEqual(ungrounded(reply, night), [], reply)
+        }
+        XCTAssertEqual(ungrounded("Tu as dormi 9,5 heures.", night), ["9,5"])
+        XCTAssertTrue(ungrounded("Ton temps de sommeil est passé à 8,5 heures.", night).contains("8,5"))
+        XCTAssertTrue(ungrounded("Ta dette de sommeil est montée à 14 heures.", night).contains("14"))
+    }
+
+    /// After a word that only ever opens a time of day ("klockan", "kello",
+    /// "alle ore"), a number is the clock's. Any number after a word that
+    /// also opens other phrases ("à", "в", "a las") is checked.
+    func testOnlyAPlainClockTimeIsExempt() {
+        for reply in [
+            "Du bist um 23 Uhr ins Bett gegangen.",
+            "Du somnade klockan 23 och sov gott.", "Du somnade klockan 23.30.", "Du gikk til sengs klokken 23 og sov godt.",
+            "Menit nukkumaan kello 23,30 ja nukuit hyvin.", "Du la deg kl. 23.",
+            "Sei andato a letto alle ore 23.", "Sei andato a letto alle ore 23 e hai dormito bene."
+        ] {
+            XCTAssertEqual(ungrounded(reply, night), [], reply)
+        }
+        XCTAssertTrue(ungrounded("Tu frecuencia cardíaca llegó a las 165 pulsaciones por minuto.", night).contains("165"))
+        XCTAssertEqual(ungrounded("Nel 2024 ora dormi meglio.", night), [], "a year before Italian \"ora\" (now) is a year")
+        XCTAssertTrue(ungrounded("Ton score de sommeil est passé à 81.", night).contains("81"))
+        XCTAssertTrue(ungrounded("Ton TSB est remonté à 18.", night).contains("18"))
+        XCTAssertTrue(ungrounded("Ваша ВСР была выше в 18 из 30 ночей.", night).contains("18"))
+        XCTAssertTrue(ungrounded("Tu as dormi 7 h 50.", night).contains("50"))
     }
 }
 

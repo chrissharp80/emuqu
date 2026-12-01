@@ -870,26 +870,14 @@ extension ArchiveStore {
         }
     }
 
-    /// Mark a session as intentionally deleted (for lost sessions that user wants to dismiss)
-    /// This adds the ID to the deleted tracking without requiring the session to be in the archive
-    ///
-    /// A save that throws takes a mark this call added back out of memory,
-    /// so the session is not hidden for the rest of the run while the file
-    /// says it is not deleted.
+    /// Mark a session as intentionally deleted (`insertDeletionMark`),
+    /// whether or not the archive holds it. Lost Sessions and a failed Trash
+    /// restore mark through `markAsDeletedUnlessArchived`, which leaves an
+    /// archived night unmarked.
     func markAsDeleted(_ id: UUID) throws {
         state.archiveLock.lock()
         defer { state.archiveLock.unlock() }
-        let added = state.deletedSessionIds.insert(id).inserted
-        Self.recordDeletionTime(id)
-        do {
-            try state.saveDeletedIndex()
-        } catch {
-            if added {
-                state.deletedSessionIds.remove(id)
-                Self.forgetDeletionTime(id)
-            }
-            throw error
-        }
+        try insertDeletionMark(id)
     }
 
     // MARK: - Deletion times
@@ -949,7 +937,7 @@ extension ArchiveStore {
         stageDeletionTime(.recorded(date.timeIntervalSince1970), for: id)
     }
 
-    private static func forgetDeletionTime(_ id: UUID) {
+    static func forgetDeletionTime(_ id: UUID) {
         stageDeletionTime(.forgotten, for: id)
     }
 

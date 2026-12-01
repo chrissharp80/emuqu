@@ -199,6 +199,11 @@ enum MetricsVerifier {
         let archive: SessionArchive
         /// The live workout broker's snapshot, nil while no workout records.
         var liveWorkout: AssistantContext.LiveWorkoutSnapshot?
+        /// The user's messages the reply answers, newest first
+        /// (`answering(replyAt:in:)`). When they ask about another time
+        /// (`turnAsksAboutAnotherTime`) the training-load, overnight and
+        /// sleep claims are not checked against today's values.
+        var questions: [String] = []
     }
 
     /// Every check a reply gets, in one pass, for every pipeline that shows
@@ -274,10 +279,13 @@ enum MetricsVerifier {
         )
     }
 
-    /// `verifyAppStateClaims`'s discrepancies, ranges in `text`.
+    /// `verifyAppStateClaims`'s discrepancies, ranges in `text`. None when
+    /// the user's turn asks about another time than now: an unplaced claim
+    /// in that reply is about the time asked.
     @MainActor
     private static func appStateDiscrepancies(_ text: String, against state: AppState) -> [Discrepancy] {
         acknowledgeDeliveredCorrections()
+        guard !turnAsksAboutAnotherTime(state.questions) else { return [] }
         let normalized = SpelledNumberNormalizer.normalizeWithRewrites(text)
         let found = trainingLoadDiscrepancies(in: normalized.text, state: state)
             + overnightDiscrepancies(in: normalized.text, archive: state.archive)

@@ -61,8 +61,14 @@ struct InterruptedSessionInfo {
     /// offered "Save what was captured" instead — a much smaller
     /// surface area, and the partial session lands in the dashboard
     /// the same way a normal completion would.
+    ///
+    /// `resumeAllowed` is false while the launch paywall waits on this
+    /// alert: saving what was captured is the user's own data, but resuming
+    /// would record behind the paywall.
+    var resumeAllowed = true
+
     var isResumable: Bool {
-        guard sessionType != .workout else { return false }
+        guard resumeAllowed, sessionType != .workout else { return false }
         return Date().timeIntervalSince(startTime) < SessionConstants.maxResumableSessionAge
     }
 }
@@ -140,6 +146,9 @@ struct EmuquApp: App {
     @State var dataLoaded = false
     @State var interruptedSessionAlert: InterruptedSessionInfo?
     @State var recoveryResultMessage: String?
+    /// The launch paywall, held until an interrupted recording has been
+    /// offered and answered (`PaywallGatePolicy.waitsForInterruptedRecording`).
+    @State var paywallHeldForRecovery = false
     /// Set when the scene goes to the background, cleared once it is active
     /// again. A return goes background → inactive → active, so the
     /// transition `handleScenePhaseChange` sees on arrival starts at
@@ -628,7 +637,10 @@ struct EmuquApp: App {
     /// Reports the outcome of whichever recovery the user chose above.
     private func recoveryCompleteAlert(_ content: some View) -> some View {
         content.alert(String(localized: "Recovery Complete", bundle: LanguageManager.appBundle), isPresented: recoveryResultBinding) {
-            Button(String(localized: "OK", bundle: LanguageManager.appBundle)) { recoveryResultMessage = nil }
+            Button(String(localized: "OK", bundle: LanguageManager.appBundle)) {
+                recoveryResultMessage = nil
+                presentHeldPaywall()
+            }
         } message: {
             if let msg = recoveryResultMessage {
                 Text(msg)
@@ -653,7 +665,11 @@ struct EmuquApp: App {
     private var recoveryResultBinding: Binding<Bool> {
         Binding(
             get: { recoveryResultMessage != nil },
-            set: { if !$0 { recoveryResultMessage = nil } }
+            set: {
+                guard !$0 else { return }
+                recoveryResultMessage = nil
+                presentHeldPaywall()
+            }
         )
     }
 

@@ -130,9 +130,11 @@ extension FitnessPostSummaryView {
 
     /// Builder inputs from the rendered session, with max HR and weight from
     /// the injected `settingsManager` the view renders with. Nil without
-    /// workout metadata or a duration; `samples` may be empty.
+    /// workout metadata or a duration; `samples` may be empty. The duration
+    /// is moving time (`HRVSession.activeWorkoutSeconds`), as the snapshot
+    /// built at Stop has.
     private func snapshotInputs() -> WorkoutAnalysisSnapshotBuilder.Inputs? {
-        guard let meta = session.workoutMetadata, let duration = session.duration else { return nil }
+        guard let meta = session.workoutMetadata, let duration = session.activeWorkoutSeconds else { return nil }
         let settings = settingsManager.settings
         return WorkoutAnalysisSnapshotBuilder.Inputs(
             sport: meta.sport,
@@ -177,12 +179,12 @@ extension FitnessPostSummaryView {
 
     /// Writes the snapshot into the archived copy when it still has the
     /// samples and duration the snapshot was built from; false otherwise.
-    nonisolated private static func store(
+    nonisolated static func store(
         _ snapshot: WorkoutAnalysisSnapshot,
         in stored: inout HRVSession,
         ifBuiltFrom inputs: WorkoutAnalysisSnapshotBuilder.Inputs
     ) -> Bool {
-        guard stored.workoutMetadata?.samples == inputs.samples, stored.duration == inputs.durationSec else { return false }
+        guard stored.workoutMetadata?.samples == inputs.samples, stored.activeWorkoutSeconds == inputs.durationSec else { return false }
         stored.workoutMetadata?.analysisSnapshot = snapshot
         return true
     }

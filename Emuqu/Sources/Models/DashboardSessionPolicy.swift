@@ -83,6 +83,33 @@ enum DashboardSessionPolicy {
         (entry.endDate ?? entry.date).timeIntervalSince(entry.date)
     }
 
+    /// The recording that stands for a night its `members` share: the one
+    /// spanning the most of it. A resumed night's final session is
+    /// re-anchored to the night's start and holds every segment's beats,
+    /// while a paused segment keeps the partial score it was given at the
+    /// pause. Ties break to the later end date, then the later start, then
+    /// the scored member, so the choice does not depend on the order given.
+    static func nightRepresentative(of members: [SessionArchiveEntry]) -> SessionArchiveEntry? {
+        members.max { a, b in
+            let spanA = entryDuration(a)
+            let spanB = entryDuration(b)
+            if spanA != spanB { return spanA < spanB }
+            let aEnd = a.endDate ?? .distantPast
+            let bEnd = b.endDate ?? .distantPast
+            if aEnd != bEnd { return aEnd < bEnd }
+            if a.date != b.date { return a.date < b.date }
+            return (a.recoveryScore ?? -Double.infinity) < (b.recoveryScore ?? -Double.infinity)
+        }
+    }
+
+    /// The newest night among `entries` (by start, which a resumed night's
+    /// final session shares with the segment it was resumed from), as the
+    /// recording that stands for it (`nightRepresentative`).
+    static func newestNight(in entries: [SessionArchiveEntry]) -> SessionArchiveEntry? {
+        guard let newest = entries.map(\.date).max() else { return nil }
+        return nightRepresentative(of: entries.filter { $0.date == newest })
+    }
+
     /// Deep + REM + core. Nil when the index carries no stage breakdown, so the
     /// chip shows "—" rather than a wrong duration.
     private static func totalSleepMinutes(in entry: SessionArchiveEntry) -> Int? {

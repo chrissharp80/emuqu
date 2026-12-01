@@ -181,11 +181,15 @@ final class MetricBasedCauseDetector: CauseDetectionStrategy {
     /// (newer < older × 0.95). The reversed test, `rmssd < newer × 0.95`, asks
     /// the opposite (older below newer) and so fires "Likely getting sick" on a
     /// RISING trend while missing real declines.
+    ///
+    /// The total drop is the change from the run's first morning to
+    /// `current`, relative to that first morning: the daily drops compound,
+    /// so adding their percentages overstates it (two 20 % drops are a 36 %
+    /// drop, not 40 %).
     private func consecutiveDeclines(
         from current: Double, at currentDate: Date, in sortedSessions: [HRVSession]
     ) -> (count: Int, totalPercent: Double) {
         var consecutiveDeclines = 0
-        var totalDeclinePercent = 0.0
         var newer = current
         var newerDate = currentDate
         for night in sortedSessions.prefix(6) {
@@ -193,10 +197,10 @@ final class MetricBasedCauseDetector: CauseDetectionStrategy {
                   newerDate.timeIntervalSince(night.startDate) <= Self.maxNightGap,
                   newer < rmssd * HRVThresholds.illnessDeclineThreshold else { break }
             consecutiveDeclines += 1
-            totalDeclinePercent += ((rmssd - newer) / rmssd) * 100
             newer = rmssd
             newerDate = night.startDate
         }
+        let totalDeclinePercent = consecutiveDeclines > 0 && newer > 0 ? (newer - current) / newer * 100 : 0
         return (consecutiveDeclines, totalDeclinePercent)
     }
 

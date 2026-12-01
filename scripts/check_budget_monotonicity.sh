@@ -100,9 +100,36 @@ no_baseline() {
     exit 0
 }
 
+# A push's baseline is the tip before the push (`BUDGET_PUSH_BEFORE`, which
+# gates.yml sets from `github.event.before`), so every pushed commit is inside
+# the compared range and inside the trailer scan. A forced push replaces the
+# tip it overwrote, so no ref in the checkout reaches that commit and even a
+# full-history checkout does not hold it; in CI it is fetched by its SHA, as
+# check_scoring_governance.sh fetches it. A push whose tip before it cannot be
+# had has no baseline, and with a baseline required it fails: the parent
+# commit holds only the last commit's change, so a raise in an earlier commit
+# of a forced push would go unseen.
+push_baseline() {
+    local before="$1"
+    if [[ "${GITHUB_ACTIONS:-}" == "true" && "$before" =~ ^[0-9a-f]{40}$ ]] \
+        && ! git rev-parse --verify --quiet "${before}^{commit}" >/dev/null; then
+        if ! git fetch --quiet --no-tags origin "$before" >/dev/null 2>&1; then
+            echo "check_budget_monotonicity: fetching $before from origin failed" >&2
+        fi
+    fi
+    git rev-parse --verify --quiet "${before}^{commit}" >/dev/null || return 1
+    printf '%s' "$before"
+}
+
 if [[ -z "$BASE_REF" ]]; then
     if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
         BASE_REF="origin/${GITHUB_BASE_REF}"
+    elif [[ -n "${BUDGET_PUSH_BEFORE:-}" ]]; then
+        if [[ "$BUDGET_PUSH_BEFORE" =~ ^0{40}$ ]]; then
+            no_baseline "the tip before this push is the null SHA (the branch was created)"
+        fi
+        BASE_REF="$(push_baseline "$BUDGET_PUSH_BEFORE")" \
+            || no_baseline "the tip before this push ($BUDGET_PUSH_BEFORE) is not in this checkout and could not be fetched"
     elif [[ -n "${BUDGET_BASE_REF:-}" ]]; then
         BASE_REF="${BUDGET_BASE_REF}"
     else

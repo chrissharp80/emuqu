@@ -218,9 +218,11 @@ extension VoiceConversationController {
     /// records the correction, so the next turn's system prompt tells the
     /// model it was corrected. The utterances already spoken in this reply
     /// are read with it (`SpokenTextChunker.verifiedReply`), so a number is
-    /// placed by what was said before it, as in the chat.
+    /// placed by what was said before it, as in the chat, and the user's
+    /// messages the reply answers are read as the chat reads them.
     func applyHallucinationGuard(to text: String) -> String {
-        let result = MetricsVerifier.verifyReply(text, after: textChunker.verifiedReply, against: services.verifiedAppState)
+        let state = services.verifiedAppState.answering(replyAt: activeAssistantIndex, in: assistantViewModel.turns)
+        let result = MetricsVerifier.verifyReply(text, after: textChunker.verifiedReply, against: state)
         let guarded = result.correctedText ?? text
         textChunker.verifiedReply += guarded + "\n"
         guard !result.discrepancies.isEmpty else { return text }

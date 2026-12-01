@@ -547,4 +547,26 @@ final class CauseDetectorTests: XCTestCase {
         let decline = try XCTUnwrap(causes.first { $0.explanation.contains("in a row") })
         XCTAssertTrue(decline.explanation.contains("2 days"), decline.explanation)
     }
+
+    /// Three mornings falling 80 → 50 → 30 → 20 ms are a 75 % drop from the
+    /// first: the daily drops (37.5 %, 40 %, 33 %) compound, and adding them
+    /// gave 111 %, more than all of it.
+    func testTheTotalDropIsTheChangeFromTheFirstMorning() throws {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_790_000_000))
+        func evening(_ daysBack: Int) -> Date {
+            calendar.date(byAdding: .hour, value: 22 - 24 * daysBack, to: today) ?? today
+        }
+        let context = createContext(
+            rmssd: 20, stressIndex: 250,
+            session: overnight(start: evening(0), hours: 8, rmssd: 20),
+            recentSessions: [
+                overnight(start: evening(1), hours: 8, rmssd: 30),
+                overnight(start: evening(2), hours: 8, rmssd: 50),
+                overnight(start: evening(3), hours: 8, rmssd: 80)
+            ]
+        )
+        let decline = try XCTUnwrap(MetricBasedCauseDetector().detectCauses(in: context).first { $0.explanation.contains("total drop") })
+        XCTAssertTrue(decline.explanation.contains("(75% total drop)"), decline.explanation)
+    }
 }

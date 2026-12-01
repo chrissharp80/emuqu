@@ -212,8 +212,8 @@ final class TrainingAdviceGateTests: XCTestCase {
         for scenario in scenarios {
             let load = TrainingAdviceGate.Load(context: context(scenario))
             for readiness in stride(from: 0.0, through: 10.0, by: 0.5) {
-                assertNoPush([ReadinessScoring.readinessMessage(for: readiness, load: load)], "Readiness message, \(scenario.name)")
-                XCTAssertNotEqual(ReadinessScoring.readinessLabel(for: readiness, load: load), "Ready", "\(scenario.name) at \(readiness)")
+                assertNoPush([ReadinessScoring.readinessMessage(for: readiness, recoveryScore: scenario.recovery, load: load)], "Readiness message, \(scenario.name)")
+                XCTAssertNotEqual(ReadinessScoring.readinessLabel(for: readiness, recoveryScore: scenario.recovery, load: load), "Ready", "\(scenario.name) at \(readiness)")
             }
         }
     }
@@ -226,8 +226,8 @@ final class TrainingAdviceGateTests: XCTestCase {
         let readiness = ReadinessScoring.calculateReadiness(
             recoveryScore: 80, todayTrimp: 0, ctl: 2.0, atl: 3.2, acuteChronicRatio: 1.6
         ) / 10
-        XCTAssertEqual(ReadinessScoring.readinessLabel(for: readiness, load: load), "Ready")
-        XCTAssertFalse(ReadinessScoring.readinessMessage(for: readiness, load: load).contains("lighter session"))
+        XCTAssertEqual(ReadinessScoring.readinessLabel(for: readiness, recoveryScore: 80, load: load), "Ready")
+        XCTAssertFalse(ReadinessScoring.readinessMessage(for: readiness, recoveryScore: 80, load: load).contains("lighter session"))
     }
 
     /// Heavy accumulated fatigue on a new user's base: the readiness model
@@ -235,8 +235,55 @@ final class TrainingAdviceGateTests: XCTestCase {
     /// "lighter session" message.
     func testReadinessLabelIsHeldBesideALighterSessionMessage() {
         let load = TrainingAdviceGate.Load(acwr: 7, ctl: 2, tsb: -18)
-        XCTAssertEqual(ReadinessScoring.readinessLabel(for: 8.0, load: load), "Moderate")
-        XCTAssertTrue(ReadinessScoring.readinessMessage(for: 8.0, load: load).contains("lighter session"))
+        XCTAssertEqual(ReadinessScoring.readinessLabel(for: 8.0, recoveryScore: 85, load: load), "Moderate")
+        XCTAssertTrue(ReadinessScoring.readinessMessage(for: 8.0, recoveryScore: 85, load: load).contains("lighter session"))
+    }
+
+    /// A detrained or sick week: hardly any load, so the readiness model
+    /// keeps part of the gap above a recovery score of 45 and lands in the
+    /// Ready band. The gate asks a well-recovered score of a hard day, so
+    /// neither the label nor the message invites one. The control is the
+    /// same readiness on a well-recovered morning.
+    func testReadinessNeverPushesOnARecoveryScoreTheGateHoldsBack() {
+        let load = TrainingAdviceGate.Load(acwr: 0.5, ctl: 10, tsb: 5)
+        for readiness in stride(from: 7.0, through: 10.0, by: 0.5) {
+            assertNoPush([ReadinessScoring.readinessMessage(for: readiness, recoveryScore: 45, load: load)], "Readiness message, recovery 45, \(readiness)")
+            XCTAssertEqual(ReadinessScoring.readinessLabel(for: readiness, recoveryScore: 45, load: load), "Moderate", "recovery 45 at \(readiness)")
+            XCTAssertEqual(ReadinessScoring.readinessLabel(for: readiness, recoveryScore: 85, load: load), "Ready", "control: recovery 85 at \(readiness)")
+        }
+        XCTAssertTrue(ReadinessScoring.readinessMessage(for: 7.5, recoveryScore: 85, load: load).contains("you can push today"), "control: a well-recovered morning keeps the push")
+    }
+
+    /// The morning push says to train hard only when the gate and the
+    /// score's own breakdown allow it.
+    func testMorningPushSaysTrainHardOnlyWhenTheGateAllowsIt() {
+        var session = overnight(daysAgo: 0, rmssd: 66, recovery: 92)
+        session.scoreBreakdown = strongBreakdown(composite: 92)
+        session.trainingSnapshot = context(Scenario(name: "clear", acwr: 1.0, ctl: 40, recovery: 92, rmssd: 66))
+        XCTAssertTrue(MorningNotificationScheduler.goHardAllowed(for: session), "control: a clear load on an all-clear breakdown")
+        XCTAssertTrue(MorningNotificationScheduler.shortPrescription(for: .excellent, goHardAllowed: true).contains("train hard"))
+
+        for scenario in scenarios {
+            session.trainingSnapshot = context(scenario)
+            XCTAssertFalse(MorningNotificationScheduler.goHardAllowed(for: session), scenario.name)
+        }
+        XCTAssertFalse(MorningNotificationScheduler.shortPrescription(for: .excellent, goHardAllowed: false).contains("train hard"))
+    }
+
+    /// A Good score under the well-recovered line on a clear load: the score
+    /// detail's actions give normal training, not a green light.
+    func testScoreDetailGivesNoGreenLightBelowTheWellRecoveredLine() {
+        for (recovery, pushes) in [(78.0, false), (86.0, true)] {
+            var session = overnight(daysAgo: 0, rmssd: 66, recovery: recovery)
+            session.trainingSnapshot = context(Scenario(name: "clear", acwr: 1.0, ctl: 40, recovery: recovery, rmssd: 66))
+            session.scoreBreakdown = strongBreakdown(composite: recovery)
+            let view = RecoveryScoreDetailView(
+                session: session, result: goodNight(rmssd: 66),
+                recentSessions: [], baselineStats: nil, totalSessionCount: 6
+            )
+            let actions = view.buildActions()
+            XCTAssertEqual(actions.contains { $0.contains("green light is there") }, pushes, "recovery \(recovery): \(actions)")
+        }
     }
 
     func testLiveReadinessHeadlineNeverPushesUnderAHighLoad() {

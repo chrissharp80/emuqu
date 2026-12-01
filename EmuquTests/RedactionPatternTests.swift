@@ -199,7 +199,8 @@ final class RedactionPatternTests: XCTestCase {
     private static let failOpenSources = [
         "Emuqu/Sources/Utilities/DebugLog.swift",
         "Emuqu/Sources/Assistant/MetricsVerifier.swift",
-        "Emuqu/Sources/Assistant/MetricsVerifier+Scope.swift"
+        "Emuqu/Sources/Assistant/MetricsVerifier+Scope.swift",
+        "Emuqu/Sources/Assistant/MetricsVerifier+Turn.swift"
     ]
 
     /// `MedicalTermLexicon` fails open the same way — both guards reach its

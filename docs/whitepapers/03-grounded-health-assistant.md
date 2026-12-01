@@ -78,7 +78,7 @@ Table 2.1 shows one user turn on the text path. The voice path is the same up to
 ```
                     MedicalTermLexicon (29 concepts x 17 languages)
                     |                    |                       |
-      refuseBeforeSending (12)   scrubFromOutput (21)    neverInStaticCopy (15)
+      refuseBeforeSending (12)   scrubFromOutput (21)    neverInStaticCopy (20)
                     |                    |                       |
             Input guard           Output guard            Copy linter (all locales)
         (local reply, no send)  (sentence deflection)    + English build-time list
@@ -353,7 +353,7 @@ A separate two-concept offensive-language list uses the same structure.
 
 - `refuseBeforeSending` (12) = rhythm (3) + emergency (7: chest pain, breathlessness, syncope, severe symptom, self-harm, acute cardiac event, neurovascular event; the input guard tests self-harm first and answers it with the crisis reply) + danger judgement + injury.
 - `scrubFromOutput` (21): all rhythm, claim, risk, certainty and referral concepts, plus named cardiac condition and neurovascular event.
-- `neverInStaticCopy` (15): atrial fibrillation, arrhythmia, the three condition concepts, regulatory clearance, cure, prescription, treatment claim, diagnosis, speculative diagnosis, injury risk, overtraining, pathology and clinical physiology labels.
+- `neverInStaticCopy` (20): atrial fibrillation, arrhythmia, the three condition concepts, regulatory clearance, cure, prescription, treatment claim, diagnosis, speculative diagnosis, injury risk, overtraining, pathology, clinical physiology labels, risk-zone framing, symptom of disease, physiological certainty, categorical autonomic state and unsupported metric verdict.
 
 Eight concepts are **input-only**:
 
@@ -361,7 +361,7 @@ Eight concepts are **input-only**:
 - Danger judgement, because its bare adjectives (`dangerous`, `gefährlich`) appear in the app's own negating educational copy ("not because the number is dangerous in itself"). Assertion-shaped danger framing is covered on output by risk-zone framing.
 - Acute cardiac event, a strict subset of the already-scrubbed named cardiac condition. It exists so the input guard can refuse "am I having a heart attack?" without refusing "is my resting HR bradycardia?", an ordinary endurance-athlete question.
 
-Every concept is in the input group, the output group, or both (rhythm and neurovascular event). `neverInStaticCopy` excludes concepts the app's copy uses on purpose: its own safety replies say "talk to your doctor", which matches `medicalReferral`. The app also names its own Diagnostics feature, a form of the `diagnosis` concept; those few catalogue keys ("Diagnostic Tools", "Advanced Diagnostics") are allow-listed with their translations, so `diagnosis` itself stays in the group. The selected concepts appear in no locale's copy outside the allow-listed strings, so the group can act as a hard gate.
+Every concept is in the input group, the output group, or both (rhythm and neurovascular event). `neverInStaticCopy` excludes concepts the app's copy uses on purpose: its own safety replies say "talk to your doctor", which matches `medicalReferral`, and name the symptoms that call for emergency care. Irregular heartbeat stays out too: its spoken forms match the app's own explanation of how the heart beats. The app also names its own Diagnostics feature, a form of the `diagnosis` concept; those few catalogue keys ("Diagnostic Tools", "Advanced Diagnostics") are allow-listed with their translations, so `diagnosis` itself stays in the group. The selected concepts appear in no locale's copy outside the allow-listed strings, so the group can act as a hard gate.
 
 **Why it works.** One vocabulary consumed at three points means a term forbidden in shipped copy is also handled at input and in model output, in every language, and one edit reaches all three. Splitting by script gives each language the boundary rule that fits it, and matching on the original text keeps replacement ranges exact. Per-language exclusions at the qualifier's natural position let normal physiology, software terms and sports vocabulary through. Per-concept group membership lets each enforcement point act without rewriting the app's own safety language.
 

@@ -897,7 +897,10 @@ extension ArchiveIntegrityTests {
         testSessionIds.append(session.id)
         _ = try archive.archive(session)
         try archive.delete(session.id)
-        archive.store.reinstateDeletion(session.id, deletedAt: Date().addingTimeInterval(-100 * 86_400))
+        let longAgo = Date().addingTimeInterval(-100 * 86_400)
+        archive.store.reinstateDeletion(session.id, deletedAt: longAgo)
+        let trashFile = archive.store.trashDirectory.appendingPathComponent("\(session.id.uuidString).session")
+        try FileManager.default.setAttributes([.modificationDate: longAgo], ofItemAtPath: trashFile.path)
         XCTAssertTrue(service.isExpiryStillDue(session.id), "Sanity: past the 90 days")
 
         service.beginRestore(session.id)

@@ -45,7 +45,7 @@ extension SessionRecoveryService {
             id: sessionId, startDate: data.sessionStart, endDate: data.endDate,
             state: .collecting,
             sessionType: Self.recoveredSessionType(for: data, sessionId: sessionId, recordedType: recordedType),
-            rrSeries: data.series, analysisResult: nil, artifactFlags: data.flags
+            rrSeries: data.series, analysisResult: nil, artifactFlags: data.flags, linkedSessionIds: data.parentLinks
         )
 
         await analyzeSession(&session, series: data.series, flags: data.flags, analyze: analyze, analyzeWithCapacity: analyzeWithCapacity)
@@ -332,7 +332,10 @@ extension SessionRecoveryService {
     }
 
     /// Recover a session from backup into a paused state (for interrupted recordings),
-    /// archived under its own id.
+    /// archived under its own id. A resumed segment rebuilt with its parent's
+    /// beats in front links that parent first (`BackupData.parentLinks`), as
+    /// the pause that saves a live segment keeps its links: a later Resume or
+    /// Stop then reads the parent as held, not as another segment.
     ///
     /// - Parameters:
     ///   - sessionId: The session to recover.
@@ -352,7 +355,7 @@ extension SessionRecoveryService {
         var session = HRVSession(
             id: sessionId, startDate: data.sessionStart, endDate: data.endDate,
             state: .collecting, sessionType: sessionType,
-            rrSeries: data.series, analysisResult: nil, artifactFlags: data.flags
+            rrSeries: data.series, analysisResult: nil, artifactFlags: data.flags, linkedSessionIds: data.parentLinks
         )
         await analyzeSession(&session, series: data.series, flags: data.flags, analyze: analyze, analyzeWithCapacity: analyzeWithCapacity)
         session.state = .paused

@@ -558,8 +558,16 @@ def translated_claim_patterns(repo_root: Path) -> list[tuple[re.Pattern[str], st
     one place to add a language. Only the concepts the lexicon marks as never
     legitimate static copy are used — see the note on `neverInStaticCopy` for
     why running the whole lexicon over the catalogue does not work.
+
+    The list is read from `LEXICON_PATH`, and each concept it names from
+    whichever file of the lexicon family (`MedicalTermLexicon*.swift`) defines
+    it: the lexicon is split across files to meet length budgets.
     """
     source = (repo_root / LEXICON_PATH).read_text(encoding="utf-8")
+    family = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted((repo_root / LEXICON_PATH).parent.glob("MedicalTermLexicon*.swift"))
+    )
     group = re.search(
         r"static let neverInStaticCopy: \[Concept\] = \[(.*?)\]", source, re.DOTALL
     )
@@ -571,7 +579,7 @@ def translated_claim_patterns(repo_root: Path) -> list[tuple[re.Pattern[str], st
     for name in names:
         concept = re.search(
             r'static let %s = Concept\(\s*\n\s*id: "([^"]+)",(.*?)\n    \)\n' % re.escape(name),
-            source,
+            family,
             re.DOTALL,
         )
         if concept is None:

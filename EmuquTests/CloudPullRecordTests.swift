@@ -57,12 +57,19 @@ final class CloudPullRecordTests: XCTestCase {
     }
 
     /// The record a device that holds `session` would upload, its payload
-    /// sealed as the upload seals it.
-    private func liveRecord(of session: HRVSession) throws -> CKRecord {
+    /// sealed as the upload seals it; stated in `schemaVersion` when given,
+    /// as a newer app version writes it.
+    private func liveRecord(of session: HRVSession, schemaVersion: Int? = nil) throws -> CKRecord {
         standInForConfirmedICloudAccount()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let payload = try CloudPayloadCodec.sealForUpload(DataCompression.compress(encoder.encode(session)))
+        var json = try encoder.encode(session)
+        if let schemaVersion {
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+            object["schemaVersion"] = schemaVersion
+            json = try JSONSerialization.data(withJSONObject: object)
+        }
+        let payload = try CloudPayloadCodec.sealForUpload(DataCompression.compress(json))
         let file = directory.appendingPathComponent("\(session.id.uuidString).asset")
         try payload.write(to: file)
         let record = record(of: session.id, isDeleted: 0)
@@ -132,6 +139,44 @@ final class CloudPullRecordTests: XCTestCase {
         XCTAssertFalse(archive.store.exists(session.id))
         XCTAssertEqual(archive.store.trashedSession(session.id)?.id, session.id, "the unsynced change was not kept in the Trash")
         XCTAssertFalse(manager.state.pendingUploadIds.contains(session.id))
+    }
+
+    /// A record from a newer app version, or awaiting its key, is left
+    /// unread without an error. The pull that left it still counts as read,
+    /// so the Trash expiry runs, and names it, so the expiry leaves what that
+    /// record may restore; a record it read is not named.
+    func testAPullNamesTheRecordsItLeftUnreadAndStillCountsAsRead() async throws {
+        let newer = night()
+        let readable = night(startingAt: 1_790_086_400)
+        let records = try [liveRecord(of: newer, schemaVersion: HRVSession.currentSchemaVersion + 1), liveRecord(of: readable)]
+
+        let counts = await manager.pull.processRemoteRecords(records.map { ($0.recordID, .success($0)) })
+        manager.pull.notePullRead(counts)
+
+        XCTAssertNil(manager.lastPullErrorMessage, "Sanity: a newer app version's record is no error")
+        XCTAssertTrue(archive.store.exists(readable.id), "Sanity: the readable record was imported")
+        XCTAssertTrue(manager.state.pullCompletedThisLaunch, "a pull with no error did not count as read")
+        XCTAssertEqual(manager.state.unreadThisLaunch, [newer.id], "the pull did not name the record it left unread")
+        XCTAssertEqual(manager.pull.importFailure(CloudPayloadCodec.CodecError.noMatchingKey, sessionIdString: newer.id.uuidString).unreadId, newer.id)
+    }
+
+    /// A tombstone met months after the other device wrote it keeps that
+    /// device's time for the deletion (a restore made there since must still
+    /// win), but a copy with an unsent change put in this device's Trash now
+    /// stays there 90 days from now: aged by the old deletion time alone, the
+    /// expiry would delete it for good at the next launch.
+    func testACopyTrashedForAnOldTombstoneIsKeptNinetyDaysFromNow() throws {
+        let deletedThere = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 120 * 86_400).rounded())
+        let session = night()
+        try archive.archive(session)
+        manager.state.markRemoved(session.id)
+
+        _ = manager.pull.handleDeletedRecord(sessionId: session.id, sessionIdString: session.id.uuidString, deletedAt: deletedThere)
+
+        XCTAssertNotNil(archive.store.trashedSession(session.id), "Sanity: the unsent change is in the Trash")
+        XCTAssertEqual(archive.store.deletionTime(of: session.id), deletedThere, "the deletion lost the other device's time")
+        XCTAssertFalse(archive.store.expiredDeletionIds().contains(session.id), "the Trash copy expired the moment it arrived")
+        XCTAssertFalse(archive.store.isStillExpiredDeletion(session.id))
     }
 
     /// A local copy that cannot be removed (the archive folder is read-only,
