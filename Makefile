@@ -206,7 +206,8 @@ validation-ports:
 doc-links:
 	@./scripts/check_doc_links.sh
 
-# The app has no server and no analytics. This is what keeps that true.
+# Every network host the source names is on the reviewed list, and no analytics
+# SDK name appears in the dependency files.
 no-phone-home:
 	@./scripts/check_no_developer_endpoint.sh
 
@@ -278,8 +279,9 @@ ci-local-unit:
 
 # What `make ci` guards, by what each group protects.
 #
-# Privacy: health data leaves the device only sealed, logs carry nothing the
-# user said or where they were, the app never phones home or prompts early.
+# Privacy: CloudKit writes name no health word and every payload writer seals,
+# no log call prints a personal value by a known name, every host named in the
+# source is reviewed, and no permission prompt is raised early.
 privacy-gates: infoplist-guard log-redaction-guard no-phone-home eager-prompt-guard
 # Claims: no copy says what a wellness app may not, every heuristic has a
 # validation status, a score changes only with a new scoring version, and the

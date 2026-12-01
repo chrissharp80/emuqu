@@ -527,6 +527,17 @@ struct MetricExplanationsView: View {
         }
     }
 
+    /// Below the baseline is the score's own band (±0.5 SD of the user's
+    /// ln(RMSSD) spread), as every screen calls it, not a fixed percentage.
+    private var rmssdAction: String {
+        String(localized: """
+            The app calls a reading below your baseline once it falls more than half your usual \
+            night-to-night spread under it, the same band the score uses, not a fixed percentage. Weigh a \
+            drop against training, sleep and how you feel. Consistently above your average is the pattern \
+            usually linked with being well recovered.
+            """, bundle: LanguageManager.appBundle)
+    }
+
     private var timeDomainMetrics: some View {
         Section {
             MetricExplanationRow(
@@ -534,7 +545,7 @@ struct MetricExplanationsView: View {
                 fullName: String(localized: "Root Mean Square of Successive Differences", bundle: LanguageManager.appBundle),
                 description: rmssdDescription,
                 interpretation: rmssdInterpretation,
-                action: String(localized: "A drop of 20%+ below baseline is a common rule of thumb for easing off — weigh it against training, sleep and how you feel. Consistently above your average is the pattern usually linked with being well recovered.", bundle: LanguageManager.appBundle)
+                action: rmssdAction
             )
 
             MetricExplanationRow(

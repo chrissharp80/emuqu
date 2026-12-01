@@ -381,7 +381,7 @@ final class DataSourceSelectorTests: XCTestCase {
             return RRPoint(t_ms: point.t_ms, rr_ms: point.rr_ms, wallClockMs: point.t_ms, hr: 75)
         }
         let strapEnd = try XCTUnwrap(internalPoints.last).endMs
-        let uncoveredBeats = streamingPoints.filter { $0.t_ms < lateMs || $0.t_ms > strapEnd }.count
+        let uncoveredBeats = streamingPoints.filter { $0.t_ms < lateMs || $0.t_ms >= strapEnd }.count
 
         let result = try XCTUnwrap(DataSourceSelector.selectBestSource(
             streamingPoints: streamingPoints,
@@ -520,5 +520,17 @@ final class DataSourceSelectorTests: XCTestCase {
         ]
         let merged = DataSourceSelector.mergeAddingOnlyUncoveredBeats(internal: internalPoints, streaming: streaming)
         XCTAssertEqual(merged.map(\.t_ms), [10_000, 10_800, 11_600, 15_000, 20_000, 22_000])
+    }
+
+    /// The beat that starts where the device's last beat ends is the next
+    /// heartbeat, not one the device recorded: it is added.
+    func testMergeAddingOnlyUncoveredBeats_KeepsTheBeatStartingAtTheDevicesEnd() {
+        let internalPoints = [RRPoint(t_ms: 10_000, rr_ms: 800), RRPoint(t_ms: 10_800, rr_ms: 800)]
+        let streaming = [
+            RRPoint(t_ms: 0, rr_ms: 800, wallClockMs: 11_600, hr: 70),
+            RRPoint(t_ms: 0, rr_ms: 800, wallClockMs: 12_400, hr: 70)
+        ]
+        let merged = DataSourceSelector.mergeAddingOnlyUncoveredBeats(internal: internalPoints, streaming: streaming)
+        XCTAssertEqual(merged.map(\.t_ms), [10_000, 10_800, 11_600, 12_400])
     }
 }

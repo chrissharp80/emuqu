@@ -40,8 +40,8 @@ final class MorningCoordination {
     /// Incremented when new recovery-vitals samples arrive from HealthKit
     /// (respiratory rate, SpO2, wrist temperature, resting HR). The Apple
     /// Watch writes these MINUTES to HOURS after sleep ends — the snapshot
-    /// captured at session-acceptance time is frequently empty as a result.
-    /// Views observe this to re-fetch vitals and re-archive the session
-    /// snapshot so SleepDetailView doesn't show blanks for "most nights".
+    /// captured at session-acceptance time is frequently incomplete as a
+    /// result. The detail screens observe this to re-fetch the vitals they
+    /// show; the stored snapshots are filled by `VitalsBackfillCoordinator`.
     var vitalsDataVersion: Int = 0
 }

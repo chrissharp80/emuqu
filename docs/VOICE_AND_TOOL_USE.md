@@ -404,7 +404,7 @@ GetMeBackView UI:
 **Score-architecture facts** — let the AI answer
 questions about the v3.oct2026 score change without inferring from
 indirect signals. Live-evaluated, no caching:
-- `score.algorithm.version` — `"v3.11.nov2026"`. Carries the description
+- `score.algorithm.version` — `"v3.12.nov2026"`. Carries the description
   of what changed and the citation behind it (Impellizzeri 2020/2021)
   so the AI has full context when the user asks.
 - `score.history.recomputed_under_v2` — Bool. False when an upgrading
@@ -1062,12 +1062,18 @@ model never has to guess or deny them:
   `training_readiness`, `data_quality` (good/preSleep/insufficient — so the
   AI can caveat a poor reading), and `perceived_readiness`.
 - **Live HealthKit fallback for sleep + overnight vitals** — `sleep.latest`
-  and `vitals.latest` are async: when the frozen `sleepSnapshot` /
-  `vitalsSnapshot` is nil (the night hasn't been accepted, or the Watch synced
-  sleep/vitals AFTER acceptance), the resolver reads the value LIVE from
+  and `vitals.latest` are async: when the frozen `sleepSnapshot` is nil, or
+  the `vitalsSnapshot` is nil or lacks a field Health could supply (the night
+  hasn't been accepted, or the Watch synced sleep/vitals AFTER acceptance),
+  the resolver reads the value LIVE from
   HealthKit (5 s timeout, cache-warm by morning via the sleep observer; the
   registry keeps an answer that took longer than its 2 s warning budget) and
-  tags it `data_source=live_healthkit_pending_acceptance`. So the app's own
+  tags it `data_source=live_healthkit_pending_acceptance`. A partial vitals
+  snapshot keeps its stored values and takes only the missing fields from
+  the live read (`RecoveryVitalsBackfill.completed`, the merge the vitals
+  backfill stores by). `vitals.by_date` and `vitals.recent` read the stored
+  snapshot, which `VitalsBackfillCoordinator` completes for recent nights
+  without any screen open. So the app's own
   HealthKit data answers a question about last night's sleep even before the
   morning results are opened, instead of returning `.missing`.
 

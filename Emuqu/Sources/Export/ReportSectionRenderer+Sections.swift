@@ -90,11 +90,9 @@ extension ReportSectionRenderer {
         return demographicParts
     }
 
-    /// `baselineRMSSD` is the user's own baseline (the one the score and the
-    /// report's summary rate HRV against); nil before there is one.
-    func drawSummaryCard(result: HRVAnalysisResult, ans: ANSMetrics?, compositeScore: Double? = nil, baselineRMSSD: Double?, yPosition: CGFloat, in context: UIGraphicsPDFRendererContext, pageRect: CGRect) -> CGFloat {
+    /// `rating` is how the hero rates tonight's RMSSD (`heroHRVRating`).
+    func drawSummaryCard(result: HRVAnalysisResult, ans: ANSMetrics?, compositeScore: Double? = nil, rating: HeroHRVRating, yPosition: CGFloat, in context: UIGraphicsPDFRendererContext, pageRect: CGRect) -> CGFloat {
         let contentWidth = pageRect.width - config.margins.left - config.margins.right
-        let rating = heroHRVRating(result.timeDomain.rmssd, baselineRMSSD: baselineRMSSD)
         var y = drawSummaryHero(result: result, rating: rating, ans: ans, compositeScore: compositeScore, y: yPosition, contentWidth: contentWidth, in: context)
         y = drawSummaryHRStats(result: result, y: y, contentWidth: contentWidth)
         return y
@@ -109,7 +107,7 @@ extension ReportSectionRenderer {
         let heroRect = CGRect(x: config.margins.left, y: y, width: contentWidth, height: heroHeight)
         UIColor(white: 0.97, alpha: 1.0).setFill()
         UIBezierPath(roundedRect: heroRect, cornerRadius: 10).fill()
-        drawHeroRMSSDValue(result: result, color: hrvCategoryColor(rating.category), y: y)
+        drawHeroRMSSDValue(result: result, color: heroColor(rating), y: y)
         drawHeroAssessment(rating, y: y)
         // Readiness gauge on the right side — prefer composite score (includes sleep/training/vitals)
         let gaugeScore: Double? = compositeScore.map { $0 / 10.0 } ?? ans?.readinessScore
@@ -152,7 +150,7 @@ extension ReportSectionRenderer {
             .foregroundColor: UIColor.gray
         ]
         String(localized: "HRV (RMSSD)", bundle: LanguageManager.appBundle).pdfDraw(at: CGPoint(x: config.margins.left + 20, y: y + 68), withAttributes: hrvLabelAttr)
-        let badgeMaxX = drawHeroBadge(rating.category, y: y)
+        let badgeMaxX = drawHeroBadge(rating, y: y)
         if let ageContext = rating.ageContext {
             drawHeroAgeContext(ageContext, x: badgeMaxX + 8, y: y)
         }
@@ -168,10 +166,10 @@ extension ReportSectionRenderer {
 
     /// The assessment badge; returns its right edge so the age phrase can
     /// follow the badge as drawn.
-    private func drawHeroBadge(_ category: RMSSDCategory, y: CGFloat) -> CGFloat {
-        let rmssdColor = hrvCategoryColor(category)
-        // Assessment badge
-        let assessment = category.localizedLabel
+    private func drawHeroBadge(_ rating: HeroHRVRating, y: CGFloat) -> CGFloat {
+        let rmssdColor = heroColor(rating)
+        // Assessment badge; a reading the score replaced is named as not used.
+        let assessment = rating.replacedByBaseline ? ScoreBreakdownCopy.setAsideLabel : rating.category.localizedLabel
         let badgeAttr: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 9, weight: .semibold),
             .foregroundColor: rmssdColor
@@ -308,14 +306,23 @@ extension ReportSectionRenderer {
         let category: RMSSDCategory
         /// Only for the population band; a personal rating has no age phrase.
         let ageContext: String?
+        /// A reading the score replaced with the baseline: no tier is drawn.
+        var replacedByBaseline = false
     }
 
-    /// Against the user's own baseline once there is one — the bands the
-    /// report's summary and Today use (`AnalysisSummaryGenerator.personalCategory`)
-    /// — and by age and sex before that.
-    func heroHRVRating(_ rmssd: Double, baselineRMSSD: Double?) -> HeroHRVRating {
-        if let baseline = baselineRMSSD, baseline > 0 {
-            return HeroHRVRating(category: AnalysisSummaryGenerator.personalCategory(ratio: rmssd / baseline), ageContext: nil)
+    /// The tier's colour, or gray for a reading the score replaced.
+    func heroColor(_ rating: HeroHRVRating) -> UIColor {
+        rating.replacedByBaseline ? UIColor.gray : hrvCategoryColor(rating.category)
+    }
+
+    /// Against the score's baseline once there is one — the score's own
+    /// bands, as the report's summary and Today word it
+    /// (`AnalysisSummaryGenerator.personalCategory(rmssd:stats:)`) — and by
+    /// age and sex before that. `replacedByBaseline` is set for a reading the
+    /// score replaced with the baseline, which is then not graded.
+    func heroHRVRating(_ rmssd: Double, baselineStats: BaselineTracker.RecoveryBaselineStats?, replacedByBaseline: Bool) -> HeroHRVRating {
+        if let category = AnalysisSummaryGenerator.personalCategory(rmssd: rmssd, stats: baselineStats) {
+            return HeroHRVRating(category: category, ageContext: nil, replacedByBaseline: replacedByBaseline)
         }
         let interpretation = ageAdjustedInterpretation(rmssd)
         return HeroHRVRating(category: interpretation.category, ageContext: interpretation.localizedAgeContext)

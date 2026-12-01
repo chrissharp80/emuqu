@@ -357,7 +357,7 @@ if missing:
           file=sys.stderr)
     sys.exit(1)
 
-print("check_perimeter_sync: clean. Every build-time prohibited term is also "
-      "matched by the runtime lexicon.")
+print("check_perimeter_sync: clean. Every probed spelling of every build-time "
+      "prohibited term is matched by the runtime lexicon.")
 sys.exit(0)
 PY

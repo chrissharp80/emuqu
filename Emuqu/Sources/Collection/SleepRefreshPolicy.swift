@@ -135,11 +135,15 @@ enum SleepRefreshPolicy {
     }
 
     /// `applyAutoRefresh` on the copy as stored at the write, when that copy
-    /// still allows an automatic refresh (`autoSleepRefreshAllowed`). False,
-    /// with the copy unchanged, when it does not: a sleep the user edited
-    /// while Health was being read is the source of truth and stays.
+    /// still allows an automatic refresh (`autoSleepRefreshAllowed`) and the
+    /// fresh sleep still improves on it (`sleepRefreshVerdict`). False, with
+    /// the copy unchanged, otherwise: a sleep the user edited while Health
+    /// was being read is the source of truth and stays. The verdict is
+    /// checked here, beside the write, so its thresholds count as scoring
+    /// code (`check_scoring_governance.sh`).
     static func applyAutoRefreshIfAllowed(_ fresh: SleepData, to session: inout HRVSession) -> Bool {
-        guard autoSleepRefreshAllowed(for: session) else { return false }
+        guard autoSleepRefreshAllowed(for: session),
+              sleepRefreshVerdict(session: session, fresh: fresh).shouldUpdate else { return false }
         applyAutoRefresh(fresh, to: &session)
         return true
     }

@@ -112,7 +112,7 @@ final class MorningResultsViewModel {
     /// baseline of the nights before it, the session date). Leaves the session
     /// alone when the night has reliable HRV or no baseline is loaded yet.
     private func applyPerceivedReadinessScore(to session: inout HRVSession) {
-        guard !session.isReliableForHRVAggregates, let baselineStats else { return }
+        guard session.scoresHRVAtBaseline, let baselineStats else { return }
         let analysis = session.analysisResult ?? result
         let training = session.trainingSnapshot ?? analysis.trainingContext
         let breakdown = RecoveryScoreCalculator.calculateWithBreakdown(
@@ -364,6 +364,7 @@ final class MorningResultsViewModel {
         hasher.combine(selectedTags)
         combineSleepInputs(into: &hasher)
         hasher.combine(baselineStats?.lnRmssdMean)
+        hasher.combine(baselineStats?.lnRmssdSD)
         hasher.combine(baselineStats?.meanHRBaseline)
         hasher.combine(readiness?.score)
         hasher.combine(readiness?.todayTrimp)
@@ -423,7 +424,8 @@ final class MorningResultsViewModel {
             todayTrimp: readiness?.todayTrimp ?? 0,
             liveLoadSnapshot: adviceLiveLoad,
             canonicalBaselineRMSSD: baselineStats.map { exp($0.lnRmssdMean) },
-            canonicalBaselineHR: baselineStats.map(\.meanHRBaseline)
+            canonicalBaselineHR: baselineStats.map(\.meanHRBaseline),
+            canonicalBaselineLnSD: baselineStats.map(\.lnRmssdSD)
         )
     }
 

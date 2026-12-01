@@ -23,7 +23,7 @@ extension DataPurgeService {
     ///
     /// ## Why this list is not empty
     ///
-    /// Four groups, and each one is here because sweeping it would break
+    /// Five groups, and each one is here because sweeping it would break
     /// something a user would notice:
     ///
     ///   * `storekit.lastKnownPurchased` / `storekit.lastKnownTestFlight` are
@@ -46,6 +46,14 @@ extension DataPurgeService {
     ///   * The migration flags are bookkeeping, not user data. Clearing them
     ///     would re-run four migrations against a freshly emptied archive for
     ///     no benefit.
+    ///   * `CloudAccountIdentity.lastSyncedKey` and `.stopReasonKey` hold
+    ///     which iCloud account this device synced with and why the app
+    ///     stopped sync. When the remote deletion fails, the purge tells the
+    ///     user to run it again, and the next run deletes zones only in that
+    ///     account (`CloudAccountIdentity.mayDeleteRemoteData`). Swept, a
+    ///     second run on a device now signed into someone else's Apple ID
+    ///     would delete that person's Emuqu data. A successful remote
+    ///     deletion removes both itself (`forgetLastSynced`).
     ///
     /// Deliberately NOT kept: `FeatureFlags`, which lives in the App Group
     /// suite. Every flag defaults to `true` — medical guard on, every provider
@@ -64,7 +72,9 @@ extension DataPurgeService {
         "storekit.lastKnownPurchased",
         "storekit.lastKnownTestFlight",
         "storekit.verifiedProductionInstall",
-        "storekit.verifiedXcodeInstall"
+        "storekit.verifiedXcodeInstall",
+        CloudAccountIdentity.lastSyncedKey,
+        CloudAccountIdentity.stopReasonKey
     ]
 
     /// Prefixes iOS itself writes into an app's persistent domain.

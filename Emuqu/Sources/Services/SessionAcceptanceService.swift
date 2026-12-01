@@ -62,9 +62,9 @@ final class SessionAcceptanceService {
         /// HRV: exactly when the quality keeps the reading out of HRV
         /// aggregates (`.insufficient`, `.preSleep`). The re-score paths
         /// derive the same flag from the stored quality through
-        /// `HRVSession.isReliableForHRVAggregates`, so both read one rule.
+        /// `HRVSession.scoresHRVAtBaseline`, so both read one rule.
         var useBaselineHRV: Bool {
-            !HRVDataQuality.allowsHRVAggregates(dataQuality)
+            HRVDataQuality.scoresHRVAtBaseline(dataQuality)
         }
     }
 
@@ -282,6 +282,7 @@ final class SessionAcceptanceService {
         clearPersistedRecordingState()
         exportToHealthIfEnabled(session, enabled: enableHealthKitExport)
         syncToCloud(session, liveBackupOf: recordingId)
+        Self.requestVitalsBackfill(of: session.id)
         return session
     }
 
@@ -486,6 +487,14 @@ final class SessionAcceptanceService {
         )
     }
 
+    /// Apple writes a night's respiratory rate, SpO₂ and wrist temperature
+    /// minutes to hours after sleep ends, often after the snapshot frozen
+    /// here. `VitalsBackfillCoordinator` fills the fields that snapshot
+    /// lacks once Health is likely to hold them; it never changes the score.
+    static func requestVitalsBackfill(of id: UUID) {
+        NotificationCenter.default.post(name: .vitalsBackfillNeeded, object: id)
+    }
+
     /// The night acceptance freezes. A fetch that timed out, failed or found
     /// no sleep (Health holding only "in bed" samples resolves to an empty
     /// night) keeps the morning pass's snapshot, which was resolved from the
@@ -622,6 +631,7 @@ final class SessionAcceptanceService {
         guard let stored = reArchive(updated, scoredFrom: session) else { return false }
         Self.requestRewindowIfSleepMoved(from: session, to: stored)
         exportToHealthIfEnabled(stored, enabled: exportMetrics && enableHealthKitExport)
+        Self.requestVitalsBackfill(of: stored.id)
         return true
     }
 
@@ -659,7 +669,7 @@ final class SessionAcceptanceService {
         sleepBefore: SleepData?
     ) -> Bool {
         let sleepMoved = !sameSleepSpan(session.sleepSnapshot, sleepBefore)
-        guard session.hrvDataQuality == nil || sleepMoved else { return !session.isReliableForHRVAggregates }
+        guard session.hrvDataQuality == nil || sleepMoved else { return session.scoresHRVAtBaseline }
         return applyHRVQuality(to: &session, result: result, baselineStats: baselineStats)
     }
 

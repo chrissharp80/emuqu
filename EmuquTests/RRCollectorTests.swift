@@ -259,6 +259,41 @@ final class RRCollectorSaveResultTests: XCTestCase {
         XCTAssertNotEqual(stored.analysisResult?.isReanalysis, true, "the rescore replaced the picked analysis")
     }
 
+    /// A rescore asked for after a merge that took another copy's score
+    /// counts the score change from the score the night held before the
+    /// merge, which the request carries: the stored score is already the
+    /// merged one. A change of 3 display points or more is recorded for the
+    /// dashboard with that prior score; a smaller one is not.
+    func testARescoreAfterAMergeCountsTheChangeFromTheScoreBeforeIt() async throws {
+        var session = night()
+        let points = (0 ..< 900).map { RRPoint(t_ms: Int64($0) * 1000, rr_ms: 1000 + [20, -5, -20, 5][$0 % 4]) }
+        session.rrSeries = RRSeries(points: points, sessionId: session.id, startDate: nightStart)
+        session.analysisResult = analysis()
+        session.trainingSnapshot = TrainingContext(
+            atl: 10, ctl: 10, tsb: 0, yesterdayTrimp: 0, vo2Max: nil, daysSinceHardWorkout: nil, recentWorkouts: nil
+        )
+        session.windowUserAdjusted = true
+        try archive.archive(session)
+        let reanalysis = makeReanalysis()
+        await reanalysis.handleRescoreRequest(sessionId: session.id, reason: NightBeatsEdit.rescoreReason)
+        let merged = try XCTUnwrap(try archive.retrieve(session.id)?.recoveryScore, "the fixture expects the night scored")
+        PendingScoreChange.clear()
+        defer { PendingScoreChange.clear() }
+
+        await reanalysis.handleRescoreRequest(
+            sessionId: session.id, reason: NightBeatsEdit.rescoreReason, scoreBeforeEdit: NightBeatsEdit.ScoreBeforeEdit(score: merged - 1)
+        )
+        let recorded = try XCTUnwrap(PendingScoreChange.read(), "a 10-point change from the score before the merge was not recorded")
+        XCTAssertEqual(recorded.priorScore, merged - 1, accuracy: 0.0001)
+        XCTAssertEqual(recorded.newScore, merged, accuracy: 0.0001)
+
+        PendingScoreChange.clear()
+        await reanalysis.handleRescoreRequest(
+            sessionId: session.id, reason: NightBeatsEdit.rescoreReason, scoreBeforeEdit: NightBeatsEdit.ScoreBeforeEdit(score: merged - 0.2)
+        )
+        XCTAssertNil(PendingScoreChange.read(), "a 2-point change was recorded")
+    }
+
     /// A bulk or launch reanalysis handed a copy read before the user picked
     /// a window (the pass read its list first) keeps the pick on the copy
     /// the archive holds.

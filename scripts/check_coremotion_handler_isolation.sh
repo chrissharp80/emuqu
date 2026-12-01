@@ -178,7 +178,7 @@ for root in sys.argv[1:]:
 
 if not violations:
     print(f"check_coremotion_handler_isolation: clean. {scanned} Swift file(s) scanned; "
-          "every CoreMotion and HealthKit handler states its isolation.")
+          "every handler this scan finds for the listed CoreMotion and HealthKit calls is @Sendable or queue-delivered.")
     raise SystemExit(0)
 
 print("check_coremotion_handler_isolation: CoreMotion or HealthKit handlers with inherited isolation:\n",

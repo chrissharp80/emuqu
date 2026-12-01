@@ -510,7 +510,9 @@ extension WatchStrapConnector: CBCentralManagerDelegate {
             central.cancelPeripheralConnection(peripheral)
             return
         }
-        log.info("[WatchStrap] connected \(id.uuidString) (\(name))")
+        // Any Bluetooth sensor can be connected here, and its advertised name
+        // can be one its owner set, so only the identifier is logged.
+        log.info("[WatchStrap] connected \(id.uuidString)")
         rememberStrap(id)
         connectionState = .connected(deviceName: name)
         // Discover the two services we use. Specifying the array

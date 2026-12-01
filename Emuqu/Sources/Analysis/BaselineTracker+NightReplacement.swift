@@ -10,7 +10,10 @@ extension BaselineTracker {
     /// One reading per night, keyed by the night's wake date
     /// (`SleepSchedule.nightKey`), not the calendar day: a night started at
     /// 23:30 and its 00:30 continuation share a slot, and two different
-    /// nights never do. A newer reading of the session already in the slot
+    /// nights never do. Two readings whose starts are further apart than one
+    /// night reaches hold two slots under one key (`SleepSchedule.isSameNight`):
+    /// nights recorded in another time zone can share a key once the phone
+    /// has changed zone, and a rebuild keeps both. A newer reading of the session already in the slot
     /// takes it outright (`isSameSession`): it is that session's current
     /// analysis, not a rival. Otherwise a morning reading always beats a
     /// non-morning one, and the newcomer has to have earned the slot
@@ -19,9 +22,8 @@ extension BaselineTracker {
     static func mergeIntoNight(
         _ dataPoint: BaselineDataPoint, into nights: inout [BaselineDataPoint], sleepSchedule: SleepSchedule
     ) {
-        let night = sleepSchedule.nightKey(for: dataPoint.date)
         guard let existingIndex = nights.firstIndex(
-            where: { sleepSchedule.nightKey(for: $0.date) == night }
+            where: { sleepSchedule.isSameNight($0.date, dataPoint.date) }
         ) else {
             nights.append(dataPoint)
             return

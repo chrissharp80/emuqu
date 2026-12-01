@@ -27,8 +27,10 @@ final class UserFactsStore {
             /// memory the assistant saved in the user's words or with their
             /// confirmation (`assistant.memory.add`).
             case user
-            /// Taken from a model's output by auto-memory
-            /// (`AssistantViewModel.runAutoFactExtraction`).
+            /// Taken from a model's output and not confirmed by the user:
+            /// an auto-remember suggestion (`suggestions`), or a fact stored
+            /// with this label, which the system prompt keeps apart from the
+            /// user's own.
             case inferred
         }
 
@@ -74,14 +76,23 @@ final class UserFactsStore {
     nonisolated var factsSnapshot: [Fact] { factsBox.withLock { $0 } }
 
     /// When true, the AssistantViewModel runs an extraction pass after each
-    /// completed response and adds proposed facts automatically. Off by default —
-    /// users prefer explicit control over health-adjacent memory.
+    /// completed response and offers what it finds as `suggestions`; none is
+    /// stored until the user keeps it. Off by default. Switching it off drops
+    /// the suggestions waiting.
     var autoExtractEnabled: Bool {
         didSet {
             UserDefaults.standard.set(autoExtractEnabled, forKey: Self.autoExtractKey)
             extractionEpoch += 1
+            if !autoExtractEnabled { suggestions = [] }
         }
     }
+
+    /// Facts auto-remember took from a model's reply, waiting for the user
+    /// to keep or dismiss each one where their facts are listed (Settings →
+    /// Flo). A reply can repeat text a web page or an email planted, so none
+    /// is in any system prompt or on disk until the user keeps it
+    /// (`acceptSuggestion`). Held in memory until the app quits.
+    private(set) var suggestions: [Fact] = []
 
     /// Moves on whenever an extraction already running must not store what
     /// it finds: auto-remember switched, Forget everything, or the
@@ -89,9 +100,11 @@ final class UserFactsStore {
     /// extraction stores its facts only under the epoch it started in.
     @ObservationIgnored private(set) var extractionEpoch = 0
 
-    /// The conversation was cleared: an extraction reading it stores nothing.
+    /// The conversation was cleared: an extraction reading it suggests
+    /// nothing, and the suggestions taken from it are dropped.
     func discardPendingExtractions() {
         extractionEpoch += 1
+        suggestions = []
     }
 
     nonisolated private static let autoExtractKey = "assistant.autoExtractFacts"
@@ -280,6 +293,7 @@ final class UserFactsStore {
     func clear() -> Bool {
         extractionEpoch += 1
         clearedBackup = []
+        suggestions = []
         let url = fileURL
         let erased = queue.sync { AssistantStoreFile.erase(url, caller: "UserFactsStore") }
         setAsideCopiesRemain = AssistantStoreFile.hasSetAsideCopies(of: url, caller: "UserFactsStore")
@@ -358,8 +372,9 @@ final class UserFactsStore {
     /// Renders the facts as a system-prompt block. Empty string when no facts.
     ///
     /// The user's own facts and the rest are listed under separate headings:
-    /// a fact auto-memory took from a model's reply, or one saved before
-    /// origins were recorded, is never presented as set by the user, and
+    /// a fact stored as `.inferred`, or one saved before origins were
+    /// recorded, is never presented as set by the user; `suggestions` are
+    /// not listed at all; and
     /// neither list is ever an instruction (a fact can be text a web page
     /// planted). Returns something like:
     ///   "Things to remember about this user (they set these in earlier conversations or via the Remember action):\n• I'm training for a marathon"
@@ -473,5 +488,41 @@ final class UserFactsStore {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = attempt("userFactsStore.encode", { try encoder.encode(facts) }) else { return false }
         return AssistantStoreFile.write(data, to: url, caller: "UserFactsStore")
+    }
+}
+
+// MARK: - Auto-remember suggestions
+
+extension UserFactsStore {
+    /// The most suggestions held at once; a new one pushes out the oldest.
+    nonisolated static let maxSuggestions = 10
+
+    /// Holds `text` as a suggestion for the user to keep or dismiss, unless
+    /// it is empty or matches a saved fact or another suggestion (case and
+    /// trailing punctuation ignored). Returns whether it was added.
+    @discardableResult
+    func suggest(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = Self.normalizedKey(trimmed)
+        guard !key.isEmpty, !(facts + suggestions).contains(where: { Self.normalizedKey($0.text) == key }) else { return false }
+        suggestions = Array((suggestions + [Fact(text: trimmed, origin: .inferred)]).suffix(Self.maxSuggestions))
+        return true
+    }
+
+    /// The user kept the suggestion `id`: it is saved as their own fact,
+    /// since their tap is the confirmation, and leaves the suggestions once
+    /// saved or found already saved. A save that fails keeps it listed.
+    /// Nil when no suggestion has that id.
+    @discardableResult
+    func acceptSuggestion(_ id: UUID) -> AddOutcome? {
+        guard let suggestion = suggestions.first(where: { $0.id == id }) else { return nil }
+        let outcome = add(suggestion.text, origin: .user)
+        if outcome != .notSaved { suggestions.removeAll { $0.id == id } }
+        return outcome
+    }
+
+    /// The user dismissed the suggestion `id`; nothing is saved.
+    func dismissSuggestion(_ id: UUID) {
+        suggestions.removeAll { $0.id == id }
     }
 }

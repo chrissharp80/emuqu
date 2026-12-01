@@ -52,8 +52,13 @@ struct HealthWorkoutImporter {
         let startDate: Date
         let endDate: Date
         let sport: Sport
-        /// "Strava", "Apple Watch", "Nike Run Club" — whatever wrote it.
+        /// "Strava", "Apple Watch", "Nike Run Club" — whatever wrote it. A
+        /// device's own name can hold its owner's name; it is shown on this
+        /// device only.
         let sourceName: String
+        /// Where it came from, without the owner's name
+        /// (`HealthSourceLabel.nonPersonal`): what the assistant is given.
+        var sourceLabel: String = ""
         let distanceMeters: Double?
         /// The temperature and humidity Apple Watch saved with an outdoor
         /// workout; nil for indoor sports and for workouts saved without it.

@@ -11,6 +11,61 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
     private let earlier = Date(timeIntervalSince1970: 1_800_000_000)
     private let later = Date(timeIntervalSince1970: 1_800_028_800)
 
+    // MARK: - Every stored field is classified for upload
+
+    /// Fields `uploadable` drops whole: Apple Health readings, and the
+    /// auto-window comparison that only means something on this device.
+    static let droppedForUpload: Set<String> = [
+        "sleepSnapshot", "vitalsSnapshot", "sleepStartMs", "sleepEndMs", "sleepSegments",
+        "sleepUserAdjusted", "autoWindowResult", "autoWindowScore"
+    ]
+
+    /// Fields that travel with the Apple Health readings inside them removed.
+    private static let strippedForUpload: Set<String> = [
+        "trainingSnapshot", "analysisResult", "scoreBreakdown", "workoutMetadata", "aiContext"
+    ]
+
+    /// Fields that travel as they are: what the app measured, computed or the
+    /// user entered. `importedMetrics` holds an imported Elite HRV summary; a
+    /// Breathe session, the one whose metrics come from Apple Health, is not
+    /// uploaded at all (`isHealthKitSourced`).
+    private static let travelsAsIs: Set<String> = [
+        "sourceSchemaVersion", "id", "startDate", "endDate", "state", "sessionType", "rrSeries",
+        "artifactFlags", "recoveryScore", "tags", "notes", "importedMetrics", "deviceProvenance",
+        "linkedSessionIds", "pausedDate", "dataSourceSummary", "windowUserAdjusted", "napRepaired",
+        "frozenReadiness", "hrvDataQuality", "healthKitExportedAt", "healthKitExportFailureCount",
+        "modifiedAt", "perceivedReadiness", "morningFeeling", "morningFeelingTags"
+    ]
+
+    /// A stored field added to `HRVSession` is uploaded, encrypted, unless
+    /// `CloudSessionPayload.uploadable` strips it; no other check sees it.
+    /// So every stored field must be placed in exactly one list above, and a
+    /// new one fails here until someone decides whether it holds a reading
+    /// from Apple Health.
+    func testEveryStoredSessionFieldIsClassifiedForUpload() {
+        let stored = Set(Mirror(reflecting: HRVSession(startDate: earlier, sessionType: .overnight)).children.compactMap(\.label))
+        let lists = [Self.droppedForUpload, Self.strippedForUpload, Self.travelsAsIs]
+        let classified = lists.reduce(Set<String>()) { $0.union($1) }
+
+        XCTAssertEqual(
+            stored.subtracting(classified), [],
+            "Classify each new HRVSession field: dropped or stripped in CloudSessionPayload.uploadable if it holds an Apple Health reading, else travelsAsIs."
+        )
+        XCTAssertEqual(classified.subtracting(stored), [], "A listed field no longer exists on HRVSession.")
+        XCTAssertEqual(lists.map(\.count).reduce(0, +), classified.count, "A field is listed twice.")
+    }
+
+    /// Every field on the dropped list is empty in the payload of a night
+    /// that holds all of them.
+    func testEveryDroppedFieldIsEmptyInThePayload() {
+        let payload = CloudSessionPayload.uploadable(makeNight())
+        for child in Mirror(reflecting: payload).children {
+            guard let label = child.label, Self.droppedForUpload.contains(label) else { continue }
+            let value = Mirror(reflecting: child.value)
+            XCTAssertTrue(value.displayStyle == .optional && value.children.isEmpty, "\(label) is uploaded")
+        }
+    }
+
     // MARK: - Overnight session
 
     func testUploadableCarriesNoHealthReadingsFromAFullyPopulatedNight() throws {
@@ -349,6 +404,7 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
         night.sleepUserAdjusted = true
         night.trainingSnapshot = makeTraining()
         night.autoWindowResult = makeFullAnalysis()
+        night.autoWindowScore = 70
         night.scoreBreakdown = RecoveryScoreCalculator.ScoreBreakdown(
             compositeScore: 62, tier: 3,
             factors: [

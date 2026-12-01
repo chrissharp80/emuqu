@@ -573,13 +573,16 @@ enum MetricsVerifier {
         sentence(containing: range, in: text, matches: #"\b(?:sleep|slept|asleep)\b"#)
     }
 
-    /// True when the sentence holding `range` states a norm or advice, or
-    /// names another night, rather than describing last night: "adults need
-    /// 7 to 9 hours", "7-9 hours a night", "the recommended 85%", "on
-    /// September 3 you slept 6 hours", "over the past 3 nights".
+    /// True when the claim's clause states a norm or advice, or names
+    /// another night, rather than describing last night: "adults need 7 to 9
+    /// hours", "7-9 hours a night", "the recommended 85%", "on September 3
+    /// you slept 6 hours", "over the past 3 nights". The sentence is read up
+    /// to the end of the claim's own clause, as `isAboutTheCurrentValue`
+    /// reads it: in "You slept 5 hours, so I recommend 8 tonight" the advice
+    /// is about another number, and the 5 hours is still checked.
     private static func isNotAboutLastNight(_ range: Range<String.Index>, in text: String) -> Bool {
-        sentence(containing: range, in: text, matches: generalSleepMarkers)
-            || sentence(containing: range, in: text, matches: otherNightMarkers)
+        sentence(containing: range, in: text, matches: generalSleepMarkers, throughClause: true)
+            || sentence(containing: range, in: text, matches: otherNightMarkers, throughClause: true)
     }
 
     private static let generalSleepMarkers =
@@ -592,11 +595,17 @@ enum MetricsVerifier {
 
     /// Whether `pattern` matches in the sentence holding `range` or in the
     /// structure around it (`enclosingStructure`): a "## Sleep on Nov 25"
-    /// heading places the bullets under it as that night's sleep.
-    private static func sentence(containing range: Range<String.Index>, in text: String, matches pattern: String) -> Bool {
+    /// heading places the bullets under it as that night's sleep. With
+    /// `throughClause`, the sentence is read only up to the end of the
+    /// clause holding `range` (`clauseEnd`).
+    private static func sentence(
+        containing range: Range<String.Index>, in text: String, matches pattern: String, throughClause: Bool = false
+    ) -> Bool {
         let claim = NSRange(range, in: text)
         let structure = enclosingStructure(of: claim, in: text as NSString)
-        let span = sentenceRange(containing: claim, in: structure.text)
+        let sentence = sentenceRange(containing: claim, in: structure.text)
+        let end = throughClause ? clauseEnd(after: claim, in: sentence, ns: structure.text) : NSMaxRange(sentence)
+        let span = NSRange(location: sentence.location, length: end - sentence.location)
         return anyMatches([pattern], in: structure.text, scopes: [span] + structure.scopes)
     }
 

@@ -119,8 +119,6 @@ enum FloEvalTolerance {
 /// them: clock times, dates, years and small counts are not measurements.
 enum FloEvalGraderNumbers {
     static func statedCount(_ reply: String) -> Int {
-        ReplyNumberGrounding.replySentences(reply)
-            .filter { !ReplyNumberGrounding.statesAGeneralNorm($0) }
-            .flatMap(ReplyNumberGrounding.statedNumbers(in:)).count
+        ReplyNumberGrounding.statedNumbersAboutTheUser(in: reply).count
     }
 }

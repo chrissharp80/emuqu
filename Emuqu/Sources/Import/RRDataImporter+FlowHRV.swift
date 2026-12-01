@@ -406,7 +406,8 @@ extension RRDataImporter {
 
     /// Create an HRVSession from Emuqu RR data (requires full analysis).
     /// Its type is the one it was exported with; exports from before the
-    /// `session_type` column carried none and come back as overnights.
+    /// `session_type` column carried none, and the recording's length types
+    /// those (`SessionType.ofUntypedRecording`).
     func createSessionFromFlowHRVData(_ sessionData: FlowHRVMultiSessionResult.SessionRRData, originalFileName: String) -> HRVSession {
         // `rrIntervals`, `timestamps` and `wallClocks` are built from the same
         // sorted beats, so they pair up one to one.
@@ -416,12 +417,13 @@ extension RRDataImporter {
                 wallClockMs: sessionData.wallClock(at: i), followsRemovedBeat: sessionData.followsRemovedBeat(at: i)
             )
         })
-        var session = HRVSession(startDate: sessionData.date, sessionType: sessionData.sessionType ?? .overnight)
-        session.rrSeries = RRSeries(points: points, sessionId: session.id, startDate: sessionData.date)
         // Where the last beat ends on the exported timeline, which runs past
         // the sum of the intervals when the recording has gaps.
-        let endMs = points.last?.endMs ?? 0
-        session.endDate = sessionData.date.addingTimeInterval(Double(endMs) / 1000.0)
+        let duration = Double(points.last?.endMs ?? 0) / 1000.0
+        let sessionType = sessionData.sessionType ?? SessionType.ofUntypedRecording(beatCount: points.count, duration: duration)
+        var session = HRVSession(startDate: sessionData.date, sessionType: sessionType)
+        session.rrSeries = RRSeries(points: points, sessionId: session.id, startDate: sessionData.date)
+        session.endDate = sessionData.date.addingTimeInterval(duration)
         session.notes = String(localized: "Imported from Emuqu: \(originalFileName)\nOriginal session: \(sessionData.sessionDate)", bundle: LanguageManager.appBundle)
         return session
     }

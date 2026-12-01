@@ -195,9 +195,10 @@ extension CollectorBindings {
 
     /// Same pattern for vitals (respiratory rate, SpO2, wrist temperature,
     /// resting HR). Apple Watch syncs these well after sleep ends, so
-    /// the snapshot captured at acceptance is usually empty. Bumping
-    /// `vitalsDataVersion` lets RecoveryDashboardView re-fetch and
-    /// re-archive the session snapshot once the Watch's data lands.
+    /// the snapshot captured at acceptance is often incomplete. Bumping
+    /// `vitalsDataVersion` lets the open detail screens re-fetch what they
+    /// show; the stored snapshots are filled by `VitalsBackfillCoordinator`,
+    /// which watches `HealthObservation.vitalsDataVersion` itself.
     private func bindHealthKitVitals() {
         ObservationLoop.observe(self, read: { $0.healthObservation.vitalsDataVersion }, onChange: { bindings, version in
             bindings.morningCoordination.vitalsDataVersion = version
@@ -354,16 +355,41 @@ extension CollectorBindings {
     ///
     /// The task holds the recovery coordinator strongly, so a one-time migration keeps
     /// its owner alive until it finishes. A night whose repair could not be
-    /// written leaves the flag unset, so the next launch tries it again;
+    /// written leaves the flag unset, so a later launch tries it again, up to
+    /// `SessionDataMigrations.maxTrainingMigrationAttempts` passes in all
+    /// (`finishTrainingMigration`, as the other launch repairs count theirs);
     /// nights already repaired read as healthy and are skipped.
     func runMergeDataLossMigrationIfNeeded() {
-        guard !UserDefaults.standard.bool(forKey: UserDefaultsKeys.mergeDataLossRepaired) else { return }
+        guard Self.runsMergeDataLossRepair(
+            done: UserDefaults.standard.bool(forKey: UserDefaultsKeys.mergeDataLossRepaired),
+            indexLoaded: archive.hasCompleteIndex
+        ) else { return }
         let recovery = self.recovery
         Task.detached {
             let outcome = await recovery.repairMergeDataLoss()
             debugLog("[RRCollector] Merge data loss migration: \(outcome.repaired) sessions repaired, \(outcome.failed) failed")
-            guard outcome.failed == 0 else { return }
-            UserDefaults.standard.set(true, forKey: UserDefaultsKeys.mergeDataLossRepaired)
+            Self.finishMergeDataLossMigration(outcome)
         }
+    }
+
+    /// Whether the merge data-loss repair runs this launch: not once done,
+    /// and not while the archive index did not load (a launch before first
+    /// unlock), when it lists no nights and the pass would mark itself done
+    /// having read nothing.
+    nonisolated static func runsMergeDataLossRepair(done: Bool, indexLoaded: Bool) -> Bool {
+        !done && indexLoaded
+    }
+
+    /// Ends a pass of the merge data-loss repair: marks it done when no
+    /// night's write failed, or once it has run
+    /// `SessionDataMigrations.maxTrainingMigrationAttempts` times. True when
+    /// it was marked done.
+    @discardableResult
+    nonisolated static func finishMergeDataLossMigration(
+        _ outcome: SessionRecoveryCoordinator.MergeRepairOutcome, defaults: UserDefaults = .standard
+    ) -> Bool {
+        SessionDataMigrations.finishTrainingMigration(
+            key: UserDefaultsKeys.mergeDataLossRepaired, complete: outcome.failed == 0, defaults: defaults
+        )
     }
 }

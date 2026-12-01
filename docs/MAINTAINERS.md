@@ -338,7 +338,7 @@ drift — treat them as scale indicators, not invariants. Directories are under
 | `Emuqu.xctestplan` | Test plan used by CI + `make test`. |
 | `docs/` | All documentation (§4). |
 | `scripts/` | CI/dev shell + python (coverage floor, lint budgets, sim destination, hook install). |
-| `Tools/copy_linter/` | `lint.py` + `prohibited_terms.json` — "copy perimeter" that blocks prohibited medical-claim language. |
+| `Tools/copy_linter/` | `lint.py` + `prohibited_terms.json` — "copy perimeter" that fails on a user-facing string matching a prohibited medical-claim pattern. |
 | `.ci/` | Plain-text numeric budgets (swiftlint warnings, large-file count, coverage floor, `try?` budget, shared-usage budget). |
 | `.github/` | `workflows/` (`ci.yml`, `gates.yml`, `security.yml`, `performance.yml`, `testflight.yml`), CODEOWNERS, dependabot, `SECURITY.md`. |
 | `.githooks/pre-commit` | SwiftFormat + SwiftLint before commit (install via `make setup-hooks`). |
@@ -591,7 +591,11 @@ The spine of the product.
    `RecoveryScoreCalculator.toTenScale`. All thresholds live in `RecoveryScoreConstants.swift`.
 7. **Archive + notify** — the session is pre-archived for crash safety
    (`archive.archive(finalSession)`), `archiveSignal.notifyChanged()` bumps
-   `archiveVersion`, and CloudKit upload fires.
+   `archiveVersion`, and CloudKit upload fires. Vitals Apple writes after the
+   night was accepted are filled into its stored snapshot, never rescored, by
+   `VitalsBackfillCoordinator` (`Emuqu/Sources/Collection/VitalsBackfillCoordinator.swift`):
+   on each Health vitals delivery and each foreground for the last week's
+   nights, and once after acceptance ([ADR 009](adr/009-accepted-sessions-are-frozen.md)).
 8. **Display** — `MainTabView.startDashboardLoad()` re-fetches via
    `recentSessionsAsync(limit: dashboardSessionLoadLimit)` (35) and
    `DashboardV2View` renders the score ring, cards,
@@ -600,6 +604,13 @@ The spine of the product.
 > **Pause/Resume (split sleep)** and **same-night separate sessions** merge
 > segments before window selection so the score reflects the whole night — see
 > [`ARCHITECTURE.md` → Pause & Resume](ARCHITECTURE.md).
+>
+> A strap recording rescued under an id of its own (the H10's copy of a night
+> the app crashed in, downloaded when Resume arms the strap again) joins the
+> finished night it began during once that night's review ends, and at
+> launch (`SessionRecoveryCoordinator.mergeStrandedFullerBackups`,
+> `SessionRecoveryService.mergeRescuedRecording`); see
+> [ADR 009](adr/009-accepted-sessions-are-frozen.md).
 
 ### 7.3 Workout recording → summary
 
@@ -668,7 +679,10 @@ Full version: [`FLO_ARCHITECTURE.md` §3](FLO_ARCHITECTURE.md).
    a contact, an address, a route name), change nothing until the user's next
    message confirms (`DestructiveActionContext`, `AssistantActionConfirmations`).
    Replies pass `CoachVoiceGuard.scrub`, which leaves the app's own safety
-   replies byte-identical.
+   replies byte-identical. A streamed sentence that states a number, and
+   everything after it, is held off the chat, the saved conversation and
+   voice until the turn's grounding check (`ReplyNumberGrounding`) passes
+   (`StreamTextBuffer.heldText`).
 5. **Apple path** — Apple's `LanguageModelSession(tools:)` is wired through
    `AppleFoundationToolAdapter` → `AppleToolDispatcher`; transcript is
    verbatim-compacted at 70 % of the 4 K window (`AppleContextCompactor`); a
@@ -676,8 +690,10 @@ Full version: [`FLO_ARCHITECTURE.md` §3](FLO_ARCHITECTURE.md).
    question is the one it answered (`AppleExchange`), rotating after 20 turns or when
    its running token estimate says the next turn would not fit; replies are
    capped at 512 tokens.
-6. **Side-effects** — on completion, optional auto-fact-extraction adds new facts
-   to `UserFactsStore` (only with consent and a provider that can take a turn);
+6. **Side-effects** — on completion, optional auto-fact-extraction offers new
+   facts as `UserFactsStore.suggestions`, which are stored only when the user
+   taps Keep in Settings → Flo (only with consent and a provider that can take
+   a turn);
    older turns are summarised one batch per send into the conversation summary,
    kept sealed beside the history (`ConversationStore.saveSummary`); cache-hit
    telemetry is recorded.
@@ -716,7 +732,9 @@ Full version: [`FLO_ARCHITECTURE.md` §3](FLO_ARCHITECTURE.md).
 5. **Delete All My Data** — `PurgeGate` closes for the purge: archive writes
    are refused, uploads and full syncs are skipped, and the purge waits for
    writes already under way. iCloud sync is turned off before the remote
-   delete.
+   delete, which deletes zones only in the account this device last synced
+   with (`CloudAccountIdentity.mayDeleteRemoteData`). That account survives
+   the local wipe, so a rerun after a failed remote delete is held to it.
 6. **Deferred migrations** — `runDeferredMigrations()`
    (`Emuqu/Sources/Storage/ArchiveMigrations+Steps.swift`) runs the idempotent one-time
    migrations on a background thread at launch.
@@ -1004,31 +1022,54 @@ goes to the developer. AI: Apple Intelligence is fully on-device. A cloud
 provider (Anthropic, OpenAI, Google, xAI, DeepSeek — the user's own key, after a
 consent sheet) receives:
 
-- the chat and the tool results the model asks for;
-- the user-facts block, in the system prompt;
+- the chat, with the summary of its older turns, and the tool results the
+  model asks for;
+- in the system prompt: the current time and time zone, units and region, the
+  features switched off, the user-facts block (auto-remember suggestions are
+  not in it until the user keeps them), the training-load block (ATL, CTL,
+  TSB, ACWR and today's recovery score; the score alone while training load
+  is paused), during a workout its sport, start time and strap state
+  (`activeWorkoutMarker`), and the corrections `MetricsVerifier` made to
+  earlier replies;
 - a live-state block attached automatically on every cloud tool round
   (`AssistantContext.renderLiveStateForCloud`): the latest session's recovery
   score and tier, RMSSD, SDNN, mean HR, overnight HR nadir and mean, sleep
-  duration and efficiency, and score note; the previous day's recovery, RMSSD
-  and mean HR; and the user's location during a live workout;
+  duration and efficiency, and score note; Emuqu's analysis of it (title, up
+  to three probable causes, findings, steps and trend); a note when recent
+  recordings could not be read; the previous session's recovery, RMSSD and
+  mean HR; and, during a live workout, the user's location (street, cross
+  street, locality, subdivision, area, country, heading, speed, altitude, GPS
+  accuracy and the fix's age);
 - for a provider without tool support, a compact render of the whole context
-  instead.
+  instead;
+- without the user asking, the coach's AI-worded lines
+  (`VoiceConversationController.startAIInterjectionStream`, after
+  `InterjectionGate`) to the selected provider: interval calls during a
+  workout carry `WorkoutAIContext.asFactSheet()` (heart rate and zone, α1,
+  pace, distance, cadence, power, GPS coordinates and address, weather, today's
+  readiness and training load), and the heart-rate recovery line after a
+  workout carries its HRR numbers.
 
 Every other network destination is listed in §2.
 
 Assistant tools that delete data, or that would save a value the user did not
-state themselves, wait for the user's own confirmation (§7.4). The heart-rate
+state themselves, wait for the user's own confirmation (§7.4), and facts
+auto-remember finds are kept only when the user taps Keep. Free text a tool
+stores is cleaned of control characters and line breaks first
+(`FactTextArgument`). The heart-rate
 and power broadcaster advertises only once the disclosure has been accepted on
 that device (`BroadcasterDisclosure`, kept out of the iCloud settings backup).
 
 **On the device.** Log lines are scrubbed by `DebugLogger.scrubPHI`, which
 redacts every named value whose key is not on a short allow-list of counts and
 identifiers, so a new key is covered without anyone naming it. The scrubber
-cannot recognise free text or place names, so those never reach a log call:
+cannot recognise free text or place names, so those are kept out of log calls:
 `make log-redaction-guard` fails on a query, transcript or prompt (lowercased
-or trimmed too), a street, city or saved-route name, or a coordinate or
-location interpolated into one or joined on with `+`, and the call
-logs a length, a count or whether a name was found instead. The CSV, GPX,
+or trimmed too), a street, city or saved-route name, a coordinate or
+location, or the name of the user's device, Apple Health source, Bluetooth
+sensor or contact, under the names it lists, interpolated into one directly or through
+a local, or joined on with `+`, and the call logs a length, a count or whether
+a name was found instead. The CSV, GPX,
 TCX, report-PDF, log and crash exports are written through `ExportFile` (§5.5a)
 with complete file protection. The conversation summary is sealed beside the
 history, as the conversation is.
@@ -1047,8 +1088,8 @@ chat recognition is on-device when the device supports it; otherwise it uses
 Apple's server recognizer (`VoiceAudioPipeline+Engine.swift`). Supply-chain: GitHub Actions pinned to
 SHAs; Dependabot is configured monthly with `open-pull-requests-limit: 0`,
 so it opens no PRs and upgrades are made by hand. Full posture: [`.github/SECURITY.md`](../.github/SECURITY.md).
-A copy-perimeter linter (`Tools/copy_linter/`) blocks prohibited medical-claim
-language in user-facing copy.
+A copy-perimeter linter (`Tools/copy_linter/`) fails on user-facing copy that
+matches one of its prohibited medical-claim patterns.
 
 ---
 
@@ -1114,7 +1155,9 @@ Existing markers: `empty-range-ok:`, `swallow-ok:` (empty catch),
 
 **3. Raise a budget, with a commit trailer.** The `.ci/*.txt` ceilings may only
 go **down** without justification. `check_budget_monotonicity.sh` compares your
-`HEAD` against `HEAD~1` and fails a raise unless the commit says why:
+`HEAD` against `HEAD~1` and fails a raise unless the commit says why. A
+trailer with no reason after the file name acknowledges nothing, and every
+acknowledged raise is listed with its reason on the CI run's summary page:
 
 ```
 budget-raise-ok: .ci/shared_usage_budget.txt the FR-format decoder needs
@@ -1595,7 +1638,7 @@ translations behind it. If a localized line is too long for the line-length
 rule, leave it long; that is why those warnings are in the budget.
 
 Health copy passes through `Tools/copy_linter/lint.py` (`make copy-perimeter`),
-which blocks regulated-claim language. Write what was observed, not what it
+which fails on text that matches its regulated-claim patterns. Write what was observed, not what it
 means clinically: "below your usual range", not "indicates a problem".
 
 #### Before you open a pull request

@@ -49,11 +49,13 @@ extension ArchiveStore {
     }
 
     /// The archived overnight `entry` and a recording starting at `start`
-    /// fall in the same night of the user's sleep schedule.
+    /// fall in the same night of the user's sleep schedule, with starts no
+    /// further apart than one night reaches (`SleepSchedule.isSameNight`).
     func sharesNightAnchor(_ entry: SessionArchiveEntry, start: Date) -> Bool {
         let schedule = state.mergeSettings.sleepSchedule()
         return schedule.overnightWindowStart(relativeTo: entry.date)
             == schedule.overnightWindowStart(relativeTo: start)
+            && abs(entry.date.timeIntervalSince(start)) <= SleepSchedule.nightReach
     }
 
     /// The merge gap for a same-sleep fold-in of `session`: the user's gap
@@ -97,7 +99,7 @@ extension ArchiveStore {
         // The fold is uploaded again (`SessionArchive.archive`): asked for before the write.
         state.reuploadRequests.record([existing.id])
         let entry = try _archive(merged)
-        if merge.beatsChanged { NightBeatsEdit.requestReanalysis(of: merged, detail: "a same-night recording was folded in") }
+        if merge.beatsChanged { NightBeatsEdit.requestReanalysis(of: merged, detail: "a same-night recording was folded in", scoreBeforeEdit: existing.recoveryScore) }
         return entry
     }
 }

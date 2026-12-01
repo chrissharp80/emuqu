@@ -132,11 +132,10 @@ extension HeartRateHealthQueries {
         var previousDate: Date?
         for sample in samples {
             let date = sample.startDate
-            let bundleId = sample.sourceRevision.source.bundleIdentifier
             detailedSamples.append(HeartRateSample(
                 date: date,
                 hr: sample.quantity.doubleValue(for: bpm),
-                source: bundleId.isEmpty ? sample.sourceRevision.source.name : bundleId,
+                source: HealthSourceLabel.nonPersonal(sample.sourceRevision),
                 interval: previousDate.map { date.timeIntervalSince($0) }
             ))
             previousDate = date

@@ -554,6 +554,51 @@ final class CloudUploadRecordTests: XCTestCase {
                        "the recording's start must travel sealed with the beats; the plain capture date is the first upload's")
     }
 
+    /// Each record the app uploads with bytes on it, read field by field:
+    /// every byte field and asset is in the cloud envelope and opens with the
+    /// cloud key. The settings record is written over one an older build left
+    /// with its settings in the clear, as a byte field.
+    func testEveryByteFieldOnEachUploadedRecordIsSealed() throws {
+        let session = try CloudKitSyncManager.buildSessionRecord(from: healthSession(), zoneID: zoneID, recordTypeName: "HRVSession")
+        defer { removeAsset(session["sessionData"]) }
+        XCTAssertEqual(try sealedByteFields(of: session), ["sessionData"])
+
+        let sessionId = UUID()
+        let live = CKRecord(recordType: "LiveRRBackup", recordID: CKRecord.ID(recordName: "live_\(sessionId.uuidString)", zoneID: zoneID))
+        let points = (0 ..< 50).map { RRPoint(t_ms: Int64($0) * 900, rr_ms: 900) }
+        let assetURL = try CloudKitLiveBackupManager.attachUpload(of: points, recordingStart: Date(), sessionId: sessionId, to: live)
+        defer { removeFile(assetURL) }
+        XCTAssertEqual(try sealedByteFields(of: live), ["rrData"])
+
+        let settings = CKRecord(recordType: "UserSettings", recordID: CKRecord.ID(recordName: "primary", zoneID: zoneID))
+        settings[CloudSettingsRecord.legacyJSONField] = Data("{\"bodyWeightKg\":80}".utf8) as CKRecordValue
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let json = try CloudSettingsRecord.uploadable(try encoder.encode(UserSettings()))
+        CloudSettingsRecord.write(try CloudPayloadCodec.sealForUpload(json), to: settings, modifiedAt: Date())
+        XCTAssertEqual(try sealedByteFields(of: settings), [CloudSettingsRecord.payloadField])
+    }
+
+    /// The keys of `record`'s byte fields and assets, each checked to be in
+    /// the cloud envelope and to open with the cloud key.
+    private func sealedByteFields(of record: CKRecord) throws -> Set<String> {
+        var found: Set<String> = []
+        for key in record.allKeys() {
+            let raw: Data
+            if let asset = record[key] as? CKAsset {
+                raw = try Data(contentsOf: try XCTUnwrap(asset.fileURL))
+            } else if let data = record[key] as? NSData {
+                raw = data as Data
+            } else {
+                continue
+            }
+            found.insert(key)
+            XCTAssertEqual(raw.prefix(CloudPayloadCodec.magic.count), CloudPayloadCodec.magic, "\(key) is not in the sealed envelope")
+            XCTAssertNoThrow(try CloudPayloadCodec.decode(raw), "\(key) does not open with the cloud key")
+        }
+        return found
+    }
+
     /// The asset's bytes, checked to be sealed and then opened with the cloud
     /// key and decompressed: what a pulling device reads.
     private func openedAssetBytes(_ value: (any CKRecordValueProtocol)?) throws -> Data {
@@ -622,20 +667,20 @@ extension XCTestCase {
     /// `CloudPayloadCodec.sealForUpload` creates a cloud key only while the
     /// signed-in iCloud account is the one sync is enabled for
     /// (`CloudAccountIdentity.isConfirmed`), and a test host has none. A test
-    /// that seals stands in for one; the recorded account and any stop notice
-    /// are put back when it ends.
+    /// that seals stands in for one; the recorded and last-synced accounts and
+    /// any stop notice are put back when it ends.
     func standInForConfirmedICloudAccount() {
-        let defaults = UserDefaults.standard
-        let recorded = CloudAccountIdentity.recordedAccount
-        let stopReason = defaults.string(forKey: CloudAccountIdentity.stopReasonKey)
+        let keys = HostDefaults.cloudAccountIdentity
+        let saved = keys.map { UserDefaults.standard.string(forKey: $0) }
         XCTAssertTrue(CloudAccountIdentity.adopt("emuqu-tests", generation: CloudAccountIdentity.checkGeneration))
         addTeardownBlock {
-            if let recorded {
-                UserDefaults.standard.set(recorded, forKey: CloudAccountIdentity.recordedKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: CloudAccountIdentity.recordedKey)
+            for (key, value) in zip(keys, saved) {
+                if let value {
+                    UserDefaults.standard.set(value, forKey: key)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
             }
-            if let stopReason { UserDefaults.standard.set(stopReason, forKey: CloudAccountIdentity.stopReasonKey) }
             CloudAccountIdentity.revokeConfirmation()
         }
     }

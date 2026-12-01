@@ -13,7 +13,10 @@ import UserNotifications
 ///   backups — and "UserSettings") from the user's private database. It can
 ///   fail offline or signed-out of iCloud; the local wipe proceeds anyway
 ///   (the user asked for deletion regardless) and the report tells the user
-///   to run the purge again with connectivity to clear iCloud.
+///   to run the purge again with connectivity to clear iCloud. Signed into an
+///   iCloud account other than the one this device used, it deletes nothing
+///   and the report tells the user to sign into that account and run it
+///   again, or to remove the app's data from that account's iCloud storage.
 /// - HealthKit samples written by the app are not deleted automatically. The
 ///   user can remove them in the Health app (picture → Privacy → Apps and Services → Emuqu).
 @MainActor
@@ -46,8 +49,11 @@ enum DataPurgeService {
         }
     }
 
+    /// What the remote step did (`CloudDeletionCoordinator.deleteAllRemoteData`).
+    typealias RemoteOutcome = CloudDeletionCoordinator.RemoteDeletionOutcome
+
     struct Report {
-        let remoteDeleted: Bool
+        let remote: RemoteOutcome
         let archiveDeleted: Bool
         let backupsDeleted: Bool
         let cloudSyncStateReset: Bool
@@ -75,6 +81,9 @@ enum DataPurgeService {
         let residualDefaultsRemoved: Int
         let errors: [String]
 
+        /// The app's iCloud zones were deleted.
+        var remoteDeleted: Bool { remote == .deleted }
+
         var summary: String {
             (outcomeLines + errorLines + Self.footerLines).joined(separator: "\n")
         }
@@ -101,9 +110,11 @@ enum DataPurgeService {
 
         private var remoteLine: String {
             let b = LanguageManager.appBundle
-            let outcome = remoteDeleted
-                ? String(localized: "deleted (sessions, live backups, settings backup)", bundle: b)
-                : String(localized: "NOT deleted — run this again with internet + iCloud signed in", bundle: b)
+            let outcome = switch remote {
+            case .deleted: String(localized: "deleted (sessions, live backups, settings backup)", bundle: b)
+            case .differentAccount: String(localized: "NOT deleted — this device is signed into a different iCloud account; sign into the one it used for Emuqu and run this again", bundle: b)
+            case .failed: String(localized: "NOT deleted — run this again with internet + iCloud signed in", bundle: b)
+            }
             return Self.line(String(localized: "iCloud records", bundle: b), outcome)
         }
 
@@ -294,7 +305,9 @@ enum DataPurgeService {
     /// `deleteRemote` is a test seam: unit tests inject a stub so the suite
     /// never fires a REAL zone deletion against whatever iCloud account the
     /// simulator happens to be signed into. Production callers leave it nil,
-    /// which routes to `cloudSync.deleteAllRemoteData()`. `scope` is the
+    /// which routes to `cloudSync.deleteAllRemoteData()`; a stub's false is
+    /// `.failed`. `remoteDeletion` is the same seam returning the outcome
+    /// itself, and is used when given. `scope` is the
     /// other one: production leaves it `.device`; tests sweep temporary
     /// directories and a throwaway preference suite. `baselineTracker` is a
     /// third: nil resets the running collector's tracker
@@ -313,6 +326,7 @@ enum DataPurgeService {
         baselineTracker: BaselineTracker? = nil,
         recordingInProgress: (@MainActor () -> Bool)? = nil,
         deleteRemote: (() async -> Bool)? = nil,
+        remoteDeletion: (() async -> RemoteOutcome)? = nil,
         scope: PurgeScope = .device
     ) async throws(Refusal) -> Report {
         let isRecording: @MainActor () -> Bool = { recordingInProgress?() ?? appIsRecording(stores: stores) }
@@ -321,7 +335,7 @@ enum DataPurgeService {
         defer { PurgeGate.endPurge() }
         settingsManager.settings.iCloudSyncEnabled = false
         var errors: [String] = []
-        let remoteDeleted = await purgeRemote(cloudSync: cloudSync, deleteRemote: deleteRemote, errors: &errors)
+        let remote = await purgeRemote(cloudSync: cloudSync, deleteRemote: remoteStub(remoteDeletion, orBool: deleteRemote), errors: &errors)
         guard !isRecording() else { throw Refusal.recordingStartedDuringDelete }
         let sweptFiles = sweepAndForget(archive: archive, rawBackup: rawBackup, scope: scope, liveSettingsFile: settingsManager.settingsURL, errors: &errors)
         let sweptDefaults = sweepAllDefaults(scope: scope, errors: &errors)
@@ -331,20 +345,20 @@ enum DataPurgeService {
         let profileReset = readBackProfile(settingsManager: settingsManager, errors: &errors)
         let left = readBackClearedStores(settingsManager: settingsManager, cloudSync: cloudSync, stores: stores)
         return report(
-            remoteDeleted: remoteDeleted, swept: (sweptFiles, sweptDefaults), directories: directories,
+            remote: remote, swept: (sweptFiles, sweptDefaults), directories: directories,
             steps: (fallible, profileReset, left), errors: errors
         )
     }
 
     /// The page's report from what each step returned.
     private static func report(
-        remoteDeleted: Bool, swept: (files: Int, defaults: Int),
+        remote: RemoteOutcome, swept: (files: Int, defaults: Int),
         directories: (archive: Bool, backups: Bool, keychainCleared: Bool),
         steps: (fallible: FallibleSteps, profileReset: Bool, left: ReadBack), errors: [String]
     ) -> Report {
         let left = steps.left
         return Report(
-            remoteDeleted: remoteDeleted, archiveDeleted: directories.archive,
+            remote: remote, archiveDeleted: directories.archive,
             backupsDeleted: directories.backups, cloudSyncStateReset: left.cloudSyncStateReset,
             keychainCleared: directories.keychainCleared, conversationsCleared: left.conversationsCleared,
             userFactsCleared: left.userFactsCleared, disclaimerReset: left.disclaimerReset,
@@ -594,20 +608,49 @@ enum DataPurgeService {
     /// closed (`purgeAllUserData`), so it uploads nothing. On success it
     /// also resets local sync state and clears the sanitize-drip bookkeeping.
     /// On failure the local wipe proceeds regardless — the user asked for
-    /// deletion — and the report tells them to retry with connectivity.
+    /// deletion — and the report tells them to retry with connectivity, or,
+    /// signed into an iCloud account other than the one this device used
+    /// (`.differentAccount`), to sign into that account and run it again or
+    /// remove the app's data from that account's iCloud storage. The
+    /// account the retry may delete in (`CloudAccountIdentity.lastSyncedAccount`)
+    /// and why sync was stopped survive the wipe (`defaultsKeepList`), so the
+    /// retry is held to the same account however many times it runs.
     private static func purgeRemote(
-        cloudSync: CloudKitSyncManager, deleteRemote: (() async -> Bool)?, errors: inout [String]
-    ) async -> Bool {
-        let remoteDeleted: Bool
+        cloudSync: CloudKitSyncManager, deleteRemote: (() async -> RemoteOutcome)?, errors: inout [String]
+    ) async -> RemoteOutcome {
+        let remote: RemoteOutcome
         if let deleteRemote {
-            remoteDeleted = await deleteRemote()
+            remote = await deleteRemote()
         } else {
-            remoteDeleted = await cloudSync.deletion.deleteAllRemoteData()
+            remote = await cloudSync.deletion.deleteAllRemoteData()
         }
-        if !remoteDeleted {
-            errors.append(String(localized: "iCloud: remote deletion failed — check internet + iCloud sign-in, then run Delete All My Data again", bundle: LanguageManager.appBundle))
+        guard remote != .deleted else { return remote }
+        errors.append(remoteFailure(remote))
+        // The recorded account is swept with the other preferences; the
+        // last-synced one is kept, so a later run deletes only there.
+        CloudAccountIdentity.forget()
+        return remote
+    }
+
+    /// The test seam the remote step runs: `outcome` when given, otherwise
+    /// `deleted` with its false read as `.failed`; nil for neither.
+    private static func remoteStub(
+        _ outcome: (() async -> RemoteOutcome)?, orBool deleted: (() async -> Bool)?
+    ) -> (() async -> RemoteOutcome)? {
+        if let outcome { return outcome }
+        guard let deleted else { return nil }
+        return { await deleted() ? .deleted : .failed }
+    }
+
+    /// The error line for a remote step that deleted nothing.
+    private static func remoteFailure(_ remote: RemoteOutcome) -> String {
+        let b = LanguageManager.appBundle
+        return switch remote {
+        case .differentAccount:
+            String(localized: "iCloud: not deleted — this device is signed into a different iCloud account from the one it used for Emuqu. Sign into that account and run Delete All My Data again, or remove Emuqu's data from that account in its iCloud storage settings", bundle: b)
+        case .deleted, .failed:
+            String(localized: "iCloud: remote deletion failed — check internet + iCloud sign-in, then run Delete All My Data again", bundle: b)
         }
-        return remoteDeleted
     }
 
     /// Every local store that erases without reporting failure.

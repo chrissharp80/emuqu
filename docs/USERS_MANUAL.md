@@ -415,6 +415,9 @@ After recording completes, shows:
   type and when it started, and says your data was backed up.
 - **Resume** — picks up from where you left off (offered only while the
   session can still be resumed).
+  When the night also records to an H10's own memory, the strap keeps
+  recording while the app is closed. Its copy of that time is saved when
+  the night resumes, and joins the night once you finish and save it.
 - **Save as Complete** (or **Save to Archive** when the session can't be
   resumed) — saves whatever was captured to your archive.
 - **Dismiss** — stops the alert coming back for that session. Nothing is
@@ -431,7 +434,7 @@ After recording completes, shows:
 
 ## Flo Tab (the AI Assistant)
 
-The ✨ **Flo** tab opens an in-app chat with one of six AI providers. Flo answers from your real numbers, not guesses. Every message carries the current time and your training-load headline numbers. With **Apple Intelligence**, which runs on your iPhone, it also carries your recovery context (today's and yesterday's sessions, the last 14 days, baselines, 7-day and 30-day trends, and your morning feeling). A **cloud model** gets only a short block with today's and yesterday's recovery score, RMSSD and heart rate (plus your location during a live workout) and looks up anything else it needs with tools (see *How the assistant fetches your data* below), so only what it asks for is sent to that vendor.
+The ✨ **Flo** tab opens an in-app chat with one of six AI providers. Flo answers from your real numbers, not guesses. Every message carries the current time and your training-load headline numbers. With **Apple Intelligence**, which runs on your iPhone, it also carries your recovery context (today's and yesterday's sessions, the last 14 days, baselines, 7-day and 30-day trends, and your morning feeling). A **cloud model** gets a short block with your latest reading (recovery score and tier, RMSSD, SDNN, heart rate, overnight heart rate, sleep time and efficiency, the score's note, and Emuqu's analysis of it: likely causes, findings, suggestions and trend), the previous reading's score, RMSSD and heart rate, your location during a live workout, and the facts saved to its memory, and looks up anything else it needs with tools (see *How the assistant fetches your data* below), so beyond that block only what it asks for is sent to that vendor. During a workout with an interval plan, the coach's AI-worded interval calls also send your live heart rate, pace, power, α1, location and weather to the selected model without you asking, and its heart-rate recovery line after a workout sends those recovery numbers.
 
 > **Naming.** Flo is the chat assistant in this tab. **Coach** is the audible mid-workout observational voice (different subsystem; you'll hear "Coach here" instead of "Flo here" the first time it speaks during a workout). **Flo Report** is the auto-generated daily/weekly email. All three are the same model + history surface; what differs is the rendering channel.
 
@@ -768,7 +771,7 @@ The assistant maintains a persistent list of facts about you that get injected i
 
 - Add manually: **Settings → Flo → What the AI Remembers** → type a fact (e.g., "I'm prepping for a marathon", "I have a stress fracture", "Always answer concisely"). Tap +.
 - Add from chat: long-press any message → **Remember this**.
-- Auto-add: toggle **Auto-remember things** in Settings. After every response that completes the assistant runs a tiny background extraction pass and adds any new facts it identifies. It runs only while Flo is on, with a model that can take a turn and whose data-sharing notice you accepted. Free on Apple, ~fraction of a cent on connected models. Off by default.
+- Auto-add: toggle **Auto-remember things** in Settings. After every response that completes the assistant runs a tiny background extraction pass and lists any new facts it finds under **What the AI Remembers**, each with **Keep** and **Discard**. A fact is remembered only when you tap Keep; the suggestions are gone when you clear the chat, forget everything, switch the toggle off or quit the app. It runs only while Flo is on, with a model that can take a turn and whose data-sharing notice you accepted. Free on Apple, a fraction of a cent on connected models. Off by default.
 - Facts you added yourself (typed, or with Remember this) are sent as things to remember about you; facts Flo noted on its own are sent as background it should ask about before relying on.
 - At most 25 facts are kept; the oldest go first, and a fact already on the list is not added twice.
 - Remove: swipe a fact in Settings, or **Forget everything** to wipe.
@@ -1626,7 +1629,7 @@ There is no on/off switch on this page. To turn Flo off, use **Settings → Perf
 - List of stored facts (cross-session memory). Each shows the text and the date it was added.
 - Swipe a fact to delete; tap **Forget everything** to wipe all.
 - Type a fact in the input row and tap + to add manually (e.g., "I'm prepping for a marathon").
-- **Auto-remember things** toggle — when on, the assistant runs a background extraction pass after every response and adds new facts automatically. Free on Apple Intelligence; ~fraction of a cent per turn on connected models. **Off by default.**
+- **Auto-remember things** toggle: when on, the assistant runs a background extraction pass after every response and suggests new facts above the toggle. Each is remembered only when you tap **Keep**. Free on Apple Intelligence; a fraction of a cent per turn on connected models. **Off by default.**
 
 **Disclosure** section: standard reminder that AI responses are coaching, not medical advice; that connected models receive your data per their privacy policy; that Emuqu cannot control what those providers do with your data or everything they return.
 
@@ -1644,13 +1647,14 @@ API keys are stored in the iOS Keychain on this device only — they are never s
   - **TXT** — Plain text, one interval per line
   - **Kubios** — Export files from Kubios HRV software
   - **EliteHRV** — Summary CSV exports with pre-computed metrics (batch import of multiple sessions). RMSSD, and SDNN and pNN50 when the export has those columns, are Elite HRV's own values, and so are mean HR and the reading's length when the export states them. Metrics the export doesn't carry (mean RR, mean HR and the length, when it has no mean HR, are worked out from its RR extremes) are shown marked "estimate" and are left out of baselines, trends, the assistant and Apple Health; no stress index, score or beat count is made up (earlier imports lose the ones they were given)
+  - A CSV, JSON, TXT or Kubios file, and an Emuqu export from before it carried each recording's type, does not say what kind of reading it holds: a recording of at least 4,000 beats over at least an hour is imported as an overnight, a shorter one as a quick reading, which is never merged into the night beside it
   - An imported overnight or nap gets its recovery score when it is saved, scored as a recorded one is, against your nights before it (in a batch, the batch's earlier nights included, oldest first); quick readings and workouts are saved unscored, as when recorded. Slash dates are read day/month when any date in the file has a day over 12, and month/day (the US order) when every date could be either. If a batch import fails partway, the sessions it saved still join your baseline and iCloud
   - Minimum 60 RR intervals required; at least three-quarters of them must be in the 300–2000 ms physiological range. A file is rejected as damaged when its intervals add up to more than a week, or (Emuqu exports) when a session's timestamps cannot belong to one recording
 - **Export Data**: Opens export options view with three formats:
   - **Export RR Intervals (CSV)** — Raw RR data with timestamps. Each row carries its recording's start as an exact time, to the second, with its UTC offset, so importing the file on a phone in another time zone keeps every start, and two recordings that began at the same clock time on the night the clocks go back stay two. Files from older versions, which wrote the start to the minute with no offset, still import; recordings they wrote under one start time are imported as separate recordings
   - **Export Summary (CSV)** — Session summaries with date, type, score, RMSSD, tags, notes
   - **Export All Sessions (JSON)** — Complete session data including analysis results
-- **Recover RR from Strap**: Downloads missed data from your Polar device (only when connected)
+- **Recover RR from Strap**: Downloads missed data from your Polar device (only when connected). A recording no session of the app started is filed by its length: at least 4,000 beats over at least an hour is a night, merged into the night already saved when there is one; a shorter one is saved as a quick reading of its own
 - **Recover Lost Sessions**: Find sessions from backup that aren't in the archive
 - **Trash**: View and restore deleted sessions (kept for 90 days)
 
@@ -1700,7 +1704,7 @@ Manage deleted sessions.
   - Date and time
   - Beat count
   - **Restore button** (green arrow): Recovers and re-analyzes the session
-  - **Permanent delete button** (red X): asks first, then removes the session for good: its file, its raw backup, its iCloud copy, the route a workout filed in your trail history, and everything it wrote to Apple Health (HRV, heart rate, resting heart rate, sleep and the workout). A session that cannot be removed stays in the Trash, and the screen says how many could not be removed. When some of what it wrote to Apple Health (heart rate, HRV, sleep or workouts) cannot be deleted, it says so and where to remove it in the Health app. The message stays until your next action
+  - **Permanent delete button** (red X): asks first, then removes the session for good: its file, its raw backup, the GPS track and sample backup a workout cut short by a crash left behind, any duplicate copy of it the app set aside, its iCloud copy, the route a workout filed in your trail history, and everything it wrote to Apple Health (HRV, heart rate, resting heart rate, sleep and the workout). A session that cannot be removed stays in the Trash, and the screen says how many could not be removed. When some of what it wrote to Apple Health (heart rate, HRV, sleep or workouts) cannot be deleted, it says so and where to remove it in the Health app. The message stays until your next action
 - Footer: "Deleted sessions stay here for 90 days unless you remove them sooner."
 - **"Permanently Delete All"** button with confirmation dialog
 

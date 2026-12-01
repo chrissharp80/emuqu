@@ -61,6 +61,53 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertEqual(ungrounded("Adults typically need 7 to 9 hours of sleep. Your nadir was 53 bpm.", [lastNight]), [])
     }
 
+    /// A norm is exempt only in a clause about people in general. A clause
+    /// on the user's own data is checked, whatever marker the sentence has.
+    func testANormMarkerDoesNotExemptTheUsersOwnNumbers() {
+        let reported = "Your RMSSD averaged 62 ms this week, so I recommend an easy day."
+        XCTAssertEqual(ungrounded(reported, []), ["62"])
+        XCTAssertTrue(StreamTextBuffer.statesANumberToCheck(reported), "the user's number is held for the check")
+        XCTAssertEqual(ungrounded(reported, [#"{"mean_rmssd_ms":62.1}"#]), [])
+        XCTAssertEqual(ungrounded("Your RMSSD of 62 ms is in the normal range.", []), ["62"])
+        XCTAssertEqual(ungrounded("Adults typically have an RMSSD of 20 to 50 ms, but yours was 62 ms last night.", []), ["62"])
+        XCTAssertEqual(ungrounded("Adults typically need 7 to 9 hours; last night you slept 5.5 hours.", []), ["5.5"])
+    }
+
+    func testAPureNormIsStillExempt() {
+        let norm = "Adults typically have an RMSSD of 20 to 50 ms."
+        XCTAssertEqual(ungrounded(norm, []), [])
+        XCTAssertFalse(StreamTextBuffer.statesANumberToCheck(norm), "a norm is not held")
+        XCTAssertEqual(ungrounded("Most people your age have an RMSSD of 30 to 50 ms.", []), [], "a norm's population is not the user's data")
+        XCTAssertEqual(ungrounded("Your nadir was 53 bpm, while adults typically sit at 50 to 70 bpm.", [lastNight]), [])
+    }
+
+    // MARK: - Digits in other scripts
+
+    /// Arabic-Indic and fullwidth digits are read as the numbers they write:
+    /// checked, held, and grounded when the data holds the value.
+    func testDigitsInOtherScriptsAreCheckedAndGrounded() {
+        XCTAssertEqual(ungrounded("Your RMSSD was ٦٢ ms.", []), ["62"])
+        XCTAssertEqual(ungrounded("Your RMSSD was ٦٢ ms.", [#"{"rmssd_ms":62}"#]), [])
+        XCTAssertEqual(ungrounded("Your RMSSD was ٦٢٫٥ ms.", [#"{"rmssd_ms":62}"#]), ["62.5"])
+        XCTAssertEqual(ungrounded("Your RMSSD was ٦٢٫٥ ms.", [#"{"rmssd_ms":62.5}"#]), [])
+        XCTAssertEqual(ungrounded("Its active time was ٤٬٠٩٠ seconds.", [#"{"active_sec":4090}"#]), [])
+        XCTAssertEqual(ungrounded("Your RMSSD was ６２ ms.", []), ["62"])
+        XCTAssertEqual(ungrounded("Your RMSSD was ６２．５ ms.", [#"{"rmssd_ms":62.5}"#]), [])
+        XCTAssertEqual(ungrounded("Your RMSSD was 62 ms.", ["RMSSD ٦٢ ms"]), [], "a source in Arabic-Indic digits grounds too")
+        XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("Your nadir was ٤١٫٣ bpm."))
+        XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("Your nadir was ４１．３ bpm."))
+        let reply = "Your nadir was ٤٩ bpm. You slept well."
+        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: [lastNight])
+        XCTAssertEqual(numbers.map(\.text), ["49"])
+        XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: reply), "You slept well.")
+    }
+
+    func testDigitFoldingReadsEveryScriptAsASCII() {
+        XCTAssertEqual(DigitFolding.folded("٦٢٫٥ and ６２．５ and 𝟔𝟐"), "62.5 and 62.5 and 62")
+        XCTAssertEqual(DigitFolding.folded("RMSSD 52,8 ms、良い。"), "RMSSD 52,8 ms、良い。")
+        XCTAssertEqual(DigitFolding.folded("٬ alone"), "٬ alone", "a separator not between digits is left as written")
+    }
+
     /// Replies the check sent back in a simulated run although every number
     /// in them was the data's: a thousands separator, a day in a date range,
     /// a period label, a count of the nights returned, and paces with their
@@ -98,6 +145,63 @@ final class ReplyNumberGroundingTests: XCTestCase {
         let numbers = ReplyNumberGrounding.ungrounded(in: "Your nadir was 49 bpm. You slept well.", sources: [lastNight])
         XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: "Your nadir was 49 bpm. You slept well."), "You slept well.")
         XCTAssertEqual(ReplyNumberGrounding.replySentences("RMSSD 32.0 ms. Good."), ["RMSSD 32.0 ms.", " Good."])
+    }
+
+    // MARK: - Every shape of a stated number
+
+    /// Japanese and Chinese write a number straight after a word: it is
+    /// checked, held, grounded in its unit, and its sentence alone is cut.
+    /// Dates and clock times are not checked.
+    func testNumbersAfterKanaAndHanAreChecked() {
+        let japanese = "昨夜のRMSSDは85msで、最低心拍数は41bpmでした。"
+        XCTAssertEqual(ungrounded(japanese, []), ["85", "41"])
+        XCTAssertTrue(StreamTextBuffer.statesANumberToCheck(japanese))
+        XCTAssertEqual(ungrounded(japanese, [#"{"rmssd_ms":85,"nadir_bpm":41}"#]), [])
+        XCTAssertEqual(ungrounded("昨晚的RMSSD为85毫秒。", []), ["85"])
+        XCTAssertEqual(ungrounded("昨夜は7時間30分眠りました。", [#"{"total_sleep_minutes":450}"#]), [])
+        XCTAssertEqual(ungrounded("走行距離は3.96kmでした。", [#"{"distance_m":3960}"#]), [])
+        XCTAssertEqual(ungrounded("2026年11月30日の22時41分に記録しました。", []), [])
+        let reply = "最低心拍数は41bpmでした。よく眠れました。"
+        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: [])
+        XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: reply), "よく眠れました。")
+    }
+
+    /// A digit glued to a Latin or Greek letter is part of a name, not a value.
+    func testDigitsInNamesAreNotRead() {
+        let reply = "Your Polar H10 put DFA α1 at 0.75 and SpO2 at 96%, unlike v3 or COVID-19."
+        XCTAssertEqual(ungrounded(reply, []), ["0.75", "96"])
+        XCTAssertEqual(ungrounded(reply, [#"{"dfa_alpha1":0.75,"spo2_percent":96}"#]), [])
+    }
+
+    /// A minus is part of the value: it grounds only on the same signed value.
+    func testASignedNumberIsCheckedWithItsSign() {
+        XCTAssertEqual(ungrounded("Your TSB is -17.2.", []), ["-17.2"])
+        XCTAssertEqual(ungrounded("Your TSB is -17.2.", [#"{"tsb":17.2}"#]), ["-17.2"])
+        XCTAssertEqual(ungrounded("Your TSB is -30.", []), ["-30"])
+        XCTAssertEqual(ungrounded("Your TSB is −30.", [#"{"tsb":-30}"#]), [])
+        XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("Your TSB is -5."))
+        XCTAssertEqual(ungrounded("Your HRV is -23% versus baseline.", []), ["-23"])
+        XCTAssertEqual(ungrounded("Your HRV is -23% versus baseline.", [#"{"change_percent":-23}"#]), [])
+        XCTAssertEqual(ungrounded("Your RMSSD fell from 65 ms to 50 ms, -23%.", [#"{"from":65,"to":50}"#]), [])
+    }
+
+    /// Both ends of a hyphen or en-dash range are stated, in the unit after it.
+    func testBothEndsOfARangeAreChecked() {
+        XCTAssertEqual(ungrounded("Your heart rate sat at 150-160 bpm.", []), ["150", "160"])
+        XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("Your heart rate sat at 150-160 bpm."))
+        XCTAssertEqual(ungrounded("Your heart rate sat at 150–160 bpm.", [#"{"low":150,"high":160}"#]), [])
+        XCTAssertEqual(ungrounded("Your heart rate sat at 150-165 bpm.", [#"{"low":150,"high":160}"#]), ["165"])
+        XCTAssertEqual(ungrounded("Your walks were 3.2-3.96 mi.", [#"{"a_m":5150,"b_m":6373}"#]), [])
+        XCTAssertEqual(ungrounded("Between Feb 20-25 and on 2026-02-20 you rested 2-3 days.", []), [])
+    }
+
+    /// A number before a rate's slash is stated; a date or a reading such
+    /// as 120/80 is not.
+    func testANumberBeforeARateSlashIsChecked() {
+        XCTAssertEqual(ungrounded("Your peak was 172/min.", []), ["172"])
+        XCTAssertEqual(ungrounded("Your peak was 172/min.", [#"{"max_hr_bpm":172}"#]), [])
+        XCTAssertEqual(ungrounded("You had 12/h arousals.", []), ["12"])
+        XCTAssertEqual(ungrounded("You rested on 11/30 and 12/1, at 120/80.", []), [])
     }
 
     // MARK: - Voice
@@ -178,10 +282,155 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertEqual(sent.requests.count, 1)
     }
 
+    /// A sentence stating a number waits, off the chat and out of the saved
+    /// conversation, until the turn's grounding check has passed, as voice
+    /// waits for it: the invented 41.3 is never on screen, even for a
+    /// moment before the re-ask withdraws it. Text with no number still
+    /// streams.
+    func testAnInventedNumberIsNeverShownWhileTheReplyStreams() async throws {
+        let flags = FeatureFlags.shared
+        let wasOn = flags.value(for: .providerOpenAIEnabled)
+        flags.set(true, for: .providerOpenAIEnabled)
+        ProviderConsentTracker.shared.acknowledge(.openai)
+        addTeardownBlock { flags.set(wasOn, for: .providerOpenAIEnabled) }
+        let viewModel = makeViewModel()
+        let question = ChatTurn(role: .user, text: "What was my lowest heart rate this week?")
+        let reply = ChatTurn(role: .assistant, text: "", providerID: .openai)
+        viewModel.turns = [question, reply]
+        let seen = PublishedReplies()
+        let invented: [AIStreamEvent] = [.textDelta("You slept well. "), .textDelta("Your weekly nadir was 41.3 bpm. "), .textDelta("Rest today."), .done]
+        let provider = PacedRoundsProvider(rounds: [lookup, invented, [.textDelta("Your lowest was 47 bpm."), .done]], sent: SentMessages()) {
+            seen.texts.append(viewModel.turns.last?.text ?? "")
+            seen.saved.append(viewModel.store.load().last?.text ?? "")
+        }
+        let registry = FactResolverRegistry()
+        registry.register(NightlyHeartRateNamespace())
+        try await viewModel.tools.runToolUseLoop(
+            provider: provider, model: AppleFoundationProvider.model,
+            outbound: [question], systemPrompt: "", tools: [], factRegistry: registry, turnID: reply.id
+        )
+        XCTAssertTrue(seen.texts.contains { $0.hasPrefix("You slept well.") }, "text with no number streams: \(seen.texts)")
+        for text in seen.texts + seen.saved {
+            XCTAssertFalse(text.contains("41.3"), "shown or saved before the check: \(text)")
+        }
+        XCTAssertEqual(viewModel.turns.last?.text, "Your lowest was 47 bpm.")
+    }
+
     func testANumberStillInventedAfterTheReaskIsCut() async throws {
         let invented: [AIStreamEvent] = [.textDelta("Your lowest was 41.3 bpm. Sleep looked steady."), .done]
         let (reply, sent) = try await run([lookup, invented, invented])
         XCTAssertEqual(reply, "Sleep looked steady.")
         XCTAssertEqual(sent.requests.count, 3)
+    }
+}
+
+/// What the chat showed, and what the saved conversation held, after each
+/// streamed event.
+@MainActor
+final class PublishedReplies {
+    var texts: [String] = []
+    var saved: [String] = []
+}
+
+/// `SequencedRoundsProvider`, pausing past the chat's publish throttle after
+/// each event and then calling `afterEachEvent`, so a test sees every state
+/// the reply passes through.
+struct PacedRoundsProvider: AIProvider {
+    let rounds: [[AIStreamEvent]]
+    let sent: SentMessages
+    let afterEachEvent: @MainActor @Sendable () -> Void
+    var id: ProviderID { .openai }
+    var availableModels: [ModelOption] { [AppleFoundationProvider.model] }
+    var requiresKey: Bool { false }
+    var isAvailable: Bool { true }
+
+    func send(
+        messages: [ChatTurn], model _: ModelOption, contextRendered _: String, systemPrompt _: String,
+        tools _: [ToolSpec], toolRounds _: [[ToolExchange]]
+    ) -> AsyncThrowingStream<AIStreamEvent, Error> {
+        let (rounds, sent, afterEachEvent) = (rounds, sent, afterEachEvent)
+        return AsyncThrowingStream { continuation in
+            Task { @MainActor in
+                let index = sent.requests.count
+                sent.requests.append(messages)
+                for event in index < rounds.count ? rounds[index] : [.done] {
+                    continuation.yield(event)
+                    try? await Task.sleep(for: .milliseconds(40))
+                    afterEachEvent()
+                }
+                continuation.finish()
+            }
+        }
+    }
+}
+
+// MARK: - Spelled numbers, months and scales
+
+extension ReplyNumberGroundingTests {
+    /// Voice mode spells numbers out: they are held, checked and cut as
+    /// digits are.
+    func testASpelledOutNumberIsHeldCheckedAndCut() {
+        XCTAssertEqual(ungrounded("Your RMSSD was sixty-two milliseconds.", []), ["62"])
+        XCTAssertEqual(ungrounded("Your RMSSD was sixty-two milliseconds.", [#"{"rmssd_ms":62}"#]), [])
+        XCTAssertEqual(ungrounded("Your TSB is negative thirty-one point seven.", [#"{"tsb":-31.7}"#]), [])
+        XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("Your nadir was forty-one beats per minute."))
+        let reply = "Your nadir was forty-nine beats per minute. You slept well."
+        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: [lastNight])
+        XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: reply), "You slept well.")
+    }
+
+    /// Voice does not speak a spelled-out number before the check either.
+    func testVoiceHoldsASpelledOutNumberUntilTheCheck() {
+        let viewModel = makeViewModel()
+        let reply = ChatTurn(role: .assistant, text: "", providerID: .openai)
+        viewModel.turns = [ChatTurn(role: .user, text: "How was my night?"), reply]
+        let buffer = StreamTextBuffer(owner: viewModel, turnID: reply.id)
+        buffer.append(chunk: "You slept well.", thisRoundIsEmpty: true)
+        buffer.flush(force: true, thisRoundIsEmpty: true)
+        let released = viewModel.speakableTextCursor[reply.id]
+        buffer.append(chunk: " Your nadir was forty-one point three beats per minute.", thisRoundIsEmpty: true)
+        buffer.flush(force: true, thisRoundIsEmpty: true)
+        XCTAssertEqual(viewModel.speakableTextCursor[reply.id], released, "a spelled-out number was spoken before the check")
+        XCTAssertEqual(viewModel.turns.last?.text, "You slept well.", "a spelled-out number was shown before the check")
+    }
+
+    /// Only a whole month word beside a day makes a date: "may" the verb,
+    /// "decreased" and "marks" do not, and a number too large for a day is
+    /// stated wherever a month stands.
+    func testOnlyAMonthBesideADayMakesADate() {
+        XCTAssertEqual(ungrounded("A TSB of -17 may mean you are fatigued.", []), ["-17"])
+        XCTAssertEqual(ungrounded("Your HRV of 24 may mean you are fatigued.", []), ["24"])
+        XCTAssertEqual(ungrounded("Your HRV decreased 18% this week.", []), ["18"])
+        XCTAssertEqual(ungrounded("Your score of 72 marks a rebound.", []), ["72"])
+        XCTAssertEqual(ungrounded("In March 72 was your best score.", []), ["72"])
+        XCTAssertEqual(ungrounded("Your best nights were 17 May and Sept. 23, then Dec 4 to 9.", []), [])
+    }
+
+    /// A score out of a scale of 5, 10 or 100 states the score and not the
+    /// scale; a slash before any other number is a date.
+    func testAScoreOutOfAScaleIsStated() {
+        XCTAssertEqual(ungrounded("Your readiness was 81/100.", []), ["81"])
+        XCTAssertEqual(ungrounded("Your readiness was 81/100.", [#"{"readiness":81}"#]), [])
+        XCTAssertEqual(ungrounded("You rated the morning 4/5 feeling.", []), ["4"])
+        XCTAssertEqual(ungrounded("Your sleep scored 8.5 / 10.", [#"{"sleep_score":8.5}"#]), [])
+        XCTAssertEqual(ungrounded("Your score was 72 out of 100.", []), ["72"])
+        XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("You felt 4/5 this morning."))
+        XCTAssertEqual(ungrounded("You rested on 11/30.", []), [])
+    }
+
+    /// A workout coaching line is checked against the prompt and live
+    /// context it was given: a sentence stating a number they do not hold
+    /// is not spoken, nor quoted by the chat's report item.
+    func testACoachingLineSaysOnlyTheNumbersItsDataHolds() {
+        let sources = ["Mile 3 split.", "Heart rate: 152 bpm"]
+        let line = "Heart rate 152 bpm. Your HRV is 61 ms. Keep going."
+        XCTAssertEqual(VoiceConversationController.groundedCoachLine(line, sources: sources), "Heart rate 152 bpm. Keep going.")
+        let controller = VoiceConversationController(services: VoiceServices(AppDependencies()))
+        defer { controller.stopSynthesizer() }
+        controller.interjectionGroundingSources = sources
+        controller.ingestInterjectionDelta("Heart rate 152 bpm. Your HRV is 61 ms. Keep")
+        controller.ingestInterjectionDelta(" going.")
+        controller.finishInterjection()
+        XCTAssertEqual(controller.lastInterjectionText, "Heart rate 152 bpm. Keep going.")
     }
 }

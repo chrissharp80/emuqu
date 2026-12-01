@@ -200,7 +200,7 @@ extension AnalysisSummaryGenerator {
         // From a well-recovered score up, `appendScoreSteps` gives the push
         // (or the reason it is held) itself; saying it here as well put the
         // same verdict in the list twice. Below it, only a blocked reason.
-        if rmssdPct > StepThresholds.highRelativeHRVPercent, score >= StepThresholds.highRelativeHRVMinScore,
+        if isHighRelativeHRV(rmssdPct), score >= StepThresholds.highRelativeHRVMinScore,
            score < HRVThresholds.scoreWellRecovered {
             appendHighRelativeHRVSteps(&steps, gates: gates)
         }
@@ -208,6 +208,16 @@ extension AnalysisSummaryGenerator {
         if let trend = stats.trend7Day, trend < 0 {
             steps.append(String(localized: "Consider what changed in the past week — sleep, stress, training load?", bundle: NarrativeLanguage.bundle))
         }
+    }
+
+    /// Tonight's RMSSD `highRelativeHRVPercent` over the recent average, and
+    /// above the baseline on the score's own band once its spread is known
+    /// (`tonightBand`), so "HRV came in strong" never meets a score that read
+    /// the night as at baseline. Never for a reading the score replaced with
+    /// the baseline.
+    private func isHighRelativeHRV(_ rmssdPct: Double) -> Bool {
+        guard hrvReplacedByBaseline == nil, rmssdPct > StepThresholds.highRelativeHRVPercent else { return false }
+        return tonightBand.map { $0 == .above } ?? true
     }
 
     /// Below a well-recovered score the morning never offers a hard day
@@ -391,7 +401,8 @@ extension AnalysisSummaryGenerator {
         } else {
             steps.append(String(localized: "Keep today light and notice how you feel over the next day or two", bundle: NarrativeLanguage.bundle))
         }
-        if rmssd < HRVThresholds.rmssdReduced {
+        // A reading the score replaced with the baseline is no evidence either way.
+        if hrvReplacedByBaseline == nil, rmssd < HRVThresholds.rmssdReduced {
             steps.append(String(localized: "If you feel unwell, rest, and talk to a clinician about symptoms that concern you", bundle: NarrativeLanguage.bundle))
         }
         steps.append(String(localized: "Ensure adequate hydration and nutrition", bundle: NarrativeLanguage.bundle))

@@ -924,11 +924,11 @@ extension ArchiveIntegrityTests {
 
     // MARK: Helpers
 
-    /// A recovery service over this test's archive, with the trail history
-    /// and the raw backups in this test's folder. The deleted-forever list is
-    /// put back afterwards.
+    /// A recovery service over this test's archive, with the trail history,
+    /// the raw backups and the workout track backups in this test's folder.
+    /// The deleted-forever list is put back afterwards.
     @MainActor
-    private func trashService() -> (SessionRecoveryService, BreadcrumbStore) {
+    func trashService() -> (SessionRecoveryService, BreadcrumbStore) {
         let trails = BreadcrumbStore(fileURL: archiveDirectory.appendingPathComponent("Breadcrumbs/active.json"))
         let forgotten = UserDefaults.standard.stringArray(forKey: ForgottenSessions.defaultsKey)
         addTeardownBlock {
@@ -940,7 +940,8 @@ extension ArchiveIntegrityTests {
             artifactDetector: ArtifactDetector(),
             windowSelector: WindowSelector(), cloudSyncManager: .shared,
             baselineTracker: BaselineTracker(baselineFile: archiveDirectory.appendingPathComponent("HRVBaseline.json")),
-            settingsManager: .shared, breadcrumbStore: trails
+            settingsManager: .shared, breadcrumbStore: trails,
+            workoutTrackBackup: WorkoutTrackBackup(directory: archiveDirectory.appendingPathComponent("WorkoutBackup", isDirectory: true))
         )
         return (service, trails)
     }

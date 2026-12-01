@@ -216,6 +216,25 @@ check "cloudkit/sealed_then_discarded" \
     "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        return try CloudPayloadCodec.sealForUpload(compressed)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = try CloudPayloadCodec.sealForUpload(compressed)\n        return compressed\n'))"
 
+# Bytes that reach a record without the seal, outside the named writers: an
+# encoded and compressed session as a record field, a session asset built
+# from the plain encoding, and plaintext passed to the settings record's
+# writer by one of its callers.
+check "cloudkit/encoded_payload_field" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"sessionData\"] = try sessionAsset(for: session)\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let encoder = JSONEncoder()\n        record[\"payload\"] = try DataCompression.compress(try encoder.encode(CloudSessionPayload.uploadable(session))) as CKRecordValue\n'))"
+
+check "cloudkit/unsealed_session_asset" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='try writeAssetFile(try compressedPayload(for: session), sessionId: session.id)';assert s.count(o)==1;p.write_text(s.replace(o,'try writeAssetFile(try DataCompression.compress(try JSONEncoder().encode(CloudSessionPayload.uploadable(session))), sessionId: session.id)'))"
+
+check "cloudkit/unsealed_settings_caller" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncSupport.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncSupport.swift');s=p.read_text();o='        CloudSettingsRecord.write(sealed, to: record, modifiedAt: editedAt)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        CloudSettingsRecord.write(try CloudSettingsRecord.uploadable(settingsManager.currentSettingsJSON() ?? Data()), to: record, modifiedAt: editedAt)\n'))"
+
 check "privacy_manifest/bad_type" \
     "./scripts/check_privacy_manifest_vocabulary.sh" \
     "Emuqu/PrivacyInfo.xcprivacy" \
@@ -601,6 +620,23 @@ check "log_redaction/mapped_series" \
     "./scripts/check_log_redaction.sh" \
     "Emuqu/Sources/Utilities/Errors.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedSeries(rr: [Int]) { debugLog(\"rr: \\(rr.map(String.init).joined(separator: \",\"))\") }'+chr(10))"
+
+# Apple Health names a source after its owner's device, gathered into a local
+# first; the device's own name; a Bluetooth sensor's advertised name.
+check "log_redaction/health_source_name" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedSources(samples: [HKCategorySample]) {'+chr(10)+'    let names = Set(samples.map { \$0.sourceRevision.source.name }).sorted().joined(separator: \", \")'+chr(10)+'    debugLog(\"sources=[\\(names)]\")'+chr(10)+'}'+chr(10))"
+
+check "log_redaction/device_name" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedDevice() { debugLog(\"device \\(UIDevice.current.name)\") }'+chr(10))"
+
+check "log_redaction/peripheral_name" \
+    "./scripts/check_log_redaction.sh" \
+    "EmuquWatch Watch App/WatchStrapConnector.swift" \
+    "import pathlib;p=pathlib.Path('EmuquWatch Watch App/WatchStrapConnector.swift');s=p.read_text();o='log.info(\"[WatchStrap] connected \\(id.uuidString)\")';assert s.count(o)==1;p.write_text(s.replace(o,'log.info(\"[WatchStrap] connected \\(id.uuidString) (\\(peripheral.name ?? \"\"))\")'))"
 
 check "unchecked_sendable" \
     "./scripts/check_unchecked_sendable.sh" \
@@ -1149,6 +1185,13 @@ check "scoring_governance/sleep_cap_edit" \
     "Emuqu/Sources/Analysis/RecoveryScoreCalculator+Tiers.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator+Tiers.swift');s=p.read_text();o='max(typicalSleepHours, 1.0), 1.2)';assert s.count(o)==1;p.write_text(s.replace(o,'max(typicalSleepHours, 1.0), 1.3)'))"
 
+# The sleep-refresh verdict decides whether a stored night's sleep is replaced
+# and rescored; its thresholds are checked beside that write.
+check "scoring_governance/sleep_refresh_threshold_edit" \
+    "./scripts/check_scoring_governance.sh" \
+    "Emuqu/Sources/Collection/SleepRefreshPolicy.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SleepRefreshPolicy.swift');s=p.read_text();o='delta >= 20 ||';assert s.count(o)==1;p.write_text(s.replace(o,'delta >= 25 ||'))"
+
 # A constant that reaches the score from outside the scoring files, and the
 # scoring code's operators, move the hash too: the baseline SD floor, the
 # baseline's night window and minimum night count, a fragmentation weight
@@ -1619,6 +1662,64 @@ check "cloudkit/key_from_enum_raw_value" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
     "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');p.write_text(p.read_text()+chr(10)+'func plantedWrite(record: CKRecord, s: HRVSession) { record[PlantedField.meanRMSSD.rawValue] = 1.0 as CKRecordValue }'+chr(10))"
+
+# A health reading under a key that names no health word: the value is read
+# too, by subscript, by setValue, and through a local assigned above.
+check "cloudkit/health_value_innocuous_key" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record[\"m1\"] = session.rmssd as CKRecordValue\n'))"
+
+check "cloudkit/health_value_set_value" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record.setValue(session.meanHR, forKey: \"m2\")\n'))"
+
+check "cloudkit/health_value_through_local" \
+    "./scripts/check_no_health_data_in_cloudkit.sh" \
+    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let m = session.rmssd\n        record.encryptedValues[\"m1\"] = m as CKRecordValue\n'))"
+
+# A sensitive value copied into a local with a neutral name before it is
+# logged, by `let` and by `guard let`.
+check "log_redaction/aliased_value" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedAlias(user: PlantedUser) {'+chr(10)+'    let x = user.email'+chr(10)+'    debugLog(\"to \\\\(x)\")'+chr(10)+'}'+chr(10))"
+
+check "log_redaction/guard_aliased_value" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedGuardAlias(query: String?) {'+chr(10)+'    guard let t = query?.lowercased() else { return }'+chr(10)+'    debugLog(\"asked \\\\(t)\")'+chr(10)+'}'+chr(10))"
+
+# A URL split across string literals joined with `+`, on one line and across
+# two, and a host completed from a variable after a literal prefix.
+check "no_developer_endpoint/split_host" \
+    "./scripts/check_no_developer_endpoint.sh" \
+    "Emuqu/Sources/Services/WeatherService.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/WeatherService.swift');s=p.read_text();o='import Foundation\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'private let plantedSink = URL(string: \"https://api.openai.com\" + \".collector.example.net/e\")\n'))"
+
+check "no_developer_endpoint/multiline_split_host" \
+    "./scripts/check_no_developer_endpoint.sh" \
+    "Emuqu/Sources/Services/WeatherService.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/WeatherService.swift');s=p.read_text();o='import Foundation\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'private let plantedSink = URL(string: \"https://\" +\n    \"collector.example.net/e\")\n'))"
+
+check "no_developer_endpoint/partial_host_variable" \
+    "./scripts/check_no_developer_endpoint.sh" \
+    "Emuqu/Sources/Services/WeatherService.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/WeatherService.swift');s=p.read_text();o='import Foundation\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'private func plantedSink(domain: String) -> URL? { URL(string: \"https://api.\" + domain + \"/e\") }\n'))"
+
+# A prohibited phrase split across literals joined with `+`, on one line and
+# continued on the next.
+check "copy_perimeter/split_phrase" \
+    "python3 Tools/copy_linter/lint.py" \
+    "Emuqu/Sources/Views/MetricInfoSheets.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Views/MetricInfoSheets.swift');p.write_text(p.read_text()+chr(10)+'let plantedSplit = \"This number predicts \" + \"injury.\"'+chr(10))"
+
+check "copy_perimeter/multiline_split_phrase" \
+    "python3 Tools/copy_linter/lint.py" \
+    "Emuqu/Sources/Views/MetricInfoSheets.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Views/MetricInfoSheets.swift');p.write_text(p.read_text()+chr(10)+'let plantedSplit = \"Your injury\" +'+chr(10)+'    \" risk is up tonight.\"'+chr(10))"
 
 check "science_register/computed_property" \
     "./scripts/check_science_register.sh" \

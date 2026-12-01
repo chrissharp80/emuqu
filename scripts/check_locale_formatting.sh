@@ -165,5 +165,5 @@ if [[ -n "$VIOLATIONS" ]]; then
     exit 1
 fi
 
-echo "check_locale_formatting: clean. User-facing decimals name a locale."
+echo "check_locale_formatting: clean. Every float String(format:) in the scoped directories and files names a locale."
 exit 0

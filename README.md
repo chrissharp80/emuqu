@@ -41,11 +41,15 @@ What that produced:
   44 external testers and 6,200 tester sessions, on devices from the
   iPhone 12 to the iPhone 17 Pro Max.
 - **Signal processing checked against references.** Time-domain HRV is
-  checked against PhysioNet recordings; DFA alpha-1 follows Peng 1995,
-  interpolates removed beats and never fits across a recording break.
+  checked against PhysioNet recordings; DFA alpha-1 follows Peng 1995 and
+  interpolates removed beats. Overnight it never fits across a recording
+  break; during a workout, beats lost in a short Bluetooth dropout are put
+  back as interpolated beats, and a window that lost too many is rejected.
 - **Scores that cannot change silently.** Every number in the scoring code is
   hashed against the version string, so CI fails when one moves without a
-  new version, and a night once scored keeps its score.
+  new version. A stored night is scored again only when its own data
+  changes, such as an edited window or beats recovered later, and the new
+  score carries the version that made it.
 - **Gates that prove they work.** More than 250 planted violations, at least
   one for every gate but the coverage floors, each of which must turn CI red. Thread Sanitizer
   proves itself on a deliberate race, and a mutation harness breaks the
@@ -53,16 +57,24 @@ What that produced:
   to prove the tests catch it.
 - **Swift 6 with complete strict concurrency**, warnings as errors, and no
   `try!`, `as!` or force-unwrap in the app.
-- **Health data guarded by CI.** Nothing read from Apple Health reaches
-  iCloud, and medical-claim language is kept out of all 17 languages. A scan
-  fails any log call that puts a person's name, email, credential,
-  coordinate or location, raw beat series, text the user typed or said, a
-  street, place or route name, or an Apple Health source's name into its
-  message, whether interpolated, joined with `+`, passed as an argument, or
-  built first in a local variable or `String(format:)`.
+- **Health data kept out of iCloud and logs.** What a session uploads is
+  decided in one place, `CloudSessionPayload` in `Emuqu/Sources/Storage`,
+  which leaves out every reading taken from Apple Health, and a unit test
+  classifies every stored session field for upload. CI also scans the source:
+  for CloudKit fields written from a value with a health name, for
+  medical-claim phrases in the copy of all 17 languages, and for any log
+  call that puts a person's name, email, credential, coordinate or location,
+  raw beat series, text the user typed or said, a street, place or route
+  name, or an Apple Health source's name into its message, whether
+  interpolated, joined with `+`, passed as an argument, or built first in a
+  local variable or `String(format:)`. Those scans match text, so they catch
+  only the shapes they list.
 - **An assistant held to the user's data.** It answers from a typed catalogue
-  of measured facts and asks before it changes a workout, a session, a trail
-  or the directions.
+  of measured facts and asks before it changes a session, a workout's
+  alerts or the directions to an address, or ends or discards a trail.
+  Starting a trail, pausing, resuming and unmuting a workout, and
+  directions to a fixed place such as home or the start happen without a
+  question.
 
 ## What it does
 
@@ -336,7 +348,7 @@ until you turn it on, and the hosted AI providers ask for consent first.
 | Feature | What leaves the device | Where it goes |
 |---|---|---|
 | iCloud sync, once turned on | Session backups, raw RR data and settings, encrypted by the app before upload. Nothing read from Apple Health is uploaded: each device reads Health itself | Your own private CloudKit container, for the iCloud account sync was turned on with; signed into another account, sync turns itself off |
-| AI assistant, hosted | Your question, the data the model asks the app for, and on every turn a short block with your latest and previous recovery score, RMSSD, SDNN and heart rate, last night's heart rate and sleep, your location during a live workout, and the facts saved to the assistant's memory | The provider you choose, with your own API key, after its consent screen. DeepSeek processes and stores data in the People's Republic of China. |
+| AI assistant, hosted | With every message: the conversation, with a summary of its older turns; the current time, your time zone, region and units, and the features you've turned off; the facts saved to the assistant's memory; your training load (ATL, CTL, TSB and their ratio) and today's recovery score; your latest reading's recovery score and tier, RMSSD, SDNN, average heart rate, overnight lowest and average heart rate, sleep time and efficiency and the score's note, with Emuqu's analysis of it (likely causes, findings, suggestions and trend); the reading before it, with its score, RMSSD and average heart rate; and any number the app corrected in an earlier reply. During a workout it also carries the sport, when you started, whether the strap is connected, and where you are: street, cross street, town, region, country, heading, speed, altitude, GPS accuracy and how old the fix is. On top of that, the data the model asks the app for. A model that can't use tools gets a summary of all your recent data instead. During a workout with a structured interval plan, the coach's AI-worded interval calls go to the selected model without you asking, with your heart rate and zone, α1, pace, distance, cadence, power, GPS coordinates and street, the weather, and today's recovery and training load; after a workout, its spoken heart rate recovery line sends those recovery numbers | The provider you choose, with your own API key, after its consent screen. DeepSeek processes and stores data in the People's Republic of China. |
 | AI assistant, Apple Intelligence | In Quick, nothing, apart from a map lookup it makes. A question that needs a web search, with web search turned on, moves whole to the first hosted provider you've consented to that can search, with the same data a hosted turn carries. If you've consented to Grok or DeepSeek, Auto sends the questions that need more reasoning, and Deep sends every question, to that provider, with the same data a hosted turn carries. In every mode, voice turns and web searches go to the first hosted provider you've consented to, if you have one | On-device; a web search goes to the service below, a map lookup to Apple Maps, a turn sent to a hosted provider to that provider |
 | Voice conversation, when the device or language can't transcribe on the device | Your speech | Apple's speech recognition service |
 | Web search | Your search query | Tavily with your Tavily key, or Anthropic on Claude |

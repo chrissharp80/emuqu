@@ -55,11 +55,12 @@ struct BaselineNamespace: FactNamespaceResolver {
             .compactMap { sample(for: $0) }
     }
 
-    /// One entry per night: the one that ends latest, so a night recorded
-    /// twice counts once in every mean, as in `usableNightCount`.
+    /// One entry per night (`SleepSchedule.groupedByNight`): the one that
+    /// ends latest, so a night recorded twice counts once in every mean, as
+    /// in `usableNightCount`.
     static func onePerNight(_ entries: [SessionArchiveEntry], schedule: SleepSchedule) -> [SessionArchiveEntry] {
-        let nights = Dictionary(grouping: entries) { schedule.nightKey(for: $0.date) }
-        return nights.values.compactMap { night in night.max { ($0.endDate ?? $0.date) < ($1.endDate ?? $1.date) } }
+        schedule.groupedByNight(entries) { $0.date }
+            .compactMap { night in night.max { ($0.endDate ?? $0.date) < ($1.endDate ?? $1.date) } }
     }
 
     /// From the index's mirror of the session's RMSSD and mean HR (written
@@ -116,12 +117,12 @@ struct BaselineNamespace: FactNamespaceResolver {
         return .double(recent.reduce(0, +) / Double(recent.count))
     }
 
-    /// Distinct nights among the usable sessions, keyed the way
-    /// `BaselineTracker` keys its one point per night
-    /// (`SleepSchedule.nightKey`), so two recordings of one night count once.
+    /// Distinct nights among the usable sessions, grouped the way
+    /// `BaselineTracker` holds one point per night
+    /// (`SleepSchedule.groupedByNight`), so two recordings of one night count once.
     private func usableNightCount() -> Int {
         let schedule = services.settingsManager.settingsSnapshot.sleepSchedule
-        return Set(samples().map { schedule.nightKey(for: $0.date) }).count
+        return schedule.groupedByNight(samples()) { $0.date }.count
     }
 
     /// Geometric mean of a positive series = exp(mean(ln(x))). Falls back

@@ -139,6 +139,7 @@ extension ArchiveStore {
             }
             // Update with any new/better data from import: an edit made here,
             // stamped and queued to upload again (`postBatchChangeNotifications`).
+            let scoreBeforeEdit = existingSession.recoveryScore
             let merge = SessionMerger.mergeSessionDataChangingBeats(from: session, into: &existingSession)
             if merge.changed {
                 existingSession.modifiedAt = CloudKitSessionFreshness.stamp()
@@ -146,7 +147,7 @@ extension ArchiveStore {
                 try _archive(existingSession)
                 outcome.updatedIds.append(existingSession.id)
             }
-            if merge.beatsChanged { NightBeatsEdit.requestReanalysis(of: existingSession, detail: "an imported recording was folded in") }
+            if merge.beatsChanged { NightBeatsEdit.requestReanalysis(of: existingSession, detail: "an imported recording was folded in", scoreBeforeEdit: scoreBeforeEdit) }
             state.recordFold(of: session.id, into: entry.sessionId)
         } catch {
             debugLog("[Archive] archiveBatch: could not merge \(session.id.uuidString.prefix(8)) into \(entry.sessionId.uuidString.prefix(8)): \(error)", level: .warning)

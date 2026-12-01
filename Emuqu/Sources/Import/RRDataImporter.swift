@@ -359,12 +359,18 @@ final class RRDataImporter: Sendable {
     /// gives: dating it now would put an old recording on today and into
     /// today's baseline. The beats keep the times the file states
     /// (`timeline`), so a gap it recorded stays a gap; a file that states
-    /// none has its beats laid end to end.
+    /// none has its beats laid end to end. None of these formats states what
+    /// kind of reading it holds, so the recording's length types it
+    /// (`SessionType.ofUntypedRecording`): a 5-minute morning reading is a
+    /// quick reading, never a night, and so is never folded into the night
+    /// beside it.
     func createSession(from result: ImportResult, startingAt startDate: Date) -> HRVSession {
         let points = result.timeline ?? Self.endToEnd(result.rrIntervals)
-        var session = HRVSession(startDate: startDate)
+        let duration = Double(points.last?.endMs ?? 0) / 1000.0
+        let sessionType = SessionType.ofUntypedRecording(beatCount: points.count, duration: duration)
+        var session = HRVSession(startDate: startDate, sessionType: sessionType)
         session.rrSeries = RRSeries(points: points, sessionId: session.id, startDate: startDate)
-        session.endDate = startDate.addingTimeInterval(Double(points.last?.endMs ?? 0) / 1000.0)
+        session.endDate = startDate.addingTimeInterval(duration)
         session.notes = String(localized: "Imported from \(result.originalFileName)", bundle: LanguageManager.appBundle)
         return session
     }

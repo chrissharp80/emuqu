@@ -223,7 +223,8 @@ enum ContextBuilder {
                 result: result, session: session, recentSessions: recentSessions,
                 selectedTags: Set(session.tags), sleep: sleepInput, sleepTrend: sleepTrend, trainingContext: training,
                 userAge: userSettings.age, biologicalSex: userSettings.biologicalSex, liveLoadSnapshot: liveLoadSnapshot,
-                canonicalBaselineRMSSD: baselineStats.map { exp($0.lnRmssdMean) }, canonicalBaselineHR: baselineStats.map(\.meanHRBaseline)
+                canonicalBaselineRMSSD: baselineStats.map { exp($0.lnRmssdMean) }, canonicalBaselineHR: baselineStats.map(\.meanHRBaseline),
+                canonicalBaselineLnSD: baselineStats.map(\.lnRmssdSD)
             ).generate()
             cache.set(summary, forSessionId: session.id, fingerprint: fingerprint)
             return mapSummary(summary)

@@ -32,6 +32,9 @@ final class SessionRecoveryCoordinator {
     let windowSelector: WindowSelector
     let deviceRecording: DeviceRecordingSession
     let morning: MorningSessionPipeline
+    /// The merge of the backups a finished night lacks, while one is queued or
+    /// running (`scheduleStrandedMerge`).
+    var strandedMerge: Task<Void, Never>?
 
     init(
         archive: SessionArchive,

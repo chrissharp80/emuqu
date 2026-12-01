@@ -20,7 +20,8 @@ struct HeartRateSample: Equatable, Sendable {
     /// Heart rate in bpm.
     let hr: Double
 
-    /// Originating device or app, as HealthKit reports it.
+    /// Originating device kind or app (`HealthSourceLabel.nonPersonal`):
+    /// never a device's own name or identifier.
     let source: String
 
     /// Duration this reading covers, or `nil` for a point sample.

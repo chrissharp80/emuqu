@@ -50,9 +50,19 @@ struct TrendComparisonRow: View {
     let baseline: Double?
     let unit: String
     let higherIsBetter: Bool
+    /// For HRV against the score's baseline: the score's own band
+    /// (`RecoveryScoreCalculator.hrvBaselineBand`) decides stable, better or
+    /// worse. Nil for every other row, which reads ±5 % as stable.
+    var hrvBand: HRVBaselineBand?
 
     private var diff: Double {
         current - average
+    }
+
+    /// Whether the row reads as no change: inside the score's band when one
+    /// is given, else within ±5 %.
+    private var isStable: Bool {
+        hrvBand.map { $0 == .within } ?? (abs(pctDiff) < 5)
     }
 
     private var pctDiff: Double {
@@ -63,7 +73,7 @@ struct TrendComparisonRow: View {
         let isGood = higherIsBetter ? diff > 0 : diff < 0
         let isBad = higherIsBetter ? diff < 0 : diff > 0
 
-        if abs(pctDiff) < 5 { return AppTheme.textSecondary }
+        if isStable { return AppTheme.textSecondary }
         if isGood { return AppTheme.sage }
         if isBad, abs(pctDiff) > 15 { return AppTheme.terracotta }
         if isBad { return AppTheme.softGold }
@@ -71,7 +81,7 @@ struct TrendComparisonRow: View {
     }
 
     private var trendIcon: String {
-        if abs(pctDiff) < 5 { return "equal" }
+        if isStable { return "equal" }
         // Direction only; whether the change is good shows in `trendColor`.
         return diff > 0 ? "arrow.up.right" : "arrow.down.right"
     }
@@ -87,7 +97,7 @@ struct TrendComparisonRow: View {
         .background(AppTheme.sectionTint)
         .cornerRadius(AppTheme.smallCornerRadius)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(metric): \(formatValue(current)) \(unit), \(abs(pctDiff) < 5 ? String(localized: "stable", bundle: LanguageManager.appBundle) : pctDiff > 0 ? String(localized: "up", bundle: LanguageManager.appBundle) : String(localized: "down", bundle: LanguageManager.appBundle)) \(String(format: "%.0f", locale: LanguageManager.appLocale, abs(pctDiff))) percent versus average of \(formatValue(average))", bundle: LanguageManager.appBundle))
+        .accessibilityLabel(String(localized: "\(metric): \(formatValue(current)) \(unit), \(isStable ? String(localized: "stable", bundle: LanguageManager.appBundle) : pctDiff > 0 ? String(localized: "up", bundle: LanguageManager.appBundle) : String(localized: "down", bundle: LanguageManager.appBundle)) \(String(format: "%.0f", locale: LanguageManager.appLocale, abs(pctDiff))) percent versus average of \(formatValue(average))", bundle: LanguageManager.appBundle))
     }
 
     private var valueColumn: some View {

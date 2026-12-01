@@ -875,7 +875,7 @@ extension ReanalysisService {
             ),
             trainingContext: training,
             config: context.scoringConfig,
-            useBaselineHRV: !session.isReliableForHRVAggregates,
+            useBaselineHRV: session.scoresHRVAtBaseline,
             perceivedReadiness: session.perceivedReadiness,
             ansBalance: ansBalance(of: result),
             referenceDate: referenceDate

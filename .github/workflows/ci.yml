@@ -193,8 +193,9 @@ jobs:
         run: ./scripts/check_budget_monotonicity.sh
 
       - name: FDA copy perimeter
-        # Blocks any commit that re-introduces the prohibited terms catalog
-        # (medical-claim language). Same script as `make copy-perimeter`.
+        # Fails on a user-facing string, or a run of literals joined with `+`,
+        # that matches a pattern in the prohibited terms catalog (medical-claim
+        # language). Same script as `make copy-perimeter`.
         run: python3 Tools/copy_linter/lint.py
 
       - name: Gates actually fail
@@ -210,10 +211,11 @@ jobs:
         # gone stale behind a dependency change.
         run: python3 scripts/generate_sbom.py --check
 
-      - name: No developer endpoint, no analytics
-        # The privacy policy states outright that the developer receives
-        # nothing. This is the check that keeps that from quietly becoming
-        # untrue when a dependency or a URL is added.
+      - name: Reviewed network hosts, no analytics SDK names
+        # Fails on a host named in the source (a URL literal, literals joined
+        # with `+`, or a host string) that is off the reviewed list, a host
+        # built from a runtime value that is not on the reviewed dynamic list,
+        # and an analytics SDK name in the project or Package.resolved.
         run: ./scripts/check_no_developer_endpoint.sh
 
       - name: Every xcodebuild run uses the committed package versions
@@ -264,12 +266,12 @@ jobs:
         # budget instead of the spec's 20. Budgets ratchet down only.
         run: ./scripts/check_refactor_spec_conformance.sh
 
-      - name: User-facing decimals name a locale
+      - name: Float String(format:) names a locale in the scoped code
         # 905 sites formatted decimals with no locale, so every metric read
         # "3.5" to the 16 localizations whose language writes "3,5".
         run: ./scripts/check_locale_formatting.sh
 
-      - name: No health data in CloudKit
+      - name: CloudKit field writes and payload sealing
         run: ./scripts/check_no_health_data_in_cloudkit.sh
 
       - name: Privacy manifest vocabulary
@@ -285,7 +287,7 @@ jobs:
         run: ./scripts/check_logger_self_reference.sh
 
 
-      - name: Singletons read only in the composition root
+      - name: No .shared read outside the composition root
         run: ./scripts/check_no_shared_outside_root.sh
 
       - name: Explicit dependencies stay explicit; only tests install a container

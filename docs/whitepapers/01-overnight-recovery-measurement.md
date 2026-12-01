@@ -970,12 +970,13 @@ function admit(session, result):
 function updateBaseline(points, session):
     remove from points every p with p.session == session.id (or p.start == session.start if p has no id)
     if not admit(session, session.result): return
-    n = point(session); k = index of p in points with nightKey(p) == nightKey(n)
+    n = point(session); k = index of p in points with nightKey(p) == nightKey(n) and |p.start - n.start| <= 18 h
     if k is none: append n
     elif sameSession(points[k], n) or replaces(points[k], n): points[k] = n     // Section 3.6.2 rules
 
-function baselineStats(points, scoredNightKey):
-    P = [p where nightKey(p) < scoredNightKey]        // leave-current-out
+function baselineStats(points, scoredNightKey, scoredStart):
+    P = [p where nightKey(p) < scoredNightKey
+         or (nightKey(p) == scoredNightKey and scoredStart - p.start > 18 h)]   // leave-current-out
     if |P| < 3: return none
     R = last 60 of P; L = [ln p.rmssd for p in R if p.rmssd > 0]; if |L| < 3: return none
     w = |L| >= 7 ? 1 : sqrt(7/|L|)

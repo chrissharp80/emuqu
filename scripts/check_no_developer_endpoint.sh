@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
 #
-# The app must never phone home.
+# A source scan for the network hosts the app's code names, and a name scan of
+# the dependency files for analytics SDKs.
 #
 # Emuqu has no server, no account and no login. The privacy policy states
 # outright that the developer receives nothing, and that claim is only as good
-# as the next dependency somebody adds. This gate is what keeps it true:
+# as the next dependency somebody adds. What this matches:
 #
-#   1. No analytics, tracking, or crash-reporting SDK in the project or the
-#      resolved package graph.
-#   2. Every network host the code can reach is on the reviewed list below.
+#   1. The project file and Package.resolved contain none of the analytics,
+#      tracking or crash-reporting names in BANNED below.
+#   2. Every host named in a URL literal (literals joined with `+` read as one),
+#      or in a `host:` / `.host =` string, is on the reviewed list below, and
+#      every host built from a runtime value is on DYNAMIC_HOSTS.
 #
 # Rule 2 is the one that matters. A first-party telemetry endpoint would not
-# announce itself as an SDK — it would be one `URL(string:)` in a service class,
+# announce itself as an SDK: it would be one `URL(string:)` in a service class,
 # and nothing else in CI would notice. Adding a host here is a deliberate act
-# that shows up in a diff next to the reason. It lets anyone prove in one
-# command that the app sends data nowhere it should not.
+# that shows up in a diff next to the reason.
+#
+# It is lexical. A host assembled by a function call, read from a file or a
+# server response, or held in an array of fragments is out of its reach, and a
+# reviewed host is only as trustworthy as the review.
 
 set -uo pipefail
 
@@ -82,9 +88,69 @@ ALLOWED = {
 # `https://api.openai.com@x.net` the host is x.net).
 URL = re.compile(r"\b(?:https?|wss?|ftps?)://(?:[^/\s\"@]*@)?([A-Za-z0-9.-]+)", re.I)
 HOST = re.compile(r"(?:\.host\s*=\s*|\bhost:\s*)\"([A-Za-z0-9.-]+)\"")
-INTERPOLATED_HOST = re.compile(r"://\\\(([^)]*)\)")
-CONCATENATED_HOST = re.compile(r"://\"\s*\+\s*([A-Za-z_][\w.]*)")
+# A runtime part anywhere in the host, not only at its start:
+# `"https://\(host)/"`, `"https://api.\(domain)/"`, `"https://api." + domain`.
+INTERPOLATED_HOST = re.compile(r"://[A-Za-z0-9.-]*\\\(([^)]*)\)")
+CONCATENATED_HOST = re.compile(r"://[A-Za-z0-9.-]*\"\s*\+\s*([A-Za-z_][\w.]*)")
 VARIABLE_HOST = re.compile(r"(?:\.host\s*=(?!=)\s*|URLComponents\([^)]*\bhost:\s*)([A-Za-z_][\w.]*)")
+
+
+def literal_spans(text):
+    """(start, end, body) of each one-line string literal outside comments,
+    an interpolation's parentheses skipped whole."""
+    spans, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            i = text.find("\n", i)
+            i = n if i < 0 else i
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if text.startswith('"""', i):
+            end = text.find('"""', i + 3)
+            i = n if end < 0 else end + 3
+            continue
+        if text[i] != '"':
+            i += 1
+            continue
+        j = i + 1
+        while j < n and text[j] not in '"\n':
+            if text.startswith("\\(", j):
+                depth, j = 1, j + 2
+                while j < n and depth and text[j] != "\n":
+                    depth += {"(": 1, ")": -1}.get(text[j], 0)
+                    j += 1
+                continue
+            j += 2 if text[j] == "\\" else 1
+        if j < n and text[j] == '"':
+            spans.append((i, j + 1, text[i + 1:j]))
+        i = j + 1
+    return spans
+
+
+JOINT = re.compile(r"\s*\+\s*\Z")
+
+
+def joined_literals(text):
+    """Each run of string literals joined by `+` (on one line or across lines),
+    as (offset, one literal holding the run, the code after it on its last
+    line). `"https://api.openai" + ".com.evil.net"` and
+    `"https://" + "collector.example.net"` are read as the URL they build."""
+    runs, spans = [], literal_spans(text)
+    k = 0
+    while k < len(spans):
+        run = [spans[k]]
+        while k + 1 < len(spans) and JOINT.match(text[spans[k][1]:spans[k + 1][0]]):
+            k += 1
+            run.append(spans[k])
+        if len(run) > 1:
+            line_end = text.find("\n", run[-1][1])
+            tail = text[run[-1][1]:len(text) if line_end < 0 else line_end]
+            runs.append((run[0][0], '"' + "".join(body for _, _, body in run) + '"' + tail))
+        k += 1
+    return runs
 
 # Reviewed runtime hosts: {(file, host expression): reason}.
 DYNAMIC_HOSTS = {
@@ -102,12 +168,23 @@ for root in sys.argv[1:]:
         print(f"check_no_developer_endpoint: source root not found: {base}", file=sys.stderr)
         raise SystemExit(2)
     for path in sorted(p for ext in ("*.swift", "*.m", "*.c", "*.h") for p in base.rglob(ext)):
-        for lineno, line in enumerate(path.read_text(errors="ignore").split("\n"), 1):
+        text = path.read_text(errors="ignore")
+        for lineno, line in enumerate(text.split("\n"), 1):
             code = "" if line.lstrip().startswith("//") else line
             for match in list(URL.finditer(line)) + list(HOST.finditer(line)):
                 found.setdefault(match.group(1), []).append(f"{path}:{lineno}")
             for pattern in (INTERPOLATED_HOST, CONCATENATED_HOST, VARIABLE_HOST):
                 for match in pattern.finditer(code):
+                    if (str(path), match.group(1).strip()) not in DYNAMIC_HOSTS:
+                        dynamic.append(f"{path}:{lineno}: host built from `{match.group(1).strip()}`")
+        # The same patterns over each run of `+`-joined literals, so a URL
+        # split across literals is read whole.
+        for offset, run in joined_literals(text):
+            lineno = text.count("\n", 0, offset) + 1
+            for match in URL.finditer(run):
+                found.setdefault(match.group(1), []).append(f"{path}:{lineno}")
+            for pattern in (INTERPOLATED_HOST, CONCATENATED_HOST):
+                for match in pattern.finditer(run):
                     if (str(path), match.group(1).strip()) not in DYNAMIC_HOSTS:
                         dynamic.append(f"{path}:{lineno}: host built from `{match.group(1).strip()}`")
 
@@ -136,7 +213,7 @@ if unknown:
     print("  this script. Add it here with the reason, or remove it.")
     raise SystemExit(1)
 
-print(f"check_no_developer_endpoint: clean. {len(found)} hosts, all reviewed, none developer-controlled.")
+print(f"check_no_developer_endpoint: clean. All {len(found)} hosts named in URL literals and host strings are on the reviewed list; every host built from a runtime value is on DYNAMIC_HOSTS.")
 PY
 status=$?
 [[ $status -ne 0 ]] && exit $status
@@ -163,7 +240,7 @@ if [[ "$hits" != "0" ]]; then
     exit 1
 fi
 
-echo "check_no_developer_endpoint: no analytics, tracking, or crash-reporting SDK in the graph."
+echo "check_no_developer_endpoint: the project file and Package.resolved name none of the analytics, tracking or crash-reporting SDKs on the banned list."
 
 # ---------------------------------------------------------------------------
 # CVE-2023-39135 / GHSA-g454-wj9r-jpg4 — path traversal in Zip through 2.1.2.
@@ -204,4 +281,4 @@ if [[ -n "$firmware_hits" ]]; then
     exit 1
 fi
 
-echo "check_no_developer_endpoint: Zip advisory unreachable — no Zip import, no unzip call, no firmware-update API."
+echo "check_no_developer_endpoint: no \`import Zip\`, no Zip unzip or zip call and no Polar firmware-update call in the app or watch sources."

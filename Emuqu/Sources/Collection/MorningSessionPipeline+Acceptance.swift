@@ -94,7 +94,9 @@ extension MorningSessionPipeline {
     /// `sessionId` is the session the caller read before its work suspended
     /// (nil when there was none). The review is cleared unless another
     /// session took the recorder since (`SessionState.recorderTaken`): a
-    /// recording that began meanwhile is not this review's to clear.
+    /// recording that began meanwhile is not this review's to clear. A
+    /// cleared review runs `onReviewEnded`: the night is no longer the
+    /// card's, so a merge may fill it.
     func clearAcceptanceState(of sessionId: UUID?) {
         guard !sessionState.recorderTaken(since: sessionId) else {
             debugLog("[RRCollector] Review of \(sessionId?.uuidString.prefix(8) ?? "-") ended after another session took the recorder; that session's state is left as it is", level: .warning)
@@ -107,6 +109,7 @@ extension MorningSessionPipeline {
         sessionState.verificationResult = nil
         sessionState.recoveryWindow = nil
         healthWrites.stopObservingSleepData()
+        onReviewEnded?()
     }
 
     /// Reject the current session: clears the persisted recording state, the

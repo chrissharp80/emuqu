@@ -597,6 +597,24 @@ final class SessionArchive: Sendable {
     /// copy look like the newest edit to iCloud. Returns whether it wrote.
     @discardableResult
     func updateIfChanged(_ id: UUID, requestingReupload: Bool = true, _ change: (inout HRVSession) -> Bool) throws -> Bool {
+        try writeInPlace(id, keeping: nil, requestingReupload: requestingReupload, change)
+    }
+
+    /// `updateIfChanged`, for a change that puts the beats of the recording
+    /// `recordingId` names into `id`. When it wrote, that recording is kept
+    /// under `id` from then on (`archivedId(of:)`), recorded under the same
+    /// lock as the write: its backup is then no lost session, and deleting
+    /// the night for good deletes that backup with it (`idsKept(under:)`).
+    @discardableResult
+    func updateIfChanged(
+        _ id: UUID, keepingRecording recordingId: UUID, requestingReupload: Bool = true, _ change: (inout HRVSession) -> Bool
+    ) throws -> Bool {
+        try writeInPlace(id, keeping: recordingId, requestingReupload: requestingReupload, change)
+    }
+
+    private func writeInPlace(
+        _ id: UUID, keeping recordingId: UUID?, requestingReupload: Bool, _ change: (inout HRVSession) -> Bool
+    ) throws -> Bool {
         archiveLock.lock()
         do {
             guard var session = try store._retrieve(id) else { throw ArchiveError.fileNotFound }
@@ -606,12 +624,14 @@ final class SessionArchive: Sendable {
             }
             if requestingReupload { stampForReupload(&session) }
             _ = try store._archive(session, skipSameNightMerge: true)
+            if let recordingId { state.recordFold(of: recordingId, into: id) }
         } catch {
             archiveLock.unlock()
             throw error
         }
         archiveLock.unlock()
         NotificationCenter.default.post(name: .flowRecoveryArchiveChanged, object: id)
+        if let recordingId { NotificationCenter.default.post(name: .flowRecoveryArchiveChanged, object: recordingId) }
         if requestingReupload { postReuploadRequest(for: id) }
         return true
     }

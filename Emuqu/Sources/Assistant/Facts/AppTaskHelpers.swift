@@ -18,7 +18,7 @@ struct AppTaskHealthImport {
         guard !candidates.isEmpty else { return .missing(reason: .notRecorded, detail: "every workout in Apple Health from the last 30 days is already in Emuqu") }
         return .list(candidates.map { candidate in
             var record: [String: FactValue] = [
-                "date": .date(candidate.startDate), "sport": .string(candidate.sport.rawValue), "source": .string(candidate.sourceName),
+                "date": .date(candidate.startDate), "sport": .string(candidate.sport.rawValue), "source": .string(candidate.sourceLabel),
                 "duration_sec": .integer(Int(candidate.duration))
             ]
             if let distance = candidate.distanceMeters { record["distance_m"] = .double(distance) }
@@ -43,7 +43,7 @@ struct AppTaskHealthImport {
         if let ask = importUnconfirmed(candidate) { return ask }
         guard let session = await appTaskHealthImporter.session(for: candidate) else { return .missing(reason: .notRecorded, detail: "that workout is no longer in Apple Health") }
         if let failed = await appTaskHealthSave(session) { return failed }
-        return .record(["done": .string("imported the workout"), "date": .date(candidate.startDate), "sport": .string(candidate.sport.rawValue), "source": .string(candidate.sourceName)])
+        return .record(["done": .string("imported the workout"), "date": .date(candidate.startDate), "sport": .string(candidate.sport.rawValue), "source": .string(candidate.sourceLabel)])
     }
 
     /// The answer asking the user first, else nil once they confirmed
@@ -52,7 +52,7 @@ struct AppTaskHealthImport {
     private func importUnconfirmed(_ candidate: HealthWorkoutImporter.Candidate) -> FactValue? {
         let started = candidate.startDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(LanguageManager.appLocale))
         let question = String(
-            localized: "Import the \(candidate.sport.displayName) from \(candidate.sourceName) on \(started) into your history?",
+            localized: "Import the \(candidate.sport.displayName) from \(candidate.sourceLabel) on \(started) into your history?",
             bundle: LanguageManager.appBundle
         )
         let confirmations = AssistantMemoryNamespace.DestructiveActionContext.live(services)

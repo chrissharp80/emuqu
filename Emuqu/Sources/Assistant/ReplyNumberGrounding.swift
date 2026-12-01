@@ -29,11 +29,30 @@ enum ReplyNumberGrounding {
     /// The stated numbers no source accounts for.
     static func ungrounded(in reply: String, sources: [String]) -> [StatedNumber] {
         let values = groundingSourceValues(sources)
-        let aboutTheUser = replySentences(reply).filter { !statesAGeneralNorm($0) }
-        let stated = aboutTheUser.flatMap(statedNumbers(in:))
+        let stated = statedNumbersAboutTheUser(in: reply)
         let grounded = stated.filter { isGrounded($0, by: values) }
         return stated.filter { number in
             !grounded.contains(number) && !isDerived(number, from: grounded)
+        }
+    }
+
+    /// `text` without the sentences that state any of `numbers`, the rest
+    /// as written.
+    static func sentences(of text: String, withoutStating numbers: [StatedNumber]) -> String {
+        let flagged = Set(numbers.map(\.text))
+        return replySentences(text).filter { sentence in
+            !statedNumbers(in: sentence).contains { flagged.contains($0.text) }
+        }.joined()
+    }
+
+    /// The numbers the reply states, less those in a clause that states a
+    /// general norm. A sentence with no norm marker is read whole; one with
+    /// a marker is read clause by clause, so "Your RMSSD averaged 62 ms this
+    /// week, so I recommend an easy day" still states 62.
+    static func statedNumbersAboutTheUser(in reply: String) -> [StatedNumber] {
+        replySentences(DigitFolding.folded(reply)).flatMap { sentence -> [StatedNumber] in
+            guard hasAGeneralNormMarker(sentence) else { return statedNumbers(in: sentence) }
+            return replyClauses(sentence).filter { !statesAGeneralNorm($0) }.flatMap(statedNumbers(in:))
         }
     }
 
@@ -44,9 +63,44 @@ enum ReplyNumberGrounding {
         "recommend", "aim for", "normal range", "for most", "in general", "population", "people your age", "healthy range"
     ]
 
-    static func statesAGeneralNorm(_ sentence: String) -> Bool {
-        let lowered = sentence.lowercased()
+    /// Words that put a clause on the user's own data: "your RMSSD", "yours",
+    /// "you slept", "you've averaged", "last night", "this week". "Your age"
+    /// is a norm's population, not data. Flo's own "I" and "my" are advice.
+    private static let usersDataMarker =
+        #"\byours?\b(?!\s+age\b)|\byou(?:['’]ve)?\s+(?:\w+ed|slept|ran|rode|swam|had|got|hit|did|took|spent|went|kept|burnt)\b|\b(?:this\s+(?:week|morning)|last\s+(?:night|week)|today|yesterday)\b"#
+
+    /// Where one clause of a sentence ends and the next begins: a semicolon,
+    /// an em dash, or a comma before a joining word ("62 ms, so I recommend").
+    /// A bare "and" or "to" is not a break: "7 and 9 hours" is one range.
+    private static let clauseBreak =
+        #";|—|,\s*(?=(?:so|but|and|while|whereas|though|although|yet|because|which)\b)"#
+
+    /// A clause about people in general: it has a norm marker and does not
+    /// address the user's own data.
+    static func statesAGeneralNorm(_ clause: String) -> Bool {
+        guard hasAGeneralNormMarker(clause) else { return false }
+        guard let regex = DebugLogger.compiledPattern(usersDataMarker, options: [.caseInsensitive]) else { return false }
+        return regex.firstMatch(in: clause, range: NSRange(clause.startIndex..., in: clause)) == nil
+    }
+
+    private static func hasAGeneralNormMarker(_ text: String) -> Bool {
+        let lowered = text.lowercased()
         return generalNormMarkers.contains { lowered.contains($0) }
+    }
+
+    /// The clauses of `sentence`, each with the break that opens it, so
+    /// joining them rebuilds the sentence.
+    static func replyClauses(_ sentence: String) -> [String] {
+        guard let regex = DebugLogger.compiledPattern(clauseBreak, options: [.caseInsensitive]) else { return [sentence] }
+        let ns = sentence as NSString
+        var clauses: [String] = []
+        var start = 0
+        for match in regex.matches(in: sentence, range: NSRange(location: 0, length: ns.length)) where match.range.location > start {
+            clauses.append(ns.substring(with: NSRange(location: start, length: match.range.location - start)))
+            start = match.range.location
+        }
+        clauses.append(ns.substring(from: start))
+        return clauses
     }
 
     // MARK: - Sources
@@ -82,6 +136,7 @@ enum ReplyNumberGrounding {
     private static let plainNumber = #"(?<![\d.])(?<!\d:)(?<!\d-)-?\d+(?:\.\d+)?(?![\d]|\.\d|:\d|-\d)"#
 
     static func numbersInText(_ text: String) -> [Double] {
+        let text = DigitFolding.folded(text)
         guard let regex = DebugLogger.compiledPattern(plainNumber) else { return [] }
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: range).compactMap { match in
@@ -121,22 +176,29 @@ enum ReplyNumberGrounding {
         return conversions.contains { abs($0 - stated) <= halfStep + 1e-9 }
     }
 
-    /// The difference or percent change of two grounded numbers.
+    /// The difference or percent change of two grounded numbers, signed
+    /// either way ("8 bpm", "-23%") or as a size ("23% lower").
     static func isDerived(_ number: StatedNumber, from grounded: [StatedNumber]) -> Bool {
         let values = grounded.map(\.value)
         let pairs = values.flatMap { a in values.filter { $0 != a }.map { (a, $0) } }
-        let derived = pairs.flatMap { a, b in [abs(a - b), b == 0 ? Double.nan : abs(a - b) / abs(b) * 100] }
+        let derived = pairs.flatMap { a, b in
+            let change = b == 0 ? Double.nan : (a - b) / abs(b) * 100
+            return [a - b, change, abs(change)]
+        }
         return derived.contains { abs($0 - number.value) <= number.halfStep + 1e-9 }
     }
 
     /// Sentences with their trailing punctuation and space, so joining them
-    /// rebuilds the text. A decimal point is not a sentence end.
+    /// rebuilds the text. A decimal point is not a sentence end, nor is the
+    /// period of a month abbreviation ("Sept. 23"). "。", "！" and "？" end a
+    /// sentence with no space after them.
     static func replySentences(_ text: String) -> [String] {
         var sentences: [String] = []
         var current = ""
         var previous: Character = " "
         for character in text {
-            let ends = (previous == "." || previous == "!" || previous == "?" || previous == "\n") && (character == " " || character == "\n")
+            let spaced = (previous == "." || previous == "!" || previous == "?" || previous == "\n") && (character == " " || character == "\n")
+            let ends = (spaced && !endsWithAMonthAbbreviation(current)) || "。！？".contains(previous)
             if ends, !current.isEmpty {
                 sentences.append(current)
                 current = ""
@@ -146,5 +208,10 @@ enum ReplyNumberGrounding {
         }
         if !current.isEmpty { sentences.append(current) }
         return sentences
+    }
+
+    /// Whether `text` ends with a month's abbreviation and its period.
+    private static func endsWithAMonthAbbreviation(_ text: String) -> Bool {
+        text.range(of: #"\b(?i:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.$"#, options: .regularExpression) != nil
     }
 }

@@ -82,7 +82,7 @@ final class StrapNightTests: XCTestCase {
         radio.addExercise(entryId: exerciseId(lastNight), date: lastNight, rrMs: Array(repeating: 900, count: 500))
         let manager = linkedManager(radio)
         var rescued: [RRPoint] = []
-        manager.deviceRecording.onUnrecoveredDataRescued = { rescued = $0.points; return true }
+        manager.deviceRecording.onUnrecoveredDataRescued = { rescued = $0.points; return UUID() }
 
         try await manager.recording.startFreshRecording()
 

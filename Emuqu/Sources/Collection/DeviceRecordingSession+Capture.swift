@@ -155,23 +155,31 @@ extension DeviceRecordingSession {
         let series = RRSeries(points: merged.points, sessionId: placement.sessionId, startDate: placement.startDate)
         let session = await analyzeAndAssemble(placement: placement, series: series, summary: merged.summary)
         // A night already in the archive is replaced only on Accept, so
-        // Discard leaves it exactly as it was.
+        // Discard leaves it exactly as it was, and sets the downloaded beats
+        // aside from every automatic merge (`setAsideDeclinedDownload`).
         if !archive.store.exists(session.id) { morning.archiveForReview(session) }
         return session
     }
 
     /// The session's backup takes the downloaded beats; one it will not take
     /// (it would replace a larger backup) goes to a rescue backup of its own
-    /// (`StrapRecordingState.rescueToBackup`). The recording goes on the saved
+    /// (`StrapRecordingState.rescuedBackupId`). The recording goes on the saved
     /// record only once one of them is on disk, so an app killed before then,
-    /// or two failed writes, leave the strap's copy recoverable.
+    /// or two failed writes, leave the strap's copy recoverable. The backup
+    /// that took them is the review's (`SessionState.reviewDownload`), which
+    /// a Discard sets aside.
     private func keepDownloadedBeats(_ devicePoints: [RRPoint], of recording: StrapRecording, placement: DownloadPlacement) {
+        sessionState.reviewDownload = nil
         guard !devicePoints.isEmpty else { return }
+        let backupId: UUID?
         if backupRawData(devicePoints, sessionId: placement.sessionId, startDate: placement.startDate) {
             strapRecorder.device.noteSaved(recording)
-        } else if !strapRecorder.device.rescueToBackup(recording) {
-            debugLog("[RRCollector] The downloaded beats are on no backup; the strap keeps its copy", level: .error)
+            backupId = placement.sessionId
+        } else {
+            backupId = strapRecorder.device.rescuedBackupId(of: recording)
+            if backupId == nil { debugLog("[RRCollector] The downloaded beats are on no backup; the strap keeps its copy", level: .error) }
         }
+        sessionState.reviewDownload = backupId.map { SessionState.ReviewDownload(sessionId: placement.sessionId, backupId: $0) }
     }
 
     /// The device recording is the base; an archived night's beats only fill

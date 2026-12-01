@@ -36,9 +36,9 @@ extension ArchiveMigrations {
     /// `relinkSameNightSessions` run on every call because what they repair
     /// can come back.
     ///
-    /// Each migration acquires/releases archive.archiveLock internally and yields
-    /// the lock during disk I/O so the main thread is never blocked for
-    /// more than a few milliseconds (eliminates "hang detected" warnings).
+    /// The index backfills release archive.archiveLock while they read
+    /// sessions; `removeDuplicates` and `relinkSameNightSessions` read and
+    /// rewrite a session with it held, so a caller waits for that file.
     func runDeferredMigrations() {
         reencryptPendingSessions(in: archive)
         archive.state.resealPlainIndexIfNeeded()
@@ -119,7 +119,8 @@ extension ArchiveMigrations {
     /// happen: an entry with nothing to patch (a workout has no sleep
     /// fields) stays in the list for good, and every launch would re-read and
     /// decrypt all of them. A session that fails to load, or patches the
-    /// index could not save, keep the flag off so the next launch tries again.
+    /// index could not save, keep the flag off for a later launch, at most
+    /// `SessionDataMigrations.maxTrainingMigrationAttempts` passes in all.
     @discardableResult
     private func runIndexMigration(
         flag: String, label: String,
@@ -137,7 +138,7 @@ extension ArchiveMigrations {
             if let patched = patch(entry, session) { patches.append((entry.sessionId, patched)) }
         }
         let saved = applyIndexPatches(patches, label: label)
-        if loadedAll, saved { UserDefaults.standard.set(true, forKey: flag) }
+        SessionDataMigrations.finishTrainingMigration(key: flag, complete: loadedAll && saved)
         return patches.count
     }
 
@@ -804,10 +805,9 @@ extension ArchiveMigrations {
         defer { archive.archiveLock.unlock() }
         let sleepSchedule = archive.state.mergeSettings.sleepSchedule()
         let overnightEntries = archive.state.index.filter { $0.sessionType == .overnight }
-        let grouped = Dictionary(grouping: overnightEntries) { sleepSchedule.overnightWindowStart(relativeTo: $0.date) }
         let gap = archive.state.mergeSettings.mode() == .off ? 0 : archive.state.mergeSettings.gap()
         let now = Date()
-        return grouped.values
+        return sleepSchedule.groupedByNight(overnightEntries) { $0.date }
             .filter { $0.count > 1 && !Self.hasRecentEntry($0, now: now) }
             .flatMap { night in SessionMerger.runsWithinGap(night, gap: gap) { SessionMerger.span(of: $0) } }
             .compactMap { relinkWork(for: $0) }

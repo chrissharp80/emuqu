@@ -122,8 +122,14 @@ final class DynamicTypeAX5UITests: XCTestCase {
     /// and the paywall, and reports the tab bar reachable only when no gate is
     /// left over it and it is hittable: the tab bar exists in the hierarchy
     /// under those covers, so its existence alone proves nothing.
+    ///
+    /// At AX5 that walk is about twice as long as at the default size: the
+    /// disclaimer alone takes over a dozen swipes before its accept button is
+    /// reachable, and each onboarding page scrolls before its Skip. The walk
+    /// gets twice the default budget for it, so a run that is still advancing
+    /// through the gates is not reported as a tab bar that never appears.
     func testTabBarRemainsUsableAtAX5() {
-        XCTAssertTrue(UITestLaunch.toMainUI(app),
+        XCTAssertTrue(UITestLaunch.toMainUI(app, timeout: UITestTiming.s(90)),
                       "Tab bar not reachable past the first-run gates at AX5. Asserted rather "
                           + "than skipped: a tab bar that never appears at AX5 is the bug this suite exists to find.")
         let tabBar = app.tabBars.firstMatch

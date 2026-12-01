@@ -115,16 +115,28 @@ own iCloud sync off when it next finds the zones gone, with a notice under the
 iCloud Sync switch, keeps its local copy and does not upload it again. To
 remove those copies, the user runs Delete All My Data on each device.
 
-It deletes the zones only in the iCloud account this device synced with (or,
-when none is recorded, the signed-in one, unless sync was stopped because it
-is a different account). Signed into another account, or with the account
-unchecked, it deletes nothing there and reports failure; the user signs back
-into their own account and runs it again.
+It deletes the zones only in the iCloud account this device last synced with
+(`CloudAccountIdentity.lastSyncedAccount`). When this device has synced with
+no account since its last successful remote deletion, it deletes them in the
+signed-in account, unless sync was stopped because that is a different
+account. Signed into another account, it deletes nothing there, and the
+result says so: "this device is signed into a different iCloud account", with
+the remedy that works, which is to sign into the account this device used for
+Emuqu and run Delete All My Data again, or to remove Emuqu's data from that
+account in its iCloud storage settings. A rerun while still signed into the
+other account cannot succeed, so the result does not suggest checking the
+connection. With the account unchecked (offline, signed out), it deletes
+nothing and reports the connection failure below.
 
 It can fail when the device is offline or signed out of iCloud. The local wipe
-still completes, and the result reports `remoteDeleted: false`, which the UI
-surfaces as a prompt to run the purge again with connectivity. Re-running is
-idempotent, so "try it again on Wi-Fi" is the whole remedy.
+still completes, and the result reports the remote step as `.failed`
+(`remoteDeleted: false`), which the UI surfaces as a prompt to run the purge
+again with connectivity; the account case above reports `.differentAccount`
+(`CloudDeletionCoordinator.RemoteDeletionOutcome`). The last-synced
+account and the stop notice are kept through the local wipe, so every rerun is
+held to the same account: "try it again on Wi-Fi, signed into your own
+account" is the whole remedy. A successful remote deletion forgets the
+last-synced account.
 
 Only if that keeps failing, direct the user to iCloud.com → Account Settings →
 Manage Storage → Emuqu → Delete, which does remove the stored records.
@@ -181,7 +193,9 @@ To delete both the on-device and the iCloud copy:
   2. Open Emuqu → More → Settings → Advanced Data Controls → Delete All
      My Data, type DELETE MY DATA and confirm.
   3. The screen reports what was removed. If it says the iCloud step
-     did not complete, run it again once you have a connection.
+     did not complete, run it again once you have a connection. If it
+     says the device is signed into a different iCloud account, sign
+     into the account you used with Emuqu and run it again.
 
 Please do NOT rely on signing out of iCloud to erase anything: signing
 out removes the copy from that device, and Apple keeps what is already

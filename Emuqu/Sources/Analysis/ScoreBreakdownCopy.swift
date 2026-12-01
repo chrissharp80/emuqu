@@ -188,9 +188,11 @@ enum ScoreBreakdownCopy {
     /// itself sits under baseline (seen live: HRV 71 at −19 % vs
     /// baseline, sleep 95, vitals 96 → 81, "Go hard" two lines above
     /// "Below your baseline — pay attention"). HRV is the primary signal,
-    /// so the HRV factor must be at or above its baseline score (72, the
-    /// flat z = 0 band) for either of the all-clear lines. Only the
-    /// factors this tier actually has are named.
+    /// so neither all-clear line is given while HRV holds it back
+    /// (`hrvHoldsBackTheAllClear`), and the line that says HRV is under its
+    /// usual level is given only when the night's reading is below the
+    /// baseline on the score's bands (`hrvBand`), as every other surface
+    /// says it. Only the factors this tier actually has are named.
     private static func strongBandMessage(
         _ breakdown: Breakdown, weakest: Factor?, loadLevel: TrainingAdviceGate.LoadLevel?
     ) -> String {
@@ -201,11 +203,39 @@ enum ScoreBreakdownCopy {
             let name = midSentenceName(w.label)
             return String(localized: "Strong overall, but \(name) is holding you back. Fix that and you're flying.", bundle: NarrativeLanguage.bundle)
         }
-        let others = scoredFactors(breakdown).filter { $0.label != RecoveryScoreCalculator.ScoreFactor.Label.hrv }
-        if let hrv = scoredFactors(breakdown).first(where: { $0.label == RecoveryScoreCalculator.ScoreFactor.Label.hrv }), hrv.score < 72, !others.isEmpty {
-            return carriersMessage(others)
-        }
-        return allClearMessage(breakdown, goHardAllowed: loadLevel == .clear)
+        guard hrvHoldsBackTheAllClear(breakdown) else { return allClearMessage(breakdown, goHardAllowed: loadLevel == .clear) }
+        guard hrvBand(of: breakdown) == .below else { return allClearMessage(breakdown, goHardAllowed: false) }
+        return carriersMessage(scoredFactors(breakdown).filter { $0.label != RecoveryScoreCalculator.ScoreFactor.Label.hrv })
+    }
+
+    // MARK: - HRV against the baseline
+
+    /// The night's HRV reading against the baseline, on the score's own
+    /// bands (`RecoveryScoreCalculator.hrvBaselineBand`), read from the z
+    /// its HRV factor stored. The factor's score is not: resting HR, α1,
+    /// CV and autonomic balance move it off the reading's band. Nil when
+    /// the factor stored no z: a night with no reading or no baseline, a
+    /// factor blended with the morning assessment, or one scored before
+    /// factors kept their numbers.
+    static func hrvBand(of breakdown: Breakdown) -> HRVBaselineBand? {
+        guard let z = hrvFactor(of: breakdown)?.facts?.hrv?.z else { return nil }
+        return RecoveryScoreCalculator.hrvBaselineBand(z: z)
+    }
+
+    /// Whether HRV holds a strong score back from the all-clear lines ("in
+    /// a good place", "Go hard"): its reading is below the baseline
+    /// (`hrvBand`), or, with no reading against a baseline to go by, its
+    /// factor is under the at-baseline score. Never when HRV is the only
+    /// scored factor. The PDF report's top tier follows it
+    /// (`HolisticDailyReport.allowsGoHard`).
+    static func hrvHoldsBackTheAllClear(_ breakdown: Breakdown) -> Bool {
+        guard let hrv = hrvFactor(of: breakdown), scoredFactors(breakdown).contains(where: { $0.label != RecoveryScoreCalculator.ScoreFactor.Label.hrv }) else { return false }
+        guard let band = hrvBand(of: breakdown) else { return hrv.score < RecoveryScoreCalculator.zToRecoveryScore(0) }
+        return band == .below
+    }
+
+    private static func hrvFactor(of breakdown: Breakdown) -> Factor? {
+        scoredFactors(breakdown).first { $0.label == RecoveryScoreCalculator.ScoreFactor.Label.hrv }
     }
 
     /// The factors other than HRV hold the score up while HRV is under its
@@ -322,5 +352,33 @@ enum ScoreBreakdownCopy {
 
     private static func sentenceCase(_ text: String) -> String {
         text.prefix(1).uppercased() + text.dropFirst()
+    }
+}
+
+// MARK: - A reading the score left out
+
+extension ScoreBreakdownCopy {
+    /// What happened to a night's HRV reading the score left out
+    /// (`HRVReadingSetAside`), in `NarrativeLanguage`: why, and what the HRV
+    /// part was scored at. With a baseline the HRV part is scored at it; with
+    /// none yet the score has nothing to stand in and uses the reading as
+    /// recorded (`calculateWithBreakdown(useBaselineHRV:)`).
+    static func setAsideSentence(_ reason: HRVReadingSetAside, baselineKnown: Bool) -> String {
+        switch (reason, baselineKnown) {
+        case (.tooShortOrNoisy, true):
+            String(localized: "This HRV reading was too short or too noisy to trust, so the score left it out and set the HRV part at your baseline.", bundle: NarrativeLanguage.bundle)
+        case (.beforeSleep, true):
+            String(localized: "This HRV reading was recorded before you fell asleep, so the score left it out and set the HRV part at your baseline.", bundle: NarrativeLanguage.bundle)
+        case (.tooShortOrNoisy, false):
+            String(localized: "This HRV reading was too short or too noisy to trust. With no baseline yet, the score used it as recorded.", bundle: NarrativeLanguage.bundle)
+        case (.beforeSleep, false):
+            String(localized: "This HRV reading was recorded before you fell asleep. With no baseline yet, the score used it as recorded.", bundle: NarrativeLanguage.bundle)
+        }
+    }
+
+    /// The short label a card or row shows in place of a grade for a reading
+    /// the score left out.
+    static var setAsideLabel: String {
+        String(localized: "Not used for the score", bundle: NarrativeLanguage.bundle)
     }
 }

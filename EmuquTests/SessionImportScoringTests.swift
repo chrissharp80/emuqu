@@ -160,3 +160,59 @@ final class SessionImportScoringTests: XCTestCase {
         XCTAssertTrue(tracker.holdsReading(of: written.id), "and reached the baseline")
     }
 }
+
+// MARK: - What an imported recording is
+
+extension SessionImportScoringTests {
+    /// A file of `count` one-second beats, which states no date or type.
+    private func rrFile(beats count: Int) -> RRDataImporter.ImportResult {
+        RRDataImporter.ImportResult(
+            rrIntervals: Array(repeating: 1_000, count: count), sourceFormat: .csv,
+            originalFileName: "reading.csv", recordingDate: nil, metadata: [:]
+        )
+    }
+
+    /// A 5-minute RR file imported half an hour after a stored night ends is
+    /// a quick reading archived on its own: the night keeps its beats, its
+    /// end and its score.
+    func testAFiveMinuteImportBesideAStoredNightIsItsOwnQuickReading() async throws {
+        let night = importedNight(daysAgo: 2, rmssd: 50)
+        _ = try archive.archive(night)
+        let before = try XCTUnwrap(archive.retrieve(night.id))
+        let nightEnd = try XCTUnwrap(night.endDate)
+        var reading = RRDataImporter().createSession(from: rrFile(beats: 300), startingAt: nightEnd.addingTimeInterval(1_800))
+        XCTAssertEqual(reading.sessionType, .quick)
+        reading.analysisResult = night.analysisResult
+        reading.state = .complete
+
+        try await sessionImport.save(reading)
+
+        let entry = try XCTUnwrap(archive.store.entries.first { $0.sessionId == reading.id }, "archived under its own id")
+        XCTAssertEqual(entry.sessionType, .quick)
+        let after = try XCTUnwrap(archive.retrieve(night.id))
+        XCTAssertEqual(after.rrSeries?.points, before.rrSeries?.points)
+        XCTAssertEqual(after.endDate, before.endDate)
+        XCTAssertEqual(after.recoveryScore, before.recoveryScore)
+    }
+
+    /// An eight-hour RR file is an overnight.
+    func testAFullNightImportIsAnOvernight() {
+        let session = RRDataImporter().createSession(from: rrFile(beats: 8 * 3_600), startingAt: Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(session.sessionType, .overnight)
+    }
+
+    /// An Emuqu export from before the `session_type` column states no type:
+    /// a 5-minute recording in it is a quick reading, an eight-hour one a night.
+    func testAnUntypedEmuquExportIsTypedByItsLength() {
+        func recording(beats count: Int) -> RRDataImporter.FlowHRVMultiSessionResult.SessionRRData {
+            RRDataImporter.FlowHRVMultiSessionResult.SessionRRData(
+                sessionDate: "2026-11-01_0700", date: Date(timeIntervalSince1970: 1_700_000_000),
+                rrIntervals: Array(repeating: 1_000, count: count),
+                timestamps: (0 ..< count).map { Int64($0) * 1_000 }, sessionType: nil
+            )
+        }
+        let importer = RRDataImporter()
+        XCTAssertEqual(importer.createSessionFromFlowHRVData(recording(beats: 300), originalFileName: "e.csv").sessionType, .quick)
+        XCTAssertEqual(importer.createSessionFromFlowHRVData(recording(beats: 8 * 3_600), originalFileName: "e.csv").sessionType, .overnight)
+    }
+}

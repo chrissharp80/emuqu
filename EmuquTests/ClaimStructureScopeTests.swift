@@ -166,6 +166,7 @@ final class ClaimStructureScopeTests: XCTestCase {
         }
         buffer.flush(force: true, thisRoundIsEmpty: true)
         buffer.commitCorrections()
+        buffer.releaseHeldText()
         XCTAssertEqual(model.turns.first { $0.id == turn.id }?.text, "Yesterday's run:\n- Your HR is 150 bpm.\n- Your HR is 150 bpm.")
         XCTAssertNil(MetricsVerifier.consumePendingCorrectionsBlock(), "A true past value was reported as a fabrication")
     }

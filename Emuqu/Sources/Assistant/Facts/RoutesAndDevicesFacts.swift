@@ -150,9 +150,8 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         else {
             return .missing(reason: .invalidParameter, detail: "current_name is required and must be non-empty")
         }
-        guard let new = args["new_name"]?.trimmingCharacters(in: .whitespaces),
-              !new.isEmpty
-        else {
+        let new = FactTextArgument.singleLine(args["new_name"])
+        guard !new.isEmpty else {
             return .missing(reason: .invalidParameter, detail: "new_name is required and must be non-empty")
         }
         if let problem = Self.routeNameProblem(new) { return problem }
@@ -206,7 +205,7 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
     }
 
     private func resolveRoutesLibrarySaveWorkout(_ args: [String: String]) -> FactValue {
-        let name = args["name"]?.trimmingCharacters(in: .whitespaces) ?? ""
+        let name = FactTextArgument.singleLine(args["name"])
         guard !name.isEmpty else { return .missing(reason: .invalidParameter, detail: "name is required and must be non-empty") }
         if let problem = Self.routeNameProblem(name) ?? libraryUnreadable() { return problem }
         let candidates = workoutCandidates(matching: requestedDate(args))

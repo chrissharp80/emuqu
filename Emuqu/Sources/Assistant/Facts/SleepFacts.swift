@@ -616,7 +616,7 @@ struct VitalsNamespace: FactNamespaceResolver {
     let services: FactServices
     let archive: SessionArchive
 
-    nonisolated private static func vitalsRecordFromData(_ v: RecoveryVitals, date: Date, live: Bool) -> FactValue {
+    nonisolated static func vitalsRecordFromData(_ v: RecoveryVitals, date: Date, live: Bool) -> FactValue {
         var record: [String: FactValue] = ["date": .date(date)]
         if let rr = v.respiratoryRate { record["respiratory_rate_bpm"] = .double(rr) }
         if let rrb = v.respiratoryRateBaseline { record["respiratory_rate_baseline_bpm"] = .double(rrb) }
@@ -647,21 +647,16 @@ struct VitalsNamespace: FactNamespaceResolver {
         return OvernightArchive.labeled(vitalsRecordFromData(v, date: session.startDate, live: false), session)
     }
 
-    /// Snapshot-first, else a LIVE HealthKit read. Vitals (SpO2 / respiration /
-    /// wrist temp) frequently sync minutes-to-hours AFTER acceptance, so the
-    /// frozen snapshot can be empty even when HealthKit already has them.
+    /// The stored snapshot, completed from a LIVE HealthKit read when it
+    /// lacks a field Health could supply. Vitals (SpO2 / respiration / wrist
+    /// temp) frequently sync minutes-to-hours AFTER acceptance, so the frozen
+    /// snapshot can be empty or partial even when HealthKit already has the
+    /// rest.
     private func vitalsRecordAsync(for session: HRVSession?) async -> FactValue {
-        guard let session else { return .missing(reason: .notRecorded, detail: "no overnight session matched") }
-        if let v = session.vitalsSnapshot, !v.isEmpty {
-            return Self.vitalsRecord(for: session)
+        let services = services
+        return await Self.completedVitalsRecord(for: session) { ref in
+            await services.healthKitManager.vitals.fetchRecoveryVitals(relativeTo: ref)
         }
-        let ref = session.endDate ?? session.startDate
-        let live: FactValue? = await FactResolveTimeout.withTimeout(seconds: 5) {
-            let v = await services.healthKitManager.vitals.fetchRecoveryVitals(relativeTo: ref)
-            return v.isEmpty ? nil : Self.vitalsRecordFromData(v, date: session.startDate, live: true)
-        }
-        return live.map { OvernightArchive.labeled($0, session) }
-            ?? .missing(reason: .notRecorded, detail: "no vitals snapshot and HealthKit returned no vitals for that window")
     }
 
     var entries: [FactEntry] {

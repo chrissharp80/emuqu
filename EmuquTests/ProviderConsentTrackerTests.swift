@@ -13,6 +13,7 @@
 //  for and clears them, and tearDown puts that consent back.
 //
 
+import CryptoKit
 @testable import Emuqu
 import XCTest
 
@@ -173,11 +174,13 @@ final class ProviderConsentTrackerTests: XCTestCase {
     // MARK: - Consent record
 
     /// The schema version is what invalidates old consent when the disclosure
-    /// changes. Three material additions shipped under version 1 without a
-    /// bump — a DeepSeek data-residency note, a Tavily web-search disclosure
-    /// and a location-services disclosure — so nobody re-consented to any of
-    /// them. This pins the bump that fixed it: if someone edits the sheet and
-    /// forgets the constant again, they have to walk past this test to do it.
+    /// changes. Each of these checks only a floor: the version is at least
+    /// the one whose sheet first named a disclosure, so it never goes back
+    /// below it. None of them notices a sheet edited without a bump;
+    /// `testTheConsentSheetTextIsPinnedToTheSchemaVersion` does.
+    ///
+    /// At least 2: version 1's sheet did not name DeepSeek's data residency,
+    /// Tavily web search or the location services.
     func testSchemaVersionIsAtLeastTwo() {
         XCTAssertGreaterThanOrEqual(
             ProviderConsentTracker.consentSchemaVersion, 2,
@@ -186,43 +189,49 @@ final class ProviderConsentTrackerTests: XCTestCase {
         )
     }
 
-    /// Version 2 consent was given to a sheet that did not name overnight
-    /// vitals, the profile, or saved memory facts, all of which were sent.
+    /// At least 3: version 2's sheet did not name overnight vitals, the
+    /// profile, or saved memory facts.
     func testSchemaVersionCoversTheFullDataList() {
         XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 3)
     }
 
-    /// Version 3 consent was given to a sheet that did not name the saved email
-    /// contacts the assistant reads, or Anthropic's own web search on Claude.
+    /// At least 4: version 3's sheet did not name the saved email contacts
+    /// the assistant reads, or Anthropic's own web search on Claude.
     func testSchemaVersionCoversContactsAndServerSearch() {
         XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 4)
     }
 
-    /// Version 4 consent was given to a sheet that did not name today's steps,
-    /// the Get Me Back trail, the saved home address, recording notes and tags,
-    /// or memory notes and to-dos, all of which the assistant can send.
+    /// At least 5: version 4's sheet did not name today's steps, the Get Me
+    /// Back trail, the saved home address, recording notes and tags, or
+    /// memory notes and to-dos.
     func testSchemaVersionCoversStepsTrailHomeAndNotes() {
         XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 5)
     }
 
-    /// Version 5 consent was given to a sheet that named Open-Meteo for
-    /// weather and heat tracking; weather now goes to MET Norway.
+    /// At least 6: version 5's sheet named Open-Meteo for weather and heat
+    /// tracking, where weather goes to MET Norway.
     func testSchemaVersionCoversTheWeatherProviderChange() {
         XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 6)
     }
 
-    /// Version 6 consent was given to a sheet that named one Overpass operator,
-    /// while road and trail lookups also go to a second instance run by a
-    /// different operator.
+    /// At least 7: version 6's sheet named one Overpass operator, where road
+    /// and trail lookups also go to a second instance run by another.
     func testSchemaVersionCoversBothOverpassInstances() {
         XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 7)
     }
 
-    /// Version 7 consent was given to a sheet that did not say Google's free
-    /// Gemini tier uses what it receives to improve its products with human
-    /// review, or that DeepSeek's policy lists model training.
+    /// At least 8: version 7's sheet did not say Google's free Gemini tier
+    /// uses what it receives to improve its products with human review, or
+    /// that DeepSeek's policy lists model training.
     func testSchemaVersionCoversModelTrainingDisclosures() {
         XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 8)
+    }
+
+    /// At least 9: version 8's sheet did not name the recovery scores and
+    /// analysis each turn carries, or the live workout figures interval
+    /// calls send.
+    func testSchemaVersionCoversScoresAndLiveWorkoutFigures() {
+        XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 9)
     }
 
     /// Every hosted provider's sheet says what its vendor may do with the data
@@ -424,6 +433,46 @@ final class ProviderConsentTrackerTests: XCTestCase {
                 "New cloud provider \(p.rawValue) is missing from providersRequiringConsent — would silently bypass the gate"
             )
         }
+    }
+}
+
+// MARK: - The consent sheet's text and the schema version
+
+extension ProviderConsentTrackerTests {
+    /// The SHA-256 of everything the consent sheet discloses, in English,
+    /// recorded for each consent schema version (`disclosureDigest`).
+    private static let disclosureDigests: [Int: String] = [
+        9: "c408856678e05cfa5623e9c019b23b3213ecc515761a3187dfd97074714b35b1"
+    ]
+
+    /// The providers whose sheets the digest covers, in the order it reads them.
+    private static let disclosedProviders: [ProviderID] = [.anthropic, .openai, .gemini, .grok, .deepseek]
+
+    /// Consent given under one schema version covers the sheet as it read
+    /// then: any change to what the sheet discloses, for any provider, has
+    /// to come with a new `consentSchemaVersion`, so everyone is asked again.
+    func testTheConsentSheetTextIsPinnedToTheSchemaVersion() {
+        XCTAssertEqual(Set(Self.disclosedProviders), ProviderConsentTracker.providersRequiringConsent,
+                       "the digest must cover every provider that shows the consent sheet")
+        let digest = Self.disclosureDigest()
+        XCTAssertEqual(
+            digest, Self.disclosureDigests[ProviderConsentTracker.consentSchemaVersion],
+            "The consent sheet changed: bump ProviderConsentTracker.consentSchemaVersion and record the new digest \(digest) "
+                + "under the new version in disclosureDigests."
+        )
+    }
+
+    /// Each provider's "[rawValue]" line, then every line its sheet
+    /// discloses (`ProviderConsentSheet.disclosureText`), in English, joined
+    /// with "\n"; the SHA-256 of that text's UTF-8, in lowercase hex.
+    private static func disclosureDigest() -> String {
+        let language = AppLanguage.current
+        LanguageManager.shared.setLanguage(.en)
+        defer { LanguageManager.shared.setLanguage(language) }
+        let text = disclosedProviders
+            .flatMap { ["[\($0.rawValue)]"] + ProviderConsentSheet.disclosureText(for: $0) }
+            .joined(separator: "\n")
+        return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }
 

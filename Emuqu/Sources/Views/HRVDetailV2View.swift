@@ -155,27 +155,31 @@ struct HRVDetailV2View: View {
             }
         }
 
-        /// A proper z-score on
-        /// ln(RMSSD) against the personal baseline mean+SD — not
-        /// `((lnRmssd - lnMean)/lnMean)*100`, a percentage of a LOGARITHM
-        /// (dimensionally meaningless; it shrinks real deviations, worse for
-        /// higher-HRV users). The SAME
-        /// methodology the recovery score uses, honouring the "z-score against
-        /// your baseline" promise. Deadband: |z| ≤ 0.5 = no meaningful change
-        /// (Smallest-Worthwhile-Change), so a night at baseline reads "good".
+        /// The score's own band (`RecoveryScoreCalculator.hrvBaselineBand`)
+        /// on ln(RMSSD) against the personal baseline mean+SD: above reads
+        /// "excellent", within (the Smallest-Worthwhile-Change deadband, so a
+        /// night at baseline) "good", below "fair", and below
+        /// `hrvWellBelowBaselineZ` "low". Not a percentage of a LOGARITHM,
+        /// which shrinks real deviations, worse for higher-HRV users.
         static func from(rmssd: Double, mean: Double?, sd: Double?) -> HRVVerdict {
-            if let mean, let sd, sd > 0 {
-                let z = (log(max(1, rmssd)) - mean) / sd
-                if z >= 0.5 { return .excellent }
-                if z >= -0.5 { return .good }
-                if z >= -1.5 { return .fair }
-                return .low
+            if let mean, let sd,
+               let z = RecoveryScoreCalculator.hrvBaselineZ(rmssd: max(1, rmssd), lnMean: mean, lnSD: sd),
+               let band = RecoveryScoreCalculator.hrvBaselineBand(z: z) {
+                return verdict(band: band, z: z)
             }
-            // No baseline SD yet — absolute-RMSSD fallback (unchanged).
+            // No baseline SD yet: the absolute-RMSSD fallback.
             if rmssd >= 60 { return .excellent }
             if rmssd >= 45 { return .good }
             if rmssd >= 30 { return .fair }
             return .low
+        }
+
+        private static func verdict(band: HRVBaselineBand, z: Double) -> HRVVerdict {
+            switch band {
+            case .above: .excellent
+            case .within: .good
+            case .below: z >= RecoveryScoreCalculator.hrvWellBelowBaselineZ ? .fair : .low
+            }
         }
     }
 
@@ -630,7 +634,8 @@ extension HRVDetailV2View {
             avg: rmssdComparison.avg,
             unit: String(localized: "ms", bundle: LanguageManager.appBundle),
             higherIsBetter: true,
-            againstBaseline: rmssdComparison.againstBaseline
+            againstBaseline: rmssdComparison.againstBaseline,
+            band: RecoveryScoreCalculator.hrvBaselineBand(rmssd: result.timeDomain.rmssd, stats: baselineStats)
         )
         // An estimated SDNN is not compared with measured nights.
         if let sdnn = result.measuredSDNN {
@@ -710,55 +715,66 @@ extension HRVDetailV2View {
         let stress: Double?
     }
 
+    /// `band` is given for RMSSD only: the score's own band against the
+    /// baseline, which then colours the delta instead of the ±5 % cut-off.
     private func trendRow(
-        metric: String, today: Double, avg: Double?, unit: String, higherIsBetter: Bool, againstBaseline: Bool = false
+        metric: String, today: Double, avg: Double?, unit: String, higherIsBetter: Bool,
+        againstBaseline: Bool = false, band: HRVBaselineBand? = nil
     ) -> some View {
         HStack {
             Text(verbatim: metric)
                 .font(.system(size: dt14, weight: .medium))
                 .foregroundStyle(AppTheme.textPrimary)
             Spacer()
-            trendRowValues(today: today, avg: avg, unit: unit, higherIsBetter: higherIsBetter, againstBaseline: againstBaseline)
+            trendRowValues(
+                today: today, avg: avg, unit: unit, higherIsBetter: higherIsBetter,
+                delta: TrendDeltaStyle(againstBaseline: againstBaseline, band: band)
+            )
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12).fill(AppTheme.cardBackground))
     }
 
     @ViewBuilder
-    private func trendRowValues(today: Double, avg: Double?, unit: String, higherIsBetter: Bool, againstBaseline: Bool) -> some View {
+    private func trendRowValues(today: Double, avg: Double?, unit: String, higherIsBetter: Bool, delta: TrendDeltaStyle) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text(verbatim: "\(formatValue(today)) \(unit)")
                 .font(.system(size: dt14, weight: .semibold).monospacedDigit())
                 .foregroundStyle(AppTheme.textPrimary)
             if let avg {
-                trendDeltaText(today: today, avg: avg, higherIsBetter: higherIsBetter, againstBaseline: againstBaseline)
+                trendDeltaText(today: today, avg: avg, higherIsBetter: higherIsBetter, delta: delta)
             }
         }
     }
 
-    /// Render the "+12% vs 30-day avg" (or "vs baseline") delta line. Pulled
-    /// out of the `trendRow` ViewBuilder so the if/else colour decision can
-    /// use regular Swift control flow without tripping the result builder
-    /// (assignments evaluate to `()` which doesn't conform to `View`).
-    private func trendDeltaText(today: Double, avg: Double, higherIsBetter: Bool, againstBaseline: Bool) -> some View {
-        let pct = avg > 0 ? ((today - avg) / avg) * 100 : 0
-        let directionUp = pct >= 0
-        let color: Color
-        if abs(pct) < 5 {
-            color = AppTheme.textTertiary
-        } else if directionUp == higherIsBetter {
-            color = AppTheme.wongOptimal
-        } else {
-            color = AppTheme.wongCaution
+    /// What a trend row's delta is measured against, and the score's band
+    /// when the row is RMSSD against the baseline.
+    struct TrendDeltaStyle {
+        let againstBaseline: Bool
+        let band: HRVBaselineBand?
+
+        /// Neutral inside the score's band when one is given, else within
+        /// ±5 %; otherwise better or worse by direction.
+        @MainActor func color(pct: Double, higherIsBetter: Bool) -> Color {
+            let stable = band.map { $0 == .within } ?? (abs(pct) < 5)
+            if stable { return AppTheme.textTertiary }
+            return (pct >= 0) == higherIsBetter ? AppTheme.wongOptimal : AppTheme.wongCaution
         }
-        let sign = directionUp ? "+" : ""
+    }
+
+    /// Render the "+12% vs 30-day avg" (or "vs baseline") delta line. Pulled
+    /// out of the `trendRow` ViewBuilder so the colour decision can use
+    /// regular Swift control flow without tripping the result builder.
+    private func trendDeltaText(today: Double, avg: Double, higherIsBetter: Bool, delta: TrendDeltaStyle) -> some View {
+        let pct = avg > 0 ? ((today - avg) / avg) * 100 : 0
+        let sign = pct >= 0 ? "+" : ""
         let percent = Int(pct.rounded())
-        let label = againstBaseline
+        let label = delta.againstBaseline
             ? String(localized: "\(sign)\(percent)% vs baseline", bundle: LanguageManager.appBundle)
             : String(localized: "\(sign)\(percent)% vs 30-day avg", bundle: LanguageManager.appBundle)
         return Text(label)
             .font(.system(size: dt11))
-            .foregroundStyle(color)
+            .foregroundStyle(delta.color(pct: pct, higherIsBetter: higherIsBetter))
     }
 
     private func formatValue(_ v: Double) -> String {

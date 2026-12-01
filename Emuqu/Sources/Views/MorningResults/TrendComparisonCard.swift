@@ -10,6 +10,11 @@ struct TrendComparisonCard: View {
     /// can't disagree with the "+2% vs your average" the rest of the screen
     /// shows. nil only before the baseline has formed (cold start).
     var baselineStats: BaselineTracker.RecoveryBaselineStats?
+    /// Why the score replaced this night's HRV reading with the baseline
+    /// (`HRVReadingSetAside.replacedByBaseline`); nil when it scored the
+    /// reading. When set, the card neither rows nor grades the reading's HRV
+    /// or heart rate (the score left both out).
+    var hrvReplacedByBaseline: HRVReadingSetAside?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -53,8 +58,10 @@ struct TrendComparisonCard: View {
     @ViewBuilder
     private func trendRows(_ stats: TrendStats) -> some View {
         VStack(spacing: 12) {
-            hrvTrendRow(stats)
-            heartRateTrendRow(stats)
+            if hrvReplacedByBaseline == nil {
+                hrvTrendRow(stats)
+                heartRateTrendRow(stats)
+            }
             stressTrendRow(stats)
             readinessTrendRow(stats)
         }
@@ -68,8 +75,16 @@ struct TrendComparisonCard: View {
             average: stats.avgRMSSD,
             baseline: stats.baselineRMSSD,
             unit: String(localized: "ms", bundle: LanguageManager.appBundle),
-            higherIsBetter: true
+            higherIsBetter: true,
+            hrvBand: hrvBand
         )
+    }
+
+    /// Today's HRV against the score's baseline on the score's own bands
+    /// (`RecoveryScoreCalculator.hrvBaselineBand`); nil before a baseline
+    /// exists, when the recent nights' average and fixed cut-offs stand in.
+    private var hrvBand: HRVBaselineBand? {
+        RecoveryScoreCalculator.hrvBaselineBand(rmssd: result.timeDomain.rmssd, stats: baselineStats)
     }
 
     private func heartRateTrendRow(_ stats: TrendStats) -> some View {
@@ -235,21 +250,33 @@ struct TrendComparisonCard: View {
     }
 
     /// Today's RMSSD against the recent average (the personal baseline once it
-    /// exists). Within ±10 % reads as "consistent"; the bands beyond that get
-    /// progressively stronger wording. Exactly ±10 % falls through every band
-    /// and says nothing. A large rise is not called "excellent recovery": a
-    /// one-off jump well above baseline can also follow heavy training
-    /// (parasympathetic saturation, Plews 2012), so it is flagged for context.
+    /// exists). A reading the score replaced with the baseline is not graded:
+    /// the insight says what happened to it. With a baseline, above, within or
+    /// below is the score's own band (`hrvBand`) and the percent only sets how
+    /// strong the wording is (beyond ±20 %); before one, within ±10 % reads as
+    /// "consistent", and exactly ±10 % says nothing. A large rise is not called
+    /// "excellent recovery": a one-off jump well above baseline can also
+    /// follow heavy training (parasympathetic saturation, Plews 2012).
     private func rmssdInsight(_ stats: TrendStats) -> String? {
+        if let reason = hrvReplacedByBaseline { return ScoreBreakdownCopy.setAsideSentence(reason, baselineKnown: true) }
         let avg = String(format: "%.0f", locale: LanguageManager.appLocale, stats.avgRMSSD)
         let rmssdPct = ((result.timeDomain.rmssd - stats.avgRMSSD) / stats.avgRMSSD) * 100
         let pct = String(format: "%.0f", locale: LanguageManager.appLocale, rmssdPct)
-        if abs(rmssdPct) < 10 {
+        switch hrvBand ?? Self.fixedCutOffBand(rmssdPct) {
+        case .within?:
             return String(localized: "Your HRV is consistent with your recent average (\(avg)ms).", bundle: LanguageManager.appBundle)
+        case .above?: return rmssdAboveAverage(pct: pct, avg: avg, strong: rmssdPct > 20)
+        case .below?: return rmssdBelowAverage(pct: pct, avg: avg, strong: rmssdPct < -20)
+        case nil: return nil
         }
-        if rmssdPct > 10 { return rmssdAboveAverage(pct: pct, avg: avg, strong: rmssdPct > 20) }
-        if rmssdPct < -10 { return rmssdBelowAverage(pct: pct, avg: avg, strong: rmssdPct < -20) }
-        return nil
+    }
+
+    /// Before a baseline exists: within ±10 % of the recent nights' average
+    /// is "consistent"; exactly ±10 % is neither and says nothing.
+    private static func fixedCutOffBand(_ percent: Double) -> HRVBaselineBand? {
+        if abs(percent) < 10 { return .within }
+        if percent > 10 { return .above }
+        return percent < -10 ? .below : nil
     }
 
     private func rmssdAboveAverage(pct: String, avg: String, strong: Bool) -> String {
@@ -265,6 +292,7 @@ struct TrendComparisonCard: View {
     }
 
     private func heartRateInsight(_ stats: TrendStats) -> String? {
+        guard hrvReplacedByBaseline == nil else { return nil }
         let currentHR = result.timeDomain.meanHR
         let hrDiff = currentHR - stats.avgHR
         guard abs(hrDiff) > 5 else { return nil }

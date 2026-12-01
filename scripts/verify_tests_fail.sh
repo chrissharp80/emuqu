@@ -50,15 +50,18 @@ source "$(dirname "$0")/lib/xcodebuild.sh"
 
 FILTER="${1:-}"
 # MUTATION_SHARD="<index>/<count>" runs one share of the mutations, so CI can
-# spread them over parallel jobs: a suite's mutations all fall in the share
-# of the suite's first appearance, by order, modulo the count.
+# spread them over parallel jobs: the mutations, in file order, are cut into
+# <count> runs of equal length and share <index> takes run <index>. Equal
+# runs mean equal builds per job, and a suite's mutations sit together in this
+# file, so a share re-runs few suite baselines.
 SHARD="${MUTATION_SHARD:-0/1}"
 SHARD_INDEX="${SHARD%/*}"; SHARD_COUNT="${SHARD#*/}"
 if ! [[ "$SHARD_INDEX" =~ ^[0-9]+$ && "$SHARD_COUNT" =~ ^[1-9][0-9]*$ ]] || (( SHARD_INDEX >= SHARD_COUNT )); then
     echo "verify_tests_fail: MUTATION_SHARD must be <index>/<count> with index < count, got '$SHARD'." >&2
     exit 64
 fi
-SUITE_ORDER=$'\n'
+MUTATION_TOTAL="$(grep -c '^mutate "' scripts/verify_tests_fail.sh)"
+MUTATION_INDEX=0
 GREEN_SUITES=$'\n'
 PROJECT="Emuqu.xcodeproj"
 SCHEME="Emuqu"
@@ -180,19 +183,19 @@ report_mutation() {
     esac
 }
 
-# The share of the mutations `suite` belongs to (see MUTATION_SHARD).
+# Whether the next mutation, by file order, is in this share (see
+# MUTATION_SHARD). Called once per mutation, filtered or not.
 in_this_shard() {
-    local suite="$1" position
-    [[ "$SUITE_ORDER" == *$'\n'"$suite"$'\n'* ]] || SUITE_ORDER+="$suite"$'\n'
-    position="$(printf '%s' "$SUITE_ORDER" | grep -nxF "$suite" | cut -d: -f1)"
-    (( (position - 2) % SHARD_COUNT == SHARD_INDEX ))
+    local index="$MUTATION_INDEX"
+    MUTATION_INDEX=$((MUTATION_INDEX + 1))
+    (( index * SHARD_COUNT / MUTATION_TOTAL == SHARD_INDEX ))
 }
 
 # mutate <name> <suite> <file> <python mutation>
 mutate() {
     local name="$1" suite="$2" file="$3" script="$4" code
 
-    in_this_shard "$suite" || return
+    in_this_shard || return
     if [[ -n "$FILTER" && "$name" != *"$FILTER"* ]]; then return; fi
     baseline_green "$name" "$suite" || return
 
@@ -313,8 +316,153 @@ mutate "feeling_tag_garbage_substituted" "EmuquTests/MorningFeelingTagCodecTests
 # overnight reading for that date — the user loses the night they recorded.
 #
 mutate "recovery_short_fragment_as_overnight" "EmuquTests/SessionRecoveryClassificationTests" \
+    "Emuqu/Sources/Models/SessionMetadata.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/SessionMetadata.swift');s=p.read_text();o='    static let overnightMinimumBeats = 4_000';assert s.count(o)==1;p.write_text(s.replace(o,'    static let overnightMinimumBeats = 1'))"
+
+# A 5-minute RR file imported as an overnight is scored as a night, and the
+# archive's same-night merge folds it into the stored night beside it.
+mutate "import_short_recording_as_overnight" "EmuquTests/SessionImportScoringTests" \
+    "Emuqu/Sources/Import/RRDataImporter.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Import/RRDataImporter.swift');s=p.read_text();o='let sessionType = SessionType.ofUntypedRecording(beatCount: points.count, duration: duration)';assert s.count(o)==1;p.write_text(s.replace(o,'let sessionType = SessionType.overnight'))"
+
+# An Emuqu export from before the session_type column, its short readings
+# brought back as overnights.
+mutate "import_untyped_export_as_overnight" "EmuquTests/SessionImportScoringTests" \
+    "Emuqu/Sources/Import/RRDataImporter+FlowHRV.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Import/RRDataImporter+FlowHRV.swift');s=p.read_text();o='sessionData.sessionType ?? SessionType.ofUntypedRecording(beatCount: points.count, duration: duration)';assert s.count(o)==1;p.write_text(s.replace(o,'sessionData.sessionType ?? SessionType.overnight'))"
+
+# A strap recording rescued under an id of its own that is never listed as a
+# rescue is never merged: the crash-to-resume stretch stays a Lost Session.
+mutate "rescue_never_listed" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Collection/RRCollector+Lifecycle.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/RRCollector+Lifecycle.swift');s=p.read_text();o='            if start != nil { StrapRescueLedger.note(rescueId) }';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# The breakdown's HRV claims and go-hard gate read the night's reading against
+# the baseline, not the HRV factor score its adjustments move.
+mutate "breakdown_reads_hrv_band_from_the_factor_score" "EmuquTests/ScoreBreakdownMessageTests" "Emuqu/Sources/Analysis/ScoreBreakdownCopy.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/ScoreBreakdownCopy.swift');s=p.read_text();o='guard let z = hrvFactor(of: breakdown)?.facts?.hrv?.z else { return nil }';assert s.count(o)==1;p.write_text(s.replace(o,'guard let z = hrvFactor(of: breakdown).map({ factor in (factor.score - 72) / 0.5 }) else { return nil }'))"
+mutate "breakdown_holds_go_hard_at_the_baseline" "EmuquTests/ScoreBreakdownMessageTests" "Emuqu/Sources/Analysis/ScoreBreakdownCopy.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/ScoreBreakdownCopy.swift');s=p.read_text();o='return band == .below';assert s.count(o)==1;p.write_text(s.replace(o,'return band != .above'))"
+
+# Discard of Recover on a night already scored leaves the night's backup
+# holding the strap's beats unarchived: the merge at the review's end brings
+# the declined beats into the night.
+mutate "declined_download_left_for_the_stranded_merge" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Collection/MorningSessionPipeline+Processing.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/MorningSessionPipeline+Processing.swift');s=p.read_text();o='        rawBackup.markAsArchived(download.backupId)';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# A declined download kept as a rescue stays listed for the rescue merge,
+# which fills the night with it.
+mutate "declined_rescue_left_for_the_rescue_merge" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Collection/MorningSessionPipeline+Processing.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/MorningSessionPipeline+Processing.swift');s=p.read_text();o='        StrapRescueLedger.clear(download.backupId)';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# Only strap rescues are merged unreviewed; any backup overlapping a night
+# would put another recording's beats into it.
+mutate "rescue_merges_any_backup" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='        return StrapRescueLedger.ids().compactMap { id in';assert s.count(o)==1;p.write_text(s.replace(o,'        return rawBackup.unarchivedSessionIds.compactMap { id in'))"
+
+# The night is the base and the rescue fills only its gaps; adding every
+# rescued beat puts each covered heartbeat in twice.
+mutate "rescue_fill_counts_beats_twice" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='DataSourceSelector.mergeAddingOnlyUncoveredBeats(internal: nightPoints, streaming: fromNightStart)';assert s.count(o)==1;p.write_text(s.replace(o,'(nightPoints + fromNightStart).sorted { \$0.t_ms < \$1.t_ms }'))"
+
+# The strap's beats after the night's last beat are the same recording's:
+# dropping them while the merge marks the rescue archived loses the rest of a
+# night saved at the crash.
+mutate "rescue_fill_drops_the_rest_of_the_night" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='.filter { \$0.timeMs > first.timeMs }';assert s.count(o)==1;p.write_text(s.replace(o,'.filter { \$0.timeMs > first.timeMs && \$0.timeMs < (nightPoints.last?.t_ms ?? 0) }'))"
+
+# A strap left recording past the night's overnight window holds daytime
+# beats; a bound a year later lets them into an accepted night.
+mutate "rescue_fill_takes_beats_past_the_night" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='overnightWindowEnd(relativeTo: night.startDate)';assert s.count(o)==1;p.write_text(s.replace(o,'overnightWindowEnd(relativeTo: night.startDate).addingTimeInterval(365 * 86400)'))"
+
+# A rescue is kept under the night and its backup marked archived only when
+# the night holds every beat of it; otherwise the beats the night lacks become
+# unreachable.
+mutate "rescue_merged_without_every_beat_held" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='from: first.timeMs)';assert s.count(o)==1;p.write_text(s.replace(o,'from: Int64.max)'))"
+
+# A rescued beat that starts more than the id-stamp tolerance before the
+# night's first beat is not in the night: folding such a rescue drops it.
+mutate "rescue_held_ignores_beats_before_the_night" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='let earliestMs = first.timeMs - slackMs';assert s.count(o)==1;p.write_text(s.replace(o,'let earliestMs = first.timeMs - slackMs - 86_400_000'))"
+
+# The merge writes the night's sleep and vitals as stored at the write: a
+# refresh written while the merge awaited its analysis is otherwise reverted.
+mutate "rescue_snapshots_read_before_the_await" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='SessionMerger.mergeSessionData(from: Self.keepingStoredSnapshots(of: stored, on: imported), into: &merged)';assert s.count(o)==1;p.write_text(s.replace(o,'SessionMerger.mergeSessionData(from: imported, into: &merged)'))"
+
+# The rescore after the merge counts the score change from the score the
+# night held before it; the merged night already holds the adopted score.
+mutate "rescue_rescore_reads_the_merged_score" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='merged in\", scoreBeforeEdit: scoreBeforeEdit)';assert s.count(o)==1;p.write_text(s.replace(o,'merged in\", scoreBeforeEdit: imported.recoveryScore)'))"
+
+# The stranded-backup merge writes the night's sleep and vitals as stored at
+# the write, not those its scoring read before the analysis was awaited.
+mutate "stranded_snapshots_read_before_the_await" "EmuquTests/RecoveryCompletenessTests" \
     "Emuqu/Sources/Services/SessionRecoveryService+Backup.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+Backup.swift');s=p.read_text();o='    private static let minBeatsForOvernight = 4_000';assert s.count(o)==1;p.write_text(s.replace(o,'    private static let minBeatsForOvernight = 1'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+Backup.swift');s=p.read_text();o='SessionMerger.mergeSessionData(from: keepingStoredSnapshots(of: night, on: imported), into: &night)';assert s.count(o)==1;p.write_text(s.replace(o,'SessionMerger.mergeSessionData(from: imported, into: &night)'))"
+
+# The rescore after the stranded-backup merge counts the score change from the
+# score the night held before the merge.
+mutate "stranded_rescore_reads_the_merged_score" "EmuquTests/RecoveryCompletenessTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+Backup.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+Backup.swift');s=p.read_text();o='merged in\", scoreBeforeEdit: scoreBeforeEdit)';assert s.count(o)==1;p.write_text(s.replace(o,'merged in\", scoreBeforeEdit: imported.recoveryScore)'))"
+
+# A rescore asked for after a merge reads its prior score from the request:
+# read from the archive, it is the merged score, and a change the merge's
+# adopted score made is never reported.
+mutate "rescore_prior_read_after_the_merge" "EmuquTests/RRCollectorTests" \
+    "Emuqu/Sources/Collection/SessionReanalysisCoordinator+Listeners.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SessionReanalysisCoordinator+Listeners.swift');s=p.read_text();o='scoreBeforeEdit: NightBeatsEdit.ScoreBeforeEdit? = nil) async {';assert s.count(o)==1;p.write_text(s.replace(o,'scoreBeforeEdit carried: NightBeatsEdit.ScoreBeforeEdit? = nil) async {\n        let scoreBeforeEdit: NightBeatsEdit.ScoreBeforeEdit? = nil; _ = carried'))"
+
+# A same-night fold asks for the rescore with the score the night held before
+# the fold took the other recording's.
+mutate "fold_rescore_reads_the_merged_score" "EmuquTests/NightBeatsEditTests" \
+    "Emuqu/Sources/Storage/ArchiveStore+MergeTarget.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+MergeTarget.swift');s=p.read_text();o='scoreBeforeEdit: existing.recoveryScore)';assert s.count(o)==1;p.write_text(s.replace(o,'scoreBeforeEdit: merged.recoveryScore)'))"
+
+# A batch import's fold asks for the rescore with the score the night held
+# before the fold.
+mutate "batch_fold_rescore_reads_the_merged_score" "EmuquTests/NightBeatsEditTests" \
+    "Emuqu/Sources/Storage/ArchiveStore+Batch.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+Batch.swift');s=p.read_text();o='scoreBeforeEdit: scoreBeforeEdit)';assert s.count(o)==1;p.write_text(s.replace(o,'scoreBeforeEdit: existingSession.recoveryScore)'))"
+
+# A paused night is still the Record tab's to resume or finish.
+mutate "rescue_into_paused_night" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='night.state == .complete, night.sessionType == .overnight,';assert s.count(o)==1;p.write_text(s.replace(o,'night.sessionType == .overnight,'))"
+
+# Only a recording that began during the night is the night's.
+mutate "rescue_began_before_the_night" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='StrapRecordingPolicy.recording(startedAt: start, belongsToSessionStartedAt: night.startDate),';assert s.count(o)==1;p.write_text(s.replace(o,'true,'))"
+
+# Accept writes the review card's copy whole, which would drop a merge made
+# into the night under review.
+mutate "rescue_into_night_under_review" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Collection/SessionRecoveryCoordinator+Backup.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SessionRecoveryCoordinator+Backup.swift');s=p.read_text();o='            sessionState.needsAcceptance ? sessionState.currentSession?.id : nil,';assert s.count(o)==1;p.write_text(s.replace(o,'            nil,'))"
+
+# A lost session the user deleted stays deleted; merging it puts back beats
+# they chose to throw away.
+mutate "rescue_deleted_by_the_user_merged" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService+StrapRescue.swift');s=p.read_text();o='            guard !deleted.contains(id), let backup';assert s.count(o)==1;p.write_text(s.replace(o,'            guard let backup'))"
+
+# Without the review's end starting it, the merge waits for a visit to Lost
+# Sessions while the night is scored without the stretch.
+mutate "review_end_runs_no_merge" "EmuquTests/StrapRescueMergeTests" \
+    "Emuqu/Sources/Collection/MorningSessionPipeline+Acceptance.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/MorningSessionPipeline+Acceptance.swift');s=p.read_text();o='        onReviewEnded?()';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 
 # The window-selection method is persisted in every archived session; a changed
 # raw value silently re-labels historical readings.
@@ -399,8 +547,6 @@ mutate "healthkit_distance_written_cumulative" "EmuquTests/HealthKitWorkoutExpor
 # Active energy must scale with body mass; dropping it hands every user the
 # same calorie burn.
 mutate "healthkit_energy_ignores_body_mass" "EmuquTests/HealthKitWorkoutExportTests" "Emuqu/Sources/Analysis/WorkoutEnergy.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/WorkoutEnergy.swift');s=p.read_text();o='mlOxygenPerKgPerMET * bodyWeightKg * minutes';assert s.count(o)==1;p.write_text(s.replace(o,'mlOxygenPerKgPerMET * 75.0 * minutes'))"
-    "Emuqu/Sources/Collection/HealthKitWorkoutExport.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/HealthKitWorkoutExport.swift');o='mlOxygenPerKgPerMET * bodyWeightKg * minutes';assert (s:=p.read_text()).count(o)==1;p.write_text(s.replace(o,'mlOxygenPerKgPerMET * 75.0 * minutes'))"
 
 # The branch that decides whether a session is written encrypted. If nothing
 # asserts on it, the encrypted write can silently regress to a plaintext fallback.
@@ -629,7 +775,7 @@ mutate "repeating_push_bakes_in_a_score" "EmuquTests/MorningNotificationPayloadT
 # the aerobic-threshold estimate.
 mutate "dfa_skips_the_detrend" "EmuquTests/DFAReferenceValidationTests" \
     "Emuqu/Sources/Analysis/DFAAnalysis.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/DFAAnalysis.swift');s=p.read_text();o='            let residual = value - (line.intercept + line.slope * Double(index))';assert s.count(o)==1;p.write_text(s.replace(o,'            let residual = value - line.intercept'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/DFAAnalysis.swift');s=p.read_text();o='            let residual = value - (line.intercept + line.slope * Double(index))';assert s.count(o)==1;p.write_text(s.replace(o,'            let residual = value - (line.intercept + 0 * Double(index))'))"
 
 # The integration step is what turns an interval series into the random walk
 # whose growth the exponent measures. Dropping the accumulation leaves a
@@ -727,10 +873,12 @@ mutate "accepted_sleep_refresh_gated_as_automatic" "EmuquTests/ReanalysisService
     "Emuqu/Sources/Services/SleepBoundaryWrite.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SleepBoundaryWrite.swift');s=p.read_text();o='        case .userRefresh: belongsToRecording(edit.sleepData, session: session)';assert s.count(o)==1;p.write_text(s.replace(o,'        case .userRefresh: shouldApplyAutomaticUpdate(edit, to: session)'))"
 
-# Readiness from one link must not survive into the next.
+# Readiness from one link must not survive into the next. Losing the link and
+# making the next one each clear the feature states, and either alone keeps the
+# property, so the mutation drops both.
 mutate "readiness_survives_a_lost_link" "EmuquTests/StrapReadinessTests" \
     "Emuqu/Sources/Collection/StrapReadiness.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapReadiness.swift');s=p.read_text();o='        isLinked = false\n        isSettled = false\n        states = [:]';assert s.count(o)==1;p.write_text(s.replace(o,'        isLinked = false\n        isSettled = false'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapReadiness.swift');s=p.read_text();e='        states = Dictionary(uniqueKeysWithValues: StrapFeature.allCases.map { (\$0, .pending) })\n';o='        isLinked = false\n        isSettled = false\n        states = [:]';assert s.count(o)==1 and s.count(e)==1;p.write_text(s.replace(o,'        isLinked = false\n        isSettled = false').replace(e,''))"
 
 # The SDK's summary means it stopped checking, not that unlisted features are
 # absent. Reading it as absence is what left a slow H10 with no heart rate.
@@ -927,7 +1075,7 @@ mutate "strap_records_before_clearing" "EmuquTests/StrapStartSequenceTests" \
 # asks whether a rescue exists would call a clear-then-rescue sequence safe.
 mutate "strap_rescue_check_ignores_order" "EmuquTests/StrapStartSequenceTests" \
     "Emuqu/Sources/Collection/StrapStartSequence.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapStartSequence.swift');s=p.read_text();o='        return rescueIndex < clearIndex';assert s.count(o)==1;p.write_text(s.replace(o,'        return true'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapStartSequence.swift');s=p.read_text();o='        return rescueIndex < clearIndex';assert s.count(o)==1;p.write_text(s.replace(o,'        return rescueIndex >= 0 && clearIndex >= 0'))"
 
 # The H10 stores a night as intervals with no timestamps; the timeline is the
 # accumulation. A timeline that does not advance stacks every beat of an
@@ -968,7 +1116,7 @@ mutate "strap_notice_before_strap_can_speak" "EmuquTests/WorkoutTickLogicTests" 
 # unreadable without being wrong.
 mutate "crash_stack_ignores_attributed_thread" "EmuquTests/MetricKitCrashStackTests" \
     "Emuqu/Sources/Utilities/MetricKitCrashStack.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/MetricKitCrashStack.swift');s=p.read_text();o='stacks.filter { \$0[\"threadAttributed\"] as? Bool == true }';assert s.count(o)==1;p.write_text(s.replace(o,'[]'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/MetricKitCrashStack.swift');s=p.read_text();o='stacks.filter { \$0[\"threadAttributed\"] as? Bool == true }';assert s.count(o)==1;p.write_text(s.replace(o,'[[String: Any]]()'))"
 
 # MetricKit nests callees under `subFrames`. Not recursing yields only the
 # outermost frame of each thread — a stack trace with everything below the
@@ -1030,7 +1178,7 @@ mutate "rebuild_ignores_activity_gaps" "EmuquTests/ActivityBoutResolverTests" \
 # user is told was restored.
 mutate "rebuild_invents_a_bout_from_nothing" "EmuquTests/ActivityBoutResolverTests" \
     "Emuqu/Sources/Import/ActivityBoutResolver.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Import/ActivityBoutResolver.swift');s=p.read_text();o='        return moved ? cursor : nil';assert s.count(o)==1;p.write_text(s.replace(o,'        return cursor'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Import/ActivityBoutResolver.swift');s=p.read_text();o='        return moved ? cursor : nil';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = moved\n        return cursor'))"
 
 # The ceiling is the only bound that does not come from the data. A stuck or
 # backfilled sample stream must not produce a fourteen-hour walk.
@@ -1051,7 +1199,7 @@ mutate "archive_beatless_reported_as_corrupt" "EmuquTests/ArchiveRRPreservationT
 # or CloudKit pull.
 mutate "archive_metadata_edit_drops_beats" "EmuquTests/ArchiveRRPreservationTests" \
     "Emuqu/Sources/Storage/ArchiveStore+Internal.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+Internal.swift');s=p.read_text();o='            session.rrSeries = beats\n';assert s.count(o)==1;p.write_text(s.replace(o,'            session.rrSeries = nil\n'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+Internal.swift');s=p.read_text();o='            session.rrSeries = beats\n';assert s.count(o)==1;p.write_text(s.replace(o,'            _ = beats\n            session.rrSeries = nil\n'))"
 
 # HealthKit rejects a workout whose collection ends where it began, identically
 # every time. Without the forward-duration guard the backfill retries the same
@@ -1098,6 +1246,57 @@ mutate "coach_guard_misses_atrial_fibrillation" "EmuquTests/CoachVoiceGuardTests
     "Emuqu/Sources/Assistant/MedicalTermLexicon.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MedicalTermLexicon.swift');s=p.read_text();o='\"a-?fib\", \"atrial';assert s.count(o)==1;p.write_text(s.replace(o,'\"zzplanted\", \"zzplanted'))"
 
+# An index backfill that cannot read a session stops after a bounded number of passes.
+mutate "index_backfill_retries_forever" "EmuquTests/ArchiveMigrationParityTests" \
+    "Emuqu/Sources/Storage/ArchiveMigrations+Steps.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveMigrations+Steps.swift');s=p.read_text();o='        SessionDataMigrations.finishTrainingMigration(key: flag, complete: loadedAll && saved)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        if loadedAll, saved { UserDefaults.standard.set(true, forKey: flag) }\n'))"
+
+# Every field the upload drops is empty in the payload.
+mutate "upload_keeps_auto_window_score" "EmuquTests/CloudSessionPayloadHealthReadingsTests" \
+    "Emuqu/Sources/Storage/CloudSessionPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudSessionPayload.swift');s=p.read_text();o='        payload.autoWindowScore = nil\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# A rerun of Delete All My Data deletes only in the account this device synced
+# with: the account survives the wipe and bounds the remote deletion.
+mutate "purge_sweeps_account_guard" "EmuquTests/DataPurgeServiceTests" \
+    "Emuqu/Sources/Services/DataPurgeService+Defaults.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/DataPurgeService+Defaults.swift');s=p.read_text();o='        CloudAccountIdentity.lastSyncedKey,\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+mutate "health_source_label_keeps_device_name" "EmuquTests/ImportedWorkoutBuilderTests" \
+    "Emuqu/Sources/Collection/HealthSourceLabel.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/HealthSourceLabel.swift');s=p.read_text();o='guard bundleIdentifier.isEmpty || bundleIdentifier.hasPrefix(\"com.apple.health\") else { return appName }';assert s.count(o)==1;p.write_text(s.replace(o,'guard bundleIdentifier.hasPrefix(\"zz.never\") else { return appName }'))"
+
+mutate "workout_rating_question_drops_the_note" "EmuquTests/FactTextArgumentTests" \
+    "Emuqu/Sources/Assistant/Facts/SessionEditFacts.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/SessionEditFacts.swift');s=p.read_text();o='        guard let note, !note.isEmpty else {';assert s.count(o)==1;p.write_text(s.replace(o,'        guard let note, note.isEmpty else {'))"
+
+mutate "feeling_question_hides_tags" "EmuquTests/FactTextArgumentTests" \
+    "Emuqu/Sources/Assistant/Facts/SessionEditFacts.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/SessionEditFacts.swift');s=p.read_text();o='        if !tags.isEmpty {\n';assert s.count(o)==1;p.write_text(s.replace(o,'        if tags.isEmpty, !tags.isEmpty {\n'))"
+
+mutate "merge_drops_the_beat_at_the_devices_end" "EmuquTests/DataSourceSelectorTests" \
+    "Emuqu/Sources/Collection/DataSourceSelector.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/DataSourceSelector.swift');s=p.read_text();o='beat.timeMs < endMs else { return true }';assert s.count(o)==1;p.write_text(s.replace(o,'beat.timeMs <= endMs else { return true }'))"
+
+mutate "sentence_ends_at_a_month_abbreviation" "EmuquTests/ReplyNumberGroundingTests" \
+    "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='(spaced && !endsWithAMonthAbbreviation(current))';assert s.count(o)==1;p.write_text(s.replace(o,'(spaced || endsWithAMonthAbbreviation(current))'))"
+
+mutate "remote_deletion_keeps_stop_notice" "EmuquTests/DataPurgeServiceTests" \
+    "Emuqu/Sources/Storage/CloudAccountIdentity.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudAccountIdentity.swift');s=p.read_text();o='        UserDefaults.standard.removeObject(forKey: lastSyncedKey)\n        UserDefaults.standard.removeObject(forKey: stopReasonKey)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        UserDefaults.standard.removeObject(forKey: lastSyncedKey)\n'))"
+
+mutate "remote_deletion_ignores_last_synced" "EmuquTests/CloudKitSyncManagerTests" \
+    "Emuqu/Sources/Storage/CloudAccountIdentity.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudAccountIdentity.swift');s=p.read_text();o='        if let lastSynced { return current == lastSynced }\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
+# Signed into an iCloud account other than the one this device used, the
+# remote step cannot succeed on a rerun: the report must say which account to
+# use, not to check the connection.
+mutate "purge_reports_different_account_as_offline" "EmuquTests/DataPurgeServiceTests" \
+    "Emuqu/Sources/Services/DataPurgeService.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/DataPurgeService.swift');s=p.read_text();o='        errors.append(remoteFailure(remote))';assert s.count(o)==1;p.write_text(s.replace(o,'        errors.append(remoteFailure(.failed))'))"
+
 # Delete All My Data sweeps every container of everything it does not keep.
 mutate "purge_sweep_keeps_everything" "EmuquTests/DataPurgeServiceTests" \
     "Emuqu/Sources/Services/DataPurgeService.swift" \
@@ -1132,6 +1331,12 @@ mutate "interrupted_delete_left_outside_trash" "EmuquTests/ArchiveInterruptionTe
     "Emuqu/Sources/Storage/SessionArchive.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/SessionArchive.swift');s=p.read_text();o='        store.finishInterruptedDeletes()\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 
+# Consent covers the sheet as it read when given: an edited disclosure line
+# without a new consent schema version leaves every user's old consent standing.
+mutate "consent_sheet_edited_without_a_bump" "EmuquTests/ProviderConsentTrackerTests" \
+    "Emuqu/Sources/Assistant/Views/ProviderConsentSheet.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Views/ProviderConsentSheet.swift');s=p.read_text();o='The full text of every message you send';assert s.count(o)==1;p.write_text(s.replace(o,'The full text of each message you send'))"
+
 # Consent is read as each cloud request leaves, not once per turn, or a
 # summary or tool round goes out after the user withdrew it.
 mutate "consent_checked_only_at_dispatch" "EmuquTests/ProviderConsentTrackerTests" \
@@ -1159,6 +1364,28 @@ mutate "frame_walk_follows_links_down" "EmuquTests/CrashFrameChainTests" \
 mutate "baseline_rebuild_drops_unread_nights" "EmuquTests/BaselineTrackerTests" \
     "Emuqu/Sources/Analysis/BaselineTracker.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/BaselineTracker.swift');s=p.read_text();o='historicalData = historicalData.filter { point in point.sessionId.map(unreadable.contains) ?? false }';assert s.count(o)==1;p.write_text(s.replace(o,'historicalData = []'))"
+
+# Two nights that share a night key after a time-zone change stay two
+# nights: in the baseline's slot, in the same-night test, before-night
+# filter and grouping, and in the archive's same-night fold.
+mutate "baseline_night_slot_by_key_alone" "EmuquTests/NightIdentityTimeZoneTests" \
+    "Emuqu/Sources/Analysis/BaselineTracker+NightReplacement.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/BaselineTracker+NightReplacement.swift');s=p.read_text();o='where: { sleepSchedule.isSameNight(\$0.date, dataPoint.date) }';assert s.count(o)==1;p.write_text(s.replace(o,'where: { sleepSchedule.nightKey(for: \$0.date) == sleepSchedule.nightKey(for: dataPoint.date) }'))"
+mutate "same_night_ignores_start_spread" "EmuquTests/NightIdentityTimeZoneTests" \
+    "Emuqu/Sources/Models/SleepSchedule.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/SleepSchedule.swift');s=p.read_text();o='        abs(lhs.timeIntervalSince(rhs)) <= Self.nightReach && nightKey(for: lhs) == nightKey(for: rhs)';assert s.count(o)==1;p.write_text(s.replace(o,'        nightKey(for: lhs) == nightKey(for: rhs)'))"
+mutate "same_night_spread_splits_a_night" "EmuquTests/NightIdentityTimeZoneTests" \
+    "Emuqu/Sources/Models/SleepSchedule.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/SleepSchedule.swift');s=p.read_text();o='abs(lhs.timeIntervalSince(rhs)) <= Self.nightReach';assert s.count(o)==1;p.write_text(s.replace(o,'abs(lhs.timeIntervalSince(rhs)) <= 2 * 3600'))"
+mutate "night_before_by_key_alone" "EmuquTests/NightIdentityTimeZoneTests" \
+    "Emuqu/Sources/Models/SleepSchedule.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/SleepSchedule.swift');s=p.read_text();o='return key < night || (key == night && start.timeIntervalSince(date) > Self.nightReach)';assert s.count(o)==1;p.write_text(s.replace(o,'return night > key'))"
+mutate "night_groups_split_every_start" "EmuquTests/NightIdentityTimeZoneTests" \
+    "Emuqu/Sources/Models/SleepSchedule.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/SleepSchedule.swift');s=p.read_text();o='start(item).timeIntervalSince(start(first)) <= nightReach';assert s.count(o)==1;p.write_text(s.replace(o,'start(item).timeIntervalSince(start(first)) < 0'))"
+mutate "archive_fold_ignores_start_spread" "EmuquTests/NightIdentityTimeZoneTests" \
+    "Emuqu/Sources/Storage/ArchiveStore+MergeTarget.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+MergeTarget.swift');s=p.read_text();o='abs(entry.date.timeIntervalSince(start)) <= SleepSchedule.nightReach';assert s.count(o)==1;p.write_text(s.replace(o,'abs(entry.date.timeIntervalSince(start)) <= 2 * SleepSchedule.nightReach'))"
 
 # A pause backs the strap's downloaded beats up before the analysis.
 mutate "pause_leaves_strap_night_in_memory" "EmuquTests/StrapRecoveryFlowTests" \
@@ -1271,7 +1498,7 @@ mutate "midfield_quote_joins_records" "EmuquTests/RRDataImporterTests" \
 
 mutate "assistant_baseline_counts_night_twice" "EmuquTests/ScoreFactorFactsTests" \
     "Emuqu/Sources/Assistant/Facts/BaselineFacts.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/BaselineFacts.swift');s=p.read_text();o='return nights.values.compactMap { night in night.max { (\$0.endDate ?? \$0.date) < (\$1.endDate ?? \$1.date) } }';assert s.count(o)==1;p.write_text(s.replace(o,'return nights.values.flatMap { \$0 }'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/BaselineFacts.swift');s=p.read_text();o='.compactMap { night in night.max { (\$0.endDate ?? \$0.date) < (\$1.endDate ?? \$1.date) } }';assert s.count(o)==1;p.write_text(s.replace(o,'.flatMap { \$0 }'))"
 
 # "A recovery of 200 m jog" is the rest between reps, not the score. Read as
 # a score it is rewritten into a fabricated training prescription.
@@ -1491,7 +1718,7 @@ mutate "record_screen_clear_wipes_workout_marker" "EmuquTests/StrapSessionOwners
 mutate "exact_clear_takes_any_marker" "EmuquTests/StrapSessionOwnershipTests" "Emuqu/Sources/Collection/RecordingStateStore.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/RecordingStateStore.swift');s=p.read_text();o='guard PersistedRecordingState.load()?.sessionId == sessionId else { return }';assert s.count(o)==1;p.write_text(s.replace(o,'guard PersistedRecordingState.load() != nil else { return }'))"
 mutate "sampler_stops_with_first_recording" "EmuquTests/StrapSessionOwnershipTests" "Emuqu/Sources/Utilities/SamplingHolders.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/SamplingHolders.swift');s=p.read_text();o='return holders.isEmpty';assert s.count(o)==1;p.write_text(s.replace(o,'return true'))"
 mutate "hrr_keeps_next_workouts_heart_rate" "EmuquTests/StrapSessionOwnershipTests" "Emuqu/Sources/Collection/WorkoutRecorder+Stop.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutRecorder+Stop.swift');s=p.read_text();o='guard let nextStart else { return samples }';assert s.count(o)==1;p.write_text(s.replace(o,'guard let nextStart, nextStart < stopDate else { return samples }'))"
-mutate "auto_refresh_recheck" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Collection/SleepRefreshPolicy.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SleepRefreshPolicy.swift');s=p.read_text();o='guard autoSleepRefreshAllowed(for: session) else { return false }';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+mutate "auto_refresh_recheck" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Collection/SleepRefreshPolicy.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SleepRefreshPolicy.swift');s=p.read_text();o='guard autoSleepRefreshAllowed(for: session),';assert s.count(o)==1;p.write_text(s.replace(o,'guard'))"
 mutate "auto_sleep_update_keeps_user_bounds" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Services/SleepBoundaryWrite.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SleepBoundaryWrite.swift');s=p.read_text();o='guard edit.origin != .automatic || session.sleepUserAdjusted != true else {';assert s.count(o)==1;p.write_text(s.replace(o,'guard edit.origin != .automatic || session.sleepUserAdjusted != false else {'))"
 mutate "merge_keeps_existing_user_sleep" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Storage/SessionMerger+UserContent.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/SessionMerger+UserContent.swift');s=p.read_text();o='if existing.sleepUserAdjusted == true { return onClock(existing, startingAt: clockStart) }';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 mutate "pull_keeps_local_user_sleep" "EmuquTests/UserChoicesKeptTests" "Emuqu/Sources/Storage/CloudKitSessionFreshness.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSessionFreshness.swift');s=p.read_text();o='return local.sleepUserAdjusted != true || remote.sleepUserAdjusted == true';assert s.count(o)==1;p.write_text(s.replace(o,'return local.sleepUserAdjusted != false || remote.sleepUserAdjusted == true'))"
@@ -1558,8 +1785,16 @@ mutate "folded_archive_returns_recording" "EmuquTests/ArchiveFoldIdentityTests" 
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/SessionArchive+StoreAPI.swift');s=p.read_text();o='return retrieveOrLog(entry.sessionId, caller: \"SessionArchive.archiveReturningNight\") ?? session';assert s.count(o)==1;p.write_text(s.replace(o,'return session'))"
 
 mutate "folded_vitals_written_to_own_id" "EmuquTests/ArchiveFoldIdentityTests" \
-    "Emuqu/Sources/Views/RecoveryScoreDetailView.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Views/RecoveryScoreDetailView.swift');s=p.read_text();o='try archive.update(archive.archivedId(of: id), requestingReupload: false) { fill(fresh, in: &\$0) }';assert s.count(o)==1;p.write_text(s.replace(o,'try archive.update(id, requestingReupload: false) { fill(fresh, in: &\$0) }'))"
+    "Emuqu/Sources/Collection/VitalsBackfillCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/VitalsBackfillCoordinator.swift');s=p.read_text();o='try archive.updateIfChanged(archive.archivedId(of: id), requestingReupload: false) { fill(fresh, in: &\$0) }';assert s.count(o)==1;p.write_text(s.replace(o,'try archive.updateIfChanged(id, requestingReupload: false) { fill(fresh, in: &\$0) }'))"
+
+mutate "vitals_backfill_replaces_stored_value" "EmuquTests/VitalsBackfillTests" \
+    "Emuqu/Sources/Collection/VitalsBackfillCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/VitalsBackfillCoordinator.swift');s=p.read_text();o='respiratoryRate: stored?.respiratoryRate ?? fresh.respiratoryRate,';assert s.count(o)==1;p.write_text(s.replace(o,'respiratoryRate: fresh.respiratoryRate ?? stored?.respiratoryRate,'))"
+
+mutate "flo_vitals_partial_snapshot_not_completed" "EmuquTests/VitalsBackfillTests" \
+    "Emuqu/Sources/Assistant/Facts/VitalsNamespace+Completion.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/VitalsNamespace+Completion.swift');s=p.read_text();o='guard RecoveryVitalsBackfill.lacksFillableField(session) else';assert s.count(o)==1;p.write_text(s.replace(o,'guard session.vitalsSnapshot?.isEmpty != false else'))"
 
 mutate "folded_recording_listed_as_lost" "EmuquTests/LostSessionRecoveryTests" \
     "Emuqu/Sources/Services/SessionRecoveryService.swift" \
@@ -1583,7 +1818,19 @@ mutate "folded_sleep_edit_read_by_own_id" "EmuquTests/ReanalysisServiceTests" \
 
 mutate "forever_delete_leaves_folded_backups" "EmuquTests/ArchiveIntegrityTests" \
     "Emuqu/Sources/Services/SessionRecoveryService.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService.swift');s=p.read_text();o='            try discardBackupsKept(under: sessionId)';assert s.count(o)==1;p.write_text(s.replace(o,'            _ = sessionId'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService.swift');s=p.read_text();o='            for id in ids { try rawBackup.discardBackup(id) }';assert s.count(o)==1;p.write_text(s.replace(o,'            try rawBackup.discardBackup(sessionId)'))"
+
+# A crashed workout's GPS track and sample streams outlive its delete
+# forever: precise location left on the device after the user removed it.
+mutate "forever_delete_leaves_workout_track_backup" "EmuquTests/ArchiveIntegrityTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService.swift');s=p.read_text();o='guard ids.allSatisfy({ workoutTrackBackup.discard(';assert s.count(o)==1;p.write_text(s.replace(o,'guard [UUID]().allSatisfy({ workoutTrackBackup.discard('))"
+
+# The duplicates quarantined under a session, or under a copy retired into
+# it, outlive its delete forever.
+mutate "forever_delete_leaves_quarantined_duplicates" "EmuquTests/ArchiveIntegrityTests" \
+    "Emuqu/Sources/Services/SessionRecoveryService.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/SessionRecoveryService.swift');s=p.read_text();o='guard archive.store.discardQuarantined(ids) else {';assert s.count(o)==1;p.write_text(s.replace(o,'guard archive.store.discardQuarantined([]) else {'))"
 
 mutate "summary_key_reads_the_feeling" "EmuquTests/StaleDerivedStateTests" "Emuqu/Sources/Assistant/Chat/AnalysisSummaryCache.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Chat/AnalysisSummaryCache.swift');s=p.read_text();o='hasher.combine(session.morningFeeling)';assert s.count(o)==1;p.write_text(s.replace(o,'hasher.combine(session.tags)'))"
 mutate "sleep_hr_drops_the_previous_strap_hr" "EmuquTests/StaleDerivedStateTests" "Emuqu/Sources/Models/HRVSession+SleepHeartRate.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/HRVSession+SleepHeartRate.swift');s=p.read_text();o='let withoutPrevious = previous.strapSleepHeartRate.map { vitals.droppingRestingHeartRate(copiedFrom: \$0) } ?? vitals';assert s.count(o)==1;p.write_text(s.replace(o,'let withoutPrevious = vitals'))"
@@ -1780,7 +2027,7 @@ mutate "archiveImportReadsRemovedMark" "EmuquTests/RecordingBreakLeftoversTests"
 mutate "mergeKeepsRemovedMark" "EmuquTests/RecordingBreakLeftoversTests" "Emuqu/Sources/Collection/WorkoutRRMerge.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutRRMerge.swift');s=p.read_text();o='return point.retimed(t_ms: clock, wallClockMs: point.wallClockMs)';assert s.count(o)==1;p.write_text(s.replace(o,'return RRPoint(t_ms: clock, rr_ms: point.rr_ms, wallClockMs: point.wallClockMs, hr: point.hr)'))"
 mutate "statedTimelineReadsWallClock" "EmuquTests/RecordingBreakLeftoversTests" "Emuqu/Sources/Import/RRDataImporter+Timeline.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Import/RRDataImporter+Timeline.swift');s=p.read_text();o='wallClockMs: wall, followsRemovedBeat: removed)';assert s.count(o)==1;p.write_text(s.replace(o,'wallClockMs: nil, followsRemovedBeat: removed)'))"
 mutate "beat_copies_matched_like_with_like" "EmuquTests/BeatTimelineTests" "Emuqu/Sources/Collection/DataSourceSelector.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/DataSourceSelector.swift');s=p.read_text();o='abs(lhsWall - rhsWall) < duplicateToleranceMs';assert s.count(o)==1;p.write_text(s.replace(o,'abs(lhsWall - rhsWall) < 0'))"
-mutate "composite_coverage_on_real_clock" "EmuquTests/BeatTimelineTests" "Emuqu/Sources/Collection/DataSourceSelector.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/DataSourceSelector.swift');s=p.read_text();o='guard beat.timeMs >= first.timeMs, beat.timeMs <= endMs else { return true }';assert s.count(o)==1;p.write_text(s.replace(o,'guard beat.timeMs >= first.point.t_ms, beat.timeMs <= endMs - (last.timeMs - last.point.t_ms) else { return true }'))"
+mutate "composite_coverage_on_real_clock" "EmuquTests/BeatTimelineTests" "Emuqu/Sources/Collection/DataSourceSelector.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/DataSourceSelector.swift');s=p.read_text();o='guard beat.timeMs >= first.timeMs, beat.timeMs < endMs else { return true }';assert s.count(o)==1;p.write_text(s.replace(o,'guard beat.timeMs >= first.point.t_ms, beat.timeMs < endMs - (last.timeMs - last.point.t_ms) else { return true }'))"
 mutate "merge_sets_real_start" "EmuquTests/BeatTimelineTests" "Emuqu/Sources/Collection/DataSourceSelector.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/DataSourceSelector.swift');s=p.read_text();o='interleaved(primary, secondary).map { \$0.point.retimed(t_ms: \$0.timeMs, wallClockMs: \$0.point.wallClockMs) }';assert s.count(o)==1;p.write_text(s.replace(o,'interleaved(primary, secondary).map { \$0.point.retimed(t_ms: \$0.point.wallClockMs ?? \$0.timeMs, wallClockMs: \$0.point.wallClockMs) }'))"
 mutate "arrival_clock_not_read_as_starts" "EmuquTests/BeatTimelineTests" "Emuqu/Sources/Models/BeatTimeline.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/BeatTimeline.swift');s=p.read_text();o='return after - before >= Int64(previous.rr_ms) - startClockSlackMs';assert s.count(o)==1;p.write_text(s.replace(o,'return after - before >= 0'))"
 mutate "rejected_time_not_unreceived" "EmuquTests/BeatTimelineTests" "Emuqu/Sources/Models/BeatTimeline.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/BeatTimeline.swift');s=p.read_text();o='.filter { !points[\$0].isAfterRemovedBeat }';assert s.count(o)==1;p.write_text(s.replace(o,'.filter { _ in true }'))"
@@ -1818,8 +2065,8 @@ mutate "spectral_span_fencepost" "EmuquTests/WorkoutSpanSufficiencyTests" "Emuqu
 mutate "pick_kept_when_its_beats_removed" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Storage/NightBeatsEdit.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/NightBeatsEdit.swift');s=p.read_text();o='return kept >= result.windowEnd - result.windowStart';assert s.count(o)==1;p.write_text(s.replace(o,'return kept >= 0'))"
 mutate "span_ignores_beats_tail" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Storage/NightBeatsEdit.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/NightBeatsEdit.swift');s=p.read_text();o='session.endDate = newEnd < oldEnd ? min(end, newEnd) : max(end, newEnd)';assert s.count(o)==1;p.write_text(s.replace(o,'session.endDate = end'))"
 mutate "beat_edit_keeps_old_flags" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Storage/NightBeatsEdit.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/NightBeatsEdit.swift');s=p.read_text();o='        session.artifactFlags = nil\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
-mutate "fold_asks_no_reanalysis" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Storage/ArchiveStore+MergeTarget.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+MergeTarget.swift');s=p.read_text();o='if merge.beatsChanged { NightBeatsEdit.requestReanalysis(of: merged, detail: \"a same-night recording was folded in\") }';assert s.count(o)==1;p.write_text(s.replace(o,'if merge.beatsChanged {}'))"
-mutate "batch_fold_asks_no_reanalysis" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Storage/ArchiveStore+Batch.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+Batch.swift');s=p.read_text();o='if merge.beatsChanged { NightBeatsEdit.requestReanalysis(of: existingSession, detail: \"an imported recording was folded in\") }';assert s.count(o)==1;p.write_text(s.replace(o,'if merge.beatsChanged {}'))"
+mutate "fold_asks_no_reanalysis" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Storage/ArchiveStore+MergeTarget.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+MergeTarget.swift');s=p.read_text();o='if merge.beatsChanged { NightBeatsEdit.requestReanalysis(of: merged, detail: \"a same-night recording was folded in\", scoreBeforeEdit: existing.recoveryScore) }';assert s.count(o)==1;p.write_text(s.replace(o,'if merge.beatsChanged {}'))"
+mutate "batch_fold_asks_no_reanalysis" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Storage/ArchiveStore+Batch.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/ArchiveStore+Batch.swift');s=p.read_text();o='if merge.beatsChanged { NightBeatsEdit.requestReanalysis(of: existingSession, detail: \"an imported recording was folded in\", scoreBeforeEdit: scoreBeforeEdit) }';assert s.count(o)==1;p.write_text(s.replace(o,'if merge.beatsChanged {}'))"
 mutate "merge_always_reports_beats" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Storage/SessionMerger.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/SessionMerger.swift');s=p.read_text();o='return (outcome.hasChanges, outcome.rrChange != nil)';assert s.count(o)==1;p.write_text(s.replace(o,'return (outcome.hasChanges, true)'))"
 mutate "failed_unlink_not_undone" "EmuquTests/ReanalysisServiceTests" "Emuqu/Sources/Services/ReanalysisService+Sleep.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Services/ReanalysisService+Sleep.swift');s=p.read_text();o='                try archive.archive(linked, skipSameNightMerge: false, requestingReupload: true)\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 mutate "merge_undo_keeps_merged_beats" "EmuquTests/NightBeatsEditTests" "Emuqu/Sources/Collection/SessionRecoveryCoordinator+OvernightAugment.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SessionRecoveryCoordinator+OvernightAugment.swift');s=p.read_text();o='        stored.rrSeries = before.rrSeries\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
@@ -1986,7 +2233,7 @@ mutate "verifier_lead_in" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/A
 mutate "verifier_table_header" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/Assistant/MetricsVerifier+Scope.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MetricsVerifier+Scope.swift');s=p.read_text();o='?.kind == .tableRule ? first : nil';assert s.count(o)==1;p.write_text(s.replace(o,'?.kind == .heading ? first : nil'))"
 mutate "verifier_markup_mask" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/Assistant/MetricsVerifier.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MetricsVerifier.swift');s=p.read_text();o='regex.matches(in: maskedForMatching(text), range:';assert s.count(o)==1;p.write_text(s.replace(o,'regex.matches(in: text, range:'))"
 mutate "verifier_sleep_structure" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/Assistant/MetricsVerifier.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MetricsVerifier.swift');s=p.read_text();o='scopes: [span] + structure.scopes)';assert s.count(o)==1;p.write_text(s.replace(o,'scopes: [span])'))"
-mutate "verifier_chunk_context" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift');s=p.read_text();o='let shown = currentIndex.map { owner.turns[\$0].text } ?? \"\"';assert s.count(o)==1;p.write_text(s.replace(o,'let shown = currentIndex.map { _ in \"\" } ?? \"\"'))"
+mutate "verifier_chunk_context" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift');s=p.read_text();o='let shown = (currentIndex.map { owner.turns[\$0].text } ?? \"\") + heldText';assert s.count(o)==1;p.write_text(s.replace(o,'let shown = (currentIndex.map { _ in \"\" } ?? \"\") + heldText'))"
 mutate "verifier_new_piece_only" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/Assistant/MetricsVerifier.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MetricsVerifier.swift');s=p.read_text();o='NSRange(\$0.range, in: text).location >= start';assert s.count(o)==1;p.write_text(s.replace(o,'NSRange(\$0.range, in: text).location >= 0'))"
 mutate "recovery_scale_slash" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/Assistant/MetricsVerifier.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MetricsVerifier.swift');s=p.read_text();o='10{1,2}';assert s.count(o)==1;p.write_text(s.replace(o,'10{9}'))"
 mutate "recovery_stated_scale" "EmuquTests/ClaimStructureScopeTests" "Emuqu/Sources/Assistant/MetricsVerifier.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MetricsVerifier.swift');s=p.read_text();o='if stated == 100 { return d }';assert s.count(o)==1;p.write_text(s.replace(o,'if stated == 1000 { return d }'))"
@@ -2048,6 +2295,7 @@ mutate "payload_carries_watch_row_list" "EmuquTests/CloudSessionPayloadHealthRea
 mutate "crossing_hr_on_watch_row_stripped" "EmuquTests/CloudSessionPayloadHealthReadingsTests" "Emuqu/Sources/Storage/CloudSessionPayload.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudSessionPayload.swift');s=p.read_text();o='        stripped.firstAT1CrossingHR = nil\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 mutate "lap_spanning_watch_row_stripped" "EmuquTests/CloudSessionPayloadHealthReadingsTests" "Emuqu/Sources/Storage/CloudSessionPayload.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudSessionPayload.swift');s=p.read_text();o='watchHR || lap.spans(healthOffsets)';assert s.count(o)==1;p.write_text(s.replace(o,'watchHR'))"
 mutate "restore_crossing_hr_same_crossing" "EmuquTests/CloudSessionPayloadHealthReadingsTests" "Emuqu/Sources/Storage/CloudSessionPayload.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudSessionPayload.swift');s=p.read_text();o='remote.firstAT1CrossingOffsetSec == local.firstAT1CrossingOffsetSec';assert s.count(o)==1;p.write_text(s.replace(o,'remote.firstAT1CrossingOffsetSec != local.firstAT1CrossingOffsetSec'))"
+mutate "upload_keeps_nested_narrative_language" "EmuquTests/CloudSessionPayloadNestedFieldsTests" "Emuqu/Sources/Storage/CloudSessionPayload.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudSessionPayload.swift');s=p.read_text();o='stripped.narrativeLanguage = nil';assert s.count(o)==1;p.write_text(s.replace(o,'stripped.narrativeLanguage = snapshot.narrativeLanguage'))"
 mutate "hrr_from_wrist_stop_not_strap" "EmuquTests/WatchHeartRateProvenanceTests" "Emuqu/Sources/Analysis/HRRCaptureService.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/HRRCaptureService.swift');s=p.read_text();o='        guard stopHRFromWatch else { return self }\n';assert s.count(o)==1;p.write_text(s.replace(o,'        guard !stopHRFromWatch else { return self }\n'))"
 mutate "stop_hr_live_wrist_source" "EmuquTests/WatchHeartRateProvenanceTests" "Emuqu/Sources/Collection/WorkoutRecorder+Stop.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutRecorder+Stop.swift');s=p.read_text();o='        if let live, live > 0 { return liveFromWrist }\n';assert s.count(o)==1;p.write_text(s.replace(o,'        if let live, live > 0 { return false }\n'))"
 mutate "ai_snapshot_writes_peak_source" "EmuquTests/WatchHeartRateProvenanceTests" "Emuqu/Sources/Collection/WorkoutSessionLifecycle+Metrics.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutSessionLifecycle+Metrics.swift');s=p.read_text();o='(\"peak_hr_source\", snap.peakHRFromWatch.map(CloudSessionPayload.heartRateSource))';assert s.count(o)==1;p.write_text(s.replace(o,'(\"peak_hr_origin\", snap.peakHRFromWatch.map(CloudSessionPayload.heartRateSource))'))"
@@ -2059,7 +2307,7 @@ mutate "hrv_fields_omit_nadir" "EmuquTests/RecordFieldDiscoverabilityTests" "Emu
 mutate "vitals_recent_dropped_from_catalog" "EmuquTests/RecordFieldDiscoverabilityTests" "Emuqu/Sources/Assistant/Facts/SleepFacts.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/SleepFacts.swift');s=p.read_text();o='            vitalsRecentPeriodEntry,\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 mutate "get_vitals_period_reads_one_date" "EmuquTests/RecordFieldDiscoverabilityTests" "Emuqu/Sources/Assistant/Facts/CompactToolRouter+Resolvers.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/CompactToolRouter+Resolvers.swift');s=p.read_text();o='\"vitals.recent(';assert s.count(o)==1;p.write_text(s.replace(o,'\"vitals.by_date('))"
 mutate "get_hrv_hides_heart_rate" "EmuquTests/RecordFieldDiscoverabilityTests" "Emuqu/Sources/Assistant/Facts/CompactToolRouter.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/CompactToolRouter.swift');s=p.read_text();o='HRV and overnight heart rate (RMSSD, nadir, lowest, mean and max heart rate per night) lookup.';assert s.count(o)==1;p.write_text(s.replace(o,'HRV (RMSSD) lookup.'))"
-mutate "blind_refusal_never_reasked" "EmuquTests/BlindRefusalPolicyTests" "Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift');s=p.read_text();o='guard !state.reaskedBlindRefusal, let index';assert s.count(o)==1;p.write_text(s.replace(o,'guard state.reaskedBlindRefusal, let index'))"
+mutate "blind_refusal_never_reasked" "EmuquTests/BlindRefusalPolicyTests" "Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift');s=p.read_text();o='guard !state.reaskedBlindRefusal, owner.liveTurnIndex';assert s.count(o)==1;p.write_text(s.replace(o,'guard state.reaskedBlindRefusal, owner.liveTurnIndex'))"
 mutate "blind_refusal_reasks_after_lookup" "EmuquTests/BlindRefusalPolicyTests" "Emuqu/Sources/Assistant/ViewModel/BlindRefusalPolicy.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/BlindRefusalPolicy.swift');s=p.read_text();o='guard isRefusal(roundText), !lookedUp,';assert s.count(o)==1;p.write_text(s.replace(o,'guard isRefusal(roundText),'))"
 mutate "blind_refusal_stays_on_screen" "EmuquTests/BlindRefusalPolicyTests" "Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift');s=p.read_text();o='        buffer.rewindToRoundStart()\n        return reask';assert s.count(o)==1;p.write_text(s.replace(o,'        return reask'))"
 
@@ -2089,11 +2337,35 @@ mutate "workout_by_id_reads_that_workout" "EmuquTests/WorkoutReachTests" "Emuqu/
 mutate "record_counts_the_days_workouts" "EmuquTests/WorkoutReachTests" "Emuqu/Sources/Assistant/Facts/WorkoutNamespace+Selection.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/WorkoutNamespace+Selection.swift');s=p.read_text();o='.integer(max(day.count, 1))';assert s.count(o)==1;p.write_text(s.replace(o,'.integer(1)'))"
 mutate "get_workout_id_reaches_every_variant" "EmuquTests/WorkoutReachTests" "Emuqu/Sources/Assistant/Facts/CompactToolRouter+Resolvers.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/CompactToolRouter+Resolvers.swift');s=p.read_text();o='{ return id }';assert s.count(o)==1;p.write_text(s.replace(o,'{ _ = id }'))"
 mutate "workout_list_filters_by_sport" "EmuquTests/WorkoutReachTests" "Emuqu/Sources/Assistant/Facts/WorkoutSelector.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/WorkoutSelector.swift');s=p.read_text();o='func keeps(_ session: HRVSession) -> Bool {';assert s.count(o)==1;p.write_text(s.replace(o,'func keeps(_ session: HRVSession) -> Bool { if session.id == session.id { return true }'))"
-mutate "grounding_never_reasked" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift');s=p.read_text();o='if !state.reaskedUngrounded {';assert s.count(o)==1;p.write_text(s.replace(o,'if state.reaskedUngrounded {'))"
+mutate "grounding_never_reasked" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantToolRunner+ReplyChecks.swift');s=p.read_text();o='if mayReask, !state.reaskedUngrounded {';assert s.count(o)==1;p.write_text(s.replace(o,'if mayReask, state.reaskedUngrounded {'))"
 mutate "grounding_misses_invented_numbers" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='!grounded.contains(number) && !isDerived(number, from: grounded)';assert s.count(o)==1;p.write_text(s.replace(o,'false && !isDerived(number, from: grounded)'))"
 mutate "grounding_without_unit_conversion" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='1 / 1609.344, ';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 mutate "grounding_converts_into_any_unit" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='        default: [1]';assert s.count(o)==1;p.write_text(s.replace(o,'        default: [1, 1 / 60, 60]'))"
-mutate "grounding_checks_general_norms" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='!statesAGeneralNorm($0)';assert s.count(o)==1;p.write_text(s.replace(o,'true'))"
+mutate "grounding_checks_general_norms" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='.filter { !statesAGeneralNorm(';assert s.count(o)==1;p.write_text(s.replace(o,'.filter { !statesAGeneralNorm(\"\") || !statesAGeneralNorm('))"
+mutate "grounding_norm_exempts_the_whole_sentence" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='return replyClauses(sentence).filter';assert s.count(o)==1;p.write_text(s.replace(o,'return [sentence].filter'))"
+mutate "grounding_norm_exempts_the_users_numbers" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='compiledPattern(usersDataMarker, options: [.caseInsensitive])';assert s.count(o)==1;p.write_text(s.replace(o,'compiledPattern(usersDataMarker, options: [])'))"
+mutate "grounding_reads_only_ascii_digits" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/SpelledNumberNormalizer.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/SpelledNumberNormalizer.swift');s=p.read_text();o='numericType == .decimal';assert s.count(o)==1;p.write_text(s.replace(o,'numericType == .digit'))"
+mutate "grounding_cuts_with_unfolded_digits" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='let reply = SpelledNumberNormalizer.normalizeWithRewrites(reply).text';assert s.count(o)==1;p.write_text(s.replace(o,'let reply = String(reply)'))"
+mutate "grounding_reads_digits_only" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='let reply = SpelledNumberNormalizer.normalizeWithRewrites(reply).text';assert s.count(o)==1;p.write_text(s.replace(o,'let reply = DigitFolding.folded(reply)'))"
+mutate "grounding_reads_may_the_verb_as_a_month" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='|(?-i:';assert s.count(o)==1;p.write_text(s.replace(o,'|(?i:'))"
+mutate "grounding_reads_month_prefixes_as_months" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='|dec(?:ember)?)';assert s.count(o)==1;p.write_text(s.replace(o,'|dec(?:ember)?[a-z]*)'))"
+mutate "grounding_reads_any_number_by_a_month_as_a_day" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='(1 ... 31).contains(value)';assert s.count(o)==1;p.write_text(s.replace(o,'(1 ... 3100).contains(value)'))"
+mutate "grounding_skips_scores_out_of_a_scale" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o=' + scaleScores(in: reply)';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+mutate "grounding_reads_a_date_as_a_score" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='(5|10|100)';assert s.count(o)==1;p.write_text(s.replace(o,'(5|10|100|30)'))"
+mutate "coach_line_speaks_ungrounded_numbers" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/VoiceConversationController+Control.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/VoiceConversationController+Control.swift');s=p.read_text();o='guard !ungrounded.isEmpty else { return line }';assert s.count(o)==1;p.write_text(s.replace(o,'guard ungrounded.isEmpty else { return line }'))"
+mutate "grounding_skips_numbers_after_kana" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='Script=Cyrillic}';assert s.count(o)==1;p.write_text(s.replace(o,'Script=Cyrillic}ぁ-ヿ一-鿿'))"
+mutate "grounding_drops_a_numbers_sign" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='(?:[-−](?=';assert s.count(o)==1;p.write_text(s.replace(o,'(?:[-−](?!'))"
+mutate "grounding_skips_range_ends" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='return [1, 2].compactMap';assert s.count(o)==1;p.write_text(s.replace(o,'return [0].compactMap'))"
+mutate "grounding_range_end_unit_from_itself" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='unitFrom: unitStart ?? end.upperBound';assert s.count(o)==1;p.write_text(s.replace(o,'unitFrom: unitStart.map { _ in end.upperBound } ?? end.upperBound'))"
+mutate "grounding_hides_numbers_before_a_rate" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='private static let statedNumberPattern = notAfter + ';assert s.count(o)==1;p.write_text(s.replace(o,'private static let statedNumberPattern = \"(?!.*/)\" + notAfter + '))"
+mutate "grounding_counts_negatives_as_small" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='(0 ... 12).contains(value)';assert s.count(o)==1;p.write_text(s.replace(o,'value <= 12'))"
+mutate "grounding_derives_unsigned_only" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='return [a - b, change, abs(change)]';assert s.count(o)==1;p.write_text(s.replace(o,'return [abs(a - b), abs(change)]'))"
+mutate "grounding_reads_cjk_dates_as_values" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o=', cjkDateOrClockAfter]';assert s.count(o)==1;p.write_text(s.replace(o,']'))"
+mutate "grounding_unit_swallows_kana" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='.isLetter && ';assert s.count(o)==1;p.write_text(s.replace(o,'.isLetter || '))"
+mutate "grounding_cuts_a_whole_cjk_paragraph" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding.swift');s=p.read_text();o='!endsWithAMonthAbbreviation(current)) || ';assert s.count(o)==1;p.write_text(s.replace(o,'!endsWithAMonthAbbreviation(current)) && '))"
+mutate "grounding_misses_cjk_durations" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ReplyNumberGrounding+Extraction.swift');s=p.read_text();o='?|時間|小时';assert s.count(o)==1;p.write_text(s.replace(o,'?|小时'))"
+mutate "verifier_reads_only_ascii_digits" "EmuquTests/ChatNumberVerificationTests" "Emuqu/Sources/Assistant/SpelledNumberNormalizer.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/SpelledNumberNormalizer.swift');s=p.read_text();o='(spelled + DigitFolding.foldedRuns(in: text))';assert s.count(o)==1;p.write_text(s.replace(o,'(spelled + DigitFolding.foldedRuns(in: \"\"))'))"
+mutate "sleep_marker_in_later_clause_exempts_claim" "EmuquTests/SleepClaimVerificationTests" "Emuqu/Sources/Assistant/MetricsVerifier.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MetricsVerifier.swift');s=p.read_text();o='let end = throughClause ? clauseEnd(after: claim, in: sentence, ns: structure.text) : NSMaxRange(sentence)';assert s.count(o)==1;p.write_text(s.replace(o,'let end = throughClause ? NSMaxRange(sentence) : NSMaxRange(sentence)'))"
 mutate "voice_speaks_numbers_before_the_check" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift');s=p.read_text();o='!holdsANumberForTheTurnCheck(owner.turns[index].text) {';assert s.count(o)==1;p.write_text(s.replace(o,'true {'))"
 mutate "stored_passthrough" "EmuquTests/StoredRecordReachTests" "Emuqu/Sources/Assistant/Facts/StoredSessionTree.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/StoredSessionTree.swift');s=p.read_text();o='guard !isStoredPathDenied(childPath';assert s.count(o)==1;p.write_text(s.replace(o,'guard isStoredPathDenied(childPath'))"
 mutate "stored_deny_gps_track" "EmuquTests/StoredRecordReachTests" "Emuqu/Sources/Assistant/Facts/StoredSessionTree.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/StoredSessionTree.swift');s=p.read_text();o='workoutMetadata.gpsPolyline';assert s.count(o)==1;p.write_text(s.replace(o,'workoutMetadata.gpsPolylineOff'))"
@@ -2145,11 +2417,38 @@ mutate "lost_scan_over_unread_index" "EmuquTests/LostSessionRecoveryTests" "Emuq
 # "Delete forever" reads its new deletion as already sent.
 mutate "restore_keeps_old_confirmation" "EmuquTests/CloudKitSyncManagerTests" "Emuqu/Sources/Storage/TrashRestoreCoordinator.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/TrashRestoreCoordinator.swift');s=p.read_text();o='        CloudDeletionCoordinator.forgetTombstoneConfirmation(of: sessionId)\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 mutate "stale_confirmation_settles" "EmuquTests/CloudKitSyncManagerTests" "Emuqu/Sources/Storage/CloudDeletionCoordinator+RemoteDeletion.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudDeletionCoordinator+RemoteDeletion.swift');s=p.read_text();o='let confirmed = confirmedAt.map { \$0 >= (deletedAt ?? 0) } ?? false';assert s.count(o)==1;p.write_text(s.replace(o,'let confirmed = confirmedAt != nil'))"
+mutate "merge_repair_done_with_a_failed_write" "EmuquTests/CompletionClaimTests" "Emuqu/Sources/Collection/CollectorBindings+Observations.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/CollectorBindings+Observations.swift');s=p.read_text();o='complete: outcome.failed == 0';assert s.count(o)==1;p.write_text(s.replace(o,'complete: outcome.failed >= 0'))"
+mutate "merge_repair_retries_forever" "EmuquTests/CompletionClaimTests" "Emuqu/Sources/Collection/CollectorBindings+Observations.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/CollectorBindings+Observations.swift');s=p.read_text();o='SessionDataMigrations.finishTrainingMigration(\n            key: UserDefaultsKeys.mergeDataLossRepaired, complete: outcome.failed == 0, defaults: defaults\n        )';assert s.count(o)==1;p.write_text(s.replace(o,'{ if outcome.failed == 0 { defaults.set(true, forKey: UserDefaultsKeys.mergeDataLossRepaired) }; return outcome.failed == 0 }()'))"
+mutate "merge_repair_runs_on_an_unread_index" "EmuquTests/CompletionClaimTests" "Emuqu/Sources/Collection/CollectorBindings+Observations.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/CollectorBindings+Observations.swift');s=p.read_text();o='        !done && indexLoaded';assert s.count(o)==1;p.write_text(s.replace(o,'        !done || indexLoaded'))"
+mutate "auto_remember_stores_unconfirmed" "EmuquTests/AutoRememberTests" "Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift');s=p.read_text();o='            factsStore.suggest(trimmed)';assert s.count(o)==1;p.write_text(s.replace(o,'            factsStore.add(trimmed, origin: .inferred)'))"
+mutate "kept_suggestion_not_the_users" "EmuquTests/AutoRememberTests" "Emuqu/Sources/Assistant/Chat/UserFactsStore.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Chat/UserFactsStore.swift');s=p.read_text();o='let outcome = add(suggestion.text, origin: .user)';assert s.count(o)==1;p.write_text(s.replace(o,'let outcome = add(suggestion.text, origin: .inferred)'))"
+mutate "trail_label_not_from_the_user" "EmuquTests/FactTextArgumentTests" "Emuqu/Sources/Assistant/Facts/AppTaskFacts.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/AppTaskFacts.swift');s=p.read_text();o='guard !named.isEmpty, ';assert s.count(o)==1;p.write_text(s.replace(o,'if !named.isEmpty { return FactTextArgument.label(raw, limit: maxTrailLabelLength) }; guard '))"
+mutate "tool_text_keeps_control_characters" "EmuquTests/FactTextArgumentTests" "Emuqu/Sources/Assistant/Facts/FactTextArguments.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/FactTextArguments.swift');s=p.read_text();o='scalar.properties.generalCategory == .control';assert s.count(o)==1;p.write_text(s.replace(o,'scalar.properties.generalCategory == .format'))"
+mutate "note_question_hides_a_field" "EmuquTests/FactTextArgumentTests" "Emuqu/Sources/Assistant/Facts/SessionEditFacts.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/SessionEditFacts.swift');s=p.read_text();o='if existing.isEmpty {';assert s.count(o)==1;p.write_text(s.replace(o,'if !existing.isEmpty {'))"
+mutate "alert_question_reads_the_raw_argument" "EmuquTests/FactTextArgumentTests" "Emuqu/Sources/Assistant/Facts/WorkoutControlFacts.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/WorkoutControlFacts.swift');s=p.read_text();o='        FactTextArgument.singleLine(raw)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        (raw ?? \"\").trimmingCharacters(in: .whitespaces)\n'))"
+mutate "streamed_number_shown_before_its_check" "EmuquTests/ReplyNumberGroundingTests" "Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/ViewModel/AssistantViewModel+Context.swift');s=p.read_text();o='guard heldText.isEmpty, !Self.statesANumberToCheck(publishable) else {';assert s.count(o)==1;p.write_text(s.replace(o,'guard heldText.isEmpty, !Self.statesANumberToCheck(\"\") else {'))"
+mutate "detail_grades_a_reading_the_score_left_out" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Views/RecoveryScoreDetailView+Sections.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Views/RecoveryScoreDetailView+Sections.swift');s=p.read_text();o='HRVReadingSetAside.replacedByBaseline(session.hrvDataQuality, baselineKnown: baselineStats != nil)';assert s.count(o)==1;p.write_text(s.replace(o,'HRVReadingSetAside.replacedByBaseline(nil, baselineKnown: baselineStats != nil)'))"
+mutate "detail_below_baseline_by_fixed_percent" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Views/RecoveryScoreDetailView+Sections.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Views/RecoveryScoreDetailView+Sections.swift');s=p.read_text();o='return RecoveryScoreCalculator.hrvBaselineBand(rmssd: result.timeDomain.rmssd, stats: baselineStats)';assert s.count(o)==1;p.write_text(s.replace(o,'return (hrvPercentVsBaseline ?? 0) < -10 ? HRVBaselineBand.below : ((hrvPercentVsBaseline ?? 0) > 5 ? HRVBaselineBand.above : HRVBaselineBand.within)'))"
+mutate "hrv_band_off_the_score_bands" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Analysis/RecoveryScoreCalculator+Tiers.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator+Tiers.swift');s=p.read_text();o='return score < atBaseline ? .below : .within';assert s.count(o)==1;p.write_text(s.replace(o,'return z < -1.0 ? .below : .within'))"
+mutate "pre_sleep_reading_still_graded" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Models/SessionMetadata.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Models/SessionMetadata.swift');s=p.read_text();o='        !allowsHRVAggregates(quality)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        quality == .insufficient\n'))"
+mutate "summary_grades_a_reading_the_score_left_out" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Analysis/AnalysisSummaryGenerator+Interpretation.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/AnalysisSummaryGenerator+Interpretation.swift');s=p.read_text();o='HRVReadingSetAside.replacedByBaseline(session.hrvDataQuality, baselineKnown: canonicalBaselineRMSSD != nil)';assert s.count(o)==1;p.write_text(s.replace(o,'HRVReadingSetAside.replacedByBaseline(nil, baselineKnown: canonicalBaselineRMSSD != nil)'))"
+mutate "summary_below_baseline_by_fixed_percent" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Analysis/AnalysisSummaryGenerator+Interpretation.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/AnalysisSummaryGenerator+Interpretation.swift');s=p.read_text();o='guard let band = tonightBand else { return Self.averageBand(percent) }';assert s.count(o)==1;p.write_text(s.replace(o,'guard let band = tonightBand, band == .above else { return Self.averageBand(percent) }'))"
+mutate "hrv_tier_label_by_ratio" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Analysis/AnalysisSummaryGenerator+Interpretation.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/AnalysisSummaryGenerator+Interpretation.swift');s=p.read_text();o='return personalCategory(rmssd: rmssd, lnMean: stats.lnRmssdMean, lnSD: stats.lnRmssdSD)\n            ?? personalCategory(ratio: rmssd / baseline)';assert s.count(o)==1;p.write_text(s.replace(o,'return personalCategory(ratio: rmssd / baseline)'))"
+mutate "hrv_verdict_off_the_score_bands" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Views/HRVDetailV2View.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Views/HRVDetailV2View.swift');s=p.read_text();o='let band = RecoveryScoreCalculator.hrvBaselineBand(z: z) {';assert s.count(o)==1;p.write_text(s.replace(o,'let band = RecoveryScoreCalculator.hrvBaselineBand(z: z * 0.5) {'))"
+mutate "trend_row_within_band_reads_better" "EmuquTests/HRVBaselineVerdictTests" "Emuqu/Sources/Views/SessionHRVDetailView+Metrics.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Views/SessionHRVDetailView+Metrics.swift');s=p.read_text();o='case .within?: nil';assert s.count(o)==1;p.write_text(s.replace(o,'case .within?: true'))"
+mutate "loop_grades_a_reading_the_score_left_out" "EmuquTests/DailyLoopAnalysisTests" "Emuqu/Sources/Analysis/DailyLoopAnalysis.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/DailyLoopAnalysis.swift');s=p.read_text();o='HRVReadingSetAside.replacedByBaseline(overnightSession?.hrvDataQuality, baselineKnown: lnRmssdBaseline != nil)';assert s.count(o)==1;p.write_text(s.replace(o,'HRVReadingSetAside.replacedByBaseline(nil, baselineKnown: lnRmssdBaseline != nil)'))"
 echo
 echo "  $PASS caught, $FAIL survived, $INVALID did not compile, $SKIP skipped"
+# The shares are cut from the count of `mutate "` lines. A mutation called any
+# other way would fall past the last share and run in none of them.
+if (( MUTATION_INDEX != MUTATION_TOTAL )); then
+    echo "  $MUTATION_INDEX mutations ran through the shares, but $MUTATION_TOTAL lines start with 'mutate \"'." >&2
+    echo "  Start every mutation with 'mutate \"' at the beginning of a line." >&2
+    exit 1
+fi
 # A share that ran nothing measured nothing.
 if [[ -z "$FILTER" ]] && (( PASS + FAIL + SKIP + INVALID == 0 )); then
-    echo "  No mutation ran in share $SHARD: fewer suites than shares." >&2
+    echo "  No mutation ran in share $SHARD: fewer mutations than shares." >&2
     exit 1
 fi
 # A SKIP means the mutation was never applied or the suite could not be run —

@@ -60,6 +60,13 @@ enum AppKnowledgeBase {
       ("Building your baseline" before that); from the 28th night the pip reads "Full algorithm".
     - **Baseline**: overnight readings only, one per night (the night's wake date), and a night is \
       scored against the nights before it, never against itself or later nights.
+    - **Above / within / below baseline**: the score's own bands on ln(RMSSD), in units of the user's \
+      night-to-night spread: within ±0.5 SD is "within the usual range", never a fixed percentage. A \
+      steady user leaves the band at a smaller percent than a variable one.
+    - **A reading the score leaves out**: a recording too short or too noisy to trust, or one recorded \
+      before sleep (`data_quality` insufficient or preSleep, `reliable_for_trends` false), is not used; with a baseline the HRV \
+      part is set at the baseline. Never grade that reading against the baseline or advise from it; \
+      say it was not used and why.
     - **SpO₂ penalty**: a flat -10 applied to the composite when the average SpO₂ over the 24 hours before the reading ends is below 95%. \
       Separate from the 15% Vitals factor.
     - **Sleep HR — strap-derived nocturnal mean.** Score uses the analysis-window mean HR \

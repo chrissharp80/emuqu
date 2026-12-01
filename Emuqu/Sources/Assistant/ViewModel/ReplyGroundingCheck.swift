@@ -18,11 +18,7 @@ enum ReplyGroundingCheck {
     /// `reply` without the sentences that state any of `numbers`. A reply
     /// left with nothing says it couldn't finish rather than going blank.
     static func removingSentences(stating numbers: [ReplyNumberGrounding.StatedNumber], from reply: String) -> String {
-        let flagged = Set(numbers.map(\.text))
-        let kept = ReplyNumberGrounding.replySentences(reply).filter { sentence in
-            !ReplyNumberGrounding.statedNumbers(in: sentence).contains { flagged.contains($0.text) }
-        }
-        let text = kept.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = ReplyNumberGrounding.sentences(of: reply, withoutStating: numbers).trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.isEmpty else { return text }
         return String(localized: "Sorry — I didn't finish that answer. Mind asking again, or rephrasing it?", bundle: LanguageManager.appBundle)
     }

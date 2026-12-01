@@ -74,9 +74,11 @@ struct SessionEditNamespace: FactNamespaceResolver {
 
     @MainActor
     private func sessionEditRetag(_ session: HRVSession, adding: Bool, name raw: String?) -> FactValue {
-        guard let name = raw?.trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+        let name = FactTextArgument.singleLine(raw)
+        guard !name.isEmpty else {
             return .missing(reason: .invalidParameter, detail: "`tag` is required")
         }
+        if let tooLong = Self.tooLong("tag", name, limit: Self.maxTagLength) { return tooLong }
         let known = services.settingsManager.settings.allTags.first { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }
         guard adding || session.tags.contains(where: { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }) else {
             return .missing(reason: .notRecorded, detail: "that session has no '\(name)' tag")
@@ -116,12 +118,11 @@ struct SessionEditNamespace: FactNamespaceResolver {
 
     @MainActor
     private func sessionEditNote(_ session: HRVSession, _ raw: String?) -> FactValue {
-        let note = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let note = FactTextArgument.multiLine(raw)
+        if let tooLong = Self.tooLong("note", note, limit: Self.maxNoteLength) { return tooLong }
         let existing = session.notes ?? ""
         guard note != existing else { return ConfirmationAudit.unchanged("that session already has this note") }
-        let question = existing.isEmpty
-            ? String(localized: "Save the note “\(note)” on your reading from \(Self.sessionDay(session))?", bundle: LanguageManager.appBundle)
-            : String(localized: "Replace this note: “\(existing)”?", bundle: LanguageManager.appBundle)
+        let question = Self.noteQuestion(note, replacing: existing, day: Self.sessionDay(session))
         if let ask = confirmations.gate(action: "session.edit.set_note", target: "\(session.id.uuidString) \(note)", question: question) { return ask }
         return sessionEditWrite(session, note.isEmpty ? "note cleared" : "note saved") { $0.notes = note.isEmpty ? nil : note }
     }
@@ -133,7 +134,8 @@ struct SessionEditNamespace: FactNamespaceResolver {
         }
         let tags = value <= 2 ? (args["feeling_tags"] ?? "").split(separator: ",").compactMap { MorningFeelingTag(rawValue: $0.trimmingCharacters(in: .whitespaces).lowercased()) } : []
         let target = "\(session.id.uuidString) \(value) \(tags.map(\.rawValue).joined(separator: ","))"
-        if let ask = feelingGate(session, value: value, target: target) { return ask }
+        let question = Self.morningFeelingQuestion(value, tags: tags, replacing: session.morningFeelingTags ?? [], day: Self.sessionDay(session))
+        if let ask = confirmations.gate(action: "session.edit.set_feeling", target: target, question: question) { return ask }
         return sessionEditWrite(session, "morning feeling set to \(value)") { stored in
             stored.morningFeeling = value
             stored.morningFeelingTags = tags.isEmpty ? nil : tags
@@ -146,19 +148,63 @@ struct SessionEditNamespace: FactNamespaceResolver {
             return .missing(reason: .invalidParameter, detail: "`feeling` must be 1 to 5")
         }
         guard session.workoutMetadata != nil else { return .missing(reason: .notRecorded, detail: "that workout has no summary to rate") }
-        let note = args["note"]?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let ask = feelingGate(session, value: value, target: "\(session.id.uuidString) \(value) \(note ?? "")") { return ask }
+        // A rating without a note keeps the note the workout holds.
+        let note = args["note"].map { FactTextArgument.multiLine($0) }
+        if let note, let tooLong = Self.tooLong("note", note, limit: Self.maxNoteLength) { return tooLong }
+        let question = Self.workoutFeelingQuestion(value, note: note, day: Self.sessionDay(session))
+        let target = "\(session.id.uuidString) \(value) \(note ?? "")"
+        if let ask = confirmations.gate(action: "session.edit.set_feeling", target: target, question: question) { return ask }
         return sessionEditWrite(session, "workout feeling set to \(value)") { stored in
             stored.workoutMetadata?.workoutFeeling = value
-            stored.workoutMetadata?.workoutFeelingNote = note?.isEmpty == false ? note : nil
+            if let note { stored.workoutMetadata?.workoutFeelingNote = note.isEmpty ? nil : note }
         }
     }
 
-    /// Nil once the user has confirmed rating `session` `value` out of 5.
-    @MainActor
-    private func feelingGate(_ session: HRVSession, value: Int, target: String) -> FactValue? {
-        let question = String(localized: "Rate your reading from \(Self.sessionDay(session)) \(value) out of 5?", bundle: LanguageManager.appBundle)
-        return confirmations.gate(action: "session.edit.set_feeling", target: target, question: question)
+    /// The app's question for a workout rating, naming every field stored:
+    /// the rating, and the note when one is given. With no note, the
+    /// workout's note stays as it is.
+    static func workoutFeelingQuestion(_ value: Int, note: String?, day: String) -> String {
+        guard let note, !note.isEmpty else {
+            return String(localized: "Rate your workout from \(day) \(value) out of 5?", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "Rate your workout from \(day) \(value) out of 5, with the note “\(note)”?", bundle: LanguageManager.appBundle)
+    }
+
+    /// The app's question for a morning rating, naming every field stored:
+    /// the rating, the tags it saves, or the tags it removes from the night.
+    static func morningFeelingQuestion(_ value: Int, tags: [MorningFeelingTag], replacing existing: [MorningFeelingTag], day: String) -> String {
+        if !tags.isEmpty {
+            let names = tags.map(\.localizedLabel).formatted(.list(type: .and))
+            return String(localized: "Rate your reading from \(day) \(value) out of 5, tagged \(names)?", bundle: LanguageManager.appBundle)
+        }
+        if !existing.isEmpty {
+            let names = existing.map(\.localizedLabel).formatted(.list(type: .and))
+            return String(localized: "Rate your reading from \(day) \(value) out of 5 and remove its tags (\(names))?", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "Rate your reading from \(day) \(value) out of 5?", bundle: LanguageManager.appBundle)
+    }
+
+    /// The app's question for a note, naming the text that will be kept: a
+    /// new note, the note replacing an existing one, or the note removed.
+    static func noteQuestion(_ note: String, replacing existing: String, day: String) -> String {
+        if existing.isEmpty {
+            return String(localized: "Save the note “\(note)” on your reading from \(day)?", bundle: LanguageManager.appBundle)
+        }
+        if note.isEmpty {
+            return String(localized: "Replace this note: “\(existing)”?", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "Replace the note “\(existing)” on your reading from \(day) with “\(note)”?", bundle: LanguageManager.appBundle)
+    }
+
+    /// A tag is a short label, as a saved route's name is.
+    static let maxTagLength = RoutesLibraryNamespace.maxRouteNameLength
+    /// The longest note kept, as long as an assistant artifact's text.
+    static let maxNoteLength = AssistantMemoryNamespace.maxArtifactBodyLength
+
+    /// The refusal for a `field` longer than `limit` characters, else nil.
+    static func tooLong(_ field: String, _ value: String, limit: Int) -> FactValue? {
+        guard value.count > limit else { return nil }
+        return .missing(reason: .invalidParameter, detail: "\(field) is \(value.count) characters; keep it to \(limit) or fewer and call again")
     }
 
     private var confirmations: AssistantMemoryNamespace.DestructiveActionContext { .live(services) }

@@ -61,7 +61,8 @@ final class SessionRecoveryClassificationTests: XCTestCase {
             archive: archive, rawBackup: rawBackup,
             artifactDetector: ArtifactDetector(), windowSelector: WindowSelector(), cloudSyncManager: .shared,
             baselineTracker: BaselineTracker(baselineFile: directory.appendingPathComponent("HRVBaseline.json")),
-            settingsManager: .shared, breadcrumbStore: .shared
+            settingsManager: .shared, breadcrumbStore: .shared,
+            workoutTrackBackup: WorkoutTrackBackup(directory: directory.appendingPathComponent("WorkoutBackup", isDirectory: true))
         )
         let data = backup(beats: 150, durationSec: 150)
         var session = HRVSession(

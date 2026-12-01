@@ -6,9 +6,16 @@ name: Mutations
 # its own workflow rather than a job pull requests list as skipped: every
 # TestFlight deploy runs it (testflight.yml), and it can be run by hand.
 #
-# One job runs about 7 minutes a mutation, longer than a job may run for all
-# of them, so they are spread over six shares (MUTATION_SHARD), each about two
-# hours. Every share must pass.
+# Measured on this runner, a mutation takes about 4 minutes (an incremental
+# build and one suite), a suite's first baseline in a job adds about 2.5, and
+# a job's first build adds about 11. Every mutation in the harness has to run,
+# and together they take far longer than one job may, so the `plan` job splits
+# them into shares of at most MUTATIONS_PER_SHARE (MUTATION_SHARD), each of
+# which takes about two hours. The share count grows with the harness, so a
+# new mutation never pushes a share past its timeout. Every share must pass.
+#
+# The shares queue for the account's concurrent macOS jobs, so a full run
+# takes the shares' total runner time divided by how many of them run at once.
 on:
   workflow_dispatch:
   workflow_call:
@@ -16,15 +23,45 @@ on:
 permissions:
   contents: read
 
+env:
+  MUTATIONS_PER_SHARE: 20
+
 jobs:
+  plan:
+    name: Size the shares
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      count: ${{ steps.size.outputs.count }}
+      shards: ${{ steps.size.outputs.shards }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: One share per MUTATIONS_PER_SHARE mutations
+        id: size
+        run: |
+          set -euo pipefail
+          total="$(grep -c '^mutate "' scripts/verify_tests_fail.sh)"
+          count=$(( (total + MUTATIONS_PER_SHARE - 1) / MUTATIONS_PER_SHARE ))
+          # A matrix holds at most 256 jobs.
+          if (( count < 1 || count > 256 )); then
+            echo "::error::$total mutations need $count shares; a matrix holds 1 to 256."
+            exit 1
+          fi
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "shards=$(python3 -c 'import json,sys; print(json.dumps(list(range(int(sys.argv[1])))))' "$count")" >> "$GITHUB_OUTPUT"
+          echo "- $total mutations in $count shares" >> "$GITHUB_STEP_SUMMARY"
+
   mutations:
-    name: Mutations caught (${{ matrix.shard }}/6)
+    name: Mutations caught (${{ matrix.shard }}/${{ needs.plan.outputs.count }})
+    needs: plan
     runs-on: macos-26
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
@@ -34,10 +71,10 @@ jobs:
 
       - name: Every mutation is caught
         env:
-          MUTATION_SHARD: ${{ matrix.shard }}/6
+          MUTATION_SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.count }}
         run: ./scripts/verify_tests_fail.sh
 
       - name: Write the result to the run summary
         if: always()
         run: |
-          echo "- Mutations caught, share ${{ matrix.shard }}/6: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Mutations caught, share ${{ matrix.shard }}/${{ needs.plan.outputs.count }}: ${{ job.status }}" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,28 @@
+import Foundation
+
+// Flo's latest-vitals reader: the stored snapshot, completed from Apple
+// Health when it lacks a field Health could supply.
+
+extension VitalsNamespace {
+    /// An empty and a partial snapshot are read alike: the fields the
+    /// snapshot lacks are filled from `fetchLive` (called with the night's
+    /// end) by the rule the vitals backfill stores by
+    /// (`RecoveryVitalsBackfill.completed`), and stored values are kept. A
+    /// snapshot with nothing left to fill reads no HealthKit. A record with
+    /// any field from the live read is marked live.
+    static func completedVitalsRecord(
+        for session: HRVSession?, fetchLive: @escaping @Sendable (Date) async -> RecoveryVitals
+    ) async -> FactValue {
+        guard let session else { return .missing(reason: .notRecorded, detail: "no overnight session matched") }
+        guard RecoveryVitalsBackfill.lacksFillableField(session) else { return vitalsRecord(for: session) }
+        let ref = session.endDate ?? session.startDate
+        let completed: RecoveryVitals? = await FactResolveTimeout.withTimeout(seconds: 5) {
+            RecoveryVitalsBackfill.completed(session, fresh: await fetchLive(ref))
+        }
+        let stored = session.vitalsSnapshot.flatMap { $0.isEmpty ? nil : $0 }
+        guard let vitals = completed ?? stored else {
+            return .missing(reason: .notRecorded, detail: "no vitals snapshot and HealthKit returned no vitals for that window")
+        }
+        return OvernightArchive.labeled(vitalsRecordFromData(vitals, date: session.startDate, live: vitals != stored), session)
+    }
+}

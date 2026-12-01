@@ -56,12 +56,12 @@ extension AssistantMemoryNamespace {
     }
 
     private func resolveAssistantContactsAdd(_ args: [String: String]) -> FactValue {
-        let name = args["name"]?.trimmingCharacters(in: .whitespaces) ?? ""
-        let email = args["email"]?.trimmingCharacters(in: .whitespaces) ?? ""
+        let name = FactTextArgument.singleLine(args["name"])
+        let email = FactTextArgument.singleLine(args["email"])
         guard latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("add a contact")
         }
-        let notes = args["notes"]
+        let notes = FactTextArgument.singleLine(args["notes"])
         return Self.addContact(
             name: name, email: email, notes: notes,
             store: services.emailContactStore, context: .live(services)
@@ -83,7 +83,7 @@ extension AssistantMemoryNamespace {
         store: EmailContactStore,
         context: DestructiveActionContext
     ) -> FactValue {
-        let notes = rawNotes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let notes = FactTextArgument.singleLine(rawNotes)
         if let problem = contactInputProblem(name: name, email: email, notes: notes) { return problem }
         if let unconfirmed = context.gate(
             action: "assistant.contacts.add", target: [name, email, notes].joined(separator: "\n"),

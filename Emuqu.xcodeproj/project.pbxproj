@@ -8,6 +8,18 @@
 
 /* Begin PBXBuildFile section */
 		CK250160001 /* CloudKitSyncManager+SessionsHeld.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC384900000 /* CloudKitSyncManager+SessionsHeld.swift */; };
+		EF960801000 /* CloudSessionPayloadNestedFieldsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC248024001 /* CloudSessionPayloadNestedFieldsTests.swift */; };
+		EF532901001 /* ArchiveIntegrityTests+PermanentDelete.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF311728001 /* ArchiveIntegrityTests+PermanentDelete.swift */; };
+		RF820080001 /* NightIdentityTimeZoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB141535000 /* NightIdentityTimeZoneTests.swift */; };
+		P2598611000 /* HealthSourceLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2409879000 /* HealthSourceLabel.swift */; };
+		P2218152001 /* VitalsNamespace+Completion.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC179649001 /* VitalsNamespace+Completion.swift */; };
+		EF673160000 /* StrapRescueMergeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC381586000 /* StrapRescueMergeTests.swift */; };
+		RF367308000 /* SessionRecoveryService+StrapRescue.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK365498000 /* SessionRecoveryService+StrapRescue.swift */; };
+		CK189848001 /* StrapRescueLedger.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1946748000 /* StrapRescueLedger.swift */; };
+		P2152895001 /* VitalsBackfillTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1638652001 /* VitalsBackfillTests.swift */; };
+		UC437417000 /* VitalsBackfillCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF103367001 /* VitalsBackfillCoordinator.swift */; };
+		RF598751001 /* FactTextArgumentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC292001001 /* FactTextArgumentTests.swift */; };
+		CK673195000 /* FactTextArguments.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2838107001 /* FactTextArguments.swift */; };
 		OB139940001 /* ActionWritePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK631943000 /* ActionWritePolicyTests.swift */; };
 		P2697691001 /* WatchMessageRoundTripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2336743001 /* WatchMessageRoundTripTests.swift */; };
 		CK977854001 /* ActionWritePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2418941001 /* ActionWritePolicy.swift */; };
@@ -253,6 +265,7 @@
 		P2944958001 /* TrainingLoadAnchorsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF741090000 /* TrainingLoadAnchorsTests.swift */; };
 		OB672042001 /* TrainingAdviceSurfaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF877179001 /* TrainingAdviceSurfaceTests.swift */; };
 		OB375244000 /* TrainingAdviceGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB909789000 /* TrainingAdviceGateTests.swift */; };
+		HB510274000 /* HRVBaselineVerdictTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = HB620385000 /* HRVBaselineVerdictTests.swift */; };
 		EF880258000 /* StrapTransferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB569654001 /* StrapTransferTests.swift */; };
 		P2717328000 /* StrapRecoveryFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1623559001 /* StrapRecoveryFlowTests.swift */; };
 		UC707322001 /* SessionMergeClockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF407502001 /* SessionMergeClockTests.swift */; };
@@ -1366,6 +1379,18 @@
 
 /* Begin PBXFileReference section */
 		UC384900000 /* CloudKitSyncManager+SessionsHeld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudKitSyncManager+SessionsHeld.swift"; sourceTree = "<group>"; };
+		UC248024001 /* CloudSessionPayloadNestedFieldsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudSessionPayloadNestedFieldsTests.swift"; sourceTree = "<group>"; };
+		RF311728001 /* ArchiveIntegrityTests+PermanentDelete.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ArchiveIntegrityTests+PermanentDelete.swift"; sourceTree = "<group>"; };
+		OB141535000 /* NightIdentityTimeZoneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NightIdentityTimeZoneTests.swift"; sourceTree = "<group>"; };
+		P2409879000 /* HealthSourceLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HealthSourceLabel.swift"; sourceTree = "<group>"; };
+		UC179649001 /* VitalsNamespace+Completion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VitalsNamespace+Completion.swift"; sourceTree = "<group>"; };
+		UC381586000 /* StrapRescueMergeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StrapRescueMergeTests.swift"; sourceTree = "<group>"; };
+		CK365498000 /* SessionRecoveryService+StrapRescue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionRecoveryService+StrapRescue.swift"; sourceTree = "<group>"; };
+		A1946748000 /* StrapRescueLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StrapRescueLedger.swift"; sourceTree = "<group>"; };
+		A1638652001 /* VitalsBackfillTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VitalsBackfillTests.swift"; sourceTree = "<group>"; };
+		RF103367001 /* VitalsBackfillCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VitalsBackfillCoordinator.swift"; sourceTree = "<group>"; };
+		UC292001001 /* FactTextArgumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FactTextArgumentTests.swift"; sourceTree = "<group>"; };
+		P2838107001 /* FactTextArguments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FactTextArguments.swift"; sourceTree = "<group>"; };
 		CK631943000 /* ActionWritePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ActionWritePolicyTests.swift"; sourceTree = "<group>"; };
 		P2336743001 /* WatchMessageRoundTripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WatchMessageRoundTripTests.swift"; sourceTree = "<group>"; };
 		P2418941001 /* ActionWritePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ActionWritePolicy.swift"; sourceTree = "<group>"; };
@@ -1611,6 +1636,7 @@
 		EF741090000 /* TrainingLoadAnchorsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TrainingLoadAnchorsTests.swift"; sourceTree = "<group>"; };
 		EF877179001 /* TrainingAdviceSurfaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TrainingAdviceSurfaceTests.swift"; sourceTree = "<group>"; };
 		OB909789000 /* TrainingAdviceGateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TrainingAdviceGateTests.swift"; sourceTree = "<group>"; };
+		HB620385000 /* HRVBaselineVerdictTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HRVBaselineVerdictTests.swift; sourceTree = "<group>"; };
 		OB569654001 /* StrapTransferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StrapTransferTests.swift"; sourceTree = "<group>"; };
 		A1623559001 /* StrapRecoveryFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StrapRecoveryFlowTests.swift"; sourceTree = "<group>"; };
 		RF407502001 /* SessionMergeClockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionMergeClockTests.swift"; sourceTree = "<group>"; };
@@ -2898,7 +2924,13 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																																																																				CK631943000 /* ActionWritePolicyTests.swift */,
+			UC248024001 /* CloudSessionPayloadNestedFieldsTests.swift */,
+																																																																																																																																																								RF311728001 /* ArchiveIntegrityTests+PermanentDelete.swift */,
+OB141535000 /* NightIdentityTimeZoneTests.swift */,
+UC381586000 /* StrapRescueMergeTests.swift */,
+A1638652001 /* VitalsBackfillTests.swift */,
+UC292001001 /* FactTextArgumentTests.swift */,
+CK631943000 /* ActionWritePolicyTests.swift */,
 P2336743001 /* WatchMessageRoundTripTests.swift */,
 UC848109000 /* AnalyzeDataTests.swift */,
 																																																																																																																																																												A1676086000 /* FloEvalReport.swift */,
@@ -3013,6 +3045,7 @@ OB140542000 /* WorkoutMovingTimeTests.swift */,
 				EF741090000 /* TrainingLoadAnchorsTests.swift */,
 				EF877179001 /* TrainingAdviceSurfaceTests.swift */,
 				OB909789000 /* TrainingAdviceGateTests.swift */,
+				HB620385000 /* HRVBaselineVerdictTests.swift */,
 				OB569654001 /* StrapTransferTests.swift */,
 				A1623559001 /* StrapRecoveryFlowTests.swift */,
 				RF407502001 /* SessionMergeClockTests.swift */,
@@ -3450,7 +3483,10 @@ CK806304001 /* BaselineTracker+NightReplacement.swift */,
 		A0000000009 /* Collection */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																																																																				CK469293000 /* WorkoutSampleHistory.swift */,
+																																																																																																																																																P2409879000 /* HealthSourceLabel.swift */,
+A1946748000 /* StrapRescueLedger.swift */,
+RF103367001 /* VitalsBackfillCoordinator.swift */,
+CK469293000 /* WorkoutSampleHistory.swift */,
 A1114196000 /* SessionRecoveryCoordinator+OvernightAugment.swift */,
 RF774401000 /* WorkoutAccidentalStart.swift */,
 CK754400000 /* PendingNightExports.swift */,
@@ -4064,7 +4100,9 @@ CK626775001 /* LocalizedDateFormat.swift */,
 		FAC00000999 /* Facts */ = {
 			isa = PBXGroup;
 			children = (
-																																																																				P2418941001 /* ActionWritePolicy.swift */,
+																																																																												UC179649001 /* VitalsNamespace+Completion.swift */,
+P2838107001 /* FactTextArguments.swift */,
+P2418941001 /* ActionWritePolicy.swift */,
 P2790612001 /* CompactToolRouter+AnalyzeData.swift */,
 P2878173001 /* AnalyzeDataReport.swift */,
 OB649449001 /* AnalyzeDataSource.swift */,
@@ -4190,7 +4228,8 @@ A1491602000 /* AssistantConfirmationFacts.swift */,
 		P2000000002 /* Services */ = {
 			isa = PBXGroup;
 			children = (
-																OB461177000 /* WorkoutRecoveryService+Streams.swift */,
+																				CK365498000 /* SessionRecoveryService+StrapRescue.swift */,
+OB461177000 /* WorkoutRecoveryService+Streams.swift */,
 EF889960000 /* WorkoutRecoveryService+Timeline.swift */,
 P2502898000 /* ReanalysisService+Baseline.swift */,
 UC487394001 /* PurgeGate.swift */,
@@ -4500,6 +4539,12 @@ UC487394001 /* PurgeGate.swift */,
 			buildActionMask = 2147483647;
 			files = (
 																																																																																																																																																																																																																																																																																				CK250160001 /* CloudKitSyncManager+SessionsHeld.swift in Sources */,
+																																																																																																																																																																																																																																																																																																								P2598611000 /* HealthSourceLabel.swift in Sources */,
+P2218152001 /* VitalsNamespace+Completion.swift in Sources */,
+RF367308000 /* SessionRecoveryService+StrapRescue.swift in Sources */,
+CK189848001 /* StrapRescueLedger.swift in Sources */,
+UC437417000 /* VitalsBackfillCoordinator.swift in Sources */,
+CK673195000 /* FactTextArguments.swift in Sources */,
 CK977854001 /* ActionWritePolicy.swift in Sources */,
 UC318546001 /* CompactToolRouter+AnalyzeData.swift in Sources */,
 UC999215001 /* AnalyzeDataReport.swift in Sources */,
@@ -5409,7 +5454,13 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																				OB139940001 /* ActionWritePolicyTests.swift in Sources */,
+			EF960801000 /* CloudSessionPayloadNestedFieldsTests.swift in Sources */,
+																																																																																																																																																								EF532901001 /* ArchiveIntegrityTests+PermanentDelete.swift in Sources */,
+RF820080001 /* NightIdentityTimeZoneTests.swift in Sources */,
+EF673160000 /* StrapRescueMergeTests.swift in Sources */,
+P2152895001 /* VitalsBackfillTests.swift in Sources */,
+RF598751001 /* FactTextArgumentTests.swift in Sources */,
+OB139940001 /* ActionWritePolicyTests.swift in Sources */,
 P2697691001 /* WatchMessageRoundTripTests.swift in Sources */,
 OB631413001 /* AnalyzeDataTests.swift in Sources */,
 																																																																																																																																																												P2451641000 /* FloEvalReport.swift in Sources */,
@@ -5524,6 +5575,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				P2944958001 /* TrainingLoadAnchorsTests.swift in Sources */,
 				OB672042001 /* TrainingAdviceSurfaceTests.swift in Sources */,
 				OB375244000 /* TrainingAdviceGateTests.swift in Sources */,
+				HB510274000 /* HRVBaselineVerdictTests.swift in Sources */,
 				EF880258000 /* StrapTransferTests.swift in Sources */,
 				P2717328000 /* StrapRecoveryFlowTests.swift in Sources */,
 				UC707322001 /* SessionMergeClockTests.swift in Sources */,
@@ -5980,7 +6032,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Emuqu/Emuqu.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = AC9Q9A366N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -5990,7 +6042,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrissharp.flowrecovery;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -6011,7 +6063,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Emuqu/Emuqu.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = AC9Q9A366N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -6021,7 +6073,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrissharp.flowrecovery;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -6042,11 +6094,11 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrissharp.flowrecovery.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -6063,11 +6115,11 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrissharp.flowrecovery.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -6088,7 +6140,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = "EmuquWatch Watch App/EmuquWatch Watch App.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = AC9Q9A366N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -6097,7 +6149,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrissharp.flowrecovery.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -6123,7 +6175,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = "EmuquWatch Watch App/EmuquWatch Watch App.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = AC9Q9A366N;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -6132,7 +6184,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrissharp.flowrecovery.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -6154,11 +6206,11 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrissharp.flowrecovery.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -6174,11 +6226,11 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 15;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.7;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chrissharp.flowrecovery.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;

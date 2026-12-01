@@ -6,12 +6,14 @@ import Foundation
 extension RRCollector {
     /// The review card's Discard: the night saved for review leaves the
     /// archive and the baseline first, while `currentSession` still names it,
-    /// then the review state is cleared. When the night could not leave the
-    /// archive the review stays as it was, with the error shown, and this
-    /// returns false.
+    /// and a strap download the review held is set aside from the automatic
+    /// merges (`setAsideDeclinedDownload`); then the review state is cleared.
+    /// When the night could not leave the archive the review stays as it
+    /// was, with the error shown, and this returns false.
     @discardableResult
     func rejectSession() async -> Bool {
         guard morning.discardReviewArchivedSession() else { return false }
+        morning.setAsideDeclinedDownload()
         await morning.rejectSession()
         return true
     }

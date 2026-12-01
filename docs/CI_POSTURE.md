@@ -72,7 +72,7 @@ baseline differs between them (below).
 | --- | --- |
 | **Style & debt** | SwiftLint budget, tech-debt budgets (the Watch target against its own combined ceiling; every debt ceiling a whole number), budget monotonicity, refactor-spec conformance, the SwiftLint custom rules (no `unowned`, no dated or licence comments, no raw date-to-milliseconds conversion), fixed-point font budget, test-skip budget |
 | **Correctness traps** | Empty-range loops (`1 ..< count` on a possibly-empty collection), unchecked `Sendable`, strict-concurrency enablement, orphaned Swift files |
-| **Privacy & safety** | No health data in CloudKit, log redaction, no developer endpoint, privacy-manifest vocabulary, Info.plist key drift, FDA copy perimeter + runtime-guard sync |
+| **Privacy & safety** | CloudKit field writes whose key or value names a health word, the sealing of every iCloud payload writer, and every byte-valued CloudKit field and asset built from the seal's output (through locals, sealing functions and every caller of a parameter); log calls that print a personal value, or the name of the user's device, health source or contact, by a known name, directly or through a local; network hosts named in the source (literals joined with `+` read whole) against a reviewed list, and analytics SDK names in the dependency files; privacy-manifest vocabulary; Info.plist key drift; prohibited medical-claim patterns in user-facing strings (joined literals read whole) + runtime-guard sync. Each of these matches text, so it catches the shapes it lists |
 | **Localization** | Coverage across every locale, bundle reachability, literal resolution, orphaned catalogue keys, locale-aware decimal formatting |
 | **Supply chain** | SBOM currency, SBOM drift against `Package.resolved` and the in-app acknowledgements, every `xcodebuild` run pinned to `Package.resolved`, an advisory allowed as unreachable staying unreachable |
 | **Documentation** | Link and constant integrity |
@@ -196,10 +196,16 @@ added later, rather than to the pairs someone happened to think about.
 
 `verify_tests_fail.sh` needs a build and a simulator per mutation, so it is not
 in `make ci` or on pull requests. It is its own workflow, `mutations.yml`: every
-TestFlight deploy waits for it, and it can be dispatched by hand. At about seven
-minutes a mutation it runs as six parallel jobs, each one share
-(`MUTATION_SHARD=<index>/<count>`), and every share must pass. Run it when the
-analysis or storage code changes.
+TestFlight deploy waits for it, and it can be dispatched by hand. On the macOS
+runner a mutation takes about four minutes (an incremental build and one
+suite), each suite's first baseline in a job about two and a half more, and
+each job's first build about eleven, so the whole harness is tens of
+runner-hours. A first job counts the mutations and splits them into shares of
+at most 20 (`MUTATION_SHARD=<index>/<count>`), equal runs in file order, each
+about two hours against a four-hour timeout; the share count grows with the
+harness, and every share must pass. The shares queue for the account's
+concurrent macOS jobs, so a full run takes that total divided by how many run
+at once. Run it when the analysis or storage code changes.
 
 ### Runs are scoped, because a full one is expensive
 

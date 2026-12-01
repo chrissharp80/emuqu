@@ -77,8 +77,8 @@ extension HolisticDailyReport {
     /// The app says "Go hard" only for an Excellent score (rounded composite
     /// 90 or more) with no vitals penalty, no baseline drift (the composite
     /// at most 5 under the weighted factors), no scored factor under 60, and
-    /// HRV at or above its baseline score of 72 unless it is the only scored
-    /// factor (`ScoreBreakdownCopy.message`), and only when the training
+    /// HRV not holding the all-clear back (`ScoreBreakdownCopy.hrvHoldsBackTheAllClear`,
+    /// as `ScoreBreakdownCopy.message` reads it), and only when the training
     /// advice gate finds the load clear (`readinessTier`). Page 2's top tier
     /// follows the same rule, so the PDF never prescribes a hard day the
     /// app's own verdict holds back.
@@ -87,9 +87,7 @@ extension HolisticDailyReport {
               breakdown.gapFromFactors <= 5 else { return false }
         let scored = breakdown.factors.filter { $0.weight > 0 }
         guard scored.allSatisfy({ $0.score >= 60 }) else { return false }
-        let others = scored.filter { $0.label != RecoveryScoreCalculator.ScoreFactor.Label.hrv }
-        if let hrv = scored.first(where: { $0.label == RecoveryScoreCalculator.ScoreFactor.Label.hrv }), hrv.score < 72, !others.isEmpty { return false }
-        return true
+        return !ScoreBreakdownCopy.hrvHoldsBackTheAllClear(breakdown)
     }
 
     /// The shared training advice gate's read of the same live load the
@@ -130,12 +128,16 @@ extension HolisticDailyReport {
         return (total, readinessTier(for: total, loadLevel: adviceLoad().level, goHardAllowed: false), contribs)
     }
 
+    /// A reading the score replaced with the baseline sits at the baseline
+    /// here too (the neutral 5), with the reason as its note.
     private func legacyHRVContribution(bundle: Bundle) -> ScoreContribution {
         // HRV vs baseline (35%)
         var hrvScore: Double = 5
         var hrvNote = String(localized: "No baseline yet — need 3+ overnight sessions", bundle: bundle)
-        if let baseline = analysis().recoveryBaselineRMSSD,
-           let pct = analysis().hrvPercentVsBaseline {
+        if let reason = analysis().overnightReplacedByBaseline {
+            hrvNote = ScoreBreakdownCopy.setAsideSentence(reason, baselineKnown: true)
+        } else if let baseline = analysis().recoveryBaselineRMSSD,
+                  let pct = analysis().hrvPercentVsBaseline {
             // Map -20% .. +20% to 0 .. 10
             hrvScore = min(10, max(0, 5 + pct / 4))
             hrvNote = String(localized: "\(pct >= 0 ? "+" : "")\(String(format: "%.0f", locale: LanguageManager.appLocale, pct))% vs your \(String(format: "%.0f", locale: LanguageManager.appLocale, baseline)) ms baseline", bundle: bundle)
@@ -218,7 +220,8 @@ extension HolisticDailyReport {
     func whatsHelpingPoints() -> [String] {
         let bundle = LanguageManager.appBundle
         var out: [String] = []
-        if let pct = analysis().hrvPercentVsBaseline, pct >= 5 {
+        // Above the baseline on the score's own band (`DailyLoopAnalysis`).
+        if analysis().isRecoveryAboveBaseline, let pct = analysis().hrvPercentVsBaseline {
             out.append(String(localized: "HRV is \(Int(pct.rounded()))% above your recent baseline — strong autonomic state.", bundle: bundle))
         }
         if let sleep = overnightSession?.sleepSnapshot,
@@ -256,7 +259,8 @@ extension HolisticDailyReport {
 
     private func hurtingHRVPoints(bundle: Bundle) -> [String] {
         var out: [String] = []
-        if let pct = analysis().hrvPercentVsBaseline, pct <= -10 {
+        // Below the baseline on the score's own band (`DailyLoopAnalysis`).
+        if analysis().isRecoveryBelowBaseline, let pct = analysis().hrvPercentVsBaseline {
             out.append(String(localized: "HRV is \(Int(abs(pct).rounded()))% below baseline.", bundle: bundle))
         }
         return out

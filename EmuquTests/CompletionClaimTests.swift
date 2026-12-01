@@ -324,6 +324,45 @@ final class CompletionClaimTests: XCTestCase {
         XCTAssertTrue(defaults.bool(forKey: "pass"))
     }
 
+    /// The merge data-loss repair runs again while a night's write fails,
+    /// but only `maxTrainingMigrationAttempts` passes in all: it does not
+    /// read every linked night on every launch for good.
+    func testTheMergeDataLossRepairRetriesAFailedWriteABoundedNumberOfTimes() throws {
+        let suite = "CompletionClaimTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var failed = SessionRecoveryCoordinator.MergeRepairOutcome()
+        failed.failed = 1
+        let key = UserDefaultsKeys.mergeDataLossRepaired
+
+        for pass in 1 ..< SessionDataMigrations.maxTrainingMigrationAttempts {
+            XCTAssertFalse(CollectorBindings.finishMergeDataLossMigration(failed, defaults: defaults))
+            XCTAssertFalse(defaults.bool(forKey: key), "marked done on pass \(pass) with a write failed")
+        }
+        XCTAssertTrue(CollectorBindings.finishMergeDataLossMigration(failed, defaults: defaults), "the retries are bounded")
+        XCTAssertTrue(defaults.bool(forKey: key))
+    }
+
+    /// A merge data-loss pass with no failed write is done at once.
+    func testAMergeDataLossRepairWithNoFailedWriteIsDone() throws {
+        let suite = "CompletionClaimTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var repaired = SessionRecoveryCoordinator.MergeRepairOutcome()
+        repaired.repaired = 2
+
+        XCTAssertTrue(CollectorBindings.finishMergeDataLossMigration(repaired, defaults: defaults))
+        XCTAssertTrue(defaults.bool(forKey: UserDefaultsKeys.mergeDataLossRepaired))
+    }
+
+    /// A launch whose archive index did not load lists no nights: the repair
+    /// waits for a launch that reads it, instead of marking itself done.
+    func testTheMergeDataLossRepairWaitsForALoadedIndex() {
+        XCTAssertFalse(CollectorBindings.runsMergeDataLossRepair(done: false, indexLoaded: false))
+        XCTAssertTrue(CollectorBindings.runsMergeDataLossRepair(done: false, indexLoaded: true))
+        XCTAssertFalse(CollectorBindings.runsMergeDataLossRepair(done: true, indexLoaded: true))
+    }
+
     /// The TRIMP repair covers every session only when none was left
     /// unanswered, unread or unwritten, and the pass was not cut short.
     func testTheTrainingRepairCoversEverySessionOnlyWhenNothingWasMissed() {

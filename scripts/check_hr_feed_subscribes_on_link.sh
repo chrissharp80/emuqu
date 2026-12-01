@@ -114,7 +114,7 @@ for where, text in (("StrapHeartRateFeed", feed), ("linkEstablished", establishe
 
 if not problems:
     print("check_hr_feed_subscribes_on_link: clean. "
-          "The heart-rate feed opens on link and does not wait for readiness.")
+          "linkEstablished calls feed.start( unconditionally, and neither it nor StrapHeartRateFeed contains a wait or sleep shape this script lists.")
     raise SystemExit(0)
 
 for problem in problems:

@@ -131,7 +131,7 @@ The chat tab is named **Flo** (not "AI Assistant" or "Coach"; the audible mid-wo
 - **Optional Web Search (Tavily, or Anthropic on Claude)** — Off by default. When enabled in Settings → Flo, on Claude Anthropic runs the search and skips the excluded sites; with a Tavily API key set, the AI can search a curated whitelist of authority sources (PubMed, scholar.google, intervals.icu, fellrnr, Polar/Garmin/Stryd/Apple official docs, ACSM, Mayo, Cleveland Clinic) for questions on-device data can't answer. Hard prompt rules: never synthesise medical-protocol recommendations from search content, always cite source URLs in Markdown.
 - **10 Pre-fab Questions** — Suggestion chips above the input ("How am I doing today?", "Why is my score what it is?", "Should I train hard today?", etc.)
 - **Voice Input** — Speech is recognised on the iPhone where the language supports it, otherwise by Apple's speech recognition service
-- **Cross-Session Memory** — Long-press → "Remember this" stores facts (e.g., "I'm prepping for a marathon") that inject into every future conversation across all providers. Optional auto-extraction toggle
+- **Cross-Session Memory** — Long-press → "Remember this" stores facts (e.g., "I'm prepping for a marathon") that inject into every future conversation across all providers. Optional auto-remember: facts found in a chat are suggested in Settings and kept only when you tap Keep
 - **Tappable Date Citations** — When the AI mentions a date that matches a session, tap to open a quick-view sheet
 - **Markdown Rendering** — Bold, italic, lists, code, links all render properly
 - **Streaming with Typing Indicator** — Tokens appear as they arrive; per-provider avatar shows during the wait

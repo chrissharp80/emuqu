@@ -111,11 +111,24 @@ struct WorkoutControlNamespace: FactNamespaceResolver {
         return .record(["done": .string("cleared every alert for this workout"), "cleared": .integer(count)])
     }
 
+    /// The `alert` argument as the parse, the question and the spoken cue all
+    /// read it: cleaned once (`FactTextArgument.singleLine`), so a direction
+    /// override cannot make the question show "150" while the alert holds 51.
+    static func alertText(_ raw: String?) -> String {
+        FactTextArgument.singleLine(raw)
+    }
+
+    /// The question the app asks before adding the alert `text`.
+    static func addAlertQuestion(_ text: String) -> String {
+        String(localized: "Add the alert “\(text)” to this workout?", bundle: LanguageManager.appBundle)
+    }
+
     /// The alert the user said, read by the pre-workout alert parser and
     /// added beside the workout's other alerts once the user has confirmed.
     @MainActor
-    private func addAlert(_ text: String?, to recorder: WorkoutRecorder) -> FactValue {
-        guard let text, !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+    private func addAlert(_ raw: String?, to recorder: WorkoutRecorder) -> FactValue {
+        let text = Self.alertText(raw)
+        guard !text.isEmpty else {
             return .missing(reason: .invalidParameter, detail: "add_alert needs `alert`, the user's words for it")
         }
         guard text.count <= Self.maxAlertLength else {
@@ -124,8 +137,7 @@ struct WorkoutControlNamespace: FactNamespaceResolver {
         guard let alert = WorkoutThreshold.parsePlainText(text) else {
             return .missing(reason: .invalidParameter, detail: "couldn't read '\(text)' as an alert; it understands heart rate, power, elevation, grade, time and distance, e.g. 'keep my heart rate under 150'")
         }
-        let question = String(localized: "Add the alert “\(text)” to this workout?", bundle: LanguageManager.appBundle)
-        if let ask = confirmations.gate(action: "workout.control.add_alert", target: text, question: question) { return ask }
+        if let ask = confirmations.gate(action: "workout.control.add_alert", target: text, question: Self.addAlertQuestion(text)) { return ask }
         recorder.coaching.thresholds.add(alert)
         return .record([
             "done": .string("added the alert"), "alert": .string(text), "metric": .string(alert.metric.rawValue),

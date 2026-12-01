@@ -20,7 +20,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
     static let appTaskDescription = """
         [ACTION] Does an app task, ONLY when the user asks for it in this turn. `do`: \
         'delete_route' with `name` (asks the user first); \
-        'start_trail' (Get Me Back: drops a pin here and records the way back; optional `label`), 'end_trail' (keeps it in their history; asks first), 'discard_trail' (deletes it, asks first); \
+        'start_trail' (Get Me Back: drops a pin here and records the way back; optional `label`, kept only when it is the user's own words from their message, at most 80 characters), 'end_trail' (keeps it in their history; asks first), 'discard_trail' (deletes it, asks first); \
         'list_health_imports' (workouts in Apple Health from the last 30 days that Emuqu doesn't have: from Strava, Garmin, another watch), 'import_health_workout' with `date` YYYY-MM-DD \
         and optional `sport` (imports that one: heart rate, distance and route, no HRV or α1; asks first); \
         'strap_status' (whether a recording is waiting on the Polar strap), 'download_strap_recording' (downloads it; the user then reviews and accepts it on the Record tab); \
@@ -31,7 +31,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
     /// What each operation may change, and whether the user confirms it first.
     private static let appTaskWrites: ActionWritePolicy = .byOperation(selector: "do", [
         "delete_route": .confirmed,
-        "start_trail": .unconfirmed(reason: "starts a Get Me Back trail kept on the phone, which the user ends or discards with one tap; the first one asks"),
+        "start_trail": .unconfirmed(reason: "starts a Get Me Back trail kept on the phone, which the user ends or discards with one tap; the first one asks, and a label is kept only when the user's latest message names it"),
         "end_trail": .confirmed,
         "discard_trail": .confirmed,
         "list_health_imports": .readOnly,
@@ -105,11 +105,34 @@ struct AppTaskNamespace: FactNamespaceResolver {
             if let ask = confirmations.gate(action: "app.task.start_trail", target: "first", question: disclaimer) { return ask }
             UserDefaults.standard.set(true, forKey: FitnessTabView.getMeBackDisclaimerSeenKey)
         }
-        recorder.engage(label: label)
-        return .record([
+        let kept = Self.trailLabel(label, latestUserMessage: services.assistantViewModel.turns.last { $0.role == .user }?.text)
+        recorder.engage(label: kept)
+        var result: [String: FactValue] = [
             "done": .string(recorder.isEngaged ? "started Get Me Back: a pin is dropped here and the way back is being recorded" : "asked for location permission; Get Me Back starts once it is allowed"),
             "how_to_follow": .string("the Fitness tab's Get Me Back card shows a compass arrow and the distance back to the start")
-        ])
+        ]
+        if let kept { result["label"] = .string(kept) }
+        if kept == nil, label?.isEmpty == false { result["label_note"] = .string("no label kept: the user's message does not name it") }
+        return .record(result)
+    }
+
+    /// A trail label is a short name, as a saved route's is.
+    static let maxTrailLabelLength = RoutesLibraryNamespace.maxRouteNameLength
+
+    /// The label a trail is kept under: the model's `label` on one line
+    /// (`FactTextArgument`), cut to `maxTrailLabelLength`, and only when the
+    /// user's latest message names it. A trail starts without a question
+    /// after the first, and its label is shown on the Get Me Back card and
+    /// read back into later prompts, so a label the model took from
+    /// something it read is never stored; the trail is then unlabelled and
+    /// named by its start point.
+    @MainActor
+    static func trailLabel(_ raw: String?, latestUserMessage: String?) -> String? {
+        guard let latestUserMessage else { return nil }
+        let named = AssistantMemoryNamespace.normalizedForQuote(FactTextArgument.singleLine(raw))
+        let said = AssistantMemoryNamespace.normalizedForQuote(latestUserMessage)
+        guard !named.isEmpty, " \(said) ".contains(" \(named) ") else { return nil }
+        return FactTextArgument.label(raw, limit: maxTrailLabelLength)
     }
 
     @MainActor

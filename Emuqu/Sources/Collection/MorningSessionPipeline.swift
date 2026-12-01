@@ -40,6 +40,10 @@ final class MorningSessionPipeline {
     /// the night's (`backUpDownloadedNight`), until the night is archived
     /// holding them (`archiveForReview`).
     var nightRescue: NightRescue?
+    /// Run each time a review ends with the night kept, discarded or left
+    /// (`clearAcceptanceState`). The collector sets it to merge the
+    /// recordings a finished night lacks (`SessionRecoveryCoordinator.scheduleStrandedMerge`).
+    var onReviewEnded: (() -> Void)?
 
     init(
         acceptanceService: SessionAcceptanceService,

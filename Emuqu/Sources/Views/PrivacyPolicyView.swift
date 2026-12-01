@@ -192,7 +192,8 @@ struct PrivacyPolicyView: View {
             title: String(localized: "AI Assistant", bundle: LanguageManager.appBundle),
             sentences: [
                 String(localized: "Apple Intelligence, the default, runs on your device.", bundle: LanguageManager.appBundle),
-                String(localized: "If you add your own API key for a cloud provider (Anthropic, OpenAI, Google, xAI or DeepSeek), your messages go directly to that provider, with the data needed to answer them.", bundle: LanguageManager.appBundle),
+                String(localized: "If you add your own API key for a cloud provider (Anthropic, OpenAI, Google, xAI or DeepSeek), your messages go directly to that provider.", bundle: LanguageManager.appBundle),
+                String(localized: "Each one carries your latest two readings with their recovery scores and Emuqu's analysis, your training load, and your location during a workout, and the provider can ask the app for more of your data to answer it.", bundle: LanguageManager.appBundle),
                 String(localized: "That can include heart rate, HRV, sleep, overnight vitals such as blood oxygen, training load and workouts, today's steps and distance, your profile, your location during workouts, while a Get Me Back trail runs or when you ask for directions, the start points of your recent trails and GPS workouts, and your saved home address when you ask to be led home.", bundle: LanguageManager.appBundle),
                 String(localized: "It can also include your notes, tags and morning check-ins, which may mention symptoms or mood, and the facts, notes and to-dos saved to the assistant's memory, which may mention health conditions.", bundle: LanguageManager.appBundle),
                 String(localized: "When the assistant looks up a contact or writes an email for you, it also includes the names, email addresses and notes of your saved email contacts and your default email recipients.", bundle: LanguageManager.appBundle),
@@ -313,6 +314,8 @@ struct PrivacyPolicyView: View {
                 String(localized: "Export all of your data at any time from Settings → iCloud & Data → Export Data.", bundle: LanguageManager.appBundle),
                 String(localized: "Delete single recordings in the app, or everything with Settings → Advanced Data Controls → Delete All My Data, which erases your data on this device and in iCloud and removes your API keys.", bundle: LanguageManager.appBundle),
                 String(localized: "Delete All My Data asks you to type a confirmation phrase and confirm once more before it erases anything.", bundle: LanguageManager.appBundle),
+                String(localized: "When it cannot delete your iCloud copies, Delete All My Data keeps an identifier of the iCloud account this device synced with, which says nothing about you.", bundle: LanguageManager.appBundle),
+                String(localized: "Running it again then deletes only in that account, and the identifier is removed once your iCloud copies are deleted.", bundle: LanguageManager.appBundle),
                 String(localized: "Deleting the app removes its data from this device, but not what Emuqu keeps in the iOS keychain, which iOS keeps after an app is deleted.", bundle: LanguageManager.appBundle),
                 String(localized: "That is your API keys, the keys that encrypt your recordings and your iCloud copies, and a record of your free trial and of any beta access.", bundle: LanguageManager.appBundle),
                 String(localized: "To remove the API keys, use Delete All My Data before you delete the app. The other items hold none of your health data; the trial record stays so that reinstalling continues the same trial.", bundle: LanguageManager.appBundle),
