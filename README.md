@@ -1,9 +1,11 @@
 # Emuqu
 
-Emuqu is an iOS app that measures recovery from raw heart-beat intervals. It
-records every beat from a Polar chest strap or armband through the night and
-during training, scores the night against your own baseline, and explains the
-score in plain language. It reports only what it measured.
+Emuqu puts HRV recovery, sleep, Apple Watch vitals, training load and
+ten-sport workout tracking in one iPhone app, built on a Polar armband or
+chest strap. It records every beat through the night and during training,
+scores the night against your own baseline, and explains the score in plain
+language. Flo, its AI coach, reads all of it: ask by voice, even mid-run,
+anything your data can answer. It reports only what it measured.
 
 [![Gates](https://github.com/chrissharp80/emuqu/actions/workflows/gates.yml/badge.svg)](https://github.com/chrissharp80/emuqu/actions/workflows/gates.yml)
 ![Swift](https://img.shields.io/badge/Swift-6%20language%20mode-orange)
@@ -11,7 +13,7 @@ score in plain language. It reports only what it measured.
 ![Locales](https://img.shields.io/badge/locales-17-informational)
 ![License](https://img.shields.io/badge/license-PolyForm--Strict--1.0.0-lightgrey)
 
-A one-time purchase, after a 30-day trial. No subscription.
+$9.99 once, after a 30-day free trial. No subscription.
 
 <p align="center">
   <img src="docs/screenshots/dashboard.png" width="180" alt="Dashboard with recovery ring" />
@@ -96,7 +98,10 @@ Three things, in one binary.
    It answers general physiology questions, but will not diagnose you
    personally, prescribe or dose medication, or discuss your own heart rhythm,
    and it hands emergencies, injuries and self-harm to a fixed safety reply
-   instead of guessing.
+   instead of guessing. Ask it by voice, even mid-run. It can act when you
+   ask: keep a list, draft an email, pause the workout or give walking
+   directions, and anything that saves or changes your data waits for your
+   yes.
 
 It is not a training-plan generator, not an injury predictor and not a medical
 device. The acute:chronic load ratio is shown as context and kept out of the
@@ -349,7 +354,7 @@ until you turn it on, and the hosted AI providers ask for consent first.
 |---|---|---|
 | iCloud sync, once turned on | Session backups, raw RR data and settings, encrypted by the app before upload. Nothing read from Apple Health is uploaded: each device reads Health itself | Your own private CloudKit container, for the iCloud account sync was turned on with; signed into another account, sync turns itself off |
 | AI assistant, hosted | With every message: the conversation, with a summary of its older turns; the current time, your time zone, region and units, and the features you've turned off; the facts saved to the assistant's memory; your training load (ATL, CTL, TSB and their ratio) and today's recovery score; your latest reading's recovery score and tier, RMSSD, SDNN, average heart rate, overnight lowest and average heart rate, sleep time and efficiency and the score's note, with Emuqu's analysis of it (likely causes, findings, suggestions and trend); the reading before it, with its score, RMSSD and average heart rate; and any number the app corrected in an earlier reply. During a workout it also carries the sport, when you started, whether the strap is connected, and where you are: street, cross street, town, region, country, heading, speed, altitude, GPS accuracy and how old the fix is. On top of that, the data the model asks the app for. A model that can't use tools gets a summary of all your recent data instead. During a workout with a structured interval plan, the coach's AI-worded interval calls go to the selected model without you asking, with your heart rate and zone, α1, pace, distance, cadence, power, GPS coordinates and street, the weather, and today's recovery and training load; after a workout, its spoken heart rate recovery line sends those recovery numbers | The provider you choose, with your own API key, after its consent screen. DeepSeek processes and stores data in the People's Republic of China. |
-| AI assistant, Apple Intelligence | In Quick, nothing, apart from a map lookup it makes. A question that needs a web search, with web search turned on, moves whole to the first hosted provider you've consented to that can search, with the same data a hosted turn carries. If you've consented to Grok or DeepSeek, Auto sends the questions that need more reasoning, and Deep sends every question, to that provider, with the same data a hosted turn carries. In every mode, voice turns and web searches go to the first hosted provider you've consented to, if you have one | On-device; a web search goes to the service below, a map lookup to Apple Maps, a turn sent to a hosted provider to that provider |
+| AI assistant, Apple Intelligence | In Manual, the default, nothing, apart from a map lookup it makes: voice turns and web searches stay on the device. In Quick, Auto and Deep, voice turns go to the first hosted provider you've consented to, if you have one, and a question that needs a web search, with web search turned on, moves whole to the first one you've consented to that can search, each with the same data a hosted turn carries. If you've consented to Grok or DeepSeek, Auto sends the questions that need more reasoning, and Deep sends every question, to that provider, with the same data a hosted turn carries | On-device; a web search goes to the service below, a map lookup to Apple Maps, a turn sent to a hosted provider to that provider |
 | Voice conversation, when the device or language can't transcribe on the device | Your speech | Apple's speech recognition service |
 | Web search | Your search query | Tavily with your Tavily key, or Anthropic on Claude |
 | Weather for outdoor workouts | Coordinates rounded to about 1 km | MET Norway (CC BY 4.0) |
