@@ -39,8 +39,13 @@ import Foundation
 
         nonisolated static func linkLoss(from info: PolarBleDisconnectInfo) -> StrapLinkLoss {
             switch info.recoveryAction {
-            case .removePairingAndPairAgain, .retryPairing:
+            case .removePairingAndPairAgain:
                 return .pairingLost(reason: "\(info.reason)")
+            case .retryPairing:
+                // Polar: start a new connection attempt, and do not tell the
+                // user the phone's pairing is invalid; only
+                // `removePairingAndPairAgain` says that.
+                return .pairingRejected(reason: "\(info.reason)")
             case .none, .retryOperation, .retryConnection:
                 return info.reason == .deviceCommand ? .deviceCommand : .connectionLost
             }

@@ -1807,6 +1807,7 @@ Recover sessions that have raw backups but aren't in the main archive.
 - **Heart rate on Connect**: Emuqu shows your heart rate as soon as the strap sends it, while the rest of the strap's setup is still finishing. A strap Emuqu has not connected before is found by its name.
 - **Using the strap with another app**: When Emuqu goes to the background with no session running, it keeps a strap that is sending heart rate for up to two and a half minutes, so a quick trip to Settings or another app needs no reconnect. A strap that is still connecting or sends nothing is let go straight away. After that it lets go of the strap, so Polar Flow or another app can connect to it, and connects again when you come back. During a session Emuqu keeps the strap.
 - **"The strap's Bluetooth pairing was lost"**: The phone and the strap no longer share a working pairing, and Emuqu stops reconnecting. In iOS Settings → Bluetooth, forget the Polar strap, then connect it again from Emuqu.
+- **"The strap didn't accept the connection"**: The strap turned down pairing a few times in a row, so Emuqu stopped trying. The phone's pairing is not affected: keep the strap on and close to the phone, then tap Connect again. There is no need to forget it in iOS Settings.
 
 ### Poor Signal Quality
 - High artifact percentage indicates poor signal

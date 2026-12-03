@@ -104,9 +104,12 @@ never be applied after the reconnect that followed it.
    buffering and never touches the strap's own recording state. The SDK reconnects on its
    own (`automaticReconnection`); the app re-asserts the connect once and gives the session
    `PolarReconnectPolicy.windowSeconds` (20 min) before `reconnectExhausted` lets the
-   collector save without it. A lost pairing is not retried and ends the wait at once, and so
-   does a strap told to restart or power off (`StrapLinkLoss.deviceCommand`). A connection
-   attempt that never became a link is left to the SDK.
+   collector save without it. A lost pairing (the SDK's `removePairingAndPairAgain`) is not
+   retried and ends the wait at once, and so does a strap told to restart or power off
+   (`StrapLinkLoss.deviceCommand`). A pairing negotiation the strap turned down
+   (`retryPairing`, `StrapLinkLoss.pairingRejected`) is connected to again, up to
+   `PolarReconnectPolicy.pairingRejectionLimit` times, without asking the user to forget the
+   strap. A connection attempt that never became a link is left to the SDK.
 5. On reconnect the session keeps every prior point and `streamingReconnectCount` increments.
 
 ### Pause & Resume (Split Sleep)

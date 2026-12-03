@@ -28,6 +28,10 @@ enum StrapLinkLoss: Equatable, Sendable {
     case connectionLost
     /// The pairing is unusable. Only the user can repair it.
     case pairingLost(reason: String)
+    /// iOS started pairing and the strap turned the negotiation down. Polar's
+    /// SDK does not count this as a lost pairing (`retryPairing`): a new
+    /// connection attempt is made.
+    case pairingRejected(reason: String)
     /// A device command the app sent (restart, power off) ended the link on purpose.
     case deviceCommand
 
@@ -94,6 +98,8 @@ final class StrapLinkRuntime {
     var linkResetInProgress = false
     /// The strap this app is trying to get back after an unexpected drop.
     var reconnectTargetId: String?
+    /// Pairing negotiations the strap has turned down since it last linked.
+    var consecutivePairingRejections = 0
 
     /// Nonisolated: it reads only `Sendable` stored properties (the tasks and
     /// the pump). An `isolated deinit` crashes the process ("pointer being
