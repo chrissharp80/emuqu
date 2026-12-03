@@ -201,8 +201,10 @@ jobs:
       - name: Gates actually fail
         # Plants a violation for each cheap gate and requires a red exit.
         # Three gates in this repository have reported clean while missing the
-        # thing they were named for; this is what catches the fourth.
-        run: ./scripts/verify_gates_fail.sh
+        # thing they were named for; this is what catches the fourth. The
+        # cases run in three worktrees at once, one per runner core; one after
+        # another they take most of the job's time limit.
+        run: GATE_SHARDS=3 ./scripts/verify_gates_fail.sh
 
 
       - name: SBOM is current

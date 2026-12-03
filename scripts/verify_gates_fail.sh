@@ -31,8 +31,64 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 FILTER="${1:-}"
-PASS=0; FAIL=0; SKIP=0
+PASS=0; FAIL=0; SKIP=0; CASE=0
 source "$(dirname "$0")/lib/preflight.sh"
+
+# GATE_SHARDS=N runs the cases in N linked worktrees of HEAD at once, each
+# taking every Nth case (GATE_SHARD=k), and fails if any of them fails. Each
+# case restores what it plants, so the cases do not depend on each other. A
+# worktree holds only what is committed, so a tree with changes is refused
+# rather than verified as something it is not.
+#
+#     GATE_SHARDS=3 ./scripts/verify_gates_fail.sh
+if [[ -n "${GATE_SHARDS:-}" ]] && ! [[ "$GATE_SHARDS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "FATAL: GATE_SHARDS must be a positive whole number, got '$GATE_SHARDS'." >&2
+    exit 2
+fi
+if [[ -n "${GATE_SHARD:-}" ]]; then
+    if [[ -z "${GATE_SHARDS:-}" ]] || ! [[ "$GATE_SHARD" =~ ^[0-9]+$ ]] || (( GATE_SHARD >= GATE_SHARDS )); then
+        echo "FATAL: GATE_SHARD='$GATE_SHARD' must be below GATE_SHARDS='${GATE_SHARDS:-}'." >&2
+        exit 2
+    fi
+elif [[ -n "${GATE_SHARDS:-}" ]]; then
+    if [[ -n "$(git status --porcelain --untracked-files=normal)" ]]; then
+        echo "FATAL: GATE_SHARDS verifies committed files only, and this tree has changes." >&2
+        echo "  Commit them, or run without GATE_SHARDS." >&2
+        exit 2
+    fi
+    SHARD_ROOT="$(gate_mktemp_dir verify-gates-shards)" || exit $?
+    remove_shards() {
+        local k
+        for (( k = 0; k < GATE_SHARDS; k++ )); do
+            [[ -d "$SHARD_ROOT/tree$k" ]] && git worktree remove --force "$SHARD_ROOT/tree$k" >/dev/null 2>&1
+        done
+        git worktree prune >/dev/null 2>&1
+        rm -rf "$SHARD_ROOT"
+    }
+    trap remove_shards EXIT INT TERM HUP
+    for (( k = 0; k < GATE_SHARDS; k++ )); do
+        if ! git worktree add --detach --quiet "$SHARD_ROOT/tree$k" HEAD; then
+            echo "FATAL: could not create the worktree for shard $k." >&2
+            exit 70
+        fi
+    done
+    pids=()
+    for (( k = 0; k < GATE_SHARDS; k++ )); do
+        GATE_SHARD="$k" "$SHARD_ROOT/tree$k/scripts/verify_gates_fail.sh" "$FILTER" \
+            >"$SHARD_ROOT/shard$k.log" 2>&1 &
+        pids+=("$!")
+    done
+    status=0
+    for (( k = 0; k < GATE_SHARDS; k++ )); do
+        wait "${pids[$k]}"
+        code=$?
+        echo "── shard $((k + 1)) of $GATE_SHARDS (exit $code) ──"
+        cat "$SHARD_ROOT/shard$k.log"
+        (( code == 0 )) || status=1
+    done
+    exit "$status"
+fi
+
 gate_acquire_tree_lock "verify_gates_fail.sh"
 # The trap goes in before anything else can fail, so a failed temp-dir
 # creation does not leave the lock behind.
@@ -75,6 +131,10 @@ check() {
     local name="$1" gate="$2" file="$3" mutation="$4"
 
     if [[ -n "$FILTER" && "$name" != *"$FILTER"* ]]; then
+        return
+    fi
+    CASE=$((CASE + 1))
+    if [[ -n "${GATE_SHARD:-}" ]] && (( (CASE - 1) % GATE_SHARDS != GATE_SHARD )); then
         return
     fi
 

@@ -1190,6 +1190,11 @@ the tests execute that code without asserting anything about it.
 Both treat a **skip** as a failure. A skipped check was not verified, and a run
 where everything skipped would otherwise report success.
 
+`GATE_SHARDS=3 ./scripts/verify_gates_fail.sh` runs the cases in three linked
+worktrees of `HEAD` at once, each taking every third case, and fails if any of
+them fails. CI runs it that way so the step fits in its job's time limit. It
+verifies committed files only, so it refuses a tree with changes.
+
 **After adding a gate, add its planted violation to `verify_gates_fail.sh`.**
 **After fixing a bug, add a mutation to `verify_tests_fail.sh` that re-breaks
 it.** A fix without a mutation is a fix that can silently regress.
