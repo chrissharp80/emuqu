@@ -1678,10 +1678,12 @@ API keys are stored in the iOS Keychain on this device only — they are never s
 - **Troubleshooting**: Error log viewer, crash reports, diagnostic log export, persistent logging toggle, reanalyze sessions (all or date range), debug mode toggle
 
 ### Purchase
-- **Purchase Status**: Shows whether you own the app (checkmark) or links to the purchase screen
-- **Paywall**: A one-time purchase after a **30-day free trial**. The paywall shows feature highlights, the price, and a "Restore Purchases" option for previous buyers. No subscriptions, no recurring charge.
-- **Free trial**: Every new user can try everything free for 30 days. The trial starts when you tap **Start 30-Day Free Trial** on the paywall after onboarding, and it never charges you. Thirty days covers the 28 nights the recovery score needs, so you see a settled score before deciding. The daily reminder only appears in the last week. Deleting and reinstalling the app resumes the same trial rather than starting a new one.
-- **Beta testers**: Testers recorded by the beta builds keep permanent free access on the App Store build, on every device signed into that Apple ID. TestFlight builds show the same paywall and free trial as the App Store.
+- **Purchase Status**: Shows whether you own the lifetime unlock (checkmark) or links to the purchase screen
+- **Paywall**: Two ways in, side by side: a **monthly subscription whose first month is free**, or the **lifetime unlock**, a one-time purchase that never renews. The paywall shows feature highlights, the subscription's terms beside its button, and a "Restore Purchases" option for previous buyers.
+- **Free month**: Tapping **Try 1 Month Free** starts the subscription. The App Store charges the monthly price when the month ends unless you cancel in Settings at least 24 hours before. An Apple ID that has subscribed before is offered the subscription without the free month.
+- **Subscribers**: The purchase screen still offers the lifetime unlock, with **Manage Subscription** to cancel or change the subscription. Buying the lifetime unlock does not cancel the subscription; cancel it in Settings so it does not renew.
+- **Earlier free trial**: A 30-day free trial started on an earlier version runs to its end and never charges. Its daily reminder only appears in the last week.
+- **Beta testers**: Testers recorded by the beta builds keep permanent free access on the App Store build, on every device signed into that Apple ID. TestFlight builds show the same paywall as the App Store.
 
 ### About
 - **Version**: Current app version

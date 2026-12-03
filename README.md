@@ -11,7 +11,7 @@ score in plain language. It reports only what it measured.
 ![Locales](https://img.shields.io/badge/locales-17-informational)
 ![License](https://img.shields.io/badge/license-PolyForm--Strict--1.0.0-lightgrey)
 
-A one-time purchase, after a 30-day trial. No subscription.
+A monthly subscription with the first month free, or a one-time purchase.
 
 <p align="center">
   <img src="docs/screenshots/dashboard.png" width="180" alt="Dashboard with recovery ring" />

@@ -781,55 +781,74 @@ Singleton that manages live language switching:
 
 ## In-App Purchase
 
-`StoreKitManager` manages a non-consumable lifetime purchase
-(`com.chrissharp.flowrecovery.lifetime`, a one-time purchase) via StoreKit 2:
+`StoreKitManager` manages two ways in via StoreKit 2: a non-consumable
+lifetime purchase (`com.chrissharp.flowrecovery.lifetime`, a one-time
+purchase) and a monthly auto-renewable subscription
+(`com.chrissharp.flowrecovery.monthly`) whose introductory offer is one free
+month:
 - Listens for `Transaction.updates` (refunds, family sharing)
 - Verifies transactions and checks `Transaction.currentEntitlements`
 - `PaywallView` presents as a mandatory gate or optional settings view
 - Debug builds support a persisted bypass flag
 
-**Switched on** (`StoreKitManager.paywallEnabled = true`). Four bypasses sit
-in front of the gate, checked in this order:
+**Switched on** (`StoreKitManager.paywallEnabled = true`). These routes sit
+in front of the gate:
 
-| Bypass | Source | Lifetime |
+| Route | Source | Lifetime |
 |---|---|---|
-| Purchased | `Transaction.currentEntitlements` | permanent |
+| Lifetime unlock | `Transaction.currentEntitlements` | permanent |
+| Monthly subscription | `Transaction.currentEntitlements`, its free month and Apple's billing grace period included | while it renews |
 | Grandfathered beta tester | `EntitlementAnchor.isBetaTester`, on an install verified as production | permanent, follows the Apple ID |
 | Developer install | `isDeveloperInstall` (DEBUG, or an `AppTransaction` verified as Xcode) | while that build is installed |
-| Free trial | `TrialPolicy`, 30 days | until it runs out |
+| Earlier free trial | `TrialPolicy`, 30 days from a start an earlier build recorded | until it runs out |
 
-### The free trial is a $0 in-app purchase, 30 days long
+### The monthly subscription's free month replaces the $0 trial
 
-StoreKit only attaches introductory trials to auto-renewable subscriptions.
-Guideline 3.1.1 gives a paid-unlock app one sanctioned route instead: a
-non-consumable at price tier 0 named "XX-day Trial", with the trial's
-length, what locks at the end, and the price stated before it starts. The
-trial product is `com.chrissharp.flowrecovery.trial30day`. Thirty days
-because the Dashboard withholds its headline score until 14 nights and
-reaches full confidence at 28: a shorter trial ends before the user has seen
-what they would be buying. `PaywallGatePolicy.reminderWindowDays` keeps the
-daily reminder out of all but the last week.
+StoreKit attaches a free trial that charges at its end only to an
+auto-renewable subscription. The monthly product's introductory offer is one
+free month: the person agrees to the subscription when the month starts, and
+the App Store charges the monthly price at its end unless they cancel. The
+App Store grants the offer once per subscription group, so an Apple ID that
+has subscribed before is offered the plain subscription
+(`PaywallGatePolicy.offersFreeMonth`). The terms beside the subscribe button
+state the free month where it applies, the price after it, and the renewal
+(Guideline 3.1.2), and wait for the store price and the eligibility answer,
+as the button does. The paywall says "per month", so a product whose period
+is not one month is not offered (`PaywallGatePolicy.isMonthly`).
 
-Nothing starts the trial automatically. After onboarding, a user with no
-other route in meets the paywall, whose first button is "Start 30-Day Free
-Trial" above the required terms. `StoreKitManager.startFreeTrial()` buys the
-free product and records its `purchaseDate` in the anchor as the trial
-start, where it supersedes any start an earlier build kept on the device;
-every later entitlement sweep records it again, so the App Store's copy of
-the clock backs the anchor on any device. An Apple ID that already owns the
-trial is offered only the unlock, and told the trial has ended. There is no other way to start it: if the
-product cannot be loaded or the purchase fails, the paywall reports it like
-any failed purchase and the trial does not start. The button waits for the
-unlock's store price, because the terms beside it have to state it. Owning
-the trial product grants nothing; `TrialPolicy` still decides whether the 30 days are
-running.
+A subscription is cached like the purchase, as the expiry StoreKit last
+confirmed (`storekit.lastKnownSubscriptionExpiry`), read against the anchor's
+high-water mark: the launch gate runs before the first sweep, and an
+inconclusive sweep keeps it. The cache holds for
+`PaywallGatePolicy.renewalHold` (3 days) past that expiry, so the first
+launch after a renewal does not flash the paywall before the sweep brings
+the new period in. A sweep that finds the period ended on the device still
+holds it for that window while the transaction's subscription status says it
+will renew: a phone offline when the period ended has the old transaction and
+not the renewal. A cancelled subscription is not held. In Apple's billing
+grace period the transaction's expiry has passed while `currentEntitlements`
+still grants it, so the sweep caches it as of now. Every expiry is compared
+against the anchor's high-water mark, so winding the clock back does not
+reopen an ended period.
+
+Earlier builds offered a 30-day trial as a $0 non-consumable
+(`com.chrissharp.flowrecovery.trial30day`), the route Guideline 3.1.1 gives a
+paid-unlock app. It is no longer sold. A trial an Apple ID already started
+keeps running: every entitlement sweep records the trial product's
+`purchaseDate` in the anchor, so the App Store's copy of the clock backs it on
+any device, and `TrialPolicy` decides whether the 30 days are running.
+`PaywallGatePolicy.reminderWindowDays` keeps its daily reminder out of all but
+the last week.
+
+The paywall offers the subscription and the lifetime unlock to anyone with
+neither; a subscriber is offered the lifetime unlock and Manage Subscription;
+a lifetime buyer is offered nothing (`PaywallGatePolicy.offer`).
 
 App Review runs on a sandbox receipt and meets the customer's paywall after
 onboarding. Both products are also reached from **More → Purchase** and
-**Settings → Purchase**, which show the trial and purchase buttons to anyone
-who has not bought. A grandfathered beta tester or developer install sees
-"Full access is already active on this device." above the unlock, and is
-never offered the trial.
+**Settings → Purchase**, to anyone who has not bought the lifetime unlock. A
+grandfathered beta tester or developer install sees "Full access is already
+active on this device." above both offers.
 
 ### `EntitlementAnchor`
 

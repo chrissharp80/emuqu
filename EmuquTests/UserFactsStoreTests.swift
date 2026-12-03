@@ -438,7 +438,7 @@ final class UserFactsStoreTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) -> UserFactsStore {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
         var store = UserFactsStore(fileURL: url)
         while store.facts.count != expected, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.02)

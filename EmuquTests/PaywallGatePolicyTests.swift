@@ -67,57 +67,71 @@ final class PaywallGatePolicyTests: XCTestCase {
             trialDaysRemaining: 0, reminderShownToday: false))
     }
 
-    /// Never started: both the trial and the unlock are offered.
-    func testANewUserIsOfferedTheTrialAndTheUnlock() {
-        XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: false, canStartTrial: true), .trialAndUnlock)
+    /// Nothing bought: the monthly subscription and the lifetime unlock,
+    /// side by side.
+    func testANewUserIsOfferedTheSubscriptionAndTheLifetimeUnlock() {
+        XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: false, hasActiveSubscription: false), .subscriptionAndLifetime)
     }
 
-    /// Once this Apple ID has started the trial, only the unlock is offered.
-    func testOnceTheTrialHasStartedOnlyTheUnlockIsOffered() {
-        XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: false, canStartTrial: false), .unlockOnly)
+    /// A subscriber is still offered the lifetime unlock, and not the
+    /// subscription they already have.
+    func testASubscriberIsOfferedOnlyTheLifetimeUnlock() {
+        XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: false, hasActiveSubscription: true), .lifetimeOnly)
     }
 
-    /// Only a purchase ends the offer, whatever the trial's state.
-    func testABuyerIsShownAsUnlockedWithNothingOnOffer() {
-        XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: true, canStartTrial: true), .unlocked)
-        XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: true, canStartTrial: false), .unlocked)
+    /// Only the lifetime unlock ends the offer, subscribed or not.
+    func testALifetimeBuyerIsShownAsUnlockedWithNothingOnOffer() {
+        XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: true, hasActiveSubscription: false), .unlocked)
+        XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: true, hasActiveSubscription: true), .unlocked)
     }
 
-    /// The defect this pins: a device that kept an expired trial start from an
-    /// earlier build offered "Start Free Trial", the purchase succeeded, and
-    /// the kept start meant it granted no days. The trial clock is now the
-    /// App Store transaction's purchase date, so an Apple ID without one is
-    /// offered a trial that runs the full thirty days, whatever this device
-    /// kept, and one with it is offered nothing new.
-    func testStoreKitsTrialRecordDecidesOverALocalTrialStart() {
-        XCTAssertTrue(PaywallGatePolicy.canStartTrial(
-            storeKitHasTrialTransaction: false, hasLocalTrialStart: true, hasPermanentAccess: false))
-        XCTAssertTrue(PaywallGatePolicy.canStartTrial(
-            storeKitHasTrialTransaction: false, hasLocalTrialStart: false, hasPermanentAccess: false))
-        XCTAssertFalse(PaywallGatePolicy.canStartTrial(
-            storeKitHasTrialTransaction: true, hasLocalTrialStart: false, hasPermanentAccess: false))
-        XCTAssertFalse(PaywallGatePolicy.canStartTrial(
-            storeKitHasTrialTransaction: true, hasLocalTrialStart: true, hasPermanentAccess: false))
+    /// A subscription StoreKit confirmed holds before StoreKit answers, past
+    /// its expiry by the renewal hold, so a renewal that has not reached the
+    /// device yet does not put a subscriber behind the paywall, and not a
+    /// moment longer.
+    func testACachedSubscriptionHoldsThroughTheRenewalWindowAndNoLonger() {
+        let expiry = Date(timeIntervalSince1970: 1_800_000_000)
+        let holdEnd = expiry.addingTimeInterval(PaywallGatePolicy.renewalHold)
+        XCTAssertTrue(PaywallGatePolicy.cachedSubscriptionIsActive(expiry: expiry, now: expiry.addingTimeInterval(-1)))
+        XCTAssertTrue(PaywallGatePolicy.cachedSubscriptionIsActive(expiry: expiry, now: expiry.addingTimeInterval(1)))
+        XCTAssertTrue(PaywallGatePolicy.cachedSubscriptionIsActive(expiry: expiry, now: holdEnd.addingTimeInterval(-1)))
+        XCTAssertFalse(PaywallGatePolicy.cachedSubscriptionIsActive(expiry: expiry, now: holdEnd))
+        XCTAssertFalse(PaywallGatePolicy.cachedSubscriptionIsActive(expiry: nil, now: expiry))
     }
 
-    /// Before StoreKit answers, a trial start kept here holds the trial back.
-    func testUntilStoreKitAnswersTheLocalTrialStartDecides() {
-        XCTAssertFalse(PaywallGatePolicy.canStartTrial(
-            storeKitHasTrialTransaction: nil, hasLocalTrialStart: true, hasPermanentAccess: false))
-        XCTAssertTrue(PaywallGatePolicy.canStartTrial(
-            storeKitHasTrialTransaction: nil, hasLocalTrialStart: false, hasPermanentAccess: false))
+    /// An ended period is held only while StoreKit says the subscription
+    /// renews, and only within the hold. A cancelled one is not held at all.
+    func testAnEndedPeriodIsHeldOnlyWhileItIsSetToRenew() {
+        let expiry = Date(timeIntervalSince1970: 1_800_000_000)
+        let holdEnd = expiry.addingTimeInterval(PaywallGatePolicy.renewalHold)
+        XCTAssertTrue(PaywallGatePolicy.awaitsRenewal(expiry: expiry, willAutoRenew: true, now: expiry.addingTimeInterval(60)))
+        XCTAssertFalse(PaywallGatePolicy.awaitsRenewal(expiry: expiry, willAutoRenew: false, now: expiry.addingTimeInterval(60)))
+        XCTAssertFalse(PaywallGatePolicy.awaitsRenewal(expiry: expiry, willAutoRenew: true, now: holdEnd))
     }
 
-    /// Free access that does not expire gains nothing from a trial, so the
-    /// trial is not offered; the unlock still is.
-    func testPermanentFreeAccessIsOfferedTheUnlockButNotTheTrial() {
-        for hasTransaction in [nil, false, true] as [Bool?] {
-            let canStartTrial = PaywallGatePolicy.canStartTrial(
-                storeKitHasTrialTransaction: hasTransaction, hasLocalTrialStart: false, hasPermanentAccess: true)
-            XCTAssertFalse(canStartTrial)
-            XCTAssertEqual(PaywallGatePolicy.offer(hasPurchasedProduct: false, canStartTrial: canStartTrial), .unlockOnly,
-                           "permanent free access with StoreKit's trial record \(String(describing: hasTransaction))")
-        }
+    /// The terms say "per month", so only a one-month product is offered
+    /// under them.
+    func testOnlyAOneMonthProductIsOfferedAsMonthly() {
+        XCTAssertTrue(PaywallGatePolicy.isMonthly(periodValue: 1, periodIsMonth: true))
+        XCTAssertFalse(PaywallGatePolicy.isMonthly(periodValue: 2, periodIsMonth: true))
+        XCTAssertFalse(PaywallGatePolicy.isMonthly(periodValue: 1, periodIsMonth: false))
+    }
+
+    /// The button and terms promise the first month free only when StoreKit
+    /// says this Apple ID is eligible and the introductory offer is exactly
+    /// one free month. An Apple ID that has subscribed before is offered the
+    /// plain subscription.
+    func testTheFreeMonthIsPromisedOnlyWhenItIsWhatTheAppStoreWillGive() {
+        XCTAssertTrue(PaywallGatePolicy.offersFreeMonth(
+            isEligibleForIntroOffer: true, introIsFreeTrial: true, introPeriodValue: 1, introPeriodIsMonth: true))
+        XCTAssertFalse(PaywallGatePolicy.offersFreeMonth(
+            isEligibleForIntroOffer: false, introIsFreeTrial: true, introPeriodValue: 1, introPeriodIsMonth: true))
+        XCTAssertFalse(PaywallGatePolicy.offersFreeMonth(
+            isEligibleForIntroOffer: true, introIsFreeTrial: false, introPeriodValue: 1, introPeriodIsMonth: true))
+        XCTAssertFalse(PaywallGatePolicy.offersFreeMonth(
+            isEligibleForIntroOffer: true, introIsFreeTrial: true, introPeriodValue: 7, introPeriodIsMonth: false))
+        XCTAssertFalse(PaywallGatePolicy.offersFreeMonth(
+            isEligibleForIntroOffer: true, introIsFreeTrial: true, introPeriodValue: nil, introPeriodIsMonth: false))
     }
 
     /// The defect this pins: earlier sandbox builds anchored App Review's

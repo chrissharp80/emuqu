@@ -215,7 +215,7 @@ extension WatchMessageDecoding {
         case "phoneNotReady": String(localized: "Phone not ready")
         case "unknownMessage": String(localized: "Unknown message")
         case "unknownSport": String(localized: "Unknown sport: \(sport ?? "")")
-        case needsUnlockCode: String(localized: "Open Emuqu on your iPhone to start your free trial or unlock.")
+        case needsUnlockCode: String(localized: "Open Emuqu on your iPhone to subscribe or unlock it.")
         case "strapBusy": String(localized: "The strap is currently used by another session. Stop it first.")
         case "workoutInProgress": String(localized: "A workout is already recording on your iPhone.")
         default: nil

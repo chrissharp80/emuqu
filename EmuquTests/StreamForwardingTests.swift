@@ -106,13 +106,13 @@ final class StreamForwardingTests: XCTestCase {
             }
         }
 
-        await fulfillment(of: [started], timeout: 5)
+        await fulfillment(of: [started], timeout: TestTiming.s(5))
         feed.cancel()
         _ = await feed.value
 
         let settled = received.count
         let target = produced.withLock { $0 } + 20
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(TestTiming.s(10))
         while produced.withLock({ $0 }) < target, Date() < deadline {
             try await Task.sleep(nanoseconds: 2_000_000)
         }

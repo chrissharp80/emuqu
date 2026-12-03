@@ -67,9 +67,15 @@ struct MoreMenuView: View {
     /// nothing to buy, and Restore Purchases stays in Settings.
     @ViewBuilder
     private var purchaseSection: some View {
-        if StoreKitManager.paywallEnabled, !dependencies.services.storeKitManager.hasPurchasedProduct {
+        // A lifetime buyer whose subscription is still set to renew keeps the
+        // row: Manage Subscription is on the purchase screen.
+        if StoreKitManager.paywallEnabled, showsPurchaseRow(dependencies.services.storeKitManager) {
             Section { purchaseRow }
         }
+    }
+
+    private func showsPurchaseRow(_ storeKit: StoreKitManager) -> Bool {
+        !storeKit.hasPurchasedProduct || (storeKit.hasActiveSubscription && storeKit.subscriptionWillRenew)
     }
 
     private var purchaseRow: some View {
@@ -79,7 +85,7 @@ struct MoreMenuView: View {
             rowLabel(
                 systemImage: "star.fill",
                 title: String(localized: "Purchase", bundle: LanguageManager.appBundle),
-                subtitle: String(localized: "One-time purchase. Restorable with your Apple ID.", bundle: LanguageManager.appBundle)
+                subtitle: String(localized: "Monthly or lifetime. Restorable with your Apple ID.", bundle: LanguageManager.appBundle)
             )
         }
         .accessibilityIdentifier("more.purchase")

@@ -38,7 +38,40 @@
     "_developerTeamID" : "",
     "_lastSynchronizedDate" : "2026-03-04T00:00:00Z"
   },
-  "subscriptionGroups" : [],
+  "subscriptionGroups" : [
+    {
+      "id" : "C3D4E5F6",
+      "localizations" : [],
+      "name" : "Emuqu",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "4.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "C3D4E5F6-A7B8-9012-CDEF-123456789012",
+          "introductoryOffer" : {
+            "internalID" : "D4E5F6A7-B8C9-0123-DEF1-234567890123",
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P1M"
+          },
+          "localizations" : [
+            {
+              "description" : "Full access to every feature. First month free, then monthly.",
+              "displayName" : "Emuqu Monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.chrissharp.flowrecovery.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Emuqu Monthly",
+          "subscriptionGroupID" : "C3D4E5F6",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
   "version" : {
     "major" : 3,
     "minor" : 0

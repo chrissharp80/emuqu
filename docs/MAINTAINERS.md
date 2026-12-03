@@ -117,7 +117,7 @@ External systems, and where each is owned in code:
 | Apple Watch | Live workout mirror + optional strap | `Emuqu/Sources/Services/WatchConnectivityBridge.swift`, `EmuquWatch Watch App/` |
 | Apple Intelligence (Foundation Models) | Default on-device LLM | `Emuqu/Sources/Assistant/Providers/AppleFoundationProvider.swift` |
 | Anthropic / OpenAI / Gemini / Grok / DeepSeek | BYO-key cloud LLMs | `Assistant/Providers/*Provider.swift` |
-| StoreKit 2 | Lifetime one-time purchase and a 30-day free trial started by its own $0 purchase; paywall on | `Emuqu/Sources/Services/StoreKitManager.swift`, `Emuqu/Sources/Services/EntitlementAnchor.swift` |
+| StoreKit 2 | Monthly subscription (first month free) or lifetime one-time purchase; a 30-day $0 trial an earlier build started runs to its end; paywall on | `Emuqu/Sources/Services/StoreKitManager.swift`, `Emuqu/Sources/Services/EntitlementAnchor.swift` |
 | MET Norway / OpenStreetMap / Apple Geocoder | Workout weather, trails, road names | `Emuqu/Sources/Services/WeatherService.swift`, `TrailDiscoveryService.swift`, `RoadGeocodingService.swift` |
 | Tavily (optional) | Opt-in web search for the AI | `Emuqu/Sources/Services/WebSearchService.swift` |
 
@@ -411,7 +411,7 @@ Near-self-contained; see [`FLO_ARCHITECTURE.md`](FLO_ARCHITECTURE.md). Layout:
 
 ### 5.4 `Services/` — cross-cutting app services (~55 files)
 
-- IAP + platform: `StoreKitManager` (lifetime one-time purchase) + `EntitlementAnchor` (durable trial/beta anchor), `WatchConnectivityBridge` (Watch↔phone; `+Transport` holds the queued-transfer and send-timeout rules), `DataPurgeService` ("Delete all my data"; `+Defaults` holds the preferences sweep) + `PurgeGate` (the process-wide lock it holds: archive writes are refused and uploads skipped while it runs).
+- IAP + platform: `StoreKitManager` (monthly subscription and lifetime one-time purchase) + `EntitlementAnchor` (durable trial/beta anchor), `WatchConnectivityBridge` (Watch↔phone; `+Transport` holds the queued-transfer and send-timeout rules), `DataPurgeService` ("Delete all my data"; `+Defaults` holds the preferences sweep) + `PurgeGate` (the process-wide lock it holds: archive writes are refused and uploads skipped while it runs).
 - Recovery/morning pipeline: `ReanalysisService` (its write-back is `RescoreWrite`: a rescore lands only while the stored copy's inputs still match the copy it read), `MorningProcessingService`, `MorningNotificationScheduler`, `SessionRecoveryService`, `SessionAcceptanceService`, `WorkoutRecoveryService`, `PowerStatePolicy`.
 - Location/road/nav stack: `AmbientLocationService`, `RoadGeocodingService`, `RoadGraphService`, `RoadAwarenessEngine`, `DirectionsService`, `ActiveRouteSession`, `LocationFinder`, `TrailDiscoveryService`, `SurroundingsPOIService`, `JourneyIntelligenceService`, `BreadcrumbRecorder`/`BreadcrumbStore`, `AudioSessionCoordinator`.
 - Data/localization: `LanguageManager` (localization singleton), `NarrativeLanguage` (bundle and locale for runtime-assembled text), `WeatherService`, `WebSearchService`.
@@ -945,16 +945,20 @@ genuinely dead code, which is deleted rather than switched off.
 
 ### 9.5a Paywall, trial, and beta grandfathering
 
-Switched on: `StoreKitManager.paywallEnabled = true`. The lifetime
-non-consumable is a one-time purchase, and every new install is offered a **30-day
-free trial**, which is itself a $0 non-consumable
-(`com.chrissharp.flowrecovery.trial30day`) as Guideline 3.1.1 asks. Both
-products must exist in App Store Connect and be attached to the version
-before it is submitted.
+Switched on: `StoreKitManager.paywallEnabled = true`. Every new install is
+offered the **monthly subscription** (`com.chrissharp.flowrecovery.monthly`,
+first month free through its introductory offer) beside the **lifetime
+unlock** (`com.chrissharp.flowrecovery.lifetime`, a one-time purchase). Both
+must exist in App Store Connect and be attached to the version before it is
+submitted, and an auto-renewable subscription also needs a link to the Terms
+of Use (EULA) in the App Store description or as a custom EULA. The earlier
+**30-day free trial** (`com.chrissharp.flowrecovery.trial30day`, a $0
+non-consumable) is no longer sold; trials already started run to their end.
 
-Four bypasses sit in front of the gate — purchased, grandfathered beta
-tester (on an install verified as production), developer install, active
-trial (`hasAccess` in `AppLaunchTasks.swift`). A TestFlight build has no
+These routes sit in front of the gate — lifetime unlock, monthly
+subscription, grandfathered beta tester (on an install verified as
+production), developer install, an earlier trial still running (`hasAccess`
+in `AppLaunchTasks.swift`). A TestFlight build has no
 bypass of its own: it meets the customer's paywall. See
 [`ARCHITECTURE.md` → In-App Purchase](ARCHITECTURE.md#in-app-purchase) for
 the table and the `EntitlementAnchor` tier design.
@@ -992,7 +996,7 @@ Two things to know before you touch this:
 is consulted. The `testPaywall*` tests in `EmuquUITests/EmuquUITests.swift`
 launch with `-UITests-ForcePaywall` (`UITestLaunchArguments.forcesPaywall`),
 which removes every bypass but the Skip (Debug) grant, so the paywall
-presents. The paywall's logic is covered by `EntitlementAnchorTests`.
+presents. The trial clock and anchor are covered by `EntitlementAnchorTests`, and the paywall's offer, subscription cache, renewal hold and free-month rules by `PaywallGatePolicyTests`. The entitlement sweep itself runs against StoreKit and is not unit-tested: `StoreKitTest` does not build here (see `ChartScreenSnapshotTests.testPaywallRenders`), and the test action carries no StoreKit configuration, so the paywall in tests renders its "Purchases aren't available" state.
 
 ### 9.6 Background execution
 

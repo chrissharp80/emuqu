@@ -57,7 +57,7 @@ final class CueSessionIdleDeactivationTests: XCTestCase {
             XCTAssertNil(error)
             done.fulfill()
         }
-        wait(for: [done], timeout: 2)
+        wait(for: [done], timeout: TestTiming.s(2))
         XCTAssertEqual(session.calls, ["deactivate", "activate"])
     }
 
@@ -71,7 +71,7 @@ final class CueSessionIdleDeactivationTests: XCTestCase {
             received.withLock { $0 = code }
             done.fulfill()
         }
-        wait(for: [done], timeout: 2)
+        wait(for: [done], timeout: TestTiming.s(2))
         return received.withLock { $0 }
     }
 }

@@ -13,28 +13,26 @@ struct PaywallView: View {
     @State private var showPrivacyPolicy = false
     @State private var showTermsOfUse = false
     @State private var showYourData = false
+    @State private var showManageSubscriptions = false
     /// What the last Restore tap found.
     @State private var restoreNotice: String?
 
-    /// One coherent state: the trial and the unlock while starting the trial
-    /// grants one, the unlock alone once this Apple ID has started it or has
-    /// free access that does not expire, and for a buyer a plain "already
-    /// active" with Restore and Done.
+    /// One coherent state: the monthly subscription and the lifetime unlock
+    /// side by side; for a subscriber, the lifetime unlock and a way to manage
+    /// the subscription; and for a lifetime buyer a plain "already active"
+    /// with Restore and Done.
     private var offer: PaywallOffer {
         PaywallGatePolicy.offer(
             hasPurchasedProduct: storeKit.hasPurchasedProduct,
-            canStartTrial: PaywallGatePolicy.canStartTrial(
-                storeKitHasTrialTransaction: storeKit.hasTrialTransaction,
-                hasLocalTrialStart: storeKit.hasTrialStarted,
-                hasPermanentAccess: storeKit.hasPermanentAccess))
+            hasActiveSubscription: storeKit.hasActiveSubscription)
     }
 
     var body: some View {
         withPaywallChrome(paywallStack)
     }
 
-    /// The buttons and the trial terms stay pinned under the scrolling
-    /// feature list, so the terms sit beside "Start Free Trial". At
+    /// The buttons and the subscription terms stay pinned under the scrolling
+    /// feature list, so the terms sit beside the subscribe button. At
     /// accessibility text sizes the pinned part alone can outgrow the screen,
     /// so there the whole page scrolls as one.
     @ViewBuilder
@@ -78,15 +76,11 @@ struct PaywallView: View {
     /// navigation stack. A gated user without access leaves through
     /// `continueWithAccessButton` once access exists, not by a gesture.
     private func withPaywallChrome(_ content: some View) -> some View {
-        content
-            .background(AppTheme.background.ignoresSafeArea())
-            .onAppear { debugLog("[Paywall] onAppear — paywall visible (isGate=\(isGate))") }
-            .task { await loadProducts() }
-            // On the page, not on `legalLinks`, which `bottomSection` can
-            // hold two copies of.
-            .sheet(isPresented: $showTermsOfUse) { termsOfUseSheet }
-            .sheet(isPresented: $showPrivacyPolicy) { privacyPolicySheet }
-            .sheet(isPresented: $showYourData) { yourDataSheet }
+        withSheets(
+            content
+                .background(AppTheme.background.ignoresSafeArea())
+                .onAppear { debugLog("[Paywall] onAppear — paywall visible (isGate=\(isGate))") }
+                .task { await loadProducts() })
             .alert(
                 pendingMessage?.title ?? "",
                 // The setter does nothing: SwiftUI writes `false` here on
@@ -275,42 +269,37 @@ struct PaywallView: View {
 
     @ViewBuilder
     private var pricingSection: some View {
-        if offersUnlock {
-            unlockPricing
+        switch offer {
+        case .subscriptionAndLifetime:
+            pricingHeading(
+                String(localized: "Unlock Emuqu", bundle: LanguageManager.appBundle),
+                caption: String(localized: "Subscribe monthly, or pay once and own it.", bundle: LanguageManager.appBundle))
+        case .lifetimeOnly:
+            pricingHeading(
+                String(localized: "Your monthly subscription is active.", bundle: LanguageManager.appBundle),
+                caption: String(localized: "Buy the lifetime unlock to stop paying monthly. Then cancel the subscription in Settings so it does not renew.", bundle: LanguageManager.appBundle))
+        case .unlocked where storeKit.hasActiveSubscription && storeKit.subscriptionWillRenew:
+            pricingHeading(
+                String(localized: "You own the lifetime unlock.", bundle: LanguageManager.appBundle),
+                caption: String(localized: "Your monthly subscription still renews. Cancel it with Manage Subscription so you are not charged again.", bundle: LanguageManager.appBundle))
+        case .unlocked:
+            EmptyView()
         }
     }
 
-    private var unlockPricing: some View {
+    private func pricingHeading(_ title: String, caption: String) -> some View {
         VStack(spacing: 12) {
-            Text(String(localized: "Unlock Emuqu", bundle: LanguageManager.appBundle))
+            Text(title)
                 .font(.headline)
                 .foregroundColor(AppTheme.textPrimary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
-            priceLine
-
-            Text(String(localized: "Pay once, own it forever. No subscriptions.", bundle: LanguageManager.appBundle))
+            Text(caption)
                 .font(.caption)
                 .foregroundColor(AppTheme.textTertiary)
                 .multilineTextAlignment(.center)
-        }
-    }
-
-    /// The store price, a spinner while it loads, or — when the App Store did
-    /// not return the unlock — a way to try again, so the spinner never waits
-    /// forever and the trial button, which needs the price in its terms, can
-    /// come on.
-    @ViewBuilder
-    private var priceLine: some View {
-        if let product = storeKit.product {
-            Text(String(localized: "\(product.displayPrice) — one-time purchase", bundle: LanguageManager.appBundle))
-                .font(.subheadline)
-                .foregroundColor(AppTheme.textSecondary)
-        } else if storeKit.productsUnavailable {
-            retryProductsButton
-        } else {
-            ProgressView()
-                .controlSize(.small)
-                .padding(.vertical, 2)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -327,26 +316,65 @@ struct PaywallView: View {
         .accessibilityIdentifier("paywall.retryProducts")
     }
 
-    /// What Guideline 3.1.1 asks be said before a trial starts: how long it
-    /// lasts, what stops working when it ends, and what it costs to continue.
-    /// The trial is offered only when buying it starts the full thirty days
-    /// (`PaywallGatePolicy.canStartTrial`), so the terms always promise them.
-    /// It sits with the buttons, not in the scrolling feature list, so it is
-    /// on screen beside "Start Free Trial" on the smallest iPhone, and wraps
-    /// to as many lines as it needs in every language and text size. Without
-    /// the store price it cannot say the last of those, so it waits for it,
-    /// and so does the button. Without the trial product there is no trial
-    /// to describe: the retry that takes the button's place says purchases
-    /// are not available.
+    /// What Guideline 3.1.2 asks be said before a subscription starts: the
+    /// free month where this Apple ID gets it, the price and period after it,
+    /// and that it renews until cancelled. It sits with the buttons, not in
+    /// the scrolling feature list, so it is on screen beside the subscribe
+    /// button on the smallest iPhone, and wraps to as many lines as it needs
+    /// in every language and text size. It waits for the price and for
+    /// StoreKit's answer on the free month, and so does the button.
+    ///
+    /// Where the first month is free, the amount that will be billed is the
+    /// most prominent price beside the button, in headline type, as Apple
+    /// asks of a free-trial sign-up; the button says "free", the line above
+    /// it says what follows. Apple's standard Terms of Use (EULA) is linked
+    /// under the terms.
     @ViewBuilder
-    private var trialTerms: some View {
-        if offersTrial, storeKit.trialProduct != nil, let price = storeKit.product?.displayPrice {
-            bottomCaption(trialTermsText(price: price))
-                .accessibilityIdentifier("paywall.trialTerms")
-        } else if trialHasEnded, !offersTrial {
-            // Not while a trial is on offer: StoreKit says this Apple ID can
-            // still start one, so "has ended" would contradict the retry
-            // that offers it.
+    private var subscriptionTerms: some View {
+        if offersSubscription, let price = storeKit.monthlyProduct?.displayPrice, let freeMonth = storeKit.offersFreeMonth {
+            VStack(spacing: 6) {
+                billedPriceLine(price: price, freeMonth: freeMonth)
+                bottomCaption(subscriptionTermsText(price: price, freeMonth: freeMonth))
+                    .accessibilityIdentifier("paywall.subscriptionTerms")
+                eulaLink
+            }
+        }
+    }
+
+    /// The amount billed after the free month, in headline type. Without the
+    /// free month the button itself carries the price.
+    @ViewBuilder
+    private func billedPriceLine(price: String, freeMonth: Bool) -> some View {
+        if freeMonth {
+            Text(String(localized: "1 month free, then \(price)/month", bundle: LanguageManager.appBundle))
+                .font(.headline)
+                .foregroundColor(AppTheme.textPrimary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("paywall.billedPrice")
+        }
+    }
+
+    /// Apple's standard licence, which governs the subscription; the in-app
+    /// "Terms of Use" sheet holds the health disclaimer.
+    private var eulaLink: some View {
+        Link(String(localized: "Terms of Use (EULA)", bundle: LanguageManager.appBundle), destination: Self.standardEULA)
+            .font(.caption2)
+            .foregroundColor(AppTheme.textTertiary)
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("paywall.eula")
+    }
+
+    /// Apple's Licensed Application End User License Agreement.
+    private static let standardEULA = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+
+    /// Why someone with nothing letting them in is here again: their
+    /// subscription ended, or the free trial an earlier build started ran out.
+    @ViewBuilder
+    private var trialEndedNote: some View {
+        if !storeKit.hasActiveAccess, storeKit.hasSubscriptionHistory {
+            bottomCaption(String(localized: "Your subscription has ended. Subscribe again or buy the lifetime unlock to keep recording and to see your scores and history again. Everything you recorded is kept.", bundle: LanguageManager.appBundle))
+        } else if trialHasEnded {
             bottomCaption(String(localized: "Your free trial has ended. Unlock Emuqu to keep recording and to see your scores and history again. Everything you recorded is kept.", bundle: LanguageManager.appBundle))
         }
     }
@@ -374,8 +402,9 @@ struct PaywallView: View {
     private var bottomContent: some View {
         VStack(spacing: 12) {
             unlockedNote
-            trialTerms
-            trialButton
+            trialEndedNote
+            subscriptionTerms
+            subscribeButton
             purchaseButtons
 
             skipDebugButton
@@ -434,57 +463,6 @@ struct PaywallView: View {
             .accessibilityIdentifier(id)
     }
 
-    private var yourDataSheet: some View {
-        NavigationStack {
-            yourDataList
-            .navigationTitle(Text(String(localized: "Your Data", bundle: LanguageManager.appBundle)))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { yourDataDoneItem }
-        }
-    }
-
-    private var yourDataList: some View {
-        List {
-            NavigationLink(String(localized: "Export Data", bundle: LanguageManager.appBundle)) { ExportDataView() }
-            NavigationLink(String(localized: "Delete All My Data", bundle: LanguageManager.appBundle)) { DeleteAllDataPage() }
-        }
-    }
-
-    private var yourDataDoneItem: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button(String(localized: "Done", bundle: LanguageManager.appBundle)) { showYourData = false }
-        }
-    }
-
-    private var termsOfUseSheet: some View {
-        NavigationStack {
-            TermsOfUseView()
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { dismissTermsToolbarItem }
-        }
-    }
-
-    private var dismissTermsToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button(String(localized: "Done", bundle: LanguageManager.appBundle)) { showTermsOfUse = false }
-        }
-    }
-
-    private var privacyPolicySheet: some View {
-        NavigationStack {
-            PrivacyPolicyView()
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { dismissPrivacyToolbarItem }
-        }
-    }
-
-    private var dismissPrivacyToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button(String(localized: "Done", bundle: LanguageManager.appBundle)) { showPrivacyPolicy = false }
-                .accessibilityIdentifier("paywall.privacyDone")
-        }
-    }
-
     /// Access that never ends, said plainly. A buyer sees it in place of the
     /// offer. A grandfathered beta tester or a developer install sees it
     /// above the unlock, which stays: free access is not a purchase.
@@ -500,60 +478,91 @@ struct PaywallView: View {
         }
     }
 
-    /// The trial button, once the unlock price (for the terms) and the trial
-    /// product (for the tap) have both loaded. When the fetch came back
-    /// without the trial product, a retry takes its place; when it came back
-    /// without the unlock, the retry is already on screen in the price line.
+    /// The subscribe button, once the monthly price and StoreKit's answer on
+    /// the free month (both for the terms) have loaded. When the fetch came
+    /// back without the monthly product, a retry takes its place.
+    ///
+    /// One retry on screen: when the lifetime unlock failed too, its retry is
+    /// already there.
     @ViewBuilder
-    private var trialButton: some View {
-        if offersTrial {
-            if storeKit.trialUnavailable, !storeKit.productsUnavailable {
-                retryProductsButton
-            } else {
-                startTrialButton
-            }
+    private var subscribeButton: some View {
+        if offersSubscription, storeKit.subscriptionUnavailable, !storeKit.productsUnavailable {
+            retryProductsButton
+        } else if offersSubscription, !storeKit.subscriptionUnavailable {
+            subscribeActionButton
         }
     }
 
-    private var startTrialButton: some View {
+    private var subscribeActionButton: some View {
         Button {
-            Task { await startTrial() }
+            Task { await subscribeAndLeave() }
         } label: {
-            trialButtonLabel
+            buttonLabel(subscribeButtonTitle)
         }
         .buttonStyle(.zen(AppTheme.primary))
-        .disabled(storeKit.isPurchasing || storeKit.product == nil || storeKit.trialProduct == nil)
-        .accessibilityIdentifier("paywall.startTrial")
+        .disabled(storeKit.isPurchasing || storeKit.monthlyProduct == nil || storeKit.offersFreeMonth == nil)
+        .accessibilityIdentifier("paywall.subscribe")
     }
 
-    private var trialButtonLabel: some View {
-        Text(trialButtonTitle)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+    private func buttonLabel(_ title: String) -> some View {
+        Group {
+            if storeKit.isPurchasing {
+                ProgressView()
+                    .tint(.white)
+            } else {
+                Text(title)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
-    /// Leaves the paywall once the purchase lands. During the trial access
-    /// is already on, so nothing else changes to close it, and without this
-    /// the screen stays up offering the unlock just bought.
+    /// Leaves the paywall once the purchase lands. A subscriber or someone
+    /// still in an earlier trial already has access, so nothing else changes
+    /// to close it, and without this the screen stays up offering the
+    /// unlock just bought.
     private func purchaseAndLeave() async {
         await storeKit.purchase()
-        if storeKit.hasPurchasedProduct { dismiss() }
+        // A subscriber whose subscription is set to renew stays to see that it
+        // does, beside Manage Subscription.
+        if storeKit.hasPurchasedProduct, !(storeKit.hasActiveSubscription && storeKit.subscriptionWillRenew) { dismiss() }
     }
 
-    /// Leaves the paywall once the trial is running. From the launch gate the
-    /// `isPurchased` flip already closes it; from Settings this pops back.
-    private func startTrial() async {
-        await storeKit.startFreeTrial()
-        if storeKit.hasActiveAccess { dismiss() }
+    /// Leaves the paywall once the subscription is active. From the launch
+    /// gate the `isPurchased` flip already closes it; from Settings this pops
+    /// back.
+    private func subscribeAndLeave() async {
+        await storeKit.subscribe()
+        if storeKit.hasActiveSubscription { dismiss() }
     }
 
     @ViewBuilder
     private var purchaseButtons: some View {
         if offersUnlock {
-            purchaseButton
+            if storeKit.productsUnavailable {
+                retryProductsButton
+            } else {
+                purchaseButton
+                bottomCaption(String(localized: "One payment. Never renews.", bundle: LanguageManager.appBundle))
+            }
         }
+        manageSubscriptionButton
         restoreButton
         continueWithAccessButton
+    }
+
+    /// For a subscriber: Apple's own sheet, where the subscription is
+    /// cancelled or changed.
+    @ViewBuilder
+    private var manageSubscriptionButton: some View {
+        if storeKit.hasActiveSubscription {
+            Button(String(localized: "Manage Subscription", bundle: LanguageManager.appBundle)) {
+                showManageSubscriptions = true
+            }
+            .font(.subheadline)
+            .foregroundColor(AppTheme.textSecondary)
+            .accessibilityIdentifier("paywall.manageSubscription")
+        }
     }
 
     private var purchaseButton: some View {
@@ -562,26 +571,16 @@ struct PaywallView: View {
         } label: {
             purchaseButtonLabel
         }
-        .buttonStyle(.zen(offersTrial ? AppTheme.primaryDark : AppTheme.primary))
-        .disabled(storeKit.isPurchasing)
+        .buttonStyle(.zen(offersSubscription ? AppTheme.primaryDark : AppTheme.primary))
+        .disabled(storeKit.isPurchasing || storeKit.product == nil)
         .accessibilityIdentifier("paywall.purchase")
         .accessibilityLabel(String(localized: "Purchase Emuqu", bundle: LanguageManager.appBundle))
-        .accessibilityHint(String(localized: "Buy the full app — one time purchase, no subscriptions", bundle: LanguageManager.appBundle))
+        .accessibilityHint(String(localized: "One payment. Never renews.", bundle: LanguageManager.appBundle))
     }
 
     private var purchaseButtonLabel: some View {
-        Group {
-            if storeKit.isPurchasing {
-                ProgressView()
-                    .tint(.white)
-            } else if let price = storeKit.product?.displayPrice {
-                Text(String(localized: "Unlock for \(price)", bundle: LanguageManager.appBundle))
-                    .multilineTextAlignment(.center)
-            } else {
-                Text(String(localized: "Purchase", bundle: LanguageManager.appBundle))
-            }
-        }
-        .frame(maxWidth: .infinity)
+        buttonLabel(storeKit.product.map { String(localized: "Lifetime: \($0.displayPrice) once", bundle: LanguageManager.appBundle) }
+            ?? String(localized: "Purchase", bundle: LanguageManager.appBundle))
     }
 
     private var restoreButton: some View {
@@ -624,22 +623,94 @@ struct PaywallView: View {
 // MARK: - Offer state
 
 private extension PaywallView {
-    private var offersTrial: Bool { offer == .trialAndUnlock }
+    private var offersSubscription: Bool { offer == .subscriptionAndLifetime }
 
     private var offersUnlock: Bool { offer != .unlocked }
 
-    /// The trial ran out and nothing else lets this person in.
+    /// An earlier free trial ran out and nothing else lets this person in.
     private var trialHasEnded: Bool {
         !storeKit.hasActiveAccess && storeKit.hasTrialStarted
     }
 
-    private func trialTermsText(price: String) -> String {
-        let days = TrialPolicy.durationDays
-        return String(localized: "Try everything free for \(days) days. When the trial ends, the app locks until you buy the one-time unlock for \(price). Your recordings are kept. The trial never charges you.", bundle: LanguageManager.appBundle)
+    private func subscriptionTermsText(price: String, freeMonth: Bool) -> String {
+        freeMonth
+            ? String(localized: "1 month free, then \(price) per month. The subscription renews automatically until you cancel it in Settings at least 24 hours before the month ends. Cancel during the free month and you are not charged.", bundle: LanguageManager.appBundle)
+            : String(localized: "\(price) per month. The subscription renews automatically until you cancel it in Settings at least 24 hours before the month ends.", bundle: LanguageManager.appBundle)
     }
 
-    private var trialButtonTitle: String {
-        String(localized: "Start \(TrialPolicy.durationDays)-Day Free Trial", bundle: LanguageManager.appBundle)
+    private var subscribeButtonTitle: String {
+        if storeKit.offersFreeMonth == true {
+            return String(localized: "Try 1 Month Free", bundle: LanguageManager.appBundle)
+        }
+        guard let price = storeKit.monthlyProduct?.displayPrice else {
+            return String(localized: "Purchase", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "Subscribe for \(price)/month", bundle: LanguageManager.appBundle)
+    }
+}
+
+// MARK: - Sheets
+
+private extension PaywallView {
+    /// On the page, not on `legalLinks`, which `bottomSection` can hold two
+    /// copies of.
+    func withSheets(_ content: some View) -> some View {
+        content
+            .sheet(isPresented: $showTermsOfUse) { termsOfUseSheet }
+            .sheet(isPresented: $showPrivacyPolicy) { privacyPolicySheet }
+            .sheet(isPresented: $showYourData) { yourDataSheet }
+            .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
+    }
+
+    var yourDataSheet: some View {
+        NavigationStack {
+            yourDataList
+            .navigationTitle(Text(String(localized: "Your Data", bundle: LanguageManager.appBundle)))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { yourDataDoneItem }
+        }
+    }
+
+    var yourDataList: some View {
+        List {
+            NavigationLink(String(localized: "Export Data", bundle: LanguageManager.appBundle)) { ExportDataView() }
+            NavigationLink(String(localized: "Delete All My Data", bundle: LanguageManager.appBundle)) { DeleteAllDataPage() }
+        }
+    }
+
+    var yourDataDoneItem: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(String(localized: "Done", bundle: LanguageManager.appBundle)) { showYourData = false }
+        }
+    }
+
+    var termsOfUseSheet: some View {
+        NavigationStack {
+            TermsOfUseView()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { dismissTermsToolbarItem }
+        }
+    }
+
+    var dismissTermsToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(String(localized: "Done", bundle: LanguageManager.appBundle)) { showTermsOfUse = false }
+        }
+    }
+
+    var privacyPolicySheet: some View {
+        NavigationStack {
+            PrivacyPolicyView()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { dismissPrivacyToolbarItem }
+        }
+    }
+
+    var dismissPrivacyToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(String(localized: "Done", bundle: LanguageManager.appBundle)) { showPrivacyPolicy = false }
+                .accessibilityIdentifier("paywall.privacyDone")
+        }
     }
 }
 
@@ -674,9 +745,13 @@ struct PurchaseStatusView: View {
     ///
     /// Beta testers and developer installs also have access without
     /// a purchase; none of them should see "Owned" either.
+    ///
+    /// A lifetime buyer whose monthly subscription is still set to renew gets the
+    /// purchase screen, not the static row: Manage Subscription is there, and
+    /// buying the lifetime unlock does not cancel the subscription.
     @ViewBuilder
     private var purchaseStatusRow: some View {
-        if storeKit.hasPurchasedProduct {
+        if storeKit.hasPurchasedProduct, !(storeKit.hasActiveSubscription && storeKit.subscriptionWillRenew) {
             ownedRow
         } else {
             purchaseLink

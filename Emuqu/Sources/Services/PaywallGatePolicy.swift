@@ -48,35 +48,57 @@ enum PaywallGatePolicy {
         !hasPermanentAccess && isTrialActive
     }
 
-    /// What the paywall offers. Only an actual purchase ends the offer: free
-    /// access that does not expire (a grandfathered beta tester, a developer
-    /// install, the debug grant) still leaves the unlock on offer, since
-    /// nothing stops that person buying. The trial is offered only while
-    /// starting it grants one; see `canStartTrial`.
-    static func offer(hasPurchasedProduct: Bool, canStartTrial: Bool) -> PaywallOffer {
+    /// What the paywall offers. Only the lifetime unlock ends the offer: a
+    /// subscriber is still offered the lifetime unlock, and free access that
+    /// does not expire (a grandfathered beta tester, a developer install, the
+    /// debug grant) still leaves both on offer, since nothing stops that
+    /// person paying.
+    static func offer(hasPurchasedProduct: Bool, hasActiveSubscription: Bool) -> PaywallOffer {
         if hasPurchasedProduct { return .unlocked }
-        return canStartTrial ? .trialAndUnlock : .unlockOnly
+        return hasActiveSubscription ? .lifetimeOnly : .subscriptionAndLifetime
     }
 
-    /// Whether buying the trial product now starts a thirty-day trial, which
-    /// is the only time the paywall offers it.
-    ///
-    /// The trial clock is the purchase date of this Apple ID's free-trial
-    /// transaction, and the App Store sells that product once per Apple ID.
-    /// Once StoreKit has answered, then, an Apple ID without the transaction
-    /// gets a full trial from the purchase, whatever start this device kept
-    /// from an earlier build or another Apple ID, and one with it gets
-    /// nothing new. Until StoreKit answers, a trial start kept on this device
-    /// holds the offer back. Free access that does not expire gains nothing
-    /// from a trial, so it is never offered one.
-    static func canStartTrial(
-        storeKitHasTrialTransaction: Bool?,
-        hasLocalTrialStart: Bool,
-        hasPermanentAccess: Bool
+    /// How long past a subscription's expiry access is held while the renewal
+    /// has not reached the device: the phone was offline when the period
+    /// ended, or the launch gate runs before the entitlement sweep that
+    /// brings the new period in. A subscription StoreKit says will not renew
+    /// is not held (`awaitsRenewal`); one that does not renew loses access
+    /// within this window.
+    static let renewalHold: TimeInterval = 3 * 86_400
+
+    /// Whether a subscription StoreKit last confirmed still grants access
+    /// before StoreKit has answered: until its expiry plus `renewalHold`,
+    /// read against a clock that winding the device back cannot rewind.
+    static func cachedSubscriptionIsActive(expiry: Date?, now: Date) -> Bool {
+        guard let expiry else { return false }
+        return now < expiry.addingTimeInterval(renewalHold)
+    }
+
+    /// Whether a subscription whose period has ended, and which StoreKit says
+    /// is set to renew, still grants access while the renewal reaches the
+    /// device: within `renewalHold` of its expiry.
+    static func awaitsRenewal(expiry: Date, willAutoRenew: Bool, now: Date) -> Bool {
+        willAutoRenew && now < expiry.addingTimeInterval(renewalHold)
+    }
+
+    /// Whether the monthly product is the one the paywall's wording describes:
+    /// one month, renewing. The terms beside the button say "per month", so a
+    /// product configured otherwise is not offered under them.
+    static func isMonthly(periodValue: Int, periodIsMonth: Bool) -> Bool {
+        periodIsMonth && periodValue == 1
+    }
+
+    /// Whether the first month is free for this Apple ID: StoreKit says it is
+    /// eligible for the introductory offer, and that offer is one free month.
+    /// Apple grants the introductory offer once per subscription group, so an
+    /// Apple ID that has subscribed before is offered the plain subscription.
+    static func offersFreeMonth(
+        isEligibleForIntroOffer: Bool,
+        introIsFreeTrial: Bool,
+        introPeriodValue: Int?,
+        introPeriodIsMonth: Bool
     ) -> Bool {
-        guard !hasPermanentAccess else { return false }
-        guard let storeKitHasTrialTransaction else { return !hasLocalTrialStart }
-        return !storeKitHasTrialTransaction
+        isEligibleForIntroOffer && introIsFreeTrial && introPeriodIsMonth && introPeriodValue == 1
     }
 
     /// Whether an Apple ID recorded as a beta tester has free access on this
@@ -91,7 +113,10 @@ enum PaywallGatePolicy {
 
 /// The paywall's three coherent states. See `PaywallGatePolicy.offer`.
 enum PaywallOffer: Equatable {
-    case trialAndUnlock
-    case unlockOnly
+    /// The monthly subscription and the lifetime unlock, side by side.
+    case subscriptionAndLifetime
+    /// A subscriber: the lifetime unlock, and a way to manage the subscription.
+    case lifetimeOnly
+    /// The lifetime unlock is owned. Nothing is on offer.
     case unlocked
 }

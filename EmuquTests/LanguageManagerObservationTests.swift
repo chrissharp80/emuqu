@@ -22,7 +22,7 @@ final class LanguageManagerObservationTests: XCTestCase {
         }
 
         manager.setLanguage(original == .de ? .en : .de)
-        wait(for: [fired], timeout: 1)
+        wait(for: [fired], timeout: TestTiming.s(1))
         XCTAssertEqual(manager.currentLocale, manager.locale)
     }
 }

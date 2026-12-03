@@ -644,11 +644,11 @@ extension HelpContent {
             ),
             HelpArticle(
                 id: "lifetime-purchase",
-                title: "Lifetime Access",
+                title: "Subscription or Lifetime",
                 icon: "star.fill",
-                summary: "One-time purchase to unlock all features",
+                summary: "Subscribe monthly or pay once to unlock every feature",
                 sections: [
-                    .text("Emuqu uses a one-time lifetime purchase — pay once, own it forever. No subscriptions, no recurring charges."),
+                    .text("Emuqu unlocks two ways: a monthly subscription whose first month is free, or a lifetime unlock you pay for once. Both include everything."),
                     .heading("What's Included"),
                     .bullets([
                         "Full access to every feature in the app",
@@ -656,11 +656,17 @@ extension HelpContent {
                         "All analysis tiers, training load integration, and trend analysis",
                         "Optional iCloud sync between your devices (off until you turn it on)"
                     ]),
-                    .heading("Free Trial"),
+                    .heading("Free Month"),
                     .text("""
-                        New users can try everything free for 30 days. The trial starts when you tap "Start Free Trial" and never charges you. \
-                        That is long enough to build the 14 nights the Dashboard waits for before it shows your recovery score. \
-                        When it ends, the app locks until you buy the one-time unlock. Everything you recorded is kept.
+                        New subscribers get the first month free. You agree to the subscription when the free month starts, \
+                        and the App Store charges the monthly price when it ends unless you cancel at least 24 hours before. \
+                        A month is long enough to build the 14 nights the Dashboard waits for before it shows your recovery score. \
+                        If you started the earlier 30-day free trial, it runs to its end and never charges you.
+                        """),
+                    .heading("Cancelling"),
+                    .text("""
+                        Cancel any time in the Settings app under your name → Subscriptions, or from Manage Subscription on Emuqu's purchase screen. \
+                        When the subscription ends, the app locks until you subscribe again or buy the lifetime unlock. Everything you recorded is kept.
                         """),
                     .heading("Restoring Your Purchase"),
                     .text("If you reinstall the app or switch devices, go to Settings and tap \"Restore Purchases\". Your purchase is tied to your Apple ID and can be restored on any device signed into the same account."),

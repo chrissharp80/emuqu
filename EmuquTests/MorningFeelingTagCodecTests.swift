@@ -24,7 +24,7 @@ final class MorningFeelingTagCodecTests: XCTestCase {
             out.withLock { $0 = decoded }
             done.fulfill()
         }
-        if XCTWaiter().wait(for: [done], timeout: 5) != .completed {
+        if XCTWaiter().wait(for: [done], timeout: TestTiming.s(5)) != .completed {
             XCTFail("decode did not finish within 5s — the container stopped advancing", file: file, line: line)
             return nil
         }

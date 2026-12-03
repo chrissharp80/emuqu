@@ -663,7 +663,8 @@ extension EmuquApp {
 
     /// When the paywall is on, the gate routes to it only when
     /// every bypass has been exhausted: an actual purchase, a grandfathered
-    /// beta tester, a developer install, or an active free trial. See
+    /// beta tester, a developer install, a monthly subscription, or a free
+    /// trial an earlier build started that is still running. See
     /// `StoreKitManager.paywallEnabled`.
     ///
     /// This promotes the durable entitlement anchor into its fast tier BEFORE
@@ -679,11 +680,11 @@ extension EmuquApp {
     /// developer install with access regardless. The legacy TestFlight flag
     /// is carried across for the same reason.
     ///
-    /// The trial is not started here. Guideline 3.1.1 wants the user told the
-    /// trial's length, what locks when it ends, and the price before it
-    /// begins, so it starts only from the paywall's "Start Free Trial". A user
-    /// who has onboarded and has no other route in therefore meets that offer
-    /// at launch, which is a paywall they can walk straight through.
+    /// Nothing is started here. Guideline 3.1.2 wants the user told the free
+    /// month, the price after it and the renewal before a subscription
+    /// begins, so it starts only from the paywall. A user who has onboarded
+    /// and has no other route in therefore meets the paywall at launch: the
+    /// monthly subscription with its free month, or the lifetime unlock.
     private func prepareEntitlementGate() {
         let gateNow = Date()
         storeKitManager.migrateLegacyTestFlightFlag(now: gateNow)

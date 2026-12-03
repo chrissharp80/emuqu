@@ -74,7 +74,7 @@ enum WatchControlRefusal: String, Sendable {
         case .phoneNotReady: return String(localized: "Phone not ready", bundle: bundle)
         case .unknownMessage: return String(localized: "Unknown message", bundle: bundle)
         case .unknownSport: return String(localized: "Unknown sport: \(sport ?? "")", bundle: bundle)
-        case .needsUnlock: return String(localized: "Open Emuqu on your iPhone to start your free trial or unlock.", bundle: bundle)
+        case .needsUnlock: return String(localized: "Open Emuqu on your iPhone to subscribe or unlock it.", bundle: bundle)
         case .strapBusy: return String(localized: "The strap is currently used by another session. Stop it first.", bundle: bundle)
         case .workoutInProgress: return String(localized: "A workout is already recording on your iPhone.", bundle: bundle)
         }

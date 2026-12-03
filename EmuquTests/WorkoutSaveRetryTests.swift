@@ -105,7 +105,7 @@ final class WorkoutSaveRetryTests: XCTestCase {
         recorder.session.saveSeam.write = nil
 
         NotificationCenter.default.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(TestTiming.s(5))
         while counter.runs.isEmpty, Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }

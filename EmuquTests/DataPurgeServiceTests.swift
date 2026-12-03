@@ -280,7 +280,7 @@ final class DataPurgeServiceTests: XCTestCase {
     /// Polls `condition` every 50 ms until it holds or 10 s pass; the caller
     /// asserts the condition afterwards, so a timeout fails there.
     private func waitUntil(_ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(TestTiming.s(10))
         while !condition(), Date() < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }

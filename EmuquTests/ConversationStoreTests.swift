@@ -95,7 +95,7 @@ final class ConversationStoreTests: XCTestCase {
         line: UInt = #line,
         _ predicate: () -> Bool
     ) {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
         while Date() < deadline {
             if predicate() { return }
             Thread.sleep(forTimeInterval: 0.02)
@@ -301,7 +301,7 @@ final class ConversationStoreTests: XCTestCase {
         writer.saveSummary("Runner with a sore left knee.")
         waitUntil("the summary to be written") { FileManager.default.fileExists(atPath: summaryFileURL.path) }
         NotificationCenter.default.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
-        for _ in 0 ..< 300 where viewModel.priorSummary == nil {
+        for _ in 0 ..< Int(TestTiming.s(300)) where viewModel.priorSummary == nil {
             try await Task.sleep(for: .milliseconds(10))
         }
 

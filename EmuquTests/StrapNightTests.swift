@@ -276,7 +276,7 @@ final class StrapNightTests: XCTestCase {
     private func waitUntil(
         timeout: TimeInterval = 10, _ condition: @MainActor () -> Bool
     ) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
         while !condition() {
             if Date() > deadline { XCTFail("condition not met within \(Int(timeout)) s"); return }
             try await Task.sleep(nanoseconds: 20_000_000)

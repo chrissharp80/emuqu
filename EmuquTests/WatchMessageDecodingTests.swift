@@ -480,7 +480,7 @@ final class WatchMessageDecodingTests: XCTestCase {
     func testUnlockRefusalShowsTheUnlockPromptWithoutPrefix() {
         let reply = WatchConnectivityBridge.refusalReply(.needsUnlock, sport: "run")
         let status = WatchMessageDecoding.controlReplyStatus(reply, sport: "run", successStatus: "ok")
-        XCTAssertEqual(status, String(localized: "Open Emuqu on your iPhone to start your free trial or unlock."))
+        XCTAssertEqual(status, String(localized: "Open Emuqu on your iPhone to subscribe or unlock it."))
     }
 
     /// The defect this pins: the Watch's Talk button started voice chat on
@@ -496,7 +496,7 @@ final class WatchMessageDecodingTests: XCTestCase {
         XCTAssertNil(reply["needsDisclaimer"])
         XCTAssertEqual(
             WatchMessageDecoding.controlReplyStatus(reply, sport: nil, successStatus: ""),
-            String(localized: "Open Emuqu on your iPhone to start your free trial or unlock."))
+            String(localized: "Open Emuqu on your iPhone to subscribe or unlock it."))
     }
 
     /// The unlock comes before the disclaimer: the disclaimer is shown in Flo,
