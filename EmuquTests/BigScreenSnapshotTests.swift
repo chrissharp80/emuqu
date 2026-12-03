@@ -113,6 +113,19 @@ final class BigScreenSnapshotTests: XCTestCase {
         return SnapshotFixtures.workoutSession(start: SnapshotFixtures.anchor.addingTimeInterval(days * day))
     }
 
+    /// Each unoptimized generic frame that builds or updates a screen (every
+    /// Debug build) reserves stack the size of its body's value, and SwiftUI
+    /// nests dozens of them while presenting a sheet. A body that holds every
+    /// card inline is a value large enough that those copies exhaust an
+    /// iPhone's main-thread stack, which the simulator's larger stack never
+    /// shows. Groups and cards are held in `AnyView`, which keeps its content
+    /// on the heap, so the body stays a few kilobytes.
+    func testTheBigScreensBodiesStaySmallEnoughToCopyOnTheStack() {
+        let limit = 16_384
+        XCTAssertLessThan(MemoryLayout<FitnessPostSummaryView.Body>.size, limit)
+        XCTAssertLessThan(MemoryLayout<MorningResultsView.Body>.size, limit)
+    }
+
     func testFitnessPostSummaryRenders() {
         assertSnapshot(
             of: environment(

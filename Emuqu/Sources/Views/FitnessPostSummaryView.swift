@@ -235,11 +235,17 @@ struct FitnessPostSummaryView: View {
             // Wider inter-card spacing (20pt) to match the Morning Results
             // cadence. Previous layout used 16pt which made cards feel
             // crammed; morning uses 20pt between major cards.
+            // Each group and each card is type-erased: AnyView keeps its content
+            // on the heap. Composed, the page is one large value holding every
+            // card, and each unoptimized generic frame that builds or updates
+            // the screen (Debug builds) reserves stack the size of that value,
+            // enough to exhaust the main thread's stack while the sheet
+            // presents. `BigScreenSnapshotTests` bounds the body's size.
             VStack(alignment: .leading, spacing: 20) {
-                summaryTopCards
-                summaryChartCards
-                summaryDetailCards
-                summaryFooter
+                AnyView(summaryTopCards)
+                AnyView(summaryChartCards)
+                AnyView(summaryDetailCards)
+                AnyView(summaryFooter)
             }
             .padding()
         }
@@ -250,10 +256,10 @@ struct FitnessPostSummaryView: View {
 
     @ViewBuilder
     private var summaryTopCards: some View {
-        summaryBanners
-        summaryHeroCards
-        summaryMapCard
-        summaryFeelingAndAlpha1
+        AnyView(summaryBanners)
+        AnyView(summaryHeroCards)
+        AnyView(summaryMapCard)
+        AnyView(summaryFeelingAndAlpha1)
     }
 
     /// Hero card
@@ -276,13 +282,9 @@ struct FitnessPostSummaryView: View {
     /// cards further down.
     @ViewBuilder
     private var summaryHeroCards: some View {
-        heroCard
-            .padding(.top, 4)
-
-        sessionAnalysisCard
-
-        keyStatsCard
-
+        AnyView(heroCard.padding(.top, 4))
+        AnyView(sessionAnalysisCard)
+        AnyView(keyStatsCard)
     }
 
     /// Reserve the map slot immediately when the session has
@@ -349,16 +351,16 @@ struct FitnessPostSummaryView: View {
     /// The subjective rater and the α1 block below it.
     @ViewBuilder
     private var summaryFeelingAndAlpha1: some View {
-        feelingSection
+        AnyView(feelingSection)
 
         // α1 — the physiological centerpiece below the hero.
-        alpha1Report.alpha1ReportCard
-        thresholds.alpha1LT1EstimateCard
-        if !track.isEmpty { alpha1Report.alpha1RouteColoredCard(track: track) }
-        thresholds.alpha1CrossingsCard
+        AnyView(alpha1Report.alpha1ReportCard)
+        AnyView(thresholds.alpha1LT1EstimateCard)
+        if !track.isEmpty { AnyView(alpha1Report.alpha1RouteColoredCard(track: track)) }
+        AnyView(thresholds.alpha1CrossingsCard)
 
         // HRR (autonomic recovery rate).
-        stats.hrrCard
+        AnyView(stats.hrrCard)
     }
 
     /// Time-series charts, each rendered only when the recording actually
@@ -367,29 +369,29 @@ struct FitnessPostSummaryView: View {
     private var summaryChartCards: some View {
         if let samples = session.workoutMetadata?.samples, !samples.isEmpty {
             if samples.contains(where: { $0.heartRate != nil }) {
-                stats.hrChartCard(samples: samples)
+                AnyView(stats.hrChartCard(samples: samples))
             }
             if samples.contains(where: { $0.paceSecPerKm != nil }) {
-                stats.paceChartCard(samples: samples)
+                AnyView(stats.paceChartCard(samples: samples))
             }
             if samples.contains(where: { $0.cadenceStepsPerMin != nil && ($0.cadenceStepsPerMin ?? 0) > 0 }) {
-                stats.cadenceChartCard(samples: samples)
+                AnyView(stats.cadenceChartCard(samples: samples))
             }
             if samples.contains(where: { ($0.powerWatts ?? 0) > 0 }) {
-                stats.powerChartCard(samples: samples)
+                AnyView(stats.powerChartCard(samples: samples))
             }
         }
-        if !track.isEmpty { stats.elevationCard }
+        if !track.isEmpty { AnyView(stats.elevationCard) }
     }
 
     @ViewBuilder
     private var summaryDetailCards: some View {
         // HR zone distribution and derived metrics.
-        thresholds.hrZoneDistributionCard
-        thresholds.derivedMetricsCard
-        summary.physiologyCard
-        summary.environmentCard
-        summarySplitsAndActions
+        AnyView(thresholds.hrZoneDistributionCard)
+        AnyView(thresholds.derivedMetricsCard)
+        AnyView(summary.physiologyCard)
+        AnyView(summary.environmentCard)
+        AnyView(summarySplitsAndActions)
     }
 
     @ViewBuilder
@@ -398,7 +400,7 @@ struct FitnessPostSummaryView: View {
         // track (`FitnessSummaryCards.resolveSplits`), re-bucketed from the
         // GPS track when the stored splits are in the other unit.
         if let cachedSplits {
-            summary.splitsCard(cachedSplits)
+            AnyView(summary.splitsCard(cachedSplits))
         }
         // Route history baseline. Only renders
         // when this workout was bound to a saved-library route
@@ -406,18 +408,18 @@ struct FitnessPostSummaryView: View {
         // compare against. First-time runs of a route get
         // nothing — we don't fabricate a baseline from one
         // datapoint.
-        summary.routeHistoryBaselineCard
-        summaryActionCards
+        AnyView(summary.routeHistoryBaselineCard)
+        AnyView(summaryActionCards)
     }
 
     @ViewBuilder
     private var summaryActionCards: some View {
-        summary.coachReportCard
-        summary.reanalyzeAlpha1Card
-        summary.resmoothElevationCard
-        summary.saveRouteCard
-        recoverWorkoutSection
-        summary.exportCard
+        AnyView(summary.coachReportCard)
+        AnyView(summary.reanalyzeAlpha1Card)
+        AnyView(summary.resmoothElevationCard)
+        AnyView(summary.saveRouteCard)
+        AnyView(recoverWorkoutSection)
+        AnyView(summary.exportCard)
     }
 
     @ViewBuilder
@@ -430,7 +432,7 @@ struct FitnessPostSummaryView: View {
         // measures capture different constructs, should be
         // tracked in parallel, not blended). Appears last so
         // it doesn't interrupt the data-first flow above.
-        feelingSection
+        AnyView(feelingSection)
 
         Text(String(localized: "Tomorrow's overnight recovery will show how you recovered from this session.", bundle: LanguageManager.appBundle))
             .font(.caption)
