@@ -86,7 +86,7 @@ extension ArchiveIntegrityTests {
 
         XCTAssertThrowsError(try archive.store.archiveBatch([update, copyOfBroken]))
 
-        wait(for: [announced, queued], timeout: 2)
+        wait(for: [announced, queued], timeout: TestTiming.s(2))
         XCTAssertEqual(try archive.retrieve(existing.id)?.notes, "Imported note")
     }
 

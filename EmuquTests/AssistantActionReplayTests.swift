@@ -124,7 +124,7 @@ final class AssistantViewModelLifetimeTests: XCTestCase {
         )
         _ = viewModel?.factRegistryAndTools()
         center.post(name: .flowRecoveryArchiveChanged, object: nil)
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(TestTiming.s(5))
         while viewModel?.cachedFactRegistry != nil, Date() < deadline {
             try await Task.sleep(nanoseconds: 10_000_000)
         }

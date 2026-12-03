@@ -205,7 +205,7 @@ final class SessionDiscardTests: XCTestCase {
 
         XCTAssertTrue(try archive.delete(night.id))
 
-        wait(for: [announced], timeout: 1)
+        wait(for: [announced], timeout: TestTiming.s(1))
     }
 
     /// An id the archive does not hold is not deleted and not announced.

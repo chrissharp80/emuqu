@@ -161,6 +161,9 @@ if (( status != 0 )); then
         # `|| true`: under pipefail, head closing the pipe early would end the
         # script here with grep's SIGPIPE status instead of xcodebuild's.
         grep "' failed" "$log" | head -20 >&2 || true
+        # The assertion and its message, so the log says why each one failed.
+        echo "Why:" >&2
+        grep -E ': error: -\[|recorded an issue' "$log" | head -20 >&2 || true
     else
         # No test failed, so the run never got that far: the build failed or
         # the test host crashed. Print why, or the CI log says nothing.

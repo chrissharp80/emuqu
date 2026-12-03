@@ -249,7 +249,7 @@ final class SessionImmutabilityTests: XCTestCase {
             session: night, inputs: acceptanceInputs, enableHealthKitExport: false,
             clearPersistedRecordingState: { cleared = true }
         )
-        await fulfillment(of: [cloud.done], timeout: 2)
+        await fulfillment(of: [cloud.done], timeout: TestTiming.s(2))
 
         XCTAssertEqual(accepted.id, night.id)
         XCTAssertNotNil(accepted.recoveryScore)
@@ -286,7 +286,7 @@ final class SessionImmutabilityTests: XCTestCase {
         let accepted = try await acceptanceService(in: directory, archive: archive, cloud: cloud).processAcceptance(
             session: second, inputs: acceptanceInputs, enableHealthKitExport: false, clearPersistedRecordingState: {}
         )
-        await fulfillment(of: [cloud.done], timeout: 2)
+        await fulfillment(of: [cloud.done], timeout: TestTiming.s(2))
 
         XCTAssertEqual(accepted.id, earlier.id, "Acceptance carried on with a recording the archive folded away")
         XCTAssertEqual(cloud.uploaded, [earlier.id])
@@ -324,7 +324,7 @@ final class SessionImmutabilityTests: XCTestCase {
         let accepted = try await acceptanceService(in: directory, archive: archive, cloud: cloud).processAcceptance(
             session: second, inputs: acceptanceInputs, enableHealthKitExport: false, clearPersistedRecordingState: {}
         )
-        await fulfillment(of: [cloud.done], timeout: 2)
+        await fulfillment(of: [cloud.done], timeout: TestTiming.s(2))
 
         XCTAssertEqual(accepted.id, earlier.id)
         XCTAssertEqual(refolds.count, 0, "the card's copy was archived again and folded into the night a second time")

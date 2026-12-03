@@ -34,7 +34,7 @@ final class LatestWinsFileWriterRetryTests: XCTestCase {
     /// Polls `condition` for up to five seconds; the writer works on its own
     /// queue, so blocking this thread does not hold it up.
     private func waitUntil(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(TestTiming.s(5))
         while Date() < deadline {
             if condition() { return }
             Thread.sleep(forTimeInterval: 0.02)

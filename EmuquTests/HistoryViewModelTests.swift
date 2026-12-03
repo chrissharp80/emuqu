@@ -79,7 +79,7 @@ final class HistoryViewModelTests: XCTestCase {
         // Poll until the result lands (exactly one tracked id must survive
         // the collapse); on a regression this times out and the assertions
         // below report the real counts.
-        let deadline = Date().addingTimeInterval(2.0)
+        let deadline = Date().addingTimeInterval(TestTiming.s(2.0))
         while Set(viewModel.filteredEntries.map(\.sessionId)).isDisjoint(with: trackedIds),
               Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)

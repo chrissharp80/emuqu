@@ -103,7 +103,7 @@ final class ProviderStreamTests: XCTestCase {
             for try await _ in stream {}
         }
         consumer.cancel()
-        await fulfillment(of: [cancelled], timeout: 5)
+        await fulfillment(of: [cancelled], timeout: TestTiming.s(5))
     }
 }
 

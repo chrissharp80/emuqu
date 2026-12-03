@@ -221,7 +221,7 @@ final class StrapRescueMergeTests: XCTestCase {
         XCTAssertEqual(stored.recoveryScore, 8, "the fixture expects the merge to take the filled night's score")
         XCTAssertEqual(stored.sleepSnapshot?.inBedMinutes, 420, "the merge put back the sleep read before the refresh")
         XCTAssertEqual(stored.vitalsSnapshot?.respiratoryRate, 16, "the merge put back the vitals read before the backfill")
-        await fulfillment(of: [asked], timeout: 2)
+        await fulfillment(of: [asked], timeout: TestTiming.s(2))
     }
 
     // MARK: - What stays lost

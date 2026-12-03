@@ -274,7 +274,7 @@ final class DemoSessionSeederTests: XCTestCase {
 
         /// The deletions go out on a task of their own; wait for them.
         func waitForCount(_ count: Int) async -> [UUID] {
-            for _ in 0 ..< 200 where ids.count < count {
+            for _ in 0 ..< Int(TestTiming.s(200)) where ids.count < count {
                 await sleepQuietly(20_000_000, context: "CloudDeletions.waitForCount")
             }
             return ids
