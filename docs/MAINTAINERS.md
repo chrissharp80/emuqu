@@ -1457,7 +1457,9 @@ satisfying it. The acquisition layer uses the async API:
 
 **8.3.0 and the 8.x readiness contract.** 8.3.0 adds
 `deviceDisconnected(_:info:)` with a disconnect reason and recovery action (the
-app stops reconnecting on a lost pairing) and retries service discovery. The
+app stops reconnecting on `removePairingAndPairAgain`, and connects again on
+`retryPairing`, which Polar documents as not proving the phone's pairing is
+gone) and retries service discovery. The
 8.x readiness contract is the one to understand: `bleSdkFeatureReady` is only
 delivered inside a ten-second window after discovery, although the
 documentation says late features are reported too. Gating on that report would

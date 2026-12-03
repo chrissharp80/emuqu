@@ -1,4 +1,5 @@
 @testable import Emuqu
+import PolarBleSdk
 import XCTest
 
 /// Tests for the strap connection lifecycle — connect, disconnect, cancel, and
@@ -150,6 +151,47 @@ final class PolarConnectionLifecycleTests: XCTestCase {
             return XCTFail("expected pairingLost, got \(String(describing: manager.lastError))")
         }
         XCTAssertNil(manager.linkRuntime.reconnectTargetId, "nothing may keep reconnecting to a broken pairing")
+    }
+
+    /// A pairing negotiation the strap turned down (Polar's `retryPairing`) is
+    /// not a lost pairing: the strap is connected to again, kept as the
+    /// session's strap, and the user is not told to forget it in Settings.
+    func testARejectedPairingIsRetriedWithoutAskingTheUserToForgetTheStrap() {
+        let manager = linkedManager(streaming: true)
+        drop(manager, loss: .pairingRejected(reason: "pairingNegotiationFailed"))
+
+        XCTAssertEqual(manager.linkRuntime.reconnectTargetId, "H10-ABC123")
+        XCTAssertNotNil(manager.linkRuntime.reconnectDeadlineTask)
+        XCTAssertFalse(manager.stream.reconnectExhausted)
+        XCTAssertNil(manager.lastError)
+        XCTAssertNil(manager.linkState.pairingLostDeviceId, "the strap is not flagged for repair")
+    }
+
+    /// Turned down again and again, the attempts stop and the user is asked
+    /// to connect again, still without being told to forget the strap.
+    func testRepeatedPairingRejectionsStopAndAskTheUserToConnectAgain() {
+        let manager = linkedManager(streaming: true)
+        drop(manager, loss: .pairingRejected(reason: "pairingNegotiationFailed"))
+        for _ in 1..<PolarReconnectPolicy.pairingRejectionLimit {
+            manager.linkEvents.apply(.connecting(deviceId: "H10-ABC123"))
+            drop(manager, loss: .pairingRejected(reason: "pairingNegotiationFailed"))
+        }
+
+        XCTAssertNil(manager.linkRuntime.reconnectTargetId)
+        XCTAssertTrue(manager.stream.reconnectExhausted)
+        guard case PolarManager.PolarError.pairingRejected? = manager.lastError else {
+            return XCTFail("expected pairingRejected, got \(String(describing: manager.lastError))")
+        }
+        XCTAssertNil(manager.linkState.pairingLostDeviceId)
+    }
+
+    /// Only Polar's `removePairingAndPairAgain` means the phone's pairing is
+    /// gone; `retryPairing` asks for a new connection attempt.
+    func testOnlyARemovedPairingCountsAsLost() {
+        let removed = PolarBleDisconnectInfo(reason: .pairingInformationRemoved, recoveryAction: .removePairingAndPairAgain)
+        let rejected = PolarBleDisconnectInfo(reason: .pairingNegotiationFailed, recoveryAction: .retryPairing)
+        XCTAssertEqual(PolarManager.linkLoss(from: removed), .pairingLost(reason: "pairingInformationRemoved"))
+        XCTAssertEqual(PolarManager.linkLoss(from: rejected), .pairingRejected(reason: "pairingNegotiationFailed"))
     }
 
     /// An ordinary drop during a session is chased and given the window.

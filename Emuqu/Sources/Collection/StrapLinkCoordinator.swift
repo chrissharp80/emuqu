@@ -172,6 +172,7 @@ final class StrapLinkCoordinator {
         state.connectedDeviceType = deviceType
         state.pendingDeviceId = nil
         state.pairingLostDeviceId = nil
+        runtime.consecutivePairingRejections = 0
         state.connectionState = .connected
         pairings.lastConnectedTime = Date()
         pairings.saveLastConnectedTime()
@@ -210,15 +211,23 @@ final class StrapLinkCoordinator {
     }
 
     /// With a connect the user started still pending: a drop of the pending
-    /// strap that is not a lost pairing keeps connecting, and a drop of any
-    /// other strap (the one the user moved away from) is not this connect's.
-    /// True when handled here.
+    /// strap that is not a lost pairing keeps connecting (a turned-down pairing
+    /// up to `PolarReconnectPolicy.pairingRejectionLimit` times), and a drop of
+    /// any other strap (the one the user moved away from) is not this
+    /// connect's. True when handled here.
     private func dropBeforeTheLink(deviceId: String, loss: StrapLinkLoss, wasLinked: Bool) -> Bool {
         guard !wasLinked, let pending = state.pendingDeviceId else { return false }
         guard deviceId == pending else { return true }
-        guard loss == .connectionLost else { return false }
+        guard loss == .connectionLost || retriesRejectedPairing(loss) else { return false }
         keepConnecting(to: deviceId)
         return true
+    }
+
+    /// Counts a turned-down pairing; true while another attempt is allowed.
+    private func retriesRejectedPairing(_ loss: StrapLinkLoss) -> Bool {
+        guard case .pairingRejected = loss else { return false }
+        runtime.consecutivePairingRejections += 1
+        return runtime.consecutivePairingRejections < PolarReconnectPolicy.pairingRejectionLimit
     }
 
     /// Out of range, or the strap still waking: the SDK retries the connect,
@@ -243,6 +252,8 @@ final class StrapLinkCoordinator {
             if wasStreaming { stream.reconnectExhausted = true }
         case let .pairingLost(reason):
             pairingLost(deviceId: deviceId, reason: reason, wasStreaming: wasStreaming)
+        case let .pairingRejected(reason):
+            pairingRejected(deviceId: deviceId, reason: reason, wasStreaming: wasStreaming)
         case .connectionLost:
             // A connection attempt that never became a link is the SDK's to
             // retry; only a real link is chased.
@@ -284,6 +295,25 @@ final class StrapLinkCoordinator {
         if wasStreaming { stream.reconnectExhausted = true }
         state.pairingLostDeviceId = deviceId
         StrapPairingStore.removePeripheralId(for: deviceId)
+    }
+
+    /// The strap turned down a pairing negotiation. The saved strap is kept and
+    /// a new connection attempt made, as Polar's SDK asks for `retryPairing`;
+    /// the user is not told to forget it. After
+    /// `PolarReconnectPolicy.pairingRejectionLimit` rejections in a row the
+    /// attempts stop, a session waiting on the strap is told, and the user is
+    /// asked to connect again with the strap on and close.
+    private func pairingRejected(deviceId: String, reason: String, wasStreaming: Bool) {
+        guard retriesRejectedPairing(.pairingRejected(reason: reason)) else {
+            debugLog("[PolarManager] Strap turned down pairing \(runtime.consecutivePairingRejections) times (\(reason)) — stopping; the user can connect again", level: .warning)
+            runtime.reconnectTargetId = nil
+            state.lastError = PolarManager.PolarError.pairingRejected
+            if wasStreaming { stream.reconnectExhausted = true }
+            return
+        }
+        debugLog("[PolarManager] Strap turned down pairing (\(reason)) — connecting again", level: .warning)
+        requestReconnect(to: deviceId)
+        if wasStreaming { armReconnectDeadline() }
     }
 
     /// Everything that describes the live link is stale the moment it drops,

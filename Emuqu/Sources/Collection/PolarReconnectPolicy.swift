@@ -16,4 +16,10 @@ enum PolarReconnectPolicy {
     /// Twenty minutes: a long radio outage, or a strap left in another room,
     /// without abandoning the session for an ordinary one.
     static let windowSeconds: TimeInterval = 20 * 60
+
+    /// Connection attempts made after the strap turns down a pairing
+    /// negotiation, before the user is asked to try again with the strap on
+    /// and close. Each attempt is a full connect, so three span a few seconds
+    /// of radio trouble without retrying forever.
+    static let pairingRejectionLimit = 3
 }

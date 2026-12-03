@@ -195,6 +195,9 @@ final class PolarManager: NSObject {
         /// The phone and the strap no longer share a usable pairing. Only the
         /// user can repair it, so nothing retries.
         case pairingLost
+        /// The strap turned down pairing several times in a row. The phone's
+        /// pairing may be fine; the user connects again.
+        case pairingRejected
         /// The strap never became ready for the operation before its deadline.
         /// The payload names the feature for logs; users see a plain sentence.
         case featureNotReady(String)
@@ -209,6 +212,7 @@ final class PolarManager: NSObject {
         var errorDescription: String? {
             switch self {
             case .pairingLost: String(localized: "The strap's Bluetooth pairing was lost. In iOS Settings → Bluetooth, forget the Polar strap, then connect it again from Emuqu.", bundle: LanguageManager.appBundle)
+            case .pairingRejected: String(localized: "The strap didn't accept the connection. Keep it on and close to the phone, then tap Connect again. You don't need to forget it in iOS Settings.", bundle: LanguageManager.appBundle)
             case .featureNotReady: String(localized: "The strap didn't finish setting up. Keep it on and close to the phone, then try again.", bundle: LanguageManager.appBundle)
             case .notConnected: String(localized: "Polar device not connected", bundle: LanguageManager.appBundle)
             case .alreadyRecording: String(localized: "Recording already in progress", bundle: LanguageManager.appBundle)
