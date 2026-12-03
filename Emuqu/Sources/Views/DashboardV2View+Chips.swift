@@ -358,7 +358,7 @@ extension DashboardV2View {
     /// rendering fails, so the share sheet never opens with a stale or missing
     /// payload.
     private func renderRecapImage(score: Int, verdict v: ScoreVerdict, date: Date) -> UIImage? {
-        RecapCard(variant: .recovery(score: score, verdict: v, date: date)).renderImage()
+        RecapCard(variant: .recovery(score: score, verdict: v, date: date, baselineNights: baselineNights)).renderImage()
     }
 
     /// Pull-to-refresh re-runs the analysis

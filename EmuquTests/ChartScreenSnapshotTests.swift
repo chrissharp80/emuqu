@@ -124,7 +124,7 @@ final class ChartScreenSnapshotTests: XCTestCase {
     }
 
     /// A full baseline (thirty fixture nights) in a folder of this test's own,
-    /// so the dashboard shows its verdict rather than "Building your baseline".
+    /// so the dashboard shows the verdict at full confidence.
     /// Full, not just past 14 nights: between 14 and 28 the dashboard shows a
     /// one-time toast and records in UserDefaults that it has.
     private func establishedBaseline() -> BaselineTracker {

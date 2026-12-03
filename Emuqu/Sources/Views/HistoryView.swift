@@ -39,7 +39,7 @@ struct HistoryView: View {
     /// What went wrong with the user's last action (delete, tag save, sleep
     /// edit, opening a reading), shown over whichever surface is on top.
     @State private var failureMessage: String?
-    @State private var selectedSession: HRVSession?
+    @HeapState private var selectedSession: HRVSession?
     @State private var selectedLinkedSegments: [LinkedSegmentInfo]?
     /// The overnight sessions before the selected one, loaded with it.
     @State private var cachedRecentSessions: [HRVSession] = []

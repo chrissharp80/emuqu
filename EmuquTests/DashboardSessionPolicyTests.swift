@@ -536,3 +536,40 @@ final class AssistantTodayNightTests: XCTestCase {
         XCTAssertEqual(elapsedSec, 3_000)
     }
 }
+
+// MARK: - When the score appears
+
+extension DashboardSessionPolicyTests {
+    func testScoreIsShownFromTheFirstNight() {
+        XCTAssertFalse(ScoreAppearancePolicy.showsScore(baselineNights: 0))
+        for nights in [1, 2, 3, 4, 13, 14, 27, 28, 60] {
+            XCTAssertTrue(ScoreAppearancePolicy.showsScore(baselineNights: nights), "night \(nights) holds the score back")
+        }
+    }
+
+    func testConfidenceStagesFollowTheBaseline() {
+        XCTAssertEqual(ScoreAppearancePolicy.stage(baselineNights: 1), .building)
+        XCTAssertEqual(ScoreAppearancePolicy.stage(baselineNights: 13), .building)
+        XCTAssertEqual(ScoreAppearancePolicy.stage(baselineNights: 14), .provisional)
+        XCTAssertEqual(ScoreAppearancePolicy.stage(baselineNights: 27), .provisional)
+        XCTAssertEqual(ScoreAppearancePolicy.stage(baselineNights: 28), .full)
+    }
+
+    /// Before night 4 there is no personal baseline, so the line under the
+    /// verdict must not compare the night with "your usual range".
+    func testNoUsualRangeLineBeforeTheBaselineExists() {
+        XCTAssertEqual(ScoreAppearancePolicy.personalBaselineNights, 4)
+        for verdict in ScoreVerdict.allCases {
+            for nights in 0 ..< ScoreAppearancePolicy.personalBaselineNights {
+                let line = ScoreAppearancePolicy.subverdict(verdict, baselineNights: nights)
+                XCTAssertNotEqual(line, verdict.localizedSubverdict, "\(verdict) on night \(nights)")
+                XCTAssertFalse(line.localizedCaseInsensitiveContains("usual range"), "\(verdict) on night \(nights): \(line)")
+            }
+            XCTAssertEqual(
+                ScoreAppearancePolicy.subverdict(verdict, baselineNights: ScoreAppearancePolicy.personalBaselineNights),
+                verdict.localizedSubverdict
+            )
+            XCTAssertEqual(ScoreAppearancePolicy.subverdict(verdict, baselineNights: nil), verdict.localizedSubverdict)
+        }
+    }
+}

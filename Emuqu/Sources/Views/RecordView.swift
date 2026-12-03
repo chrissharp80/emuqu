@@ -19,14 +19,14 @@ struct RecordView: View {
     @State var showingTagPicker = false
     @State var sessionNotes = ""
     @State private var showingError = false
-    @State var morningPresentation: ResultsPresentation?
-    @State var quickPresentation: ResultsPresentation?
+    @HeapState var morningPresentation: ResultsPresentation?
+    @HeapState var quickPresentation: ResultsPresentation?
     /// The Marco Altini moment. While
     /// `pendingMorningPresentation` is non-nil, the PreScorePromptView
     /// (full-screen) gates the score reveal. On prompt completion, the
     /// answers are persisted to the session's morning-feeling tags and
     /// `morningPresentation` is set, triggering the actual results sheet.
-    @State var pendingMorningPresentation: ResultsPresentation?
+    @HeapState var pendingMorningPresentation: ResultsPresentation?
     @State var fetchFailed = false
     @State var isRetrying = false
     @State var showingDiscardConfirm = false
@@ -63,15 +63,19 @@ struct RecordView: View {
     /// presented: reading it retrieves (reads, decrypts, decodes) every linked
     /// session, which the cover's content would otherwise repeat on the main
     /// thread each time this view re-renders.
+    ///
+    /// The session and result are kept on the heap (`HeapValue`): a cover's
+    /// `Binding` holds a copy of its item, and inline they would make this view
+    /// several kilobytes larger in every stack copy of it (see `HeapState`).
     struct ResultsPresentation: Identifiable {
         let id: UUID
-        let session: HRVSession
-        let result: HRVAnalysisResult
+        private let storage: HeapValue<(session: HRVSession, result: HRVAnalysisResult)>
         let linkedSegments: [LinkedSegmentInfo]?
+        var session: HRVSession { storage.value.session }
+        var result: HRVAnalysisResult { storage.value.result }
         init(session: HRVSession, result: HRVAnalysisResult, linkedSegments: [LinkedSegmentInfo]? = nil) {
             id = session.id
-            self.session = session
-            self.result = result
+            storage = HeapValue((session, result))
             self.linkedSegments = linkedSegments
         }
     }
@@ -118,7 +122,8 @@ struct RecordView: View {
     /// (an alert cannot appear over a full-screen cover); each cover carries
     /// its own.
     private var recordSurface: some View {
-        withErrorAlert(withTagSaveFailureAlert(recordScroll, shown: !isResultsCoverPresented), shown: !isResultsCoverPresented)
+        // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
+        withErrorAlert(withTagSaveFailureAlert(AnyView(recordScroll), shown: !isResultsCoverPresented), shown: !isResultsCoverPresented)
             .navigationTitle(String(localized: "Record", bundle: LanguageManager.appBundle))
             .background(AppTheme.background)
             .sheet(isPresented: $showingTagPicker) { tagPickerSheet }

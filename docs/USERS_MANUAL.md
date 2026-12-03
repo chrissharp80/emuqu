@@ -63,11 +63,11 @@ The main dashboard displays your recovery status at a glance.
   - **HRV + Sleep + Vitals** (Tier 3): full-signal day — overnight resting heart rate, respiratory rate, and wrist temperature contribute the 15% Vitals factor
 - **Vitals factor (15% of the score):** averages whichever sub-inputs are available — RHR (z-score against personal baseline), respiratory rate (deviation from 7-day baseline), wrist temperature (deviation banded 0.3 / 0.5 / 1.0°C). Missing inputs are dropped, not penalised. An average SpO2 below 95% over the 24 hours before the reading ends applies a separate −10 penalty after the composite (often reflects altitude or sleep apnea rather than recovery state).
 - **When the score appears** (counted in nights in your baseline — overnight readings only, one per night):
-  - Nights 1-3: the morning report scores the night on general HRV thresholds
+  - From night 1: the Dashboard, the score detail and the morning report all show the score and verdict, with a confidence pip beside it while the baseline forms
+  - Nights 1-3: the night is scored on general HRV thresholds, and the line under the verdict says so
   - From night 4: the score compares you with your own baseline, cautiously through the first week
-  - From night 14: the Dashboard shows the score and verdict; before that it shows "Building your baseline"
 - **Confidence pips next to the score:**
-  - ●○○ "Building baseline" — nights 0-13, score not yet shown on the Dashboard
+  - ●○○ "Building baseline" — nights 1-13, baseline still forming
   - ●●○ "Provisional baseline" — nights 14-27, baseline still maturing
   - ●●● "Full algorithm" — night 28+; the baseline keeps growing to 60 nights
   - Tap the pips for an explanation
@@ -228,7 +228,7 @@ A **7-page** onboarding wizard then walks you through initial setup:
 4. **Sensor** — Scan and pair your Polar device (H10 chest strap or Verity Sense optical sensor — same UI handles both; the Record tab uses whichever you paired). **Skip** moves on without pairing.
 5. **Apple Health** — A dedicated permission-priming page. Tapping **Connect** fires the system permission sheet inline; the page handles partial-grant and full-deny states with explicit status cards. Swiping past it counts as skipping.
 6. **Backup** — Turn on iCloud sync if you want it (off by default)
-7. **You're In** — 14-day calibration messaging + "Take a reading" / "Skip — show me around" buttons.
+7. **You're In** — says the score shows from the first night and is measured against your own baseline from the fourth, with "Take a reading" / "Skip — show me around" buttons.
 
 Pages 1 to 6 are skippable. There is no disclaimer page in the wizard: you agreed to it before onboarding started. If you kill the app before tapping a button on page 7, onboarding reappears on next launch. Existing users upgrading from an older version skip onboarding automatically.
 

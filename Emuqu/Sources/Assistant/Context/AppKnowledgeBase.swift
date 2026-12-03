@@ -56,8 +56,10 @@ enum AppKnowledgeBase {
       top of the HRV drop). Without sleep the score is HRV only.
     - **When the score appears** (one rule, counted in nights in the baseline): nights 1–3 the morning \
       report scores on general HRV thresholds (fixed RMSSD bands, provisional); from the 4th night the score \
-      compares the user with their own baseline; the Dashboard and score detail show the score from the 14th night \
-      ("Building your baseline" before that); from the 28th night the pip reads "Full algorithm".
+      compares the user with their own baseline; every screen, the Dashboard and score detail included, shows the \
+      score from the first night, with a confidence pip beside it: "Building baseline" to the 13th night, \
+      "Provisional baseline" from the 14th, "Full algorithm" from the 28th. On nights 1–3 the line under the verdict \
+      says the night was scored on general HRV ranges, since there is no "usual range" yet.
     - **Baseline**: overnight readings only, one per night (the night's wake date), and a night is \
       scored against the nights before it, never against itself or later nights.
     - **Above / within / below baseline**: the score's own bands on ln(RMSSD), in units of the user's \

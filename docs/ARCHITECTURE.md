@@ -461,15 +461,15 @@ Magic numbers for all scoring thresholds (z-score clamps, DFA bands, CV threshol
 
 ### Confidence pips (cold-start UX)
 
-Three-stage indicator next to the score on the dashboard:
+Three-stage indicator next to the score, which every screen shows from the first night:
 
 ```
-nights 0–13:  ●○○ "Building baseline"     (score hidden on Dashboard / score detail)
-nights 14–27: ●●○ "Provisional baseline"  (score shown, baseline still maturing)
+nights 1–13:  ●○○ "Building baseline"     (nights 1–3 on general thresholds)
+nights 14–27: ●●○ "Provisional baseline"  (baseline still maturing)
 nights 28+:   ●●● "Full algorithm"        (baseline keeps growing to 60 nights)
 ```
 
-Tap reveals the night count + an explanation. Source: `BaselineTracker.daysCollected` (nights in the baseline). The thresholds are `ScoreAppearancePolicy` (`DashboardSessionPolicy.swift`): z-scoring starts at `BaselineTracker.RecoveryBaselineStats.minimumDays` (3; nights 1–2 use absolute thresholds), the score is shown from `scoreShownNights` (14), full at `fullBaselineNights` (28). Help, Flo's knowledge base and onboarding state the same rule. Implemented in `ConfidencePip.swift`.
+Tap reveals the night count + an explanation. Source: `BaselineTracker.daysCollected` (nights in the baseline). The thresholds are `ScoreAppearancePolicy` (`DashboardSessionPolicy.swift`): z-scoring needs `BaselineTracker.RecoveryBaselineStats.minimumDays` (3) earlier nights, so nights 1–3 use absolute thresholds and the line under the verdict says so instead of naming "your usual range" (`ScoreAppearancePolicy.subverdict`); the score is shown from `scoreShownNights` (1), provisional at `provisionalBaselineNights` (14), full at `fullBaselineNights` (28). Help, the manual and onboarding state the same rule. Implemented in `ConfidencePip.swift`.
 
 ### Score feedback
 

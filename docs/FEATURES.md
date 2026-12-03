@@ -160,7 +160,7 @@ The chat tab is named **Flo** (not "AI Assistant" or "Coach"; the audible mid-wo
 
 ### Onboarding
 - **Health Disclaimer first** — the full disclaimer, with the age confirmation, is agreed to before the wizard starts.
-- **7-Page Wizard** — Welcome → Value Prop (3-card carousel) → Profile (birthday, biological sex, body weight; all optional) → Sensor (pair your Polar strap, or Skip) → **Apple Health** (dedicated permission-priming page; system sheet fires inline on the page's Connect button, so the auth prompt doesn't race the splash transition) → Backup (iCloud sync) → "You're In" (14-day calibration note + "Take a reading" / "Skip — show me around", fully localized).
+- **7-Page Wizard** — Welcome → Value Prop (3-card carousel) → Profile (birthday, biological sex, body weight; all optional) → Sensor (pair your Polar strap, or Skip) → **Apple Health** (dedicated permission-priming page; system sheet fires inline on the page's Connect button, so the auth prompt doesn't race the splash transition) → Backup (iCloud sync) → "You're In" (score from the first night, own baseline from the fourth + "Take a reading" / "Skip — show me around", fully localized).
 - Every wizard page before "You're In" is skippable; core biometrics (max HR, resting HR, LTHR, body weight, **home address**) can be set or revised any time in Settings → Biometrics, and units in Settings → Profile → Units. The home address is optional — only used by Flo's "lead me home" routing — stored device-local + iCloud (same surface as the rest of your Settings).
 - Health Disclaimer acceptance is device-local (not iCloud-synced) — restoring onto a new phone re-prompts.
 

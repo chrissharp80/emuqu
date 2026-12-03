@@ -121,7 +121,8 @@ struct FitnessRecordingView: View {
     }
 
     var body: some View {
-        recordingBackground
+        // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
+        AnyView(recordingBackground)
         // A bottom-aligned overlay, not `.safeAreaInset(edge: .bottom)`.
         // With iOS 26's floating-pill TabView,
         // `safeAreaInset` does not anchor content right above the tab
@@ -129,7 +130,7 @@ struct FitnessRecordingView: View {
         // higher, sitting on top of the Steps/Elevation row in the
         // scroll. Overlay alignment is deterministic regardless of the
         // TabView style.
-        .overlay(alignment: .bottom) { bottomControls }
+        .overlay(alignment: .bottom) { AnyView(bottomControls) }
         // Stamp when SwiftUI actually mounts this view so we
         // can compare against phase=.recording in WorkoutRecorder. If the
         // user perceives a ~1 s gap from tap to "started" and the log

@@ -81,7 +81,7 @@ enum HelpContent {
                     .heading("What Your First Numbers Mean"),
                     .text("""
                         Don't worry about absolute values yet. HRV is highly individual — what matters is YOUR baseline over time. A 40ms RMSSD might be excellent for one person and below average for another. From your fourth night the app scores you \
-                        against your own baseline, cautiously at first. The Dashboard shows your score from the 14th night, once that baseline has settled.
+                        against your own baseline, cautiously at first. Your score shows from the first night, with a small marker beside it while that baseline settles.
                         """)
                 ]
             ),
@@ -96,7 +96,7 @@ enum HelpContent {
                     .keyValue([
                         (label: "Nights 1-3", value: "General HRV thresholds. The app is learning."),
                         (label: "Night 4+", value: "Your ln(RMSSD) is compared against your own history (up to 60 days). Until 7 nights the comparison is deliberately cautious, so early scores stay near the middle."),
-                        (label: "Night 14+", value: "Baseline stabilizes. The Dashboard shows your recovery score and verdict; before this it shows \"Building your baseline\"."),
+                        (label: "Night 14+", value: "Baseline stabilizes, and the marker beside the score moves to its second dot."),
                         (label: "Night 28+", value: "The score reads \"Full algorithm\". The baseline keeps growing to 60 nights, where it is at its most stable.")
                     ]),
                     .heading("Tips for a Good Baseline"),

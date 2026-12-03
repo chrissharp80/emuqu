@@ -56,7 +56,7 @@ struct MainTabView: View {
     /// Recent strip), computed once at launch from the index alongside
     /// `seedScore`. Unused after `sessions` loads.
     @State private var seedSummary: DashboardSessionPolicy.DashboardSeed?
-    @State private var selectedReportSession: HRVSession?
+    @HeapState private var selectedReportSession: HRVSession?
     @State var refreshTask: Task<Void, Never>?
     @State var lastDashboardReloadAt: Date = .distantPast
     /// Serialized-reload coalescing state.
@@ -191,7 +191,8 @@ struct MainTabView: View {
     @ViewBuilder
     var body: some View {
         let _ = dependencies.app.keyboardPerfSignpost.event("MainTabView.body")
-        tabsWithObservers
+        // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
+        AnyView(tabsWithObservers)
             .sheet(item: $pendingReportMailURL) { reportMailSheet($0) }
             .onChange(of: pendingReportMailURL) { sent, next in discardReportPDF(sent, next: next) }
             .alert(String(localized: "Couldn't prepare report", bundle: LanguageManager.appBundle), isPresented: reportPrepErrorBinding) {

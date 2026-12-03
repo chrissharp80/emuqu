@@ -7,6 +7,9 @@ import SwiftUI
 struct QuickResultsCard: View {
     let session: HRVSession
     let result: HRVAnalysisResult
+    /// Nights in the baseline, for the line under the verdict
+    /// (`ScoreAppearancePolicy.subverdict`).
+    let baselineNights: Int
     let onViewReport: () -> Void
     let onDone: () -> Void
 
@@ -73,7 +76,7 @@ struct QuickResultsCard: View {
             Text(verbatim: verdict.localizedWord)
                 .scaledFont(size: 22, weight: .semibold)
                 .foregroundStyle(verdict.textColor)
-            Text(verbatim: verdict.localizedSubverdict)
+            Text(verbatim: ScoreAppearancePolicy.subverdict(verdict, baselineNights: baselineNights))
                 .scaledFont(size: 14)
                 .foregroundStyle(AppTheme.textSecondary)
                 .multilineTextAlignment(.center)

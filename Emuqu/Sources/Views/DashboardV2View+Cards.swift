@@ -331,7 +331,7 @@ extension DashboardV2View {
         if daysCollected == 0 {
             ScoreRing(state: .noData, size: .hero)
         } else if !ScoreAppearancePolicy.showsScore(baselineNights: baselineNights) {
-            ScoreRing(state: .buildingBaseline(day: baselineNights, target: ScoreAppearancePolicy.scoreShownNights), size: .hero)
+            ScoreRing(state: .buildingBaseline(day: baselineNights, target: ScoreAppearancePolicy.provisionalBaselineNights), size: .hero)
         } else if let score = displayedScore, let verdict {
             ScoreRing(state: .default(score: score, verdict: verdict), size: .hero, snappy: ScoreAppearancePolicy.stage(baselineNights: baselineNights) == .full)
                 .onTapGesture { openMorningReport() }
@@ -468,7 +468,7 @@ extension DashboardV2View {
         // body's narrative is no longer "what your night gave you."
         if let contextual = liveReadiness?.loopCardText { return contextual }
         guard let v = verdict else { return "" }
-        return v.localizedSubverdict
+        return ScoreAppearancePolicy.subverdict(v, baselineNights: baselineNights)
     }
 
     // MARK: - Feedback chip

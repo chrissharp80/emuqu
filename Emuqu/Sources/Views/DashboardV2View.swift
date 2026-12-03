@@ -301,14 +301,14 @@ struct DashboardV2View: View {
         }
     }
 
-    /// Day-14 transition (`ScoreAppearancePolicy.scoreShownNights`).
+    /// Day-14 transition (`ScoreAppearancePolicy.provisionalBaselineNights`).
     /// Fires once, at the first appear with a verdict while the baseline is
     /// past that night but not yet mature, AND the persistent flag hasn't
     /// been set yet — so a count that skips from 13 to 15, or a day without
     /// a verdict, still gets it on a later appear.
     /// Particle bloom plus a one-time toast.
     private func celebrateDay14IfNeeded() {
-        guard (ScoreAppearancePolicy.scoreShownNights ..< ScoreAppearancePolicy.fullBaselineNights).contains(baselineNights),
+        guard (ScoreAppearancePolicy.provisionalBaselineNights ..< ScoreAppearancePolicy.fullBaselineNights).contains(baselineNights),
               !UserDefaults.standard.bool(forKey: Self.day14ShownKey),
               let v = verdict else { return }
         UserDefaults.standard.set(true, forKey: Self.day14ShownKey)

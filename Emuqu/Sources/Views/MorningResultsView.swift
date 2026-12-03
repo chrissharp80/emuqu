@@ -76,7 +76,7 @@ struct MorningResultsView: View {
     /// already running): the score is unchanged and the alert says so.
     @State var reanalysisDeclined = false
     @State var isManualWindowMode = false
-    @State var manualResult: HRVAnalysisResult?
+    @HeapState var manualResult: HRVAnalysisResult?
     @State var showReportSectionPicker = false
     @State var showEmailSectionPicker = false
     @State var showingDeleteConfirmation = false
@@ -264,10 +264,15 @@ struct MorningResultsView: View {
 
     @ViewBuilder
     private func resultsSections(_ breakdown: RecoveryScoreCalculator.ScoreBreakdown) -> some View {
+        // Each section and each card is type-erased, as on the workout
+        // summary: AnyView keeps its content on the heap. Composed, the screen
+        // is one large value, and each unoptimized generic frame that builds or
+        // updates it (Debug builds) reserves stack the size of that value.
+        // `ViewSizeTests` bounds the body's size.
         VStack(spacing: 20) {
-            heroAndReadinessSections(breakdown)
-            primaryMetricsSections
-            trainingAndVitalsSections(breakdown)
+            AnyView(heroAndReadinessSections(breakdown))
+            AnyView(primaryMetricsSections)
+            AnyView(trainingAndVitalsSections(breakdown))
         }
     }
 
@@ -277,7 +282,7 @@ struct MorningResultsView: View {
     ) -> some View {
         // MARK: - Recovery Score Hero (matches Recovery Dashboard)
 
-        cards.recoveryScoreCard(breakdownMessage: ScoreBreakdownCopy.message(for: breakdown, loadLevel: vm.adviceLoadLevel))
+        AnyView(cards.recoveryScoreCard(breakdownMessage: ScoreBreakdownCopy.message(for: breakdown, loadLevel: vm.adviceLoadLevel)))
 
         // Feeling badge (read-only in this view — editing only
         // happens on the Dashboard while the session is today's.
@@ -287,12 +292,12 @@ struct MorningResultsView: View {
         }
         // MARK: - Subjective Readiness (when HRV data is invalid)
 
-        subjectiveReadinessSection
+        AnyView(subjectiveReadinessSection)
 
         // MARK: - Training Readiness (today only; the readiness frozen at acceptance)
 
         if !vm.isHistoricalSession {
-            cards.trainingReadinessCard
+            AnyView(cards.trainingReadinessCard)
         }
     }
 
@@ -373,20 +378,20 @@ struct MorningResultsView: View {
     private func trainingAndVitalsSections(
         _ breakdown: RecoveryScoreCalculator.ScoreBreakdown
     ) -> some View {
-        trainingLoadSection
+        AnyView(trainingLoadSection)
 
         // Overnight Charts (inline between training and vitals)
-        overnightChartsSection(breakdown)
+        AnyView(overnightChartsSection(breakdown))
 
         // Data Source Summary (transparency card showing what data was used)
-        dataSourceSection
+        AnyView(dataSourceSection)
 
         // Analysis Summary
-        analysisSummarySection
+        AnyView(analysisSummarySection)
 
-        cards.tagsAndNotesSection
+        AnyView(cards.tagsAndNotesSection)
 
-        actionButtons
+        AnyView(actionButtons)
     }
 
     // Training Load (dashboard style) — tappable for detail
@@ -427,7 +432,7 @@ struct MorningResultsView: View {
                 isManualWindowMode: isManualWindowMode,
                 manualResult: manualResult,
                 hideSleepRow: !vm.isHistoricalSession && vm.healthKitSleep != nil,
-                interChartContent: { interChartSections(breakdown) }
+                interChartContent: { AnyView(interChartSections(breakdown)) }
             )
         }
     }

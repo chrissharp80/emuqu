@@ -3,9 +3,11 @@ import SwiftUI
 /// Cold-start confidence indicator next to the
 /// recovery-score brand label.
 ///
-/// Three states based on days of HRV baseline data collected:
+/// Three states based on days of HRV baseline data collected. The score is
+/// shown from the first night in every state; the pip says how far the
+/// baseline behind it has come (`ScoreAppearancePolicy`):
 /// - 0–13 days: ●○○ "Building baseline" — absolute thresholds for the first
-///   two nights, then z-scored against a short baseline whose spread is
+///   three nights, then z-scored against a short baseline whose spread is
 ///   widened until seven nights (`BaselineTracker`, `minimumDays` = 3)
 /// - 14–27 days: ●●○ "Provisional" — baseline still maturing; tomorrow's
 ///   reading can shift it more than usual

@@ -158,18 +158,19 @@ struct SleepDetailV2View: View {
     }
 
     private var sleepCards: some View {
+        // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
         VStack(alignment: .leading, spacing: 22) {
-            heroSection
-            quickStatsRow
-            vitalsRow
-            sleepWindowCard
-            hypnogramCard
-            stageBreakdownSection
-            scoreBreakdownSection
-            sleepInsightsSection
-            recentTrendsSection
-            sleepStructureCard
-            ageGroupCard
+            AnyView(heroSection)
+            AnyView(quickStatsRow)
+            AnyView(vitalsRow)
+            AnyView(sleepWindowCard)
+            AnyView(hypnogramCard)
+            AnyView(stageBreakdownSection)
+            AnyView(scoreBreakdownSection)
+            AnyView(sleepInsightsSection)
+            AnyView(recentTrendsSection)
+            AnyView(sleepStructureCard)
+            AnyView(ageGroupCard)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 18)
