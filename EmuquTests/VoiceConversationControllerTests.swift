@@ -308,7 +308,7 @@ final class CoachCueSpeechTests: XCTestCase {
         cue.speak(AVSpeechUtterance(string: "Coach alert")) {}
         XCTAssertNil(cue.fallback)
         XCTAssertTrue(cue.isBusy, "a line waiting for the session counts as speech")
-        for _ in 0 ..< 500 where session.activations == 0 {
+        for _ in 0 ..< Int(TestTiming.s(500)) where session.activations == 0 {
             await sleepQuietly(10_000_000, context: "CoachCueSpeechTests")
         }
         XCTAssertEqual(session.activations, 1, "the claim never reached the session")
@@ -316,7 +316,7 @@ final class CoachCueSpeechTests: XCTestCase {
         cue.stopAll()
         XCTAssertFalse(cue.isBusy)
         session.releaseActivation()
-        for _ in 0 ..< 500 where session.deactivations == 0 {
+        for _ in 0 ..< Int(TestTiming.s(500)) where session.deactivations == 0 {
             await sleepQuietly(10_000_000, context: "CoachCueSpeechTests")
             manager.waitForPendingTransitions()
         }

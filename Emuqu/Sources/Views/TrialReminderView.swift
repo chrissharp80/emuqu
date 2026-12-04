@@ -53,7 +53,7 @@ struct TrialReminderView: View {
         titleSection
 
         // Message
-        Text(String(localized: "You have full access to Emuqu during your trial. After that, a one-time purchase unlocks the app forever.", bundle: LanguageManager.appBundle))
+        Text(String(localized: "You have full access to Emuqu during your trial. After that, subscribe monthly or buy the lifetime unlock to keep going.", bundle: LanguageManager.appBundle))
     }
 
     private var iconSection: some View {

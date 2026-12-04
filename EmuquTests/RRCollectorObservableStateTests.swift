@@ -86,7 +86,7 @@ final class RRCollectorObservableStateTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
         while signal.version < expected, Date() < deadline {
             try? await Task.sleep(nanoseconds: 20_000_000) // 20 ms; window is 80 ms
         }
@@ -223,7 +223,7 @@ final class RRCollectorObservableStateTests: XCTestCase {
     /// Waits for the collector's bindings to deliver a link change; they
     /// deliver on the main actor after the mutation.
     private func waitForDeviceStatus(timeout: TimeInterval = 10, _ condition: (DeviceStatus) -> Bool) async {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
         while !condition(collector.deviceStatus), Date() < deadline {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }

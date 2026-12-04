@@ -29,7 +29,7 @@ final class StrapConnectHeartRateTests: XCTestCase {
     }
 
     private func waitUntil(_ timeout: TimeInterval = 3, _ condition: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
         while !condition() {
             guard Date() < deadline else { return false }
             await sleepQuietly(20_000_000, context: "test wait")

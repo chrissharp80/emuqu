@@ -186,7 +186,7 @@ final class ChartScreenSnapshotTests: XCTestCase {
     }
 
     /// Render-checked, not pixel-compared: the button shows the price
-    /// StoreKit returns ("Unlock for $9.99") or "Purchase" when it returns
+    /// StoreKit returns ("Lifetime: $9.99 once") or "Purchase" when it returns
     /// none, which depends on the simulator. An `SKTestSession` would fix the
     /// product, but `import StoreKitTest` does not build here: its headers use
     /// `SKPaymentTransactionState`, deprecated in iOS 18, and with warnings

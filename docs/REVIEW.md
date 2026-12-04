@@ -48,12 +48,13 @@ the build ships with. Do not make a reviewer guess.
 > sample data, and **"Remove sample data"** deletes them and nothing else.
 > No Polar strap, HealthKit permission, or account is required.
 >
-> **Purchase.** Emuqu is a one-time purchase with a 30-day free trial, which
-> starts through its own $0 in-app purchase. A fresh install, including a
-> review or TestFlight build on the App Store sandbox, shows the paywall after
-> onboarding. Both in-app purchases — the free trial and the unlock — are on
-> it, and stay reachable at **More → Settings → Purchase** until one is
-> bought. Sandbox purchases complete there and are never charged.
+> **Purchase.** Emuqu offers a monthly auto-renewable subscription whose
+> first month is free (its introductory offer), or a one-time lifetime unlock.
+> A fresh install, including a review or TestFlight build on the App Store
+> sandbox, shows the paywall after onboarding. Both in-app purchases are on
+> it, with the subscription's terms and a link to Apple's standard Terms of
+> Use (EULA) beside its button, and stay reachable at
+> **More → Settings → Purchase** until the lifetime unlock is bought. Sandbox purchases complete there and are never charged.
 > **Restore Purchases** is on the paywall and in Settings.
 >
 > **Flo (the AI assistant, the Flo tab).** Flo answers questions about the
@@ -203,10 +204,12 @@ count — the sensor, background, and Watch paths are the ones that break.
 
 - [ ] The paywall is reachable from a fresh install with no purchase history.
 - [ ] A TestFlight build shows the same paywall after onboarding.
-- [ ] Start the free trial (the $0 purchase). The paywall then offers only
-      the unlock, and the trial clock shows under Purchase. Xcode builds have
-      permanent access: the paywall notes it ("Full access is already active
-      on this device.") and offers only the unlock, never the trial.
+- [ ] Tap Try 1 Month Free. The sandbox subscription starts, the app opens,
+      and the paywall then offers only the lifetime unlock with Manage
+      Subscription. Xcode builds have permanent access: the paywall notes it
+      ("Full access is already active on this device.") above both offers.
+- [ ] A sandbox Apple ID that has subscribed before sees "Subscribe for
+      $4.99/month" and terms without the free month.
 - [ ] Sandbox purchase completes and unlocks.
 - [ ] Restore purchases works on a second device.
 

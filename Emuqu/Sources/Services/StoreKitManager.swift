@@ -13,22 +13,51 @@ final class StoreKitManager {
     /// Non-consumable product ID configured in App Store Connect.
     static let productId = "com.chrissharp.flowrecovery.lifetime"
 
-    /// The free trial, as App Review Guideline 3.1.1 asks a paid-unlock app to
-    /// offer one: a non-consumable at price tier 0 named "30-day Trial".
-    /// Owning it grants nothing by itself. Its purchase date is the trial
-    /// start, held by the App Store against the Apple ID, which makes it the
-    /// one copy of the clock a reinstall or a new phone cannot lose.
+    /// The monthly auto-renewable subscription, sold beside the lifetime
+    /// unlock. Its introductory offer is the first month free: the person
+    /// agrees to the subscription when the free month starts, and the App
+    /// Store charges at its end unless they cancel.
+    static let monthlyProductId = "com.chrissharp.flowrecovery.monthly"
+
+    /// The free trial earlier builds offered: a non-consumable at price tier
+    /// 0 named "30-day Trial", as Guideline 3.1.1 asks a paid-unlock app to
+    /// offer one. It is no longer sold; the monthly subscription's free month
+    /// replaces it. Owning it grants nothing by itself. Its purchase date is
+    /// the start of a trial an Apple ID already began, held by the App Store,
+    /// which keeps that trial's clock through a reinstall or a new phone.
     static let trialProductId = "com.chrissharp.flowrecovery.trial30day"
 
     // MARK: - Published State
 
-    /// The product fetched from the App Store.
+    /// The lifetime unlock fetched from the App Store.
     private(set) var product: Product?
 
-    /// The free trial product fetched from the App Store. Nil until loaded,
-    /// and nil for good when the product is not available in this storefront.
-    /// `startFreeTrial()` loads it on the tap if it has not loaded yet.
-    private(set) var trialProduct: Product?
+    /// The monthly subscription fetched from the App Store. Nil until loaded,
+    /// and nil for good when the product is not available in this storefront
+    /// or is not the one-month product the paywall's terms describe.
+    private(set) var monthlyProduct: Product?
+
+    /// Whether the first month is free for this Apple ID. Nil until the
+    /// monthly product has loaded and StoreKit has answered.
+    private(set) var offersFreeMonth: Bool?
+
+    /// Whether this Apple ID holds a monthly subscription that grants access
+    /// now, including its free month.
+    ///
+    /// Starts from the expiry StoreKit last confirmed, for the same reason
+    /// `isPurchased` starts from the cache: the launch gate runs before the
+    /// first entitlement sweep, and a subscriber must not meet the paywall
+    /// on every launch.
+    private(set) var hasActiveSubscription: Bool = StoreKitManager.cachedSubscriptionActive
+
+    /// Whether StoreKit holds a monthly subscription transaction for this
+    /// Apple ID, active or ended, so the paywall tells someone whose
+    /// subscription ended that it ended, not that a trial did.
+    private(set) var hasSubscriptionHistory = false
+
+    /// Whether StoreKit says the monthly subscription is set to renew, so a
+    /// lifetime buyer is told to cancel only while it would charge again.
+    private(set) var subscriptionWillRenew = false
 
     /// Whether the user has purchased the app.
     ///
@@ -49,6 +78,7 @@ final class StoreKitManager {
         // one-line change.
         if !StoreKitManager.paywallEnabled { return true }
         return UserDefaults.standard.bool(forKey: StoreKitManager.lastKnownPurchasedKey)
+            || StoreKitManager.cachedSubscriptionActive
     }()
 
     /// Whether the user has actually BOUGHT the product.
@@ -88,18 +118,10 @@ final class StoreKitManager {
     /// of a price spinner that never stops.
     private(set) var productsUnavailable = false
 
-    /// The last product fetch finished without the free trial product, so the
-    /// paywall can offer a retry in place of a trial button that cannot work.
-    private(set) var trialUnavailable = false
-
-    /// Whether StoreKit holds a free-trial transaction for this Apple ID. Nil
-    /// until the first entitlement check has run. The paywall offers the
-    /// trial product whenever this is false, even when this device keeps a
-    /// trial start from another Apple ID or an earlier build: buying it
-    /// records a new transaction, whose purchase date becomes the trial
-    /// start, so the trial runs the full thirty days. See
-    /// `PaywallGatePolicy.canStartTrial`.
-    private(set) var hasTrialTransaction: Bool?
+    /// The last product fetch finished without a usable monthly product, so
+    /// the paywall can offer a retry in place of a subscribe button that
+    /// cannot work.
+    private(set) var subscriptionUnavailable = false
 
     /// Bumped by every `refreshStatus()`. A refresh that finds a newer one
     /// started while it awaited StoreKit drops its answer, so a slow sweep
@@ -124,7 +146,9 @@ final class StoreKitManager {
     //   • Xcode installs      → `isDeveloperInstall` (verified by AppTransaction)
     //   • Beta testers        → `EntitlementAnchor.isBetaTester`, permanent,
     //                           on an install verified as production
-    //   • Everyone else       → the free trial, started from the paywall
+    //   • Earlier trialists   → the $0 trial an earlier build started, to its end
+    //   • Everyone else       → the paywall: the monthly subscription (first
+    //                           month free) or the lifetime unlock
     //
     // A sandbox install (TestFlight, App Review) is none of these, even for an
     // Apple ID recorded as a beta tester: it meets the same paywall a customer
@@ -140,6 +164,9 @@ final class StoreKitManager {
     // MainActor — Swift 6 strict mode would otherwise flag the access).
     // String literals are inherently safe to share.
     nonisolated private static let lastKnownPurchasedKey = "storekit.lastKnownPurchased"
+    /// The expiry of the monthly subscription StoreKit last confirmed as
+    /// granting access. Removed when a sweep finds none.
+    nonisolated private static let lastKnownSubscriptionExpiryKey = "storekit.lastKnownSubscriptionExpiry"
     nonisolated private static let lastKnownTestFlightKey = "storekit.lastKnownTestFlight"
     /// Set when Apple has verified this install as an Xcode build. See
     /// `isDeveloperInstall`.
@@ -267,16 +294,45 @@ final class StoreKitManager {
     func loadProducts() async {
         guard Self.paywallEnabled else { return }
         do {
-            let products = try await Product.products(for: [Self.productId, Self.trialProductId])
+            let products = try await Product.products(for: [Self.productId, Self.monthlyProductId])
             product = products.first { $0.id == Self.productId }
-            trialProduct = products.first { $0.id == Self.trialProductId }
+            monthlyProduct = products.first { $0.id == Self.monthlyProductId }.flatMap(Self.usableMonthly)
             productsUnavailable = product == nil
-            trialUnavailable = trialProduct == nil
+            subscriptionUnavailable = monthlyProduct == nil
+            if let monthlyProduct {
+                offersFreeMonth = await Self.freeMonthEligibility(monthlyProduct)
+            } else {
+                offersFreeMonth = nil
+            }
         } catch {
             productsUnavailable = true
-            trialUnavailable = true
+            subscriptionUnavailable = true
             debugLog("[StoreKit] Failed to load products: \(error)")
         }
+    }
+
+    /// The monthly product, when it is the one-month subscription the
+    /// paywall's terms describe; nil otherwise, so the paywall never puts a
+    /// "per month" price on a product that renews on another period.
+    nonisolated private static func usableMonthly(_ product: Product) -> Product? {
+        guard let period = product.subscription?.subscriptionPeriod,
+              PaywallGatePolicy.isMonthly(periodValue: period.value, periodIsMonth: period.unit == .month)
+        else {
+            debugLog("[StoreKit] \(product.id) is not a one-month subscription — not offered", level: .warning)
+            return nil
+        }
+        return product
+    }
+
+    /// Whether this Apple ID gets the first month of `product` free.
+    nonisolated private static func freeMonthEligibility(_ product: Product) async -> Bool {
+        guard let subscription = product.subscription else { return false }
+        let intro = subscription.introductoryOffer
+        return PaywallGatePolicy.offersFreeMonth(
+            isEligibleForIntroOffer: await subscription.isEligibleForIntroOffer,
+            introIsFreeTrial: intro?.paymentMode == .freeTrial,
+            introPeriodValue: intro?.period.value,
+            introPeriodIsMonth: intro?.period.unit == .month)
     }
 
     // MARK: - Purchase
@@ -285,6 +341,14 @@ final class StoreKitManager {
         // Pre-launch: paywall fenced off, no purchases possible.
         guard Self.paywallEnabled, let product = await loaded(\.product) else { return }
         await buy(product, handle: handle)
+    }
+
+    /// Subscribes to the monthly product. Where this Apple ID is eligible, the
+    /// App Store applies the free month itself; the sheet it shows states the
+    /// free month, the price after it, and the renewal.
+    func subscribe() async {
+        guard Self.paywallEnabled, let monthly = await loaded(\.monthlyProduct) else { return }
+        await buy(monthly, handle: handle)
     }
 
     /// Buys `product` and hands the App Store's answer to `handle`. Backing
@@ -332,42 +396,7 @@ final class StoreKitManager {
         }
     }
 
-    // MARK: - Free trial
-
-    /// Starts the free trial by "buying" the free trial product, so the App
-    /// Store records when it began.
-    ///
-    /// Guideline 3.1.1 sanctions a time-based trial for a paid-unlock app only
-    /// as that $0 non-consumable, so there is no other way in: a trial product
-    /// that cannot be loaded, or a purchase that fails, is reported like any
-    /// other failed purchase and starts nothing.
-    func startFreeTrial() async {
-        guard Self.paywallEnabled, let trialProduct = await loaded(\.trialProduct) else { return }
-        await buy(trialProduct, handle: handleTrial)
-    }
-
-    /// `.userCancelled` starts nothing. `.pending` (Ask to Buy) starts nothing
-    /// yet, and says so: the approval arrives through `Transaction.updates`,
-    /// and `refreshStatus` adopts the trial's start from it.
-    ///
-    /// The App Store sells the trial once per Apple ID. When StoreKit had not
-    /// yet said this Apple ID already owns it (signed out until the tap), the
-    /// purchase hands back the original transaction, whose start may be long
-    /// past; the buyer is then told the trial has ended rather than left
-    /// looking at a purchase that did nothing.
-    private func handleTrial(_ result: Product.PurchaseResult) async throws {
-        if case .pending = result {
-            purchaseNotice = String(localized: "Your free trial is waiting for approval. It starts as soon as it's approved.", bundle: LanguageManager.appBundle)
-        }
-        guard case let .success(verification) = result else { return }
-        let transaction = try checkVerified(verification)
-        adoptStoreTrialStart(transaction.purchaseDate)
-        await transaction.finish()
-        await refreshStatus()
-        if !hasActiveAccess {
-            purchaseNotice = String(localized: "Your free trial has ended. Unlock Emuqu to keep recording and to see your scores and history again. Everything you recorded is kept.", bundle: LanguageManager.appBundle)
-        }
-    }
+    // MARK: - Earlier free trial
 
     /// The App Store's trial start becomes the trial clock: recorded in the
     /// anchor, where it replaces a start an earlier build kept on this device,
@@ -402,12 +431,14 @@ final class StoreKitManager {
     }
 
     /// What a Restore found, answered from its own sweep rather than the
-    /// published state: a newer refresh may have superseded it, and an
-    /// inconclusive sweep says nothing about whether a purchase exists.
+    /// published state, which a newer refresh may have superseded. It runs
+    /// only after `AppStore.sync()` succeeded, so StoreKit holds this Apple
+    /// ID's purchases as the App Store has them and an empty sweep means there
+    /// are none, where after a plain launch it could mean StoreKit was not
+    /// reached.
     private static func restoreMessage(for sweep: EntitlementSweep) -> String {
         let b = LanguageManager.appBundle
-        guard sweep.storeKitAnswered else { return String(localized: "Could not restore purchases. Please try again.", bundle: b) }
-        return sweep.hasEntitlement
+        return sweep.hasEntitlement || sweep.subscriptionExpiry != nil
             ? String(localized: "Your purchase has been restored.", bundle: b)
             : String(localized: "No purchase of Emuqu was found for this Apple ID.", bundle: b)
     }
@@ -441,23 +472,53 @@ final class StoreKitManager {
     /// Writes one entitlement sweep's answer into the published state.
     private func apply(_ sweep: EntitlementSweep) {
         adoptStoreTimes(of: sweep)
-        hasTrialTransaction = sweep.hasTrialTransaction
         guard sweep.storeKitAnswered else {
-            // Inconclusive: StoreKit had nothing to say (signed out of Media &
-            // Purchases, another Apple ID, Family Sharing withdrawn). The last
-            // purchase it confirmed still stands — for this session as well as
-            // the next launch, or a buyer meets the undismissible gate — while
-            // every other route is re-derived now, so an ended trial still ends.
-            isPurchased = Self.lastConfirmedPurchase || hasBypassGrant
-            debugLog("[StoreKit] entitlement sweep inconclusive — keeping last-known purchase state", level: .warning)
+            applyInconclusive()
             return
         }
         // Snapshot the REAL purchase state before any bypass widens it.
         // Everything after this point grants access; none of it constitutes a
         // purchase.
         hasPurchasedProduct = sweep.hasEntitlement
-        isPurchased = sweep.hasEntitlement || hasBypassGrant
+        hasActiveSubscription = sweep.subscriptionExpiry != nil
+        subscriptionWillRenew = sweep.subscriptionWillRenew
+        hasSubscriptionHistory = sweep.hasSubscriptionHistory
+        isPurchased = sweep.hasEntitlement || hasActiveSubscription || hasBypassGrant
         UserDefaults.standard.set(sweep.hasEntitlement, forKey: Self.lastKnownPurchasedKey)
+        Self.cacheSubscriptionExpiry(sweep.subscriptionExpiry)
+    }
+
+    /// StoreKit had nothing to say (signed out of Media & Purchases, another
+    /// Apple ID, Family Sharing withdrawn). The last purchase it confirmed
+    /// still stands — for this session as well as the next launch, or a buyer
+    /// meets the undismissible gate — and so does the last subscription it
+    /// confirmed, within its cached expiry. Every other route is re-derived
+    /// now, so an ended trial still ends.
+    private func applyInconclusive() {
+        hasActiveSubscription = Self.cachedSubscriptionActive
+        isPurchased = Self.lastConfirmedPurchase || hasActiveSubscription || hasBypassGrant
+        debugLog("[StoreKit] entitlement sweep inconclusive — keeping last-known purchase state", level: .warning)
+    }
+
+    /// Saves the expiry of the subscription a sweep found, or forgets it when
+    /// the sweep found none. Delete All My Data sweeps it with the rest of the
+    /// app's defaults; the next sweep, at launch or on return to the
+    /// foreground, writes it again.
+    private static func cacheSubscriptionExpiry(_ expiry: Date?) {
+        if let expiry {
+            UserDefaults.standard.set(expiry, forKey: lastKnownSubscriptionExpiryKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: lastKnownSubscriptionExpiryKey)
+        }
+    }
+
+    /// Whether the subscription StoreKit last confirmed is still within the
+    /// expiry it confirmed, read against the anchor's high-water mark so
+    /// winding the device clock back does not extend it.
+    nonisolated private static var cachedSubscriptionActive: Bool {
+        let expiry = UserDefaults.standard.object(forKey: lastKnownSubscriptionExpiryKey) as? Date
+        let now = EntitlementAnchor.effectiveNow(EntitlementAnchor.cached(), wallClock: Date())
+        return PaywallGatePolicy.cachedSubscriptionIsActive(expiry: expiry, now: now)
     }
 
     /// What the sweep's App Store dates prove: the trial start, and the
@@ -477,31 +538,80 @@ final class StoreKitManager {
     /// it means "offline / signed out of the Apple ID / StoreKit
     /// unreachable". `refreshStatus` keeps the last confirmed purchase when it is.
     ///
-    /// `trialStart` is the purchase date of the free trial product, when this
-    /// Apple ID has one: the trial clock as the App Store recorded it.
-    /// `hasTrialTransaction` is whether StoreKit knows of any trial
-    /// transaction for this Apple ID.
+    /// `trialStart` is the purchase date of the earlier free trial product,
+    /// when this Apple ID has one: that trial's clock as the App Store
+    /// recorded it. `subscriptionExpiry` is the latest expiry of a monthly
+    /// subscription that grants access now, its free month included.
     private func entitlementSweep() async -> EntitlementSweep {
+        // Against the anchor's high-water mark, as the cached expiry is, so
+        // winding the device clock back does not bring an ended period back.
+        let now = EntitlementAnchor.effectiveNow(EntitlementAnchor.cached(), wallClock: Date())
+        var sweep = await currentEntitlementsSweep(now: now)
+        // A refunded purchase or a lapsed subscription leaves
+        // `currentEntitlements`, so that Apple ID would look exactly like
+        // someone StoreKit cannot reach. The latest transaction of either
+        // product tells the two apart: StoreKit knows this Apple ID paid, and
+        // the entitlement is gone.
+        if !sweep.storeKitAnswered, await Transaction.latest(for: Self.productId) != nil {
+            sweep.storeKitAnswered = true
+        }
+        await noteLatestSubscription(into: &sweep, now: now)
+        return sweep
+    }
+
+    /// What `Transaction.currentEntitlements` holds: the lifetime unlock, an
+    /// active subscription, the earlier trial's start.
+    private func currentEntitlementsSweep(now: Date) async -> EntitlementSweep {
         var sweep = EntitlementSweep()
         for await result in Transaction.currentEntitlements {
             sweep.storeKitAnswered = true
             sweep.hasEntitlement = sweep.hasEntitlement || grantsEntitlement(result)
+            sweep.noteSubscription(activeSubscriptionExpiry(result, now: now))
             sweep.trialStart = sweep.trialStart ?? trialStartDate(result)
             sweep.noteSigned(result)
         }
-        // A refunded purchase leaves `currentEntitlements`, so a buyer who never
-        // took the trial would look exactly like someone StoreKit cannot reach.
-        // The unlock's latest transaction tells the two apart: StoreKit knows
-        // this Apple ID bought it, and the entitlement is gone.
-        if !sweep.storeKitAnswered, await Transaction.latest(for: Self.productId) != nil {
-            sweep.storeKitAnswered = true
-        }
-        if sweep.trialStart != nil {
-            sweep.hasTrialTransaction = true
-        } else {
-            sweep.hasTrialTransaction = await Transaction.latest(for: Self.trialProductId) != nil
-        }
         return sweep
+    }
+
+    /// The monthly product's latest transaction, active or ended: whether
+    /// this Apple ID ever subscribed, whether the subscription renews, and an
+    /// ended period still awaiting a renewal the device has not received.
+    private func noteLatestSubscription(into sweep: inout EntitlementSweep, now: Date) async {
+        guard let latest = await Transaction.latest(for: Self.monthlyProductId) else { return }
+        sweep.storeKitAnswered = true
+        sweep.hasSubscriptionHistory = true
+        let willAutoRenew = await Self.willAutoRenew(latest)
+        sweep.subscriptionWillRenew = willAutoRenew
+        if sweep.subscriptionExpiry == nil {
+            sweep.subscriptionExpiry = Self.awaitingRenewalExpiry(latest, willAutoRenew: willAutoRenew, now: now)
+        }
+    }
+
+    /// Whether StoreKit says the subscription `latest` belongs to is set to
+    /// renew. False when it cannot say.
+    nonisolated private static func willAutoRenew(_ latest: VerificationResult<StoreKit.Transaction>) async -> Bool {
+        guard case let .verified(transaction) = latest,
+              let status = await transaction.subscriptionStatus,
+              case let .verified(renewal) = status.renewalInfo
+        else { return false }
+        return renewal.willAutoRenew
+    }
+
+    /// The expiry of a monthly subscription whose period has ended on this
+    /// device while StoreKit says it is set to renew, within
+    /// `PaywallGatePolicy.renewalHold` of that expiry; nil otherwise. A phone
+    /// offline when the period ended holds the old transaction and no
+    /// renewal, so without this a paying subscriber meets the paywall until
+    /// they are back online. One that was cancelled is not held.
+    nonisolated private static func awaitingRenewalExpiry(
+        _ latest: VerificationResult<StoreKit.Transaction>, willAutoRenew: Bool, now: Date
+    ) -> Date? {
+        guard case let .verified(transaction) = latest,
+              transaction.revocationDate == nil,
+              let expiry = transaction.expirationDate,
+              PaywallGatePolicy.awaitsRenewal(expiry: expiry, willAutoRenew: willAutoRenew, now: now)
+        else { return nil }
+        return expiry
     }
 
     /// One entitlement check's answer. See `entitlementSweep`.
@@ -509,7 +619,16 @@ final class StoreKitManager {
         var hasEntitlement = false
         var storeKitAnswered = false
         var trialStart: Date?
-        var hasTrialTransaction = false
+        var subscriptionExpiry: Date?
+        /// StoreKit holds a monthly transaction for this Apple ID, active or not.
+        var hasSubscriptionHistory = false
+        /// StoreKit says the subscription is set to renew.
+        var subscriptionWillRenew = false
+
+        mutating func noteSubscription(_ expiry: Date?) {
+            guard let expiry else { return }
+            subscriptionExpiry = max(subscriptionExpiry ?? expiry, expiry)
+        }
         /// The latest time the App Store signed a verified transaction of
         /// the sweep: a moment real time has reached
         /// (`EntitlementAnchor.recordTrustedTime`).
@@ -536,6 +655,21 @@ final class StoreKitManager {
             debugLog("[StoreKit] Unverified transaction skipped: \(error)")
             return false
         }
+    }
+
+    /// Until when a verified, unrevoked monthly subscription in
+    /// `currentEntitlements` grants access as far as the cache can tell: its
+    /// expiry, or now when Apple's billing grace period keeps it past that
+    /// expiry (the cache then holds it for `PaywallGatePolicy.renewalHold`).
+    /// Nil for anything else. `currentEntitlements` holds only subscriptions
+    /// that grant access, so being there is the answer.
+    private func activeSubscriptionExpiry(_ result: VerificationResult<StoreKit.Transaction>, now: Date) -> Date? {
+        guard case let .verified(transaction) = result,
+              transaction.productID == Self.monthlyProductId,
+              transaction.revocationDate == nil
+        else { return nil }
+        guard let expiry = transaction.expirationDate, expiry > now else { return now }
+        return expiry
     }
 
     /// Every way access is granted without a purchase.
@@ -655,13 +789,14 @@ final class StoreKitManager {
         isPurchased || hasBypassGrant
     }
 
-    /// Access that does not expire: a real purchase, a grandfathered beta
-    /// tester, a developer install, or the debug grant. The trial is
-    /// deliberately absent. `PaywallGatePolicy` uses this to keep the trial
-    /// countdown away from people who will never pay. It does not end the
+    /// Access the earlier trial's clock does not end: the lifetime unlock, a
+    /// monthly subscription, a grandfathered beta tester, a developer
+    /// install, or the debug grant. The trial is deliberately absent.
+    /// `PaywallGatePolicy` uses this to keep the trial countdown away from
+    /// people whose access does not end with it. It does not end the
     /// paywall's offer: only `hasPurchasedProduct` does.
     var hasPermanentAccess: Bool {
-        hasPurchasedProduct || hasPermanentGrant
+        hasPurchasedProduct || hasActiveSubscription || hasPermanentGrant
     }
 
     /// Whether this Apple ID is a grandfathered beta tester on an install

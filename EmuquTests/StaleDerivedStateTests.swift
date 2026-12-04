@@ -355,7 +355,7 @@ final class StaleDerivedStateTests: XCTestCase {
         let movedId = moved.id
         let posted = expectation(forNotification: .flowRecoveryRescoreNeeded, object: nil) { ($0.object as? UUID) == movedId }
         SessionAcceptanceService.requestRewindowIfSleepMoved(from: before, to: moved)
-        wait(for: [posted], timeout: 1)
+        wait(for: [posted], timeout: TestTiming.s(1))
     }
 
     /// A strap download replacing a night whose sleep the user set by hand
@@ -423,7 +423,7 @@ final class StaleDerivedStateTests: XCTestCase {
         service.reexportIfReadingsChanged(from: before, to: before)
         service.reexportIfReadingsChanged(from: reviewed, to: reviewedChanged)
         service.reexportIfReadingsChanged(from: before, to: changed)
-        for _ in 0 ..< 100 where healthKit.exportedSessionIds.isEmpty {
+        for _ in 0 ..< Int(TestTiming.s(100)) where healthKit.exportedSessionIds.isEmpty {
             await Task.yield()
         }
         XCTAssertEqual(healthKit.exportedSessionIds, [before.id])

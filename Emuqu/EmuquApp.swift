@@ -405,9 +405,9 @@ struct EmuquApp: App {
     }
 
     /// A new user with no other route in goes straight from onboarding to
-    /// the paywall, where "Start Free Trial" is the first button. Everyone
-    /// else (a beta tester re-onboarding, a developer install) lands in the
-    /// app.
+    /// the paywall, where the monthly subscription's free month is the first
+    /// button. Everyone else (a beta tester re-onboarding, a developer
+    /// install) lands in the app.
     private func handleOnboardingCompletion(_ completed: Bool) {
         guard completed else { return }
         guard StoreKitManager.paywallEnabled, !storeKitManager.hasActiveAccess else {

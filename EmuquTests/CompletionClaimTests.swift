@@ -281,7 +281,7 @@ final class CompletionClaimTests: XCTestCase {
         }
         let loaded = expectation(forNotification: .flowRecoveryArchiveIndexLoaded, object: reopened)
         reopened.reloadIndexAfterUnlock()
-        wait(for: [loaded], timeout: 5)
+        wait(for: [loaded], timeout: TestTiming.s(5))
         XCTAssertTrue(reopened.hasCompleteIndexes)
     }
 

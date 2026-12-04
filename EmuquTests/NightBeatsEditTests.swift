@@ -99,7 +99,7 @@ final class NightBeatsEditTests: XCTestCase {
 
         XCTAssertEqual(entry.sessionId, night.id, "the fixture expects the second recording folded")
         XCTAssertEqual(try archive.retrieve(night.id)?.recoveryScore, 9, "the fixture expects the fold to take the second recording's score")
-        wait(for: [asked], timeout: 2)
+        wait(for: [asked], timeout: TestTiming.s(2))
     }
 
     /// An import a batch folds into a night asks the same.
@@ -116,7 +116,7 @@ final class NightBeatsEditTests: XCTestCase {
         try archive.store.archiveBatch([scoredRecording(from: lastNight.addingTimeInterval(3600))])
 
         XCTAssertEqual(try archive.retrieve(night.id)?.recoveryScore, 9, "the fixture expects the fold to take the import's score")
-        wait(for: [asked], timeout: 2)
+        wait(for: [asked], timeout: TestTiming.s(2))
     }
 
     /// A five-hour recording from `start` with an analysis and a score of 9,

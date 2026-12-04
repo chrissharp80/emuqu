@@ -262,7 +262,7 @@ final class SentRequestAuditTests: XCTestCase {
         }
         for try await _ in stream {}
 
-        await fulfillment(of: [received], timeout: 2)
+        await fulfillment(of: [received], timeout: TestTiming.s(2))
     }
 
     func testTheSentBodyIsKeptOnItsEntryReadably() throws {

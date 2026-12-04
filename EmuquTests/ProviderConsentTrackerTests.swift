@@ -323,7 +323,7 @@ final class ProviderConsentTrackerTests: XCTestCase {
 
     /// Waits up to five seconds for `condition`, checking every 10 ms.
     private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(TestTiming.s(5))
         while !condition() {
             guard Date() < deadline else { return XCTFail("timed out waiting", file: file, line: line) }
             try await Task.sleep(nanoseconds: 10_000_000)

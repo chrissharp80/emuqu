@@ -110,8 +110,9 @@ struct OnboardingView: View {
         // change; mark them done so the new user skips both.
         settingsManager.settings.hasAcknowledgedScoreArchitectureChange = true
         settingsManager.settings.hasRunScoreHistoryRecompute = true
-        // The free trial is not started here: it starts from the paywall that
-        // follows, once the user has read its terms (Guideline 3.1.1).
+        // Nothing is bought here: the subscription's free month starts from
+        // the paywall that follows, once the user has read its terms
+        // (Guideline 3.1.2).
         // The launch sync waits for onboarding, so a reinstall's backups
         // arrive only after the Backup page; run it now that the answer is in.
         if settingsManager.settings.iCloudSyncEnabled {
