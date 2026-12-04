@@ -13,12 +13,6 @@ import Foundation
 // (`repairSessionHashIfDecodable`).
 
 extension ArchiveStore {
-    /// Called with the session's id between the two writes of a change a
-    /// kill can interrupt: a rewrite's file and its index save, a duplicate
-    /// cleanup's tombstones and its index save. A test binds it to see what a
-    /// kill there leaves on disk; nothing else binds it.
-    @TaskLocal static var betweenFileAndIndex: (@Sendable (UUID) -> Void)?
-
     func interruptedRewriteMarker(for id: UUID) -> URL {
         state.archiveDirectory.appendingPathComponent("\(id.uuidString).rewriting")
     }

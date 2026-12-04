@@ -777,6 +777,12 @@ final class ArchiveIndexState: @unchecked Sendable {
     let mergeSettings: MergeSettings
     /// Upload-again requests, kept from before each change they cover.
     let reuploadRequests: ReuploadRequestJournal
+    /// Called with the session's id between the two writes of a change a
+    /// kill can interrupt: a rewrite's file and its index save, a duplicate
+    /// cleanup's tombstones and its index save. It is this archive's own,
+    /// read under `archiveLock` like the index, and nil unless its owner set
+    /// it: a test sets it to see what a kill there leaves on disk.
+    var betweenFileAndIndex: (@Sendable (UUID) -> Void)?
 
     /// Mutable archive index: every read AND write MUST hold `archiveLock`.
     /// A raw read while a locked writer mutates the CoW array buffer is

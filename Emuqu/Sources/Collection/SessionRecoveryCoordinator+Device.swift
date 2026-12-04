@@ -82,15 +82,18 @@ extension SessionRecoveryCoordinator {
     /// interrupted workout, a paused night or one awaiting acceptance), and
     /// does not offer a recording already downloaded and saved.
     private func checkRecoverable() throws {
-        guard strapRecorder.linkState.connectionState == .connected else { throw recoveryRefused(.notConnected) }
-        guard strapGuards.strapRecordingOwner() == nil else { throw recoveryRefused(.alreadyRecording) }
+        guard strapRecorder.linkState.connectionState == .connected else { throw recoveryRefused(RRCollector.CollectorError.notConnected) }
+        guard strapGuards.strapRecordingOwner() == nil else { throw recoveryRefused(RRCollector.CollectorError.alreadyRecording) }
+        // A download already taking the strap's recordings off it
+        // (`RRCollector.downloadHeldStrapRecordings`) would file this one twice.
+        guard strapRecorder.device.transfersInFlight == 0 else { throw recoveryRefused(PolarManager.PolarError.strapBusyWithTransfer) }
         let device = strapRecorder.device
         let alreadySaved = device.hasStoredExercise && device.storedExerciseDate != nil
             && !device.isRecordingOnDevice && !strapGuards.hasUnrecoveredData
-        guard !alreadySaved else { throw recoveryRefused(.strapRecordingAlreadySaved) }
+        guard !alreadySaved else { throw recoveryRefused(RRCollector.CollectorError.strapRecordingAlreadySaved) }
     }
 
-    private func recoveryRefused(_ error: RRCollector.CollectorError) -> Error {
+    private func recoveryRefused(_ error: Error) -> Error {
         debugLog("[Recovery] Not recovering: \(error)")
         sessionState.lastError = error
         return error

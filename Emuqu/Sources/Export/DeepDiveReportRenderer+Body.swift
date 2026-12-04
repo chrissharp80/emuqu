@@ -467,17 +467,17 @@ private func sleepTrendSummary(_ trend: PDFReportGenerator.SleepTrendData, bundl
 
 /// The day before's load on the TSS scale every other load figure is on
 /// (`TrainingContext.yesterdayLoad`), graded by the daily-load bands
-/// 50 / 150 / 300 TSS that docs/TRAINING_LOAD.md documents.
+/// (`TrainingLoadBands`).
 func yesterdayLoadRow(training: TrainingContext, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     let load = training.yesterdayLoad
     return DeepDiveReportRenderer.DeepDiveMetric(
         name: String(localized: "Yesterday's load", bundle: bundle), value: String(format: "%.0f", locale: LanguageManager.appLocale, load),
         explanation: String(localized: "Training load from your most recent day of training, on the TSS scale that ATL and CTL use (100 = one hour at your threshold). Values <50 are light; 50–150 moderate; 150–300 hard; >300 very hard. Recovery from yesterday's session directly influences today's HRV and readiness.", bundle: bundle),
-        interpretation: load < 50 ? String(localized: "Light day — minimal recovery demand", bundle: bundle) :
+        interpretation: load < TrainingLoadBands.moderateFrom ? String(localized: "Light day — minimal recovery demand", bundle: bundle) :
             (
-                load < 150 ? String(localized: "Moderate load — normal recovery expected within 24h", bundle: bundle) :
+                load < TrainingLoadBands.hardFrom ? String(localized: "Moderate load — normal recovery expected within 24h", bundle: bundle) :
                     (
-                        load < 300 ? String(localized: "Hard session — may take 24–48h for full HRV recovery", bundle: bundle) :
+                        load < TrainingLoadBands.veryHardFrom ? String(localized: "Hard session — may take 24–48h for full HRV recovery", bundle: bundle) :
                             String(localized: "Very hard — expect 36–72h for complete parasympathetic rebound", bundle: bundle)
                     )
             )
@@ -538,12 +538,21 @@ private func wristTemperatureInterpretation(_ temp: Double, bundle: Bundle) -> S
     return String(localized: "Within typical fluctuation range", bundle: bundle)
 }
 
-/// Where a resting HR sits for adults; the score never grades the absolute value.
+/// Where a resting HR sits for adults (`AdultRestingHRBands`); the score
+/// never grades the absolute value.
 func restingHRRangeText(_ rhr: Double, bundle: Bundle) -> String {
-    if rhr < 60 { return String(localized: "Athletic range for adults.", bundle: bundle) }
-    if rhr < 70 { return String(localized: "Within the 60–70 bpm range common in adults.", bundle: bundle) }
-    if rhr < 80 { return String(localized: "Upper-normal for adults.", bundle: bundle) }
+    if rhr < AdultRestingHRBands.athleticBelow { return String(localized: "Athletic range for adults.", bundle: bundle) }
+    if rhr < AdultRestingHRBands.commonBelow { return String(localized: "Within the 60–70 bpm range common in adults.", bundle: bundle) }
+    if rhr < AdultRestingHRBands.upperNormalBelow { return String(localized: "Upper-normal for adults.", bundle: bundle) }
     return String(localized: "High for adults.", bundle: bundle)
+}
+
+/// Adult resting heart rate, in bpm: under 60 athletic, 60-70 common, 70-80
+/// upper-normal, 80 and over high. The report's wording names these numbers.
+enum AdultRestingHRBands {
+    static let athleticBelow: Double = 60
+    static let commonBelow: Double = 70
+    static let upperNormalBelow: Double = 80
 }
 
 /// What the recovery score does with the figure, by its source: only the

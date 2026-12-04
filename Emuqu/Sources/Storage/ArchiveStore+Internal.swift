@@ -251,7 +251,7 @@ extension ArchiveStore {
         if rewriting { markRewriteStarting(session.id) }
         defer { if rewriting { markRewriteSettled(session.id) } }
         try writeArchiveBytes(data, to: filePath, format: format, sessionID: session.id)
-        Self.betweenFileAndIndex?(session.id)
+        state.betweenFileAndIndex?(session.id)
         let entry = SessionArchiveEntry.make(from: session, hash: hashString, filePath: fileName)
         try indexWritten(entry, rollingBackTo: preIndex, filePath: filePath, prior: prior)
         return entry

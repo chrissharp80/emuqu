@@ -222,14 +222,79 @@ final class StrapRecordingPolicyTests: XCTestCase {
     /// Every flow downloads under a hard deadline; Stop, Retry and Recover had
     /// none and could spin for ever on a stale link.
     func testEveryTransferBudgetIsBounded() {
-        for budget in [StrapRecordingPolicy.TransferBudget.attended, .unattended] {
+        for budget in [StrapRecordingPolicy.TransferBudget.attended, .userWaits, .unattended] {
             XCTAssertGreaterThan(budget.stopSeconds, 0)
-            XCTAssertLessThanOrEqual(budget.stopSeconds, 60)
+            XCTAssertLessThanOrEqual(budget.stopSeconds, 600)
             XCTAssertGreaterThanOrEqual(budget.downloadSeconds, 120, "a full night takes one to two minutes")
-            XCTAssertLessThanOrEqual(budget.downloadSeconds, 300)
+            XCTAssertLessThanOrEqual(budget.downloadSeconds, 600)
         }
         XCTAssertTrue(StrapRecordingPolicy.TransferBudget.attended.showsProgress)
         XCTAssertFalse(StrapRecordingPolicy.TransferBudget.unattended.showsProgress)
+    }
+
+    /// The SDK waits this long at each step of a strap command
+    /// (`BlePsFtpClient.PROTOCOL_TIMEOUT` in Polar SDK 8.3.0). An H10 on a slow
+    /// link takes a status read 50–90 s after it is sent.
+    func testTheStrapCommandWaitIsTheSDKs() {
+        XCTAssertEqual(StrapRecordingPolicy.strapCommandSeconds, 90)
+    }
+
+    /// An attended phase gives the strap one whole SDK wait to take each
+    /// command it sends: the stop phase sends the status read, the stop and a
+    /// finalize listing, the download phase the listing and the download
+    /// request.
+    func testAttendedPhasesOutlastTheStrapCommandsInThem() {
+        let command = StrapRecordingPolicy.strapCommandSeconds
+        for budget in [StrapRecordingPolicy.TransferBudget.attended, .userWaits] {
+            XCTAssertGreaterThan(budget.stopSeconds, command * 3)
+            XCTAssertGreaterThanOrEqual(budget.downloadSeconds, command * 2 + 120, "two commands and a one-to-two-minute transfer")
+        }
+        XCTAssertFalse(StrapRecordingPolicy.TransferBudget.userWaits.showsProgress, "the tapped button has its own spinner")
+    }
+
+    /// The morning falls back to the stream sooner than the SDK gives up on a
+    /// strap command, a deliberate trade for a score that does not wait; the
+    /// strap keeps its copy for the next start's rescue.
+    func testTheUnattendedStopFallsBackBeforeAStrapCommandTimesOut() {
+        XCTAssertLessThan(StrapRecordingPolicy.TransferBudget.unattended.stopSeconds, StrapRecordingPolicy.strapCommandSeconds)
+    }
+
+    // MARK: - Downloading what the strap holds while it is free
+
+    private func held(
+        appInFront: Bool = true, transfersInFlight: Int = 0, recordingState: PolarManager.RecordingState = .idle,
+        strapRecording: Bool = false, recorderHeld: Bool = false,
+        holdsRecordingNoSessionOwns: Bool = true
+    ) -> Bool {
+        StrapRecordingPolicy.mayDownloadHeldRecordings(.init(
+            appInFront: appInFront, h10Connected: true, transfersInFlight: transfersInFlight,
+            recordingState: recordingState, strapRecording: strapRecording,
+            recorderHeld: recorderHeld, holdsRecordingNoSessionOwns: holdsRecordingNoSessionOwns
+        ))
+    }
+
+    /// A recording the app never saved is downloaded once the strap is free.
+    func testAStoredRecordingDownloadsWhenTheStrapIsFree() {
+        XCTAssertTrue(held())
+    }
+
+    /// A strap that is recording is never downloaded from unasked: the
+    /// recording may be another app's, and stopping it is the user's choice
+    /// on the Recover card. That holds even while the app's own state still
+    /// reads idle.
+    func testARecordingStrapIsNeverTakenUnasked() {
+        XCTAssertFalse(held(recordingState: .recording, strapRecording: true))
+        XCTAssertFalse(held(recordingState: .idle, strapRecording: true))
+    }
+
+    /// Nothing is downloaded in the background, over a transfer, under work
+    /// holding the recorder, mid-start, or with nothing the app lacks.
+    func testNothingDownloadsWhenTheStrapOrTheAppIsBusy() {
+        XCTAssertFalse(held(appInFront: false))
+        XCTAssertFalse(held(transfersInFlight: 1))
+        XCTAssertFalse(held(recorderHeld: true))
+        XCTAssertFalse(held(recordingState: .starting))
+        XCTAssertFalse(held(holdsRecordingNoSessionOwns: false))
     }
 
     /// Quick retries while a just-stopped file finalizes, then link resets.

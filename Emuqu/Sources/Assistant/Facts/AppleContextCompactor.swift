@@ -244,11 +244,13 @@ extension AppleContextCompactor {
             perCallCap: Attempt.full.toolOutputCap
         )
 
-        /// Read back to the model once the allowance is spent.
-        static let spentNote = FactValue.missing(
-            reason: .rateLimited,
-            detail: "no room left for more tool results this turn — answer with what you have"
-        ).toToolResultJSON()
+        /// Read back to the model once the allowance is spent, stamped `asOf`.
+        static func spentNote(asOf: Date) -> String {
+            FactValue.missing(
+                reason: .rateLimited,
+                detail: "no room left for more tool results this turn — answer with what you have"
+            ).toToolResultJSON(asOf: asOf)
+        }
 
         init(remaining: Int, perCallCap: Int) {
             self.remaining = remaining
@@ -258,10 +260,11 @@ extension AppleContextCompactor {
         /// The result as the model will read it: cut to the per-call cap and
         /// to what is left, then charged. Past the end of the allowance, a
         /// short note in its place.
-        mutating func admit(_ output: String) -> String {
+        mutating func admit(_ output: String, asOf: Date) -> String {
             guard remaining >= AppleContextCompactor.minToolOutputTokens else {
-                charge(Self.spentNote)
-                return Self.spentNote
+                let note = Self.spentNote(asOf: asOf)
+                charge(note)
+                return note
             }
             let overhead = AppleContextCompactor.entryOverhead
             let capped = AppleContextCompactor.truncate(

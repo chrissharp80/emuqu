@@ -261,12 +261,12 @@ final class FloSpotCompareTests: XCTestCase {
         let store = AssistantArtifactStore(directory: directory)
         let confirmations = AssistantActionConfirmations()
         var turns = [ChatTurn(role: .user, text: "Note: buy milk")]
-        let ask = AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns)
+        let ask = AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns, now: Date())
         _ = AssistantMemoryNamespace.addArtifact(kind: .note, body: "buy milk", store: store, context: ask)
         turns.append(ChatTurn(role: .assistant, text: "Save it?"))
         confirmations.showPending(in: &turns, spokenReply: false)
         turns.append(ChatTurn(role: .user, text: "yes"))
-        let confirmed = AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns)
+        let confirmed = AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns, now: Date())
 
         let result = AssistantMemoryNamespace.addArtifact(kind: .note, body: "buy milk", store: store, context: confirmed)
 

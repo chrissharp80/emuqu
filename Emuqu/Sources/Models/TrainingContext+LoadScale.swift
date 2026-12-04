@@ -38,6 +38,10 @@ extension TrainingContext {
         )
     }
 
+    /// A TRIMP-scale snapshot stores no anchors of its own, so it is read at
+    /// the anchors in force now (`WorkoutLoadRestingHR.anchors`): its figures
+    /// follow the user's heart-rate settings, while a `.tss` snapshot's do not
+    /// (docs/TRAINING_LOAD.md).
     fileprivate func onTSSScale(_ recorded: Double) -> Double {
         scale == .tss ? recorded : WorkoutLoadRestingHR.anchors.tss(fromTRIMP: recorded)
     }

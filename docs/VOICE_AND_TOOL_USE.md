@@ -293,13 +293,11 @@ full instructions and lean on prompt caching.
    On the 9th the resolver returns a synthetic
    `{"status":"missing","reason":"tool budget exceeded"}`, and we give the
    model one more pass to compose a closing sentence before force-exiting
-   the loop. (Earlier drafts of this doc said 4 and 16 in different places;
-   the code is the source of truth — it is 8.)
+   the loop.
 
-The old "dump the whole archive into the system prompt every turn" path
-is deleted. That's the change that makes DeepSeek stop slowing down
-after five turns and that lets Apple answer per-workout history
-queries within the 4K window.
+A tool-capable model gets history through tools, not as a dump of the whole
+archive in the system prompt. That keeps each turn's prompt small and lets
+Apple answer per-workout history queries within the 4K window.
 
 ### Apple Intelligence — tool wiring + verbatim compaction
 
@@ -404,7 +402,7 @@ GetMeBackView UI:
 **Score-architecture facts** — let the AI answer
 questions about the v3.oct2026 score change without inferring from
 indirect signals. Live-evaluated, no caching:
-- `score.algorithm.version` — `"v3.15.dec2026"`. Carries the description
+- `score.algorithm.version` — `"v3.16.dec2026"`. Carries the description
   of what changed and the citation behind it (Impellizzeri 2020/2021)
   so the AI has full context when the user asks.
 - `score.history.recomputed_under_v2` — Bool. False when an upgrading

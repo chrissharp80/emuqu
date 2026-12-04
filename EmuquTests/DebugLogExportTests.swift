@@ -99,4 +99,13 @@ final class InMemoryDebugLoggerTests: XCTestCase {
         XCTAssertFalse(logger.persistentLoggingEnabled, "a fixture logger must never write a log file")
         XCTAssertFalse(logger === DebugLogger.shared)
     }
+
+    /// A Mac copies files from a cabled iPhone's app-group container only
+    /// from under its `Library/`, so the log is kept there to be pulled
+    /// without an export.
+    func testTheLogIsKeptWhereACabledMacCanCopyIt() {
+        let container = AppConfig.sharedContainerURL().standardizedFileURL.path
+        let log = DebugLogger.logFileLocation.standardizedFileURL.path
+        XCTAssertTrue(log.hasPrefix(container + "/Library/"), "the log is at \(log)")
+    }
 }

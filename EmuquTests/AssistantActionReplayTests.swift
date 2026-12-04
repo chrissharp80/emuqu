@@ -46,7 +46,7 @@ final class ActionReplayTests: XCTestCase {
         let reply = ChatTurn(role: .assistant, text: "")
         viewModel.turns = [ChatTurn(role: .user, text: "Email me today's recovery report"), reply]
         let composes = ToolRunCounter()
-        let registry = FactResolverRegistry()
+        let registry = FactResolverRegistry { Date() }
         registry.register(CountingEmailNamespace(counter: composes))
         let compose: AIStreamEvent = .toolUse(id: "1", name: "assistant_email_compose", inputJSON: "{}")
         let first = ScriptedRoundsProvider(id: .apple, rounds: [[compose, .done], [.done]], requests: RequestCounter())

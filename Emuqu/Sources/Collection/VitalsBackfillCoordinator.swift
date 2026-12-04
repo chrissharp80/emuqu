@@ -15,10 +15,11 @@ import UIKit
 /// - each time Apple Health delivers vitals (`HealthObservation.vitalsDataVersion`),
 /// - each time the app becomes active, which also catches samples that
 ///   arrived while it was not running,
-/// - `acceptedNightDelay` after a night is accepted or re-scored on
-///   dismissal (`.vitalsBackfillNeeded`), when Health is likely to hold the
-///   night's vitals.
-/// The first two cover the overnight sessions that ended within `recentSpan`.
+/// - when a night is accepted or re-scored on dismissal
+///   (`.vitalsBackfillNeeded`), for what Health already holds of it.
+/// The first two cover the overnight sessions that ended within
+/// `VitalsBackfillConstants.recentSpan`, so vitals Apple writes after the
+/// acceptance reach the night on the delivery that brings them.
 /// The Recovery detail screen (`RecoveryScoreDetailView`) stores the vitals
 /// it fetches through `store(_:for:)`, for any night it shows.
 ///
@@ -26,22 +27,12 @@ import UIKit
 /// `SessionReanalysisCoordinator` (`AppDependencies.collection.vitalsBackfill`).
 @MainActor
 final class VitalsBackfillCoordinator {
-    /// How far back the automatic passes look, by the night's end. A Watch
-    /// writes a night's vitals within hours, or at its next sync with the
-    /// phone; a week also covers a Watch left off the phone for days. An
-    /// older night is filled when its Recovery detail screen is opened.
-    static let recentSpan: TimeInterval = 7 * 24 * 3600
-    /// The most nights one pass reads, newest first.
-    static let maxNightsPerPass = 10
-
     let archive: SessionArchive
     let healthKit: any HealthKitServiceProtocol
     private let healthObservation: HealthObservation
     /// Whether a night is on the review card, not yet accepted. Acceptance
     /// writes that night's snapshot itself, so a pass leaves it alone.
     private let isAwaitingReview: @MainActor (UUID) -> Bool
-    /// How long after acceptance the accepted night is filled.
-    let acceptedNightDelay: Duration
 
     /// Tokens for the block observers `startListening` registers, removed in
     /// `deinit`.
@@ -56,14 +47,12 @@ final class VitalsBackfillCoordinator {
         archive: SessionArchive,
         healthKit: any HealthKitServiceProtocol,
         healthObservation: HealthObservation,
-        isAwaitingReview: @escaping @MainActor (UUID) -> Bool = { _ in false },
-        acceptedNightDelay: Duration = .seconds(10 * 60)
+        isAwaitingReview: @escaping @MainActor (UUID) -> Bool = { _ in false }
     ) {
         self.archive = archive
         self.healthKit = healthKit
         self.healthObservation = healthObservation
         self.isAwaitingReview = isAwaitingReview
-        self.acceptedNightDelay = acceptedNightDelay
     }
 
     deinit {
@@ -93,17 +82,15 @@ final class VitalsBackfillCoordinator {
 
     // MARK: - Passes
 
-    /// Fill the accepted night `id` once `acceptedNightDelay` has passed.
+    /// Fill the accepted night `id` from what Health holds now. Vitals Health
+    /// writes later reach it through the vitals deliveries the recent-nights
+    /// pass answers.
     func fillAcceptedNight(_ id: UUID) async {
-        do {
-            try await Task.sleep(for: acceptedNightDelay)
-        } catch {
-            return
-        }
         _ = await fill(archive.archivedId(of: id))
     }
 
-    /// Fill every overnight session that ended within `recentSpan` of `now`
+    /// Fill every overnight session that ended within
+    /// `VitalsBackfillConstants.recentSpan` of `now`
     /// and still lacks a field Health could supply. Serialised, with one
     /// trailing pass for requests that arrive while it runs. Returns how many
     /// nights were written by the passes this call ran.
@@ -153,13 +140,14 @@ final class VitalsBackfillCoordinator {
         }.value
     }
 
-    /// The overnight sessions that ended within `recentSpan` of `now`, newest
-    /// first, at most `maxNightsPerPass`.
+    /// The overnight sessions that ended within
+    /// `VitalsBackfillConstants.recentSpan` of `now`, newest first, at most
+    /// `VitalsBackfillConstants.maxNightsPerPass`.
     private func recentNightIds(now: Date) -> [UUID] {
         archive.store.entries
-            .filter { $0.sessionType == .overnight && now.timeIntervalSince($0.endDate ?? $0.date) < Self.recentSpan }
+            .filter { $0.sessionType == .overnight && now.timeIntervalSince($0.endDate ?? $0.date) < VitalsBackfillConstants.recentSpan }
             .sorted { ($0.endDate ?? $0.date) > ($1.endDate ?? $1.date) }
-            .prefix(Self.maxNightsPerPass)
+            .prefix(VitalsBackfillConstants.maxNightsPerPass)
             .map(\.sessionId)
     }
 
@@ -176,7 +164,7 @@ final class VitalsBackfillCoordinator {
 extension Notification.Name {
     /// Posted with a night's id as the object when that night was accepted
     /// or re-scored on dismissal; `VitalsBackfillCoordinator` fills its
-    /// vitals once Health is likely to hold them.
+    /// vitals from what Health holds.
     static let vitalsBackfillNeeded = Notification.Name("VitalsBackfill.needed")
 }
 
@@ -211,7 +199,8 @@ enum RecoveryVitalsBackfill {
     /// value is what the score was frozen with at acceptance and is never
     /// replaced. SpO₂ is not filled under a frozen score with no stored
     /// breakdown: that snapshot is the only record of whether the score took
-    /// the SpO₂ penalty (`RecoveryScoreDetailView.spo2Penalty`).
+    /// the SpO₂ penalty (`RecoveryScoreDetailView.spo2Penalty`). The resting
+    /// HR's source goes with whichever resting HR is kept.
     static func merge(fresh: RecoveryVitals, into session: HRVSession) -> RecoveryVitals {
         let stored = session.vitalsSnapshot
         let fillsSpO2 = fillsSpO2(session)
@@ -222,7 +211,8 @@ enum RecoveryVitalsBackfill {
             oxygenSaturationMin: stored?.oxygenSaturationMin ?? (fillsSpO2 ? fresh.oxygenSaturationMin : nil),
             wristTemperature: stored?.wristTemperature ?? fresh.wristTemperature,
             wristTemperatureBaseline: stored?.wristTemperatureBaseline ?? fresh.wristTemperatureBaseline,
-            restingHeartRate: stored?.restingHeartRate ?? fresh.restingHeartRate
+            restingHeartRate: stored?.restingHeartRate ?? fresh.restingHeartRate,
+            restingHeartRateSource: stored?.restingHeartRate != nil ? stored?.restingHeartRateSource : fresh.restingHeartRateSource
         )
     }
 

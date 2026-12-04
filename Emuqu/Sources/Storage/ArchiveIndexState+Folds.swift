@@ -17,16 +17,12 @@ extension ArchiveIndexState {
     /// it as a session file.
     var foldedIndexFile: URL { archiveDirectory.appendingPathComponent("folded_recordings.map") }
 
-    /// More hops than a real chain has (a recording folded into a copy the
-    /// cleanup retired later): a cycle in a damaged file ends here.
-    private static let maxFoldHops = 8
-
     /// The id the archive keeps `id` under: `id` itself while the index
     /// lists it, otherwise the session it was folded or retired into.
     /// Caller holds `archiveLock`.
     func resolvedId(_ id: UUID) -> UUID {
         var current = id
-        for _ in 0 ..< Self.maxFoldHops {
+        for _ in 0 ..< ArchiveConstants.maxFoldHops {
             guard let next = foldedInto[current], !index.contains(where: { $0.sessionId == current }) else { break }
             current = next
         }

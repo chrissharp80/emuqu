@@ -137,13 +137,6 @@ final class SessionRecoveryService {
 
     // MARK: - Lost Session Detection
 
-    /// Minimum beat count required for HRV analysis to succeed. Backups
-    /// below this can never become a recovered session — listing them
-    /// would loop the user through "Recover All → fails → still shown" —
-    /// so they are kept but not listed.
-    /// Keep in sync with `stopSession`'s `rrPoints.count >= 120` guard.
-    static let minRecoverableBeatCount = 120
-
     /// Rate-limit pullCloudBackupsToLocal — running it on every scan
     /// causes the "never ends" loop where the list re-populates from
     /// iCloud after each recovery pass.
@@ -183,7 +176,7 @@ final class SessionRecoveryService {
         // are kept, with their iCloud copies: no size rule deletes recorded
         // beats the user did not choose to delete.
         let lost = orphans.compactMap { orphan -> (id: UUID, date: Date, beatCount: Int)? in
-            guard let count = counts[orphan.id], count >= Self.minRecoverableBeatCount else { return nil }
+            guard let count = counts[orphan.id], count >= RecoveryConstants.minRecoverableBeatCount else { return nil }
             return (id: orphan.id, date: orphan.captureDate, beatCount: count)
         }
         if !lost.isEmpty { debugLog("[SessionRecoveryService] Found \(lost.count) lost sessions with backups") }
@@ -199,14 +192,14 @@ final class SessionRecoveryService {
         }
     }
 
-    /// Each lost backup's beat count. One below `minRecoverableBeatCount` is
+    /// Each lost backup's beat count. One below `RecoveryConstants.minRecoverableBeatCount` is
     /// counted after a fuller file of it is adopted
     /// (`beatCountAfterAdoptingFullerFile`), and is left out when that
     /// adoption failed, so it is not listed this scan.
     private func beatCounts(of orphans: [RawRRBackup.BackupEntry]) -> [UUID: Int] {
         var counts: [UUID: Int] = [:]
         for orphan in orphans {
-            counts[orphan.id] = orphan.beatCount >= Self.minRecoverableBeatCount
+            counts[orphan.id] = orphan.beatCount >= RecoveryConstants.minRecoverableBeatCount
                 ? orphan.beatCount
                 : beatCountAfterAdoptingFullerFile(orphan.id, indexed: orphan.beatCount)
         }
@@ -372,7 +365,7 @@ final class SessionRecoveryService {
             return FullerCopy.covers(holdings.localBeats[id], beats) ? .keep : .save
         }
         guard let local = holdings.localBeats[id] else {
-            if beats >= minRecoverableBeatCount { return .save }
+            if beats >= RecoveryConstants.minRecoverableBeatCount { return .save }
             if holdings.uploadedHere.contains(id) { return .retire }
             return .keep
         }
@@ -735,19 +728,15 @@ final class SessionRecoveryService {
     /// killed before that night is archived leaves the merged backup for
     /// recovery. Such a backup is marked twice: it counts from the parent's
     /// start, while a segment's own beats count from its resume, always after
-    /// the parent began (`childStart` up to `parentClockTolerance` past it,
+    /// the parent began (`childStart` up to `RecoveryConstants.parentClockTolerance` past it,
     /// the second a stored date may lose); and its points begin with the
     /// parent's.
     nonisolated static func backupHoldsParent(
         childPoints: [RRPoint], childStart: Date, parentSeries: RRSeries, parentStart: Date
     ) -> Bool {
-        if childStart <= parentStart.addingTimeInterval(parentClockTolerance) { return true }
+        if childStart <= parentStart.addingTimeInterval(RecoveryConstants.parentClockTolerance) { return true }
         return beginsWithParent(childPoints, parentPoints: parentSeries.points)
     }
-
-    /// A stored capture date keeps whole seconds; a resume is never within a
-    /// second of its parent's start.
-    nonisolated static let parentClockTolerance: TimeInterval = 1
 
     /// Whether `points` begin with every one of the parent's beats, at the
     /// same offsets: the parent's beats are already in them.

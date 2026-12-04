@@ -55,8 +55,8 @@ struct WorkoutNamespace: FactNamespaceResolver {
     /// `walks.list($period)` etc. (`PeriodParser`) so the AI doesn't have
     /// to learn two different period grammars. An unknown period gives [];
     /// callers reject it first with `PeriodParser.invalidPeriod`.
-    func entriesInPeriod(_ raw: String) -> [SessionArchiveEntry] {
-        guard let interval = PeriodParser.interval(for: raw) else { return [] }
+    func entriesInPeriod(_ raw: String, now: Date) -> [SessionArchiveEntry] {
+        guard let interval = PeriodParser.interval(for: raw, now: now) else { return [] }
         return workoutEntries().filter { interval.containsBeforeEnd($0.date) }
     }
 

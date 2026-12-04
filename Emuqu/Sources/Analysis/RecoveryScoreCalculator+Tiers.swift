@@ -250,11 +250,6 @@ extension RecoveryScoreCalculator {
 
     // MARK: - HRV against the baseline, as the score reads it
 
-    /// Below this z the HRV base score is at the band knot of 25 and below:
-    /// where the screens call a reading well below the baseline ("Low")
-    /// rather than below it ("Fair").
-    static let hrvWellBelowBaselineZ = -1.5
-
     /// Where a reading sits against the baseline on the score's own z-score
     /// bands (`zToRecoveryScore`): above or below exactly when the HRV base
     /// score moves off its at-baseline value, within while it stays there.

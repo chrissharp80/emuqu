@@ -176,7 +176,7 @@ final class UncoveredScreenSnapshotTests: XCTestCase {
         let result = SnapshotFixtures.analysisResult()
         let controls = MorningReanalysisControls(
             vm: MorningResultsViewModel(session: session, result: result),
-            session: session,
+            sessionBox: HeapValue(session),
             result: result,
             recentSessions: (0 ..< 4).map { SnapshotFixtures.overnightSession(dayOffset: -$0) },
             collector: SnapshotFixtures.collector(),

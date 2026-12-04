@@ -127,8 +127,19 @@ extension RecordView {
                 await stopInternalRecording()
                 return
             }
+            askMorningFeelingAtStop()
             await stopOvernightAndApplyOutcome()
         }
+    }
+
+    /// The morning feeling is asked as the night stops, so it is answered
+    /// while the strap downloads and the night is analysed, before the score
+    /// exists (`RecordView.routeOvernightAcceptance`). A night that already
+    /// holds a feeling is not asked again.
+    private func askMorningFeelingAtStop() {
+        guard let night = sessionState.currentSession, night.morningFeeling == nil,
+              night.sessionType == .overnight || night.sessionType == .nap else { return }
+        morningFeeling = .asking(nightId: night.id)
     }
 
     private func stopOvernightAndApplyOutcome() async {

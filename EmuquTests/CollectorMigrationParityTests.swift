@@ -313,7 +313,7 @@ final class CollectorMigrationParityTests: XCTestCase {
     }
 
     /// The recalibration leaves an unanswered night as stored and runs again,
-    /// but only `maxTrainingMigrationAttempts` times: then it stops retrying,
+    /// but only `MigrationConstants.maxIncompletePasses` times: then it stops retrying,
     /// still without rewriting the night.
     func testTrainingRecalibrationLeavesAnUnansweredNightAsStoredAndRetriesABoundedNumberOfTimes() async throws {
         var session = trainedSession()
@@ -327,7 +327,7 @@ final class CollectorMigrationParityTests: XCTestCase {
         )
         let key = "didRunTrainingRecalibration_v1_banister064"
 
-        for pass in 1 ..< SessionDataMigrations.maxTrainingMigrationAttempts {
+        for pass in 1 ..< MigrationConstants.maxIncompletePasses {
             await recalibration.runTrainingRecalibrationIfNeeded()
             XCTAssertFalse(UserDefaults.standard.bool(forKey: key), "marked done on pass \(pass) with a night unanswered")
         }

@@ -13,22 +13,6 @@ extension PolarManager {
         )
     }
 
-    /// How long the strap is kept after the app goes to the background with
-    /// no session: two and a half minutes of wall-clock time.
-    ///
-    /// Long enough for the trips that end in coming straight back: iOS
-    /// Settings → Bluetooth, a reply to a message, a look at Polar Flow. Let
-    /// go at once, each of those is a fresh connect on the way back, which
-    /// waits for the strap to advertise and repeats the SDK's setup of it
-    /// (25–70 s on a busy link, minutes when the strap is slow to advertise).
-    /// Short enough that a phone put away for the night, or left in a bag,
-    /// lets the strap go within minutes: another app gets it, and an idle
-    /// link holding the Heart Rate Service open does not run the strap's and
-    /// the phone's batteries.
-    nonisolated static let backgroundGraceSec: TimeInterval = 150
-    /// How often a hold looks at the clock and the link while the app is awake.
-    nonisolated static let backgroundHoldCheckSec: TimeInterval = 5
-
     /// Going to the background with no session.
     ///
     /// Only a linked strap whose beats are arriving is held: each beat wakes
@@ -36,10 +20,10 @@ extension PolarManager {
     /// looked at for as long as it lasts. Anything else (a connect still
     /// pending, a lookup scanning, a silent feed) wakes nothing, and a timer
     /// does not run while the app is suspended, so it is let go now. A hold
-    /// ends at `grace` of wall-clock time, judged on every wake and every beat
+    /// ends at `grace` of wall-clock time (`StrapLinkConstants.backgroundGraceSec`), judged on every wake and every beat
     /// past it, or as soon as the strap drops or its beats stop, unless the
     /// app is back first (`strapReturnedToForeground`).
-    func holdStrapForBackground(grace: TimeInterval = PolarManager.backgroundGraceSec) {
+    func holdStrapForBackground(grace: TimeInterval = StrapLinkConstants.backgroundGraceSec) {
         linkRuntime.backgroundReleaseTask?.cancel()
         guard connectionState == .connected, feedStatus == .live else {
             endBackgroundHold()
@@ -48,7 +32,7 @@ extension PolarManager {
         linkRuntime.backgroundReleaseAt = Date().addingTimeInterval(grace)
         linkRuntime.backgroundReleaseTask = Task { [weak self] in
             while let self, !Task.isCancelled, self.keepsBackgroundHold() {
-                _ = await self.linkRuntime.signal.wait(timeout: PolarManager.backgroundHoldCheckSec)
+                _ = await self.linkRuntime.signal.wait(timeout: StrapLinkConstants.backgroundHoldCheckSec)
             }
             guard !Task.isCancelled else { return }
             self?.endBackgroundHold()
@@ -85,9 +69,19 @@ extension PolarManager {
     /// strap being chased after a drop is abandoned; each also ends the Heart
     /// Rate Service's connection, pending connect and scan. A session, a
     /// recording being started or stopped, or a download from the strap keeps
-    /// the link. True when the strap was let go.
+    /// the link: a download counts from its first question to the strap to
+    /// its last (`transfersInFlight`), between its bounded phases too. True
+    /// when the strap was let go.
+    /// A transfer that kept the strap linked when the app went to the
+    /// background (`releaseStrapForBackground` refuses during one) lets it go
+    /// when it ends, once the background hold has run out.
+    func releaseStrapAfterBackgroundTransfer() {
+        guard linkRuntime.backgroundReleaseAt == nil, !linkRuntime.releasedForBackground else { return }
+        if releaseStrapForBackground() { linkRuntime.releasedForBackground = true }
+    }
+
     func releaseStrapForBackground() -> Bool {
-        guard connectionState != .scanning, !stream.isStreaming,
+        guard connectionState != .scanning, !stream.isStreaming, deviceRecording.transfersInFlight == 0,
               deviceRecording.recordingState == .idle, deviceRecording.activeTransfer == nil else { return false }
         if connectionState == .connected {
             discovery.disconnect()

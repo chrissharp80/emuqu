@@ -3,10 +3,10 @@ import Foundation
 /// The lines of a server-sent event stream, split the way the SSE format
 /// defines them: at CR LF, LF or CR, and nowhere else. Foundation's
 /// `AsyncLineSequence` also ends a line at U+0085, U+2028 and U+2029, which
-/// JSON allows unescaped inside a string, so a model's reply holding one of
-/// them arrived as a `data:` line cut in two: the second half did not start
-/// with `data:`, was skipped, and the event's JSON never closed. Blank lines
-/// are passed on, since they end an event.
+/// JSON allows unescaped inside a string; split there, a `data:` line holding
+/// one would be cut in two, its second half would not start with `data:`, and
+/// the event's JSON would never close. Blank lines are passed on, since they
+/// end an event.
 struct SSELines<Bytes: AsyncSequence>: AsyncSequence where Bytes.Element == UInt8 {
     typealias Element = String
 

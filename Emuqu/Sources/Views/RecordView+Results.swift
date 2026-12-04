@@ -83,6 +83,15 @@ extension RecordView {
         Task { await writeReadingEdit(id, what: "Pre-score feeling") { try Self.storePreScoreFeeling(value, id: id, archive: archive) } }
     }
 
+    /// The answer for a night no longer under review, stored on its
+    /// archived copy (`storePreScoreFeeling`).
+    func storeMorningFeeling(_ answers: PreScorePromptView.Answers, onArchivedNight id: UUID) {
+        guard let feeling = answers.feeling else { return }
+        let value = Self.feelingValue(feeling)
+        let archive = collector.archive
+        Task { await writeReadingEdit(id, what: "Pre-score feeling") { try Self.storePreScoreFeeling(value, id: id, archive: archive) } }
+    }
+
     private static func feelingValue(_ feeling: PreScorePromptView.Feeling) -> Int {
         switch feeling {
         case .terrible: 1
@@ -132,6 +141,9 @@ extension RecordView {
         var tagged = session
         tagged.tags = session.tags + added.sorted { $0.name < $1.name }
         if !sessionNotes.isEmpty { tagged.notes = sessionNotes }
+        // The feeling asked before the score is on the night under review;
+        // the archived copy this re-archive starts from may not have it yet.
+        tagged.morningFeeling = tagged.morningFeeling ?? sessionState.currentSession?.morningFeeling
         return tagged
     }
 

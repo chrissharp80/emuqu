@@ -190,6 +190,18 @@ final class StrapBackgroundReleaseTests: XCTestCase {
         XCTAssertFalse(radio.calls.contains(.disconnect(deviceId)))
     }
 
+    /// A download holds the strap from its first question to its last,
+    /// between its bounded phases too, when no phase is running.
+    func testStrapIsKeptBetweenTheDownloadsPhases() {
+        let radio = FakeStrapRadio()
+        let manager = connectedManager(radio)
+        manager.deviceRecording.transfersInFlight = 1
+        XCTAssertNil(manager.deviceRecording.activeTransfer, "the fixture expects no phase running")
+        XCTAssertFalse(manager.releaseStrapForBackground())
+        XCTAssertFalse(radio.calls.contains(.disconnect(deviceId)))
+        manager.deviceRecording.transfersInFlight = 0
+    }
+
     func testDisconnectedStrapHasNothingToLetGo() {
         let manager = PolarManager()
         manager.radio.radioForTesting = FakeStrapRadio()
@@ -291,7 +303,7 @@ final class StrapBackgroundReleaseTests: XCTestCase {
 
         manager.holdStrapForBackground(grace: 0.05)
 
-        let released = await waitForRelease(radio, within: PolarManager.backgroundHoldCheckSec + 2)
+        let released = await waitForRelease(radio, within: StrapLinkConstants.backgroundHoldCheckSec + 2)
         XCTAssertTrue(released, "the strap was kept past the grace")
         XCTAssertTrue(manager.linkRuntime.releasedForBackground)
         manager.strapReturnedToForeground()
@@ -299,6 +311,6 @@ final class StrapBackgroundReleaseTests: XCTestCase {
     }
 
     func testTheGraceIsTwoAndAHalfMinutes() {
-        XCTAssertEqual(PolarManager.backgroundGraceSec, 150)
+        XCTAssertEqual(StrapLinkConstants.backgroundGraceSec, 150)
     }
 }

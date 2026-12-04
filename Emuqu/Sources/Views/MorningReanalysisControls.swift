@@ -15,7 +15,11 @@ import SwiftUI
 @MainActor
 struct MorningReanalysisControls {
     let vm: MorningResultsViewModel
-    let session: HRVSession
+    /// The session, kept on the heap: held inline it is several kilobytes,
+    /// copied into every Debug frame that builds one of these
+    /// (`ViewSizeTests`).
+    let sessionBox: HeapValue<HRVSession>
+    var session: HRVSession { sessionBox.value }
     let result: HRVAnalysisResult
     let recentSessions: [HRVSession]
     let collector: RRCollector

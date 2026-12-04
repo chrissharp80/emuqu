@@ -39,9 +39,12 @@ line_length:
   ignores_interpolated_strings: true
 
 # No force-unwrap anywhere linted: an error, so the lint step fails on the
-# first one rather than spending the warning budget.
+# first one rather than spending the warning budget. The empty list removes
+# SwiftLint's default exemption for a literal argument, so
+# `URL(string: "https://…")!` and `UIImage(named: "x")!` are flagged too.
 force_unwrapping:
   severity: error
+  ignored_literal_argument_functions: []
 
 function_body_length:
   warning: 100

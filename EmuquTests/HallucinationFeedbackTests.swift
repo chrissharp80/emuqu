@@ -10,31 +10,33 @@ import XCTest
 // number, but the model kept fabricating because nothing fed the
 // correction back.
 //
-// `recordCorrections` accumulates discrepancies; `consumePending-
-// CorrectionsBlock` drains them as a single short reminder for
-// the next turn's system prompt. After consume, the buffer is
-// empty so subsequent turns aren't perpetually scolded.
+// `recordCorrections` accumulates discrepancies; `pendingCorrectionsBlock`
+// renders them as a single short reminder for the next turn's system
+// prompt, and `acknowledgeDeliveredCorrections` retires them once a reply
+// comes back, so subsequent turns aren't perpetually scolded.
 
 final class HallucinationFeedbackTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // Ensure a clean buffer between tests — `consume` clears
-        // it, so calling once is sufficient even on first run.
-        _ = MetricsVerifier.consumePendingCorrectionsBlock()
+        MetricsVerifier.clearCorrections()
+    }
+
+    override func tearDown() {
+        MetricsVerifier.clearCorrections()
+        super.tearDown()
     }
 
     /// No corrections recorded → nil block (no system prompt clutter
     /// when the model behaved).
     func testEmptyBufferReturnsNil() {
-        XCTAssertNil(MetricsVerifier.consumePendingCorrectionsBlock(),
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(),
             "no recorded corrections should produce no block")
     }
 
-    /// Recording one discrepancy and consuming should yield a block
-    /// containing the rule, the metric, both numbers, and clear the
-    /// buffer.
-    func testRecordOneCorrectionThenConsumeClearsBuffer() {
+    /// Recording one discrepancy yields a block containing the rule, the
+    /// metric and both numbers; the reply to that prompt retires it.
+    func testRecordOneCorrectionThenAReplyRetiresIt() {
         let d = MetricsVerifier.Discrepancy(
             metric: "HR",
             claimed: "72",
@@ -44,7 +46,7 @@ final class HallucinationFeedbackTests: XCTestCase {
         )
         MetricsVerifier.recordCorrections([d])
 
-        let block = MetricsVerifier.consumePendingCorrectionsBlock()
+        let block = MetricsVerifier.pendingCorrectionsBlock()
         XCTAssertNotNil(block)
         XCTAssertTrue(block?.contains("DO NOT FABRICATE") ?? false,
             "block should lead with the don't-fabricate rule")
@@ -53,9 +55,10 @@ final class HallucinationFeedbackTests: XCTestCase {
         XCTAssertTrue(block?.contains("actual was 91") ?? false,
             "block should include actual value")
 
-        // Second consume after one record + one consume = empty.
-        XCTAssertNil(MetricsVerifier.consumePendingCorrectionsBlock(),
-            "consume should clear the buffer; second call returns nil")
+        XCTAssertNotNil(MetricsVerifier.pendingCorrectionsBlock(), "a re-composed prompt carries the same reminder")
+        MetricsVerifier.acknowledgeDeliveredCorrections()
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(),
+            "the reply to the prompt that carried it retires the correction")
     }
 
     /// Clearing the conversation drops every correction, pending or already
@@ -102,7 +105,7 @@ final class HallucinationFeedbackTests: XCTestCase {
         )
         MetricsVerifier.recordCorrections([hrD, paceD])
 
-        let block = MetricsVerifier.consumePendingCorrectionsBlock()
+        let block = MetricsVerifier.pendingCorrectionsBlock()
         XCTAssertNotNil(block)
         XCTAssertTrue(block?.contains("HR=72") ?? false)
         XCTAssertTrue(block?.contains("pace=8:30") ?? false)
@@ -124,7 +127,7 @@ final class HallucinationFeedbackTests: XCTestCase {
             )
             MetricsVerifier.recordCorrections([d])
         }
-        let block = MetricsVerifier.consumePendingCorrectionsBlock()
+        let block = MetricsVerifier.pendingCorrectionsBlock()
         XCTAssertNotNil(block)
         // The 4 most-recent entries (indices 2, 3, 4, 5) should be
         // present; 0 and 1 dropped.
@@ -135,9 +138,8 @@ final class HallucinationFeedbackTests: XCTestCase {
         XCTAssertTrue(block?.contains("metric5") ?? false)
     }
 
-    /// Recording across multiple turns accumulates until consumed.
-    /// (Until the system prompt actually consumes the buffer, every
-    /// subsequent guard fire adds more entries.)
+    /// Recording across multiple turns accumulates until a prompt carries
+    /// them: every guard fire before then adds more entries.
     func testRecordingAcrossCallsAccumulates() {
         let d1 = MetricsVerifier.Discrepancy(
             metric: "HR", claimed: "70", actual: "85",
@@ -151,9 +153,9 @@ final class HallucinationFeedbackTests: XCTestCase {
         )
         MetricsVerifier.recordCorrections([d2])
 
-        let block = MetricsVerifier.consumePendingCorrectionsBlock()
+        let block = MetricsVerifier.pendingCorrectionsBlock()
         XCTAssertTrue(block?.contains("HR=70") ?? false,
-            "first batch survives until consumed")
+            "first batch survives until a prompt carries it")
         XCTAssertTrue(block?.contains("pace=8:00") ?? false,
             "second batch accumulates with first")
     }

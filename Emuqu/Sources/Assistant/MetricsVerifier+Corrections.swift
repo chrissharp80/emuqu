@@ -17,10 +17,11 @@ extension MetricsVerifier {
     // it has come back, not when the prompt is composed: a send that
     // fails and is re-composed for a fallback provider must carry the
     // reminder again. `pendingCorrectionsBlock` moves pending entries to
-    // `delivered` without dropping them; `verifyAppStateClaims`, which
-    // every caller runs on each reply the model produces, retires the
-    // delivered ones. A single fabrication still produces one reminder
-    // per reply, not a perpetual one.
+    // `delivered` without dropping them; `verifyReply`, which the chat and
+    // the voice pipelines run on each piece of a reply the model produces,
+    // retires the delivered ones (`acknowledgeDeliveredCorrections`). A
+    // single fabrication still produces one reminder per reply, not a
+    // perpetual one.
     //
     // Process-local; cleared on app launch and when the conversation is
     // cleared (`clearCorrections`). Lock-guarded since
@@ -67,17 +68,6 @@ extension MetricsVerifier {
             return buffer.delivered
         }
         return correctionsBlock(shown)
-    }
-
-    /// Render every correction and empty the buffer, delivered or not.
-    /// Returns nil when there's nothing to surface. The one-shot form,
-    /// for a caller that owns the whole cycle (tests resetting state).
-    static func consumePendingCorrectionsBlock() -> String? {
-        let drained = corrections.withLock { buffer in
-            defer { buffer = CorrectionBuffer() }
-            return Array((buffer.delivered + buffer.pending).suffix(4))
-        }
-        return correctionsBlock(drained)
     }
 
     /// Drop every correction, delivered or not. Called when the conversation

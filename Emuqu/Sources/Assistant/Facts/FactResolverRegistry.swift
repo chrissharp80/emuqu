@@ -14,6 +14,11 @@ import os
 /// and lookup come along for free.
 @MainActor
 final class FactResolverRegistry {
+    /// The moment its answers are read as of, read on each use.
+    let now: @Sendable () -> Date
+
+    init(now: @escaping @Sendable () -> Date) { self.now = now }
+
     var namespaces: [FactNamespaceResolver] { namespacesBox.withLock { $0 } }
     private let namespacesBox = OSAllocatedUnfairLock<[FactNamespaceResolver]>(initialState: [])
 
@@ -61,9 +66,10 @@ final class FactResolverRegistry {
             return rateLimited(signature: "\(toolName)::\(argsJSON)") ?? value
         }
         // The size cap applies to non-missing values only.
-        let payloadSize = value.toolResultJSON.utf8.count
+        let asOf = now()
+        let payloadSize = value.toolResultJSON(asOf: asOf).utf8.count
         guard payloadSize > Self.outputSizeCapBytes else { return value }
-        if let fitted = FactListShaping.truncatedToFit(value, capBytes: Self.outputSizeCapBytes) { return fitted }
+        if let fitted = FactListShaping.truncatedToFit(value, capBytes: Self.outputSizeCapBytes, asOf: asOf) { return fitted }
         return .missing(
             reason: .tooMuchData,
             detail: "Response ~\(payloadSize) bytes exceeds \(Self.outputSizeCapBytes)-byte per-call cap. Ask a narrower query (shorter period, specific date)."
@@ -364,7 +370,9 @@ final class FactResolverRegistry {
 
     /// Runs the action body. A `.confirmed` operation runs with a consult log
     /// (`ConfirmationAudit`): one that reports a change without the
-    /// confirmation step having run broke its declared policy.
+    /// confirmation step having run broke its declared policy. Its result is
+    /// never handed back as a success: the model gets a failure to tell the
+    /// user about, and a Debug build stops at the assertion.
     @MainActor
     private func execute(_ body: FactExecuteBody, args: [String: String], write: ActionWrite, name: String) async -> FactValue {
         guard write == .confirmed else { return await body.run(args) }
@@ -373,7 +381,10 @@ final class FactResolverRegistry {
         guard !consult.wasConsulted, ConfirmationAudit.claimsChange(value) else { return value }
         assertionFailure("action \(name) changed something without the user's confirmation")
         debugLog("[FactRegistry] action \(name) changed something without the user's confirmation", level: .error)
-        return value
+        return .missing(
+            reason: .internalError,
+            detail: "action '\(name)' ran without the user's confirmation; tell the user it went wrong and do not say it was done"
+        )
     }
 
     /// App Watchdog warning. iOS kills foreground

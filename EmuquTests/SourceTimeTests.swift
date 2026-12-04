@@ -142,9 +142,10 @@ final class SourceTimeTests: XCTestCase {
                 horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: self.start.addingTimeInterval(TimeInterval(index * 10))
             )
         }
-        location.ingestForTesting([fix(0), fix(1)])
+        location.isTracking = true
+        location.receive([fix(0), fix(1)])
         location.isPaused = true
-        location.ingestForTesting([fix(2), fix(3), fix(4)])
+        location.receive([fix(2), fix(3), fix(4)])
         location.isPaused = false
         let atArrival = location.distanceMeters
 

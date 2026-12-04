@@ -124,4 +124,33 @@ final class BigScreenSnapshotTests: XCTestCase {
             named: "screen-fitness-post-summary"
         )
     }
+
+    /// An iPhone's main thread has 1,008 KB of stack, and the app links with
+    /// the same on the simulator. The two largest screens must each stay
+    /// within half of it, measured from this test's frame, in this Debug
+    /// build: the other half is for the run loop, UIKit's presentation of
+    /// the screen and the runtime's own type lookups.
+    func testFitnessPostSummaryFitsAPhonesMainThreadStack() throws {
+        try assertFitsAPhonesMainThreadStack(
+            environment(FitnessPostSummaryView(session: workoutEndedThreeDaysAgo(), onDone: {})), size: fullLength
+        )
+    }
+
+    func testMorningResultsFitsAPhonesMainThreadStack() throws {
+        let recent = (1 ... 5).map { SnapshotFixtures.overnightSession(dayOffset: -$0) }
+        try assertFitsAPhonesMainThreadStack(
+            environment(MorningResultsView(
+                session: acceptedOvernight(), result: SnapshotFixtures.analysisResult(), recentSessions: recent, onDiscard: {}
+            )),
+            size: fullLength
+        )
+    }
+
+    private func assertFitsAPhonesMainThreadStack(_ view: some View, size: CGSize, line: UInt = #line) throws {
+        var rendered = false
+        let used = try XCTUnwrap(StackHighWater.bytesUsed { rendered = SnapshotTesting.render(view, size: size) != nil })
+        XCTAssertTrue(rendered, "the premise: the screen renders", line: line)
+        XCTContext.runActivity(named: "The screen used \(used / 1_024) KB of stack") { _ in }
+        XCTAssertLessThan(used, StackHighWater.screenBudget, "the screen used \(used / 1_024) KB of stack", line: line)
+    }
 }

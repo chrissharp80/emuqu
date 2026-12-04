@@ -28,7 +28,7 @@ extension RRDataImporter {
         }
         // Try parsing as array of numbers first
         if let array = try? JSONDecoder().decode([Double].self, from: data) {
-            return (array.compactMap { Self.storableRR(convertToMilliseconds($0)) }, [:], nil)
+            return (storableRRs(array, in: "JSON array") { Self.storableRR(convertToMilliseconds($0)) }, [:], nil)
         }
         // Try parsing as structured HRV export
         if let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -36,7 +36,7 @@ extension RRDataImporter {
         }
         // Try parsing as array of dicts with RR field
         if let arrayOfDicts = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            let rrValues = arrayOfDicts.compactMap { rrMilliseconds(in: $0) }
+            let rrValues = storableRRs(arrayOfDicts, in: "JSON samples") { rrMilliseconds(in: $0) }
             if !rrValues.isEmpty {
                 return (rrValues, [:], nil)
             }
@@ -102,6 +102,16 @@ extension RRDataImporter {
     /// 0.8, so one `[Double]` read covers both. Values outside
     /// `storableRRRange` are dropped.
     private func numericArray(_ value: Any?) -> [Int]? {
-        (value as? [Double])?.compactMap { Self.storableRR(convertToMilliseconds($0)) }
+        (value as? [Double]).map { values in
+            storableRRs(values, in: "JSON") { Self.storableRR(convertToMilliseconds($0)) }
+        }
+    }
+
+    /// The RR intervals `rr` reads from `values`, with the values it reads
+    /// none from counted (`ImportErrorLog.skipped`).
+    private func storableRRs<Value>(_ values: [Value], in format: String, _ rr: (Value) -> Int?) -> [Int] {
+        let kept = values.compactMap(rr)
+        ImportErrorLog.skipped(values.count - kept.count, of: values.count, in: format, "values with no RR in the storable range")
+        return kept
     }
 }

@@ -28,4 +28,19 @@ enum ImportErrorLog {
         let ns = error as NSError
         return "\(ns.domain) code \(ns.code)"
     }
+
+    /// Logs `skippedLine`, when there is one, at `level`.
+    static func skipped(
+        _ skipped: Int, of total: Int, in format: String, _ reason: String, level: DebugLogger.LogLevel = .info
+    ) {
+        guard let line = skippedLine(skipped, of: total, in: format, reason) else { return }
+        debugLog(line, level: level)
+    }
+
+    /// How many of a file's `total` rows (or values) an importer left out
+    /// and why, by count alone: never the rows' text. Nil when none were.
+    static func skippedLine(_ skipped: Int, of total: Int, in format: String, _ reason: String) -> String? {
+        guard skipped > 0 else { return nil }
+        return "[Import] \(format): skipped \(skipped) of \(total) \(reason)"
+    }
 }

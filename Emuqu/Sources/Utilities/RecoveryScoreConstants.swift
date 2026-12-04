@@ -123,10 +123,10 @@ enum RecoveryScoreConstants {
         ///
         /// In TSS per day, the scale every load is on
         /// (`HeartRateAnchors.tss`). The boundary, "has a meaningful fitness
-        /// base vs doesn't", was set at 3.2 on Banister's TRIMP scale; an
-        /// hour at threshold is 100 TSS and about 152 TRIMP at the default
-        /// anchors (resting 60, max 180, LTHR 0.88 x max), so the same base
-        /// is 3.2 / 1.52 = 2.1 TSS per day.
+        /// base vs doesn't", is 3.2 on Banister's TRIMP scale; an hour at
+        /// threshold is 100 TSS and about 152 TRIMP at the default anchors
+        /// (resting 60, max 180, LTHR 0.88 x max), so on the TSS scale it is
+        /// 3.2 / 1.52 = 2.1 per day.
         static let ctlThreshold: Double = 2.1
 
         /// The smallest CTL the capacity ratio divides by, in TSS per day:
@@ -205,15 +205,24 @@ enum RecoveryScoreConstants {
         static let recoveryUpliftFraction: Double = 0.30
     }
 
+    // MARK: - HRV against the baseline
+
+    enum HRVBaselineBands {
+        /// Below this z the HRV base score is at the band knot of 25 and
+        /// below (`RecoveryScoreCalculator.zToRecoveryScore`): where the
+        /// screens call a reading well below the baseline ("Low") rather
+        /// than below it ("Fair").
+        static let wellBelowZ: Double = -1.5
+    }
+
     // MARK: - Readiness Labels & Messages
 
     enum ReadinessLabels {
         /// Thresholds for readiness label (0-10 scale).
         ///
         /// Aligned with industry: Garmin "Primed" (ready for high intensity)
-        /// starts at 60/100; Whoop Green starts at 67/100. Previous thresholds
-        /// (7.5/5.0/2.5) required above-average HRV + fully rested model just
-        /// to reach "Ready," which most platforms would label green/go.
+        /// starts at 60/100; Whoop Green starts at 67/100, so "Ready" starts
+        /// at 7 of 10, not at an above-average HRV and a fully rested model.
         /// The display scale these thresholds live on.
         static let tenScaleMax: Double = 10.0
 
@@ -253,8 +262,8 @@ enum RecoveryScoreConstants {
         /// 10, not 2.5, so a week of seven 20-TSS walks already reaches
         /// strain 1400; at 600 it would raise the warning on a light,
         /// unvaried week, the pattern the warning must not flag
-        /// (`FosterMonotonyWarningTests`). 1600 is the level the strap's
-        /// TSS-scale loads have been held to since hrTSS shipped, kept.
+        /// (`FosterMonotonyWarningTests`). 1600 is above the 1400 such a
+        /// week reaches and below Foster's 2500.
         static let strainThreshold: Double = 1600.0
         /// Monotony modifier values. Not read: no code scales a score by
         /// monotony (the monotony warning uses `monotonyThreshold` and

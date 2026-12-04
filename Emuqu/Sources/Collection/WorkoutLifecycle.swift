@@ -251,10 +251,9 @@ struct PausedMotionLedger: Equatable, Sendable {
     private var pedometerExcluded: Double = 0
     private var footPodExcluded: Double = 0
     /// The open pause's readings, oldest first, kept to the last
-    /// `maxPausedReadings`: a Watch Resume older than the phone's queued
+    /// `WorkoutConstants.maxPausedReadings`: a Watch Resume older than the phone's queued
     /// intent lifetime is dropped before it gets here.
     private var pausedReadings: [Reading] = []
-    static let maxPausedReadings = 300
 
     mutating func pause(pedometer: Double, footPod: Double) {
         pedometerAtPause = pedometer
@@ -266,7 +265,7 @@ struct PausedMotionLedger: Equatable, Sendable {
     mutating func note(pedometer: Double, footPod: Double, at date: Date) {
         guard pedometerAtPause != nil else { return }
         pausedReadings.append(Reading(at: date, pedometer: pedometer, footPod: footPod))
-        if pausedReadings.count > Self.maxPausedReadings { pausedReadings.removeFirst(pausedReadings.count - Self.maxPausedReadings) }
+        if pausedReadings.count > WorkoutConstants.maxPausedReadings { pausedReadings.removeFirst(pausedReadings.count - WorkoutConstants.maxPausedReadings) }
     }
 
     /// Ends the paused stretch at the counters' current values, or, for a

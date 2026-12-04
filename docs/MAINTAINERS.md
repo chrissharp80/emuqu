@@ -1286,7 +1286,7 @@ Traps:
   means widening the members they use — *and the nested types*, because a
   `private struct` also forces every property using it to stay private.
 - **Two `@ViewBuilder` on one declaration is a compile error** that only surfaces
-  at build time. There is now a SwiftLint rule (`stacked_result_builder`), so
+  at build time. The SwiftLint rule `stacked_result_builder` catches it, so
   run `make lint` before `xcodebuild` — it turns a forty-minute discovery into a
   two-second one.
 - **Use `scripts/add_swift_file.py`** to register a new file. Registering by hand
@@ -1501,27 +1501,14 @@ again, since the `try?` count already holds it). A debt ceiling must be a whole 
 that read one refuse anything else, and `check_budget_monotonicity.sh` treats a
 ceiling that stops being whole (`83` → `83.0`) as a raise.
 Every budget is **monotonic** — it can only ever be lowered, so these axes can't
-regress. That is now enforced rather than asserted:
-`scripts/check_budget_monotonicity.sh` fails any diff that raises a `.ci/*.txt`
-value without a `budget-raise-ok:` commit trailer. Before it existed, the
-cheapest way to make CI green after adding a `try?` was to edit the budget, and
-nothing told the difference between paying the debt and moving the goalpost.
+regress. `scripts/check_budget_monotonicity.sh` enforces it: it fails any diff
+that raises a `.ci/*.txt` value without a `budget-raise-ok:` commit trailer, so
+editing a budget to turn CI green is visible as a raise, not as paid debt.
+In CI it always has a baseline: `gates.yml` compares with the pull request's
+base or the tip before the push, `ci.yml` with the parent commit (`docs/CI_POSTURE.md`).
 
-**Two corrections to the above.**
-
-*The monotonicity gate had never run.* `GITHUB_BASE_REF` is set only on
-`pull_request`, and this repo commits straight to `main`, so every run printed
-"no PR baseline … Skipping" and compared nothing. `ci.yml` now
-passes `HEAD~1` (or its `baseline-ref` input) as `BUDGET_BASE_REF`, and
-`gates.yml` compares against `HEAD~1` too.
-
-*The counters were counting prose.* `.shared`, `try?` and `ObservableObject`
-were matched over raw file text, so a mention in a comment counted as a use —
-documenting why a singleton is hard to remove raised the singleton count. They
-now strip comments first, which is why three budgets dropped in one commit
-without a line of app code changing: `.shared` 804 → **718**, `try?` 395 →
-**377**, `ObservableObject` 65 → **55**. Those are the real numbers; the old
-ones were inflated by roughly 11%.
+The counters strip comments before matching `.shared`, `try?` and
+`ObservableObject`, so a comment that mentions one is not counted as a use.
 
 They are the machine enforcement of the §3 philosophy: the way the codebase is
 guaranteed to only get cleaner, never worse. When you remove `.shared` calls or

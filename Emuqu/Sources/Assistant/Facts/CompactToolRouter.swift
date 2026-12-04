@@ -108,7 +108,8 @@ struct CompactToolRouter {
             let elapsed = Date().timeIntervalSince(startedAt)
             let args = FactResolverRegistry.stringArgs(fromJSON: argsJSON)
             let projected = Self.projectedTools.contains(name) ? FactProjection.keep(fields: FactProjection.fieldNames(from: args["fields"]), in: raw) : raw
-            let value = UnitDisplay.annotate(projected, field: args["field"], units: await UnitDisplay.Units.current(from: registry))
+            let units = await UnitDisplay.Units.current(from: registry)
+            let value = UnitDisplay.annotate(projected, field: args["field"], units: units, now: registry.now())
             return registry.gatedReadResult(toolName: name, argsJSON: argsJSON, value: value, elapsed: elapsed)
         }
         // 2. Allowed action tools flow through the registry.

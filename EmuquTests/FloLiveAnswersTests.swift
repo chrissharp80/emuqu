@@ -273,16 +273,22 @@ final class FloLiveAnswersTests: XCTestCase {
         let track = stride(from: 0.0, through: 300, by: 10).map { point(east: $0, north: 0) } + stride(from: 10.0, through: 300, by: 10).map { point(east: 300, north: $0) }
         let route = Route.fromGPX(name: "corner", track: track)
         let graph = RoadGraphService(overpass: OverpassClient(minRequestGap: 0, transport: Self.overpass(cornerAt: base, perLon: perLon)))
-        XCTAssertEqual(RouteTurnNames.names(for: route, roadGraph: graph), [:], "the names are looked up in the background")
+        let turnNames = RouteTurnNames()
+        XCTAssertEqual(turnNames.names(for: route, roadGraph: graph), [:], "the names are looked up in the background")
         var names: [Int: String] = [:]
         let deadline = Date().addingTimeInterval(10)
         while names.isEmpty, Date() < deadline {
             try await Task.sleep(nanoseconds: 50_000_000)
-            names = RouteTurnNames.names(for: route, roadGraph: graph)
+            names = turnNames.names(for: route, roadGraph: graph)
         }
         let turns = WorkoutAIContextBuilder.computeUpcomingTurns(route: route, fromDistanceAlongMeters: 0, roadNames: names)
         XCTAssertTrue(turns.first?.direction.hasSuffix("left") == true, "a left turn, got \(String(describing: turns.first?.direction))")
         XCTAssertEqual(turns.first?.ontoRoadName, "Lighthouse Road")
+
+        let other = Route.fromGPX(name: "another corner", track: track)
+        XCTAssertNotEqual(other.id, route.id, "the fixture expects a second route")
+        XCTAssertEqual(turnNames.names(for: other, roadGraph: graph), [:])
+        XCTAssertEqual(turnNames.names(for: route, roadGraph: graph), [:], "the names of a route no longer asked about were kept")
     }
 
     /// Harbor Street running east from `base` and Lighthouse Road running

@@ -21,13 +21,20 @@ enum TrainingLoadSeries {
         /// Banister's coefficients: female for a female setting, else male.
         let sex: WorkoutAnalyzer.BanisterSex
 
+        /// The LTHR estimate without a tested value, as a fraction of max
+        /// HR: the midpoint of Friel's 85-90 % band for fit endurance
+        /// athletes. These anchors, the strap's hrTSS
+        /// (`WorkoutAnalyzer.computeHrTSS`) and the LTHR setting
+        /// (`UserSettings.effectiveLTHR`) all read it.
+        static let estimatedLTHRFractionOfMaxHR = 0.88
+
         /// `lthr` nil, or at or below `restingHR`, takes the estimate the
         /// strap's hrTSS falls back to (`WorkoutAnalyzer.computeHrTSS`):
-        /// 0.88 x max HR.
+        /// `estimatedLTHRFractionOfMaxHR` x max HR.
         init(restingHR: Double, maxHR: Double, lthr: Double? = nil, sex: WorkoutAnalyzer.BanisterSex = .male) {
             self.restingHR = restingHR
             self.maxHR = maxHR
-            self.lthr = lthr.flatMap { $0 > restingHR ? $0 : nil } ?? maxHR * 0.88
+            self.lthr = lthr.flatMap { $0 > restingHR ? $0 : nil } ?? maxHR * Self.estimatedLTHRFractionOfMaxHR
             self.sex = sex
         }
 

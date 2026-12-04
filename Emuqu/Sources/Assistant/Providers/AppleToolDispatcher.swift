@@ -146,20 +146,21 @@ final class AppleToolDispatcher {
         }
         outputAllowance.charge(name + argumentsJSON)
         if Self.refusedTools.contains(name) { try escalateIfAllowed() }
-        if replyGate.hasEscalated { return Self.afterEscalationNote }
+        if replyGate.hasEscalated { return Self.afterEscalationNote(asOf: registry.now()) }
         if let refusal = refusal(for: name) {
-            let note = refusal.toToolResultJSON()
+            let note = refusal.toToolResultJSON(asOf: registry.now())
             outputAllowance.charge(note)
             return note
         }
         let router = CompactToolRouter(registry: registry)
         let value = await router.resolveTool(name: name, argsJSON: argumentsJSON)
-        // `FactValue.toToolResultJSON()` renders the same envelope
+        // `FactValue.toToolResultJSON(asOf:)` renders the same envelope
         // the cloud providers see when they get a tool result back
         // (`{"value": …, "missingReason": …}`), keeping wire-shape
         // parity between Apple and the cloud providers, then cut to the
         // attempt's allowance.
-        return keptForGrounding(outputAllowance.admit(value.toToolResultJSON()))
+        let asOf = registry.now()
+        return keptForGrounding(outputAllowance.admit(value.toToolResultJSON(asOf: asOf), asOf: asOf))
     }
 
     /// Ends the Apple attempt with `AppleWebSearchEscalation` when the turn may
@@ -174,9 +175,11 @@ final class AppleToolDispatcher {
 
     /// The result of a call made after the turn escalated, which does not run:
     /// the turn starts over on another model.
-    private static let afterEscalationNote = FactValue.missing(
-        reason: .invalidParameter, detail: "this turn is moving to another model"
-    ).toToolResultJSON()
+    private static func afterEscalationNote(asOf: Date) -> String {
+        FactValue.missing(
+            reason: .invalidParameter, detail: "this turn is moving to another model"
+        ).toToolResultJSON(asOf: asOf)
+    }
 
     /// Counts the call, and returns why it may not run: a tool Apple's path
     /// does not offer, or a spent per-turn budget.

@@ -69,9 +69,7 @@ extension RRDataImporter {
             guard let session = parseEliteHRVRow(columns: parseCSVLine(row), indices: indices, rmssdIdx: rmssdIdx) else { continue }
             sessions.append(session)
         }
-        if sessions.count < rowCount {
-            debugLog("[Import] Elite HRV: skipped \(rowCount - sessions.count) of \(rowCount) rows with no usable date, RMSSD or heart rate")
-        }
+        ImportErrorLog.skipped(rowCount - sessions.count, of: rowCount, in: "Elite HRV", "rows with no usable date, RMSSD or heart rate")
         return sessions
     }
 

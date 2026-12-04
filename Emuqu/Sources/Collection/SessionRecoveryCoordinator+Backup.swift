@@ -601,7 +601,8 @@ extension SessionRecoveryCoordinator {
     /// acceptance. A recording that turns out to be another
     /// session's is not dropped: it goes to the rescue backup, and if that
     /// fails the strap's copy is not saved (`isStrapRecordingSaved`), so the
-    /// next start rescues it again instead of clearing it.
+    /// next start rescues it again instead of clearing it. Both callers are
+    /// buttons the user waits on, so the download is `userWaits`.
     func pullStrapRecording(for session: HRVSession) async -> PulledStrapRecording? {
         let end = session.endDate ?? session.startDate
         let storedIsThisSession = strapRecorder.device.storedExerciseDate.map {
@@ -614,7 +615,7 @@ extension SessionRecoveryCoordinator {
             debugLog("[RRCollector] Strap's recording is not from this session — not merging it")
             return nil
         }
-        guard let recording = await strapRecorder.fetchRecordingIfAvailable(recordedSince: session.startDate),
+        guard let recording = await strapRecorder.fetchRecordingIfAvailable(recordedSince: session.startDate, budget: .userWaits),
               !recording.points.isEmpty else { return nil }
         guard let recordedStart = recording.startedAt, recordedStart <= end else {
             let keptAside = strapRecorder.device.rescueToBackup(recording)

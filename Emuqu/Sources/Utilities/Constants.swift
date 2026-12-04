@@ -129,6 +129,8 @@ enum UnitConstants {
     static let mphPerMetersPerSecond: Double = 2.236_936
     /// Metres per degree of latitude (mean; 1° latitude ≈ 111.32 km).
     static let metersPerDegreeLatitude: Double = 111_320
+    /// Seconds in a calendar day of 24 hours.
+    static let secondsPerDay: TimeInterval = 86_400
 }
 
 // MARK: - Session Lifecycle
@@ -137,6 +139,211 @@ enum SessionConstants {
     /// Maximum age (seconds) for a paused session to be considered resumable.
     /// After this threshold, the recording gap is too large to produce a meaningful merged result.
     static let maxResumableSessionAge: TimeInterval = 6 * 3600 // 6 hours
+}
+
+// MARK: - Recording, the strap and its link
+
+enum RecorderClaimConstants {
+    /// How long a claim on the recorder may be held before it is logged as
+    /// stuck (`SessionState.overdueClaims`). Every step under a claim is
+    /// bounded (the strap budgets, the Health timeouts, the analysis); half
+    /// an hour also covers work the system suspended briefly in the
+    /// background. A claim past it stops blocking starts and is reported as
+    /// an error.
+    static let longestExpectedHold: TimeInterval = 30 * 60
+}
+
+enum StrapLinkConstants {
+    /// How long the strap is kept after the app goes to the background with
+    /// no session: two and a half minutes of wall-clock time.
+    ///
+    /// Long enough for the trips that end in coming straight back: iOS
+    /// Settings → Bluetooth, a reply to a message, a look at Polar Flow. Let
+    /// go at once, each of those is a fresh connect on the way back, which
+    /// waits for the strap to advertise and repeats the SDK's setup of it
+    /// (25–70 s on a busy link, minutes when the strap is slow to advertise).
+    /// Short enough that a phone put away for the night, or left in a bag,
+    /// lets the strap go within minutes: another app gets it, and an idle
+    /// link holding the Heart Rate Service open does not run the strap's and
+    /// the phone's batteries.
+    static let backgroundGraceSec: TimeInterval = 150
+    /// How often a hold looks at the clock and the link while the app is awake.
+    static let backgroundHoldCheckSec: TimeInterval = 5
+    /// Connection attempts made after the strap turns down a pairing
+    /// negotiation, before the user is asked to try again with the strap on
+    /// and close. Each attempt is a full connect, so three span a few seconds
+    /// of radio trouble without retrying forever.
+    static let pairingRejectionLimit = 3
+    /// How long one heart-rate attempt before the SDK link has for a beat: a
+    /// strap in reach connects, offers the service and sends a beat within a
+    /// few seconds, so ten keeps the first beat inside fifteen seconds even
+    /// when the first attempt is the one that stalls.
+    static let preLinkAttemptSec: TimeInterval = 10
+    /// How long a lookup of the strap by name may scan.
+    static let preLinkSearchSec: TimeInterval = 8
+    /// Silent attempts on a saved identifier before the strap is looked up
+    /// by name instead: iOS can know a strap paired again by a new one.
+    static let preLinkAttemptsOnSavedId = 2
+}
+
+enum LedgerConstants {
+    /// At most this many strap rescues are listed, the newest: each strap
+    /// start rescues at most what the strap holds, so the list stays short,
+    /// and a strap that keeps being rescued cannot grow it.
+    static let strapRescueLimit = 60
+    /// At most this many readings whose Apple Health export failed are kept,
+    /// the newest failures: an export that keeps failing (Health access
+    /// turned off) cannot grow the list.
+    static let pendingNightExportLimit = 60
+}
+
+enum RecoveryConstants {
+    /// Minimum beat count required for HRV analysis to succeed. Backups
+    /// below this can never become a recovered session (listing them would
+    /// loop the user through "Recover All → fails → still shown"), so they
+    /// are kept but not listed.
+    static let minRecoverableBeatCount = 120
+    /// A stored capture date keeps whole seconds; a resume is never within a
+    /// second of its parent's start.
+    static let parentClockTolerance: TimeInterval = 1
+    /// How long a rescue is looked at, from the recording's start: its night
+    /// is finished within days, and each look reads the whole backup. An
+    /// older rescue that found no night stays in Lost Sessions.
+    static let rescueMergeWindow: TimeInterval = 7 * UnitConstants.secondsPerDay
+}
+
+enum VitalsBackfillConstants {
+    /// How far back the automatic vitals passes look, by the night's end. A
+    /// Watch writes a night's vitals within hours, or at its next sync with
+    /// the phone; a week also covers a Watch left off the phone for days. An
+    /// older night is filled when its Recovery detail screen is opened.
+    static let recentSpan: TimeInterval = 7 * UnitConstants.secondsPerDay
+    /// The most nights one pass reads, newest first.
+    static let maxNightsPerPass = 10
+}
+
+enum MigrationConstants {
+    /// Passes a one-shot repair runs while some of its nights stay unread or
+    /// unanswered (HealthKit locked before first unlock, a timeout, a failed
+    /// write). Those nights are left as stored on every pass, so giving up
+    /// after this many only stops the retries; nothing is rewritten from an
+    /// unanswered query.
+    static let maxIncompletePasses = 5
+}
+
+enum BaselineSyncConstants {
+    /// Below this (ms) two RMSSD values are the same reading stored twice.
+    static let rmssdTolerance = 0.001
+}
+
+// MARK: - Workouts
+
+enum WorkoutConstants {
+    /// Active seconds from which a workout is always saved
+    /// (`WorkoutAccidentalStart`).
+    static let accidentalStartMaxActiveSec: TimeInterval = 60
+    /// The open pause's motion readings kept, oldest dropped first.
+    static let maxPausedReadings = 300
+    /// How far the Watch's clock may run behind the phone's for a tap
+    /// stamped just before a change (an auto-resume, say) to still count as
+    /// made after it. A paired Watch takes its time from the phone, so they
+    /// differ by well under a second; a control sent longer before the
+    /// change than this was answered by it.
+    static let watchClockTolerance: TimeInterval = 2
+    /// How far along the route a named turn may sit from the turn it names.
+    static let turnNameMatchMeters: Double = 30
+    /// A lookup of a route's street names that found none (no road data
+    /// reachable yet) is tried again after this long.
+    static let turnNameRetrySec: TimeInterval = 120
+    /// Turns ahead given to the coach.
+    static let turnsAheadLimit = 5
+    /// Climbs ahead given to the coach; most loops have one to three.
+    static let climbsAheadLimit = 5
+}
+
+// MARK: - Entitlement
+
+enum EntitlementConstants {
+    /// How far the merged high-water mark may run ahead of the latest time
+    /// this install can vouch for. Two honest devices' clocks differ by
+    /// seconds; a day covers that with room to spare and bounds what one
+    /// device's wrong clock can take from the trial on every other.
+    static let maxHighWaterLead: TimeInterval = UnitConstants.secondsPerDay
+    /// How long past a subscription's expiry access is held while the renewal
+    /// has not reached the device: the phone was offline when the period
+    /// ended, or the launch gate runs before the entitlement sweep that
+    /// brings the new period in. A subscription StoreKit says will not renew
+    /// is not held (`PaywallGatePolicy.awaitsRenewal`); one that does not
+    /// renew loses access within this window.
+    static let renewalHold: TimeInterval = 3 * UnitConstants.secondsPerDay
+}
+
+// MARK: - Archive, iCloud and keys
+
+enum ArchiveConstants {
+    /// Days the Trash keeps a deleted session; Help tells the user 90. A raw
+    /// backup is kept at least this long too (`RawBackupRetention`).
+    static let trashKeepDays = 90
+    /// More hops than a real fold chain has (a recording folded into a copy
+    /// the cleanup retired later): a cycle in a damaged file ends here.
+    static let maxFoldHops = 8
+}
+
+enum ReanalysisConstants {
+    /// Archive-rebuilt baselines remembered at once (`ArchivedBaselineMemo`).
+    static let baselineMemoCapacity = 64
+}
+
+enum CloudSyncConstants {
+    /// Sessions pushed between two saves of the sync state. A sync keeps
+    /// pushing batch after batch while each one moves at least one session
+    /// into iCloud (`drain`), so a backlog goes up in one sync. A batch that
+    /// moves nothing (iCloud unreachable, every save failing) ends the push
+    /// for this sync: a failing backlog costs one batch per sync, not a pass
+    /// over all of it.
+    static let pushBatchLimit = 25
+    /// The launch's full sync is skipped when the last one ran this recently,
+    /// whichever path starts it (the index loading, the launch tasks).
+    static let launchFullSyncMinInterval: TimeInterval = 30 * 60
+    /// The cap on deleting the iCloud zones, the account check included.
+    static let remoteDeletionTimeoutSec: TimeInterval = 30
+}
+
+enum EncryptionConstants {
+    /// How soon after a Keychain read a blob no held key opens reads the
+    /// store again, for a key that arrived since.
+    static let keyRefreshInterval: TimeInterval = 10
+}
+
+// MARK: - Beat consistency
+
+enum BeatConsistencyPriorsWait {
+    /// Earlier overnights a night's beat consistency is scored against.
+    static let priorNights = 28
+    /// The longest a reader waits for the warm-up before scoring with the
+    /// nights cached so far; the card always resolves.
+    static let maxWaitSec: TimeInterval = 20
+}
+
+// MARK: - Trend displays
+
+/// How the trend rows read a change against an average. Display only: no
+/// score reads these. The recovery score's own HRV band
+/// (`RecoveryScoreCalculator.hrvBaselineBand`) decides HRV against the
+/// baseline wherever one exists.
+enum TrendBands {
+    /// A delta within ±this percent is coloured neutral: inside day-to-day
+    /// noise for any metric shown with a delta.
+    static let neutralDeltaPercent: Double = 5
+    /// A worsening beyond this percent is coloured as a warning rather than
+    /// a caution.
+    static let warningDeltaPercent: Double = 15
+    /// Before a baseline exists, RMSSD within ±this percent of the recent
+    /// average reads as consistent with it.
+    static let hrvConsistentPercent: Double = 10
+    /// Before or with a baseline, an RMSSD change beyond this percent is
+    /// worded as strong.
+    static let hrvStrongChangePercent: Double = 20
 }
 
 // MARK: - HRV Analysis

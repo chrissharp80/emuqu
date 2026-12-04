@@ -304,8 +304,8 @@ enum RecoveryScoreCalculator {
 
     /// Calibrated so an average day (z≈0, decent sleep, balanced training)
     /// lands in the mid-70s. Genuinely good days reach the 80s, excellent
-    /// days the high 80s / low 90s. Previous z=0→80 mapping compressed the
-    /// upper range and inflated average-day composites to 80+.
+    /// days the high 80s / low 90s. Mapping z=0 to 80 would compress the
+    /// upper range and put average-day composites at 80+.
     static let scoringParametersV1 = ScoringParameters(
         version: "v1.2026-05-01",
         zScoreBands: [
@@ -497,7 +497,7 @@ enum RecoveryScoreCalculator {
             respiratoryRate: vitals.respiratoryRate, respiratoryRateBaseline: vitals.respiratoryRateBaseline,
             oxygenSaturation: vitals.oxygenSaturation, oxygenSaturationMin: vitals.oxygenSaturationMin,
             wristTemperature: deviation, wristTemperatureBaseline: deviation == nil ? nil : 0,
-            restingHeartRate: vitals.restingHeartRate
+            restingHeartRate: vitals.restingHeartRate, restingHeartRateSource: vitals.restingHeartRateSource
         )
     }
 
@@ -690,9 +690,9 @@ enum RecoveryScoreCalculator {
     /// Turn a weighted factor sum into the composite the user sees.
     ///
     /// Deduct the missing-sleep penalty, clamp, then apply the post-composite
-    /// vitals overrides — the order `computeBreakdown` has always used,
-    /// extracted here so the perceived-readiness path cannot diverge from it
-    /// again. Every deduction made here is one the breakdown's `penalties` lists, so
+    /// vitals overrides: the order `computeBreakdown` uses, in one place so
+    /// the perceived-readiness path cannot diverge from it. Every deduction
+    /// made here is one the breakdown's `penalties` lists, so
     /// the breakdown names each point taken off.
     private static func composeFinalScore(
         weightedSum: Double,

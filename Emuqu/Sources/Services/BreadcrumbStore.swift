@@ -272,7 +272,7 @@ final class BreadcrumbStore: @unchecked Sendable {
     /// recorder's own copy of the same trail: a save that failed (no key
     /// reachable, a full disk) leaves the file behind the recorder, and the
     /// recorder drops its copy once the file is gone, so archiving the file
-    /// alone lost the fixes after that save.
+    /// alone would lose the fixes after that save.
     func archiveActive(live: BreadcrumbTrail? = nil) {
         guard let active = Self.fuller(load(), live) else { return }
         queue.async { [archiveURL, activeURL] in

@@ -36,6 +36,10 @@ struct WorkoutAnalysisSnapshot: Codable, Equatable {
     ///   old, wrong numbers — rebuild on next view.
     /// - v3: calories are active energy (`WorkoutEnergy`), the load sentence
     ///   reads the workout's TSS-scale load, and percentages are rounded.
+    ///
+    /// The load sentence's bands (`TrainingLoadBands`) are not a reason to
+    /// rebuild: a rebuild recomputes the whole snapshot at today's max HR
+    /// and weight, so a stored workout keeps the sentence it was saved with.
     static let currentVersion = 3
     let schemaVersion: Int
 

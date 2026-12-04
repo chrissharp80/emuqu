@@ -75,8 +75,9 @@ final class BeatConsistencyPriorsCache {
     /// baseline is instant.
     ///
     /// `_v2`: features are computed on the beats' clock with successive
-    /// differences only between neighbouring beats, so features cached by
-    /// earlier builds are not comparable and are not read (`removeLegacyFiles`).
+    /// differences only between neighbouring beats; features in an
+    /// unversioned cache file are not comparable and are not read
+    /// (`removeLegacyFiles`).
     private let diskURL: URL = {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
@@ -226,6 +227,7 @@ final class BeatConsistencyPriorsCache {
             entries.removeValue(forKey: oldest)
         }
         persistToDisk()
+        resumeSatisfiedWaiters()
     }
 
     /// Drop the cached features for a single session (e.g. after the
@@ -273,8 +275,79 @@ final class BeatConsistencyPriorsCache {
         let archiveCapture = archive
         walkTask = Task { [weak self] in
             await self?.drainQueue(archive: archiveCapture)
-            self?.walkTask = nil
+            self?.finishWalk()
         }
+    }
+
+    /// Ends the walk and resumes every reader still waiting on it.
+    private func finishWalk() {
+        walkTask = nil
+        for token in waiters.keys { resumeWaiter(token) }
+    }
+
+    // MARK: - Waiting for the warm-up
+
+    /// A reader waiting until `needed` of `ids` are cached.
+    private struct PriorsWaiter {
+        let ids: [UUID]
+        let needed: Int
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    /// The readers waiting on the warm-up, each resumed exactly once: when
+    /// enough of its nights are stored, the walk ends, its deadline passes
+    /// or it is cancelled.
+    private var waiters: [UUID: PriorsWaiter] = [:]
+
+    /// The cached features of `ids`, once enough are cached to score a night
+    /// (`BeatConsistency.Config.minNightsForLowConfidence`), the warm-up has
+    /// finished, `BeatConsistencyPriorsWait.maxWaitSec` has passed, or the
+    /// caller is cancelled, whichever comes first. The warm-up keeps filling
+    /// the rest and persists it, so a later read finds them.
+    func priors(for ids: [UUID], archive: SessionArchive) async -> [BeatConsistency.Features] {
+        startWarm(ids, archive: archive)
+        let needed = min(BeatConsistency.Config.default.minNightsForLowConfidence, ids.count)
+        await waitForWarmUp(of: ids, needed: needed)
+        let resolved = ids.compactMap { features(for: $0) }
+        debugLog("[BeatConsistency.priors] candidate=\(ids.count) cached=\(resolved.count) needed=\(needed) stillWarming=\(isWarming)")
+        return resolved
+    }
+
+    /// Whether `needed` of `ids` are cached.
+    private func hasCached(_ ids: [UUID], needed: Int) -> Bool {
+        ids.count(where: { entries[$0] != nil }) >= needed
+    }
+
+    /// Suspends until `store` caches enough of `ids`, the walk ends, the
+    /// deadline passes or the caller is cancelled. Returns at once when no
+    /// walk runs or enough are cached already.
+    private func waitForWarmUp(of ids: [UUID], needed: Int) async {
+        guard isWarming, !hasCached(ids, needed: needed), !Task.isCancelled else { return }
+        let token = UUID()
+        let deadline = Task { [weak self] in
+            guard await pauseUnlessCancelled(seconds: BeatConsistencyPriorsWait.maxWaitSec) else { return }
+            self?.resumeWaiter(token)
+        }
+        defer { deadline.cancel() }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiters[token] = PriorsWaiter(ids: ids, needed: needed, continuation: continuation)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resumeWaiter(token) }
+        }
+    }
+
+    /// Resumes each waiter whose nights are now cached.
+    private func resumeSatisfiedWaiters() {
+        for (token, waiter) in waiters where hasCached(waiter.ids, needed: waiter.needed) {
+            resumeWaiter(token)
+        }
+    }
+
+    /// Resumes the waiter `token` names, if it is still waiting.
+    private func resumeWaiter(_ token: UUID) {
+        waiters.removeValue(forKey: token)?.continuation.resume()
     }
 
     /// Warms queued ids one at a time until the queue is empty, including

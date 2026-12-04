@@ -69,21 +69,43 @@ extension RRDataImporter {
     /// beside the RR one, and every beat row states a rising timestamp in
     /// `recordingTimestampRange` (and a `wall_clock_ms` in it, where the row
     /// has one) for the very beats `rrIntervals` holds. Nil otherwise: the
-    /// beats are then timed by their running sum (`createSession`).
+    /// beats are then timed by their running sum (`createSession`), and the
+    /// log says how many beats' times could not be read, or that the times
+    /// do not form one recording's timeline.
     func statedTimeline(in content: String, rrIntervals: [Int]) -> [RRPoint]? {
         let lines = Self.dataLines(of: content, quoteAware: Self.quotesPairUp(in: content)).filter { !Self.isComment($0) }
         guard let header = lines.first(where: { _ in true }),
               let columns = Self.timelineColumns(headerLine: header, rows: lines.dropFirst()) else { return nil }
+        let (points, unreadable) = timelineBeats(lines.dropFirst(), columns: columns)
+        guard unreadable == 0 else {
+            ImportErrorLog.skipped(unreadable, of: unreadable + points.count, in: "timestamp_ms column", "beat times as missing or out of range, so every beat is timed by the running sum", level: .warning)
+            return nil
+        }
+        guard Self.isTimeline(points, of: rrIntervals) else {
+            debugLog("[Import] timestamp_ms column: \(points.count) beat times are not one recording's timeline for the \(rrIntervals.count) beats, so every beat is timed by the running sum", level: .warning)
+            return nil
+        }
+        return Self.spreadingSharedTimes(points)
+    }
+
+    /// Each beat row's point (`timelinePoint`), and the count of beat rows
+    /// whose time could not be read. Rows without a storable RR are not
+    /// beats and are passed over.
+    private func timelineBeats(_ rows: some Sequence<String>, columns: TimelineColumns) -> (points: [RRPoint], unreadable: Int) {
         var points: [RRPoint] = []
-        for line in lines.dropFirst() {
+        var unreadable = 0
+        for line in rows {
             let fields = Self.fields(of: line, separator: columns.layout.separator)
             let numbers = columns.layout.decimalComma ? fields.map(Self.withDecimalPoint) : fields
             guard let rr = Self.rrValue(fromColumns: numbers, rrColumnIndex: columns.rr, convert: convertToMilliseconds),
                   Self.storableRRRange.contains(rr) else { continue }
-            guard let point = Self.timelinePoint(fields, columns: columns, rr: rr) else { return nil }
+            guard let point = Self.timelinePoint(fields, columns: columns, rr: rr) else {
+                unreadable += 1
+                continue
+            }
             points.append(point)
         }
-        return Self.isTimeline(points, of: rrIntervals) ? Self.spreadingSharedTimes(points) : nil
+        return (points, unreadable)
     }
 
     /// The columns of a header that names `timestamp_ms` and an RR column.
@@ -112,8 +134,8 @@ extension RRDataImporter {
 
     /// Whether `points` are the beats of `rrIntervals`, in time order and
     /// ending inside one recording. A timestamp may repeat only between two
-    /// streamed beats of one batch (the same `wall_clock_ms`): a composite an
-    /// earlier build saved stamped a batch's gap-fill beats with its arrival.
+    /// streamed beats of one batch (the same `wall_clock_ms`): a stored
+    /// composite can stamp a batch's gap-fill beats with its arrival.
     private static func isTimeline(_ points: [RRPoint], of rrIntervals: [Int]) -> Bool {
         guard points.map(\.rr_ms) == rrIntervals, let last = points.last,
               last.endMs <= maximumRecordingSpanMs else { return false }

@@ -213,10 +213,8 @@ enum ImportedWorkoutBuilder {
     /// No distance is added from the last fix of a segment to the first of
     /// the next (`TrackSegments`): nothing was recorded between them.
     ///
-    /// The previous implementation rescanned the whole track for the nearest
-    /// point AND recomputed the full prefix distance for every single second —
-    /// O(n²), which froze the app for minutes (and tripped the watchdog) on a
-    /// 2 h GPX. This is O(n + duration).
+    /// O(n + duration): a nearest-point scan and a prefix distance per second
+    /// would be O(n²), minutes on a 2 h GPX, long enough for the watchdog.
     private static func trackIndex(_ track: ImportedWorkoutTrack) -> (elapsed: [Double], cumulative: [Double]) {
         let elapsed = track.track.map { $0.timestamp.timeIntervalSince(track.startDate) }
         return (elapsed, TrackSegments.cumulativeMeters(track.track, starts: track.segmentStarts))

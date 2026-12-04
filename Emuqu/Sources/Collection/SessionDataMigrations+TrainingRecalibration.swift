@@ -41,7 +41,7 @@ extension SessionDataMigrations {
     ///     locked, a timeout) is left as stored: read as no workouts, its load
     ///     would be the archive's workouts alone. The flag is then left unset
     ///     and the migration runs again on a later launch, up to
-    ///     `maxTrainingMigrationAttempts` (`finishTrainingMigration`).
+    ///     `MigrationConstants.maxIncompletePasses` (`endMigrationPass`).
     ///
     /// Runs in the background well after launch (UI has to be live
     /// first — HealthKit calls can be several hundred ms each).
@@ -61,7 +61,7 @@ extension SessionDataMigrations {
             case .leftAsStored: break
             }
         }
-        let finished = Self.finishTrainingMigration(key: Self.trainingRecalibrationKey, complete: tally.unanswered == 0)
+        let finished = Self.endMigrationPass(key: Self.trainingRecalibrationKey, complete: tally.unanswered == 0)
         debugLog("[TrainingRecalibration] \(finished ? "Complete" : "Pass done, runs again"). Touched \(tally.touched) of \(tally.candidates) candidate sessions (\(tally.unanswered) unanswered).")
     }
 

@@ -120,13 +120,34 @@ enum StrapRecordingPolicy {
 
     // MARK: - Transfers
 
+    /// How long the Polar SDK waits on the strap at each step of one command
+    /// over its file channel (status, list, stop, start, remove, download):
+    /// `BlePsFtpClient.PROTOCOL_TIMEOUT`, 90 s in SDK 8.3.0, once for the
+    /// strap to take the command and again for its answer. The SDK sends
+    /// those commands one at a time and cannot take one back once sent, so a
+    /// wait of the app's that ends sooner leaves the command running: the
+    /// strap's answer arrives after the app has given up, and every command
+    /// the app sends next waits behind it. On a slow link an H10 takes a
+    /// command 50–90 s after it is sent and answers it at once.
+    static let strapCommandSeconds: UInt64 = 90
+
+    /// The rest of the finalize poll after the stop phase's commands: the
+    /// listings that wait for a just-stopped file to be written.
+    static let finalizePollSeconds: UInt64 = 30
+
+    /// The transfer of a recording once the strap has taken the request: a
+    /// full-night download takes one to two minutes.
+    static let recordingTransferSeconds: UInt64 = 120
+
+    /// The stop phase when nobody waits on it: half an SDK wait, so a dead
+    /// strap falls back to the streamed beats quickly.
+    static let unattendedStopSeconds: UInt64 = 45
+
     /// How long taking a recording off the strap may take, phase by phase.
     /// Every phase runs under `Deadline`, so a stale link that never
     /// answers ends in an error at the deadline instead of an endless spinner.
     struct TransferBudget: Equatable, Sendable {
-        /// Status read, stop and the wait for the file to finalize. A
-        /// legitimately slow stop (an 8-hour file flushed to flash) plus the
-        /// finalize poll fits well inside it.
+        /// Status read, stop and the wait for the file to finalize.
         let stopSeconds: UInt64
         /// Every download attempt, back-off and link reset together.
         let downloadSeconds: UInt64
@@ -135,11 +156,39 @@ enum StrapRecordingPolicy {
 
         /// Nobody is watching a progress bar (the morning, a workout's end,
         /// crash recovery): a dead strap must fall back to the streamed
-        /// beats quickly. A full-night download takes one to two minutes.
-        static let unattended = TransferBudget(stopSeconds: 45, downloadSeconds: 120, showsProgress: false)
-        /// Stop, Retry, Recover and the rescue before arming: progress is on
-        /// screen with Cancel, so a slow link gets more retries.
-        static let attended = TransferBudget(stopSeconds: 45, downloadSeconds: 300, showsProgress: true)
+        /// beats quickly, so this gives up sooner than the SDK does, a
+        /// deliberate trade. On a strap that answers slowly the command it
+        /// gave up on keeps running, the strap may be left recording, and
+        /// its copy stays on it; the next start's rescue stops and downloads
+        /// it under `attended` before anything clears the strap.
+        static let unattended = TransferBudget(
+            stopSeconds: StrapRecordingPolicy.unattendedStopSeconds,
+            downloadSeconds: StrapRecordingPolicy.recordingTransferSeconds,
+            showsProgress: false
+        )
+        /// Stop, Retry, Recover, the rescue before arming and the download of
+        /// what the strap holds while it is free: the user started them, a
+        /// session waits on them, or Recover and Discard are refused until
+        /// they end, so each phase gives the strap one whole SDK wait to take
+        /// each command it sends. The stop phase is the status read, the stop
+        /// and the first finalize listing, and the rest of the finalize poll;
+        /// the download phase is the listing and the download request, and
+        /// the transfer itself. All of them show their progress, with Cancel,
+        /// on the Record screen. Discard runs its stop on this budget's stop
+        /// phase without the progress.
+        static let attended = TransferBudget(
+            stopSeconds: StrapRecordingPolicy.strapCommandSeconds * 3 + StrapRecordingPolicy.finalizePollSeconds,
+            downloadSeconds: StrapRecordingPolicy.strapCommandSeconds * 2 + StrapRecordingPolicy.recordingTransferSeconds,
+            showsProgress: true
+        )
+        /// A button the user tapped and waits on (merging the strap's copy
+        /// into a night or a workout): as patient as `attended`. The button
+        /// shows it is busy and has no Cancel, and the Record screen's
+        /// transfer card stays off; on a strap that does not answer it ends
+        /// at the deadline, minutes in.
+        static let userWaits = TransferBudget(
+            stopSeconds: attended.stopSeconds, downloadSeconds: attended.downloadSeconds, showsProgress: false
+        )
     }
 
     /// How long the strap may take to come back for a transfer when the link
@@ -235,6 +284,35 @@ enum StrapRecordingPolicy {
         beatsSaved: Bool, predatesDownloadRecord: Bool, heldOnDisk: Bool
     ) -> Bool {
         (beatsSaved || predatesDownloadRecord) && heldOnDisk
+    }
+
+    // MARK: - Downloading what the strap holds while it is free
+
+    /// What decides whether the app downloads, unasked, what the strap holds
+    /// (`RRCollector.downloadHeldStrapRecordings`).
+    struct HeldDownloadState {
+        let appInFront: Bool
+        let h10Connected: Bool
+        let transfersInFlight: Int
+        let recordingState: PolarManager.RecordingState
+        /// The strap says it is recording.
+        let strapRecording: Bool
+        /// Work holds the recorder (`SessionState.blocksStart`).
+        let recorderHeld: Bool
+        /// The strap holds a recording the app lacks that no session owns
+        /// (`RRCollector.offersStrapRecovery`).
+        let holdsRecordingNoSessionOwns: Bool
+    }
+
+    /// The app is in front, an H10 is connected, no transfer runs, no work
+    /// holds the recorder, and the strap holds a recording the app lacks that
+    /// no session owns. Never while the strap is recording: stopping a
+    /// recording, which may be another app's, is the user's choice on the
+    /// Recover card, never done unasked.
+    static func mayDownloadHeldRecordings(_ state: HeldDownloadState) -> Bool {
+        let strapIsFree = !state.strapRecording && state.recordingState == .idle
+        return state.appInFront && state.h10Connected && state.transfersInFlight == 0
+            && strapIsFree && !state.recorderHeld && state.holdsRecordingNoSessionOwns
     }
 
     // MARK: - Arming the strap's own recording

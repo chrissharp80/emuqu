@@ -17,11 +17,11 @@ struct SegmentQuery {
 
     static let queryShape = "'lat,lon', 'lat,lon,radius_m', 'lat,lon,date_or_period' or 'lat,lon,radius_m,date_or_period'"
 
-    static func parseSegmentQuery(_ raw: String) throws(FactArgumentError) -> SegmentQuery {
+    static func parseSegmentQuery(_ raw: String, now: Date) throws(FactArgumentError) -> SegmentQuery {
         let parts = try FactNumericArgument.fields(raw, counts: [2, 3, 4], format: queryShape)
         var query = try SegmentQuery(targetLatitude: FactNumericArgument.latitude.value(parts[0]), targetLongitude: FactNumericArgument.longitude.value(parts[1]))
         var rest = Array(parts.dropFirst(2))
-        if let last = rest.last, let interval = boundInterval(last) {
+        if let last = rest.last, let interval = boundInterval(last, now: now) {
             query.bound = interval
             query.boundLabel = last
             rest.removeLast()
@@ -33,9 +33,10 @@ struct SegmentQuery {
         return query
     }
 
-    /// A yyyy-MM-dd is that local day; anything else is a `PeriodParser` period.
-    static func boundInterval(_ raw: String) -> DateInterval? {
-        guard let day = FactLocalDay.formatter().date(from: raw) else { return PeriodParser.interval(for: raw) }
+    /// A yyyy-MM-dd is that local day; anything else is a `PeriodParser`
+    /// period back from `now`.
+    static func boundInterval(_ raw: String, now: Date) -> DateInterval? {
+        guard let day = FactLocalDay.formatter().date(from: raw) else { return PeriodParser.interval(for: raw, now: now) }
         let cal = Calendar.current
         let start = cal.startOfDay(for: day)
         return cal.date(byAdding: .day, value: 1, to: start).map { DateInterval(start: start, end: $0) }

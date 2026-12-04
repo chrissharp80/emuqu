@@ -151,7 +151,7 @@ final class ArchiveMigrationParityTests: XCTestCase {
 
     /// A session that cannot be read keeps a backfill's flag off, so a later
     /// launch reads every picked session again. That stops after
-    /// `maxTrainingMigrationAttempts` passes instead of repeating on every
+    /// `MigrationConstants.maxIncompletePasses` passes instead of repeating on every
     /// launch for good.
     func testABackfillThatCannotReadASessionRetriesABoundedNumberOfTimes() throws {
         let flag = "FlowRecovery.migration.sleepIndexFields.v1.done"
@@ -164,7 +164,7 @@ final class ArchiveMigrationParityTests: XCTestCase {
         let entry = try XCTUnwrap(archive.store.entries.first { $0.sessionId == session.id })
         try FileManager.default.removeItem(at: archive.state.resolveFileURL(for: entry))
 
-        for pass in 1 ..< SessionDataMigrations.maxTrainingMigrationAttempts {
+        for pass in 1 ..< MigrationConstants.maxIncompletePasses {
             archive.migrations.migrateSleepIndexFields()
             XCTAssertFalse(UserDefaults.standard.bool(forKey: flag), "pass \(pass) marked a backfill done that could not read its session")
         }

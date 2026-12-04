@@ -17,10 +17,20 @@ import Foundation
 ///   the beat ended, and shared by every beat of the batch.
 ///
 /// `ms(_:)` gives each beat's start on the real clock, read from those two.
-/// Every comparison between two series, every gap, coverage or dedupe test,
-/// every spectrum, breathing rate and DFA count of removed beats, and every
-/// time axis reads it, never one raw clock against the other: the same beat
-/// on the two raw clocks can be seconds or minutes apart.
+/// Comparisons between two series, gap, coverage and dedupe tests, spectra,
+/// breathing rate, DFA's count of removed beats, the beat charts' time axes
+/// and the clamp of a wall-clock offset to the recording (`endMs`) read it,
+/// never one raw clock against the other: the same beat on the two raw
+/// clocks can be seconds or minutes apart.
+///
+/// Two readings do not go through it. A position shown as a time of night
+/// (`RRSeries.clockTime(forTMs:)`, `clockSpanMs`) takes the recorded clock of
+/// the nearest beat, and a recording's end as a date
+/// (`[RRPoint].lastBeatEnd(after:)`, `RRSeries.actualEndDate`) is the last
+/// beat's recorded clock, else its beat clock (`RRPoint.exportTimeMs`), plus
+/// its interval. For a streamed beat the recorded clock is its batch's
+/// arrival, so these can put the same beat later than `ms(_:)` and `endMs`
+/// do.
 ///
 /// The beats are read in runs: consecutive beats that all carry a recorded
 /// clock that never steps back, or that all carry none.

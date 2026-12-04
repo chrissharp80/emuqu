@@ -84,7 +84,7 @@ enum PeriodParser {
     /// PeriodParser returns nil → resolver returns `.missing` → AI
     /// tells the user "I don't have the RMSSD numbers for the last
     /// two days right now".
-    static func cutoff(for raw: String, now: Date = AppClock.now) -> Date? {
+    static func cutoff(for raw: String, now: Date) -> Date? {
         let cal = Calendar.current
         let key = raw.lowercased().trimmingCharacters(in: .whitespaces)
         if let explicit = explicitInterval(key, now: now) { return explicit.start }
@@ -117,7 +117,7 @@ enum PeriodParser {
     /// the end is `now` except for `yesterday` (ends at the start of
     /// today), `last_week` (the previous calendar week, so it never
     /// overlaps `this_week`) and the dated forms (end after their last day).
-    static func interval(for raw: String, now: Date = AppClock.now) -> DateInterval? {
+    static func interval(for raw: String, now: Date) -> DateInterval? {
         let cal = Calendar.current
         let key = raw.lowercased().trimmingCharacters(in: .whitespaces)
         if let explicit = explicitInterval(key, now: now) { return explicit }
@@ -138,9 +138,10 @@ enum PeriodParser {
     }
 
     /// The answer for a period string this parser does not know, or nil
-    /// when it parses: an invalid argument, not a period without data.
-    static func invalidPeriod(_ raw: String) -> FactValue? {
-        interval(for: raw) == nil ? unknownPeriod(raw) : nil
+    /// when it parses back from `now`: an invalid argument, not a period
+    /// without data.
+    static func invalidPeriod(_ raw: String, now: Date) -> FactValue? {
+        interval(for: raw, now: now) == nil ? unknownPeriod(raw) : nil
     }
 
     /// The invalid-argument answer for a period that did not parse, listing
@@ -189,7 +190,7 @@ enum AppFactResolverFactory {
         settings: @escaping @Sendable () -> UserSettings,
         services: FactServices
     ) -> FactResolverRegistry {
-        let registry = FactResolverRegistry()
+        let registry = FactResolverRegistry { services.now }
         registerHealthNamespaces(on: registry, archive: archive, settings: settings, services: services)
         registerAppNamespaces(on: registry, archive: archive, settings: settings, services: services)
         registerTaskNamespaces(on: registry, archive: archive, services: services)
@@ -215,23 +216,24 @@ enum AppFactResolverFactory {
         settings: @escaping @Sendable () -> UserSettings,
         services: FactServices
     ) {
+        let now: @Sendable () -> Date = { services.now }
         registry.register(UserProfileNamespace(services: services, settings: settings))
-        registry.register(SessionNamespace(archive: archive, settings: settings))
-        registry.register(WalksNamespace(archive: archive, settings: settings))
+        registry.register(SessionNamespace(archive: archive, settings: settings, now: now))
+        registry.register(WalksNamespace(archive: archive, settings: settings, now: now))
         registry.register(TrainingLoadNamespace(services: services, archive: archive, settings: settings))
         registry.register(HeatAcclimationNamespace(services: services))
         registry.register(SleepNamespace(services: services, archive: archive, settings: settings))
-        registry.register(HRVNamespace(archive: archive))
+        registry.register(HRVNamespace(archive: archive, now: now))
         registry.register(VitalsNamespace(services: services, archive: archive))
-        registry.register(RecoveryNamespace(archive: archive, settings: settings, trainingMetrics: { services.trainingMetricsCache.current }))
+        registry.register(RecoveryNamespace(archive: archive, settings: settings, trainingMetrics: { services.trainingMetricsCache.current }, now: now))
         registry.register(BaselineNamespace(services: services, archive: archive))
         registry.register(WorkoutNamespace(services: services, archive: archive))
         registry.register(WorkoutLiveNamespace(services: services, archive: archive))
         registry.register(WorkoutLiveCoachingNamespace(services: services))
         registry.register(HRVLiveNamespace(services: services))
-        registry.register(HRRNamespace(archive: archive))
-        registry.register(TagsNamespace(archive: archive))
-        registry.register(StoredRecordNamespace(archive: archive))
+        registry.register(HRRNamespace(archive: archive, now: now))
+        registry.register(TagsNamespace(archive: archive, now: now))
+        registry.register(StoredRecordNamespace(archive: archive, now: now))
     }
 
     /// App state, device state, and the action-capable surfaces.
@@ -243,7 +245,7 @@ enum AppFactResolverFactory {
     ) {
         registry.register(AppCapabilitiesNamespace())
         registry.register(RoutesLibraryNamespace(services: services, archive: archive))
-        registry.register(AppNowNamespace())
+        registry.register(AppNowNamespace { services.now })
         registry.register(AppDevicesNamespace(services: services))
         registry.register(AppSettingsNamespace(settings: settings))
         registry.register(AppHealthKitNamespace(services: services))
@@ -393,12 +395,12 @@ struct UserProfileNamespace: FactNamespaceResolver {
     private var userProfileAgeEntry: FactEntry {
         .fixedAsync(key: "user.profile.age", description: "Age in years, from the user's birthday in Settings if set, else Apple Health date of birth. Returns notRecorded when neither has it.", valueType: "Int") {
             if let b = self.settings().birthday {
-                return .from(Calendar.current.dateComponents([.year], from: b, to: Date()).year)
+                return .from(Calendar.current.dateComponents([.year], from: b, to: services.now).year)
             }
             if services.healthKitManager.isHealthKitAvailable,
                let profile = await RecentBiometricProfile.fetch(from: services.healthKitManager),
                let dob = profile.dateOfBirth {
-                return .from(Calendar.current.dateComponents([.year], from: dob, to: Date()).year)
+                return .from(Calendar.current.dateComponents([.year], from: dob, to: services.now).year)
             }
             return .missing(reason: .notRecorded, detail: "no birthday in Settings or Apple Health")
         }
@@ -443,7 +445,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
                   let start = self.settings().comebackModeStartDate else {
                 return .missing(reason: .notRecorded, detail: "comeback mode not active")
             }
-            let today = Calendar.current.startOfDay(for: Date())
+            let today = Calendar.current.startOfDay(for: services.now)
             let startDay = Calendar.current.startOfDay(for: start)
             if let day = Calendar.current.dateComponents([.day], from: startDay, to: today).day {
                 return .from(day)

@@ -15,7 +15,7 @@ final class StrapDiscoveryState {
         @ObservationIgnored var heartRateFirstTask: Task<Void, Never>?
         @ObservationIgnored var heartRateFirstDeviceId: String?
         /// How long one of those attempts has for a beat. Tests shorten it.
-        @ObservationIgnored var preLinkAttemptSec = StrapPreLinkHeartRate.attemptSec
+        @ObservationIgnored var preLinkAttemptSec = StrapLinkConstants.preLinkAttemptSec
     #endif
 }
 

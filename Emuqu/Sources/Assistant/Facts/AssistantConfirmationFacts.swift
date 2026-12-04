@@ -20,11 +20,11 @@ extension AssistantMemoryNamespace {
     struct DestructiveActionContext {
         let confirmations: AssistantActionConfirmations
         let turns: [ChatTurn]
-        var now = Date()
+        var now: Date
 
         static func live(_ services: FactServices) -> DestructiveActionContext {
             let viewModel = services.assistantViewModel
-            return DestructiveActionContext(confirmations: viewModel.actionConfirmations, turns: viewModel.turns)
+            return DestructiveActionContext(confirmations: viewModel.actionConfirmations, turns: viewModel.turns, now: services.now)
         }
 
         /// nil when the user's latest message confirms this request; otherwise

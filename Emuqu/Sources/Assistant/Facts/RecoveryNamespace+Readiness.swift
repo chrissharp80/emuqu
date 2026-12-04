@@ -18,7 +18,7 @@ extension RecoveryNamespace {
             """,
             valueType: "Record",
             availability: { OvernightArchive.availability(self.archive) },
-            resolve: { self.readinessLiveRecord(now: AppClock.now) }
+            resolve: { self.readinessLiveRecord(now: self.now()) }
         )
     }
 

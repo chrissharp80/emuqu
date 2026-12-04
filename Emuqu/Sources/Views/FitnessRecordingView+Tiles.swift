@@ -359,7 +359,8 @@ extension FitnessRecordingView {
     /// the "Pace" tile tells you both "right now" (big) and "for the whole
     /// workout so far" (small).
     var avgPaceCaption: String? {
-        guard recorder.motion.distanceMeters > 50, recorder.lifecycle.elapsedSeconds > 10 else { return nil }
+        guard recorder.motion.distanceMeters > WorkoutFigureMinimums.livePaceMeters,
+              TimeInterval(recorder.lifecycle.elapsedSeconds) > WorkoutFigureMinimums.paceSeconds else { return nil }
         return units.formatPace(
             elapsedSec: recorder.lifecycle.elapsedSeconds,
             distanceMeters: recorder.motion.distanceMeters

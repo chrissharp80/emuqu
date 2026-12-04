@@ -187,7 +187,6 @@ extension AssistantContext {
         return "MOST RECENT\(kind), recorded \(formatter.string(from: wake)) (\(days) days ago, NOT today):"
     }
 
-    /// The latest session's one-liner, or nil when nothing has been recorded yet.
     /// Emuqu's own read of the latest reading: the probable causes with their
     /// confidence, the key findings, what to do, and the trend. Cloud tool
     /// turns get no "Pre-computed analysis" section, so without this line
@@ -203,6 +202,7 @@ extension AssistantContext {
         return parts.joined(separator: " ")
     }
 
+    /// The latest session's one-liner, or nil when nothing has been recorded yet.
     private func todayLiveStateLine(now: Date) -> String? {
         guard let today else { return nil }
         var bits: [String] = [Self.liveStateDayLabel(today, now: now)]
@@ -418,6 +418,16 @@ extension AssistantContext {
         return out
     }
 
+    /// What a render that includes the ambient location carries that not
+    /// every provider may see: the location line outside a workout
+    /// (`TurnSensitivity.ambientLocation`). Nil when the render has no such
+    /// line or a workout is recording, when every consented provider may see
+    /// it. A reply produced from that render is marked with it.
+    func sensitivity(ofRenderIncludingAmbientLocation included: Bool) -> TurnSensitivity? {
+        guard included, liveWorkout == nil, !ambientLocationLines(includeAmbientLocation: true).isEmpty else { return nil }
+        return .ambientLocation
+    }
+
     /// The always-on location line.
     ///
     /// Renders whenever the ambient-location cache has data,
@@ -431,16 +441,6 @@ extension AssistantContext {
     /// ProviderConsentSheet names ambient location as reaching a cloud provider
     /// during an active workout, not at any time. "Always-on" therefore means
     /// always on DEVICE (see the doc comment on `compactRender`).
-    /// What a render that includes the ambient location carries that not
-    /// every provider may see: the location line outside a workout
-    /// (`TurnSensitivity.ambientLocation`). Nil when the render has no such
-    /// line or a workout is recording, when every consented provider may see
-    /// it. A reply produced from that render is marked with it.
-    func sensitivity(ofRenderIncludingAmbientLocation included: Bool) -> TurnSensitivity? {
-        guard included, liveWorkout == nil, !ambientLocationLines(includeAmbientLocation: true).isEmpty else { return nil }
-        return .ambientLocation
-    }
-
     private func ambientLocationLines(includeAmbientLocation: Bool) -> [String] {
         guard includeAmbientLocation, let loc = ambientLocation else { return [] }
         let locBits = Self.ambientLocationBits(loc, imperial: userProfile.unitsPreference == "imperial")

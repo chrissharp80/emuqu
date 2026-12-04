@@ -227,4 +227,15 @@ final class AnalyzeDataTests: XCTestCase {
         guard case let .missing(reason, _) = value else { return XCTFail("expected missing, got \(value)") }
         XCTAssertEqual(reason, .invalidParameter)
     }
+
+    /// A lookup that failed is `analyze_data`'s failure; only an empty one
+    /// (`.notRecorded`) is read as no data.
+    func testAFailedLookupIsHandedBackNotReadAsEmpty() {
+        let failed: FactValue = .missing(reason: .internalError, detail: "the archive could not be read")
+        guard case .missing(.internalError, _)? = CompactToolRouter.analyzeDataFailure(failed) else {
+            return XCTFail("a failed lookup was read as no data")
+        }
+        XCTAssertNil(CompactToolRouter.analyzeDataFailure(.missing(reason: .notRecorded, detail: "nothing that day")))
+        XCTAssertNil(CompactToolRouter.analyzeDataFailure(.list([])))
+    }
 }

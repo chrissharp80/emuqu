@@ -318,8 +318,8 @@ extension WorkoutLiveNamespace {
 
     private static let workoutLiveTodayReadinessDescription = """
     Today's readiness record. `recovery_score` and `training_readiness` are frozen at workout start (the numbers the user saw when they tapped Start). `atl` / `ctl` / `tsb` are LIVE — they match the Dashboard's current Load \
-    & Trajectory display and update during the workout. Use this as the canonical \"what's my TSB / ATL / CTL\" answer; it returns the same value as `training.load.*` so mixing the two in one conversation no longer produces \
-    contradictory replies. Returns notRecorded only when there's no morning HRV reading AND no historical training data.
+    & Trajectory display and update during the workout. Use this as the canonical \"what's my TSB / ATL / CTL\" answer; it returns the same value as `training.load.*`, so mixing the two in one conversation gives \
+    the same numbers. Returns notRecorded only when there's no morning HRV reading AND no historical training data.
     """
 
     // Recent-samples timeline. Lets the AI answer retrospective

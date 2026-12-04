@@ -111,7 +111,7 @@ On a night Apple Health returns no sleep (Sleep Focus off, or no Apple Watch wor
 - It only fills a night with no sleep at all. Sleep after the strap comes off is not added to a night that already has sleep.
 
 ### Morning Feeling Badge
-- **Pre-score prompt**: After accepting an overnight session, the app asks how you're feeling on a 1–5 scale (Terrible → Great) **before revealing your recovery score**, so your answer isn't anchored to the number.
+- **Pre-score prompt**: When you stop an overnight session, the app asks how you're feeling on a 1–5 scale (Terrible → Great) while it downloads and analyses the night, **before revealing your recovery score**, so your answer isn't anchored to the number.
 - **Body & Mind tags**: When you rate yourself a 1 or 2, an optional tag picker appears so you can mark *why* — illness, stress, hangover, allergies, poor sleep, etc. Each tag steers the morning narrative toward specific advice.
 - **Editable**: The answer shows on the Dashboard feeling chip and on Morning Results. Tap to change it any time after recording.
 - **Divergence detection**: If your self-rating disagrees with your HRV by more than one category (e.g., HRV says "well recovered" but you feel "poor"), the morning narrative explicitly flags it and routes coaching accordingly.
@@ -693,7 +693,7 @@ giving that reply), and it is answered at once with the crisis or
 emergency reply, so you don't have to say it again.
 
 The mic button (when the AI is speaking) also forces an immediate
-interrupt. The chat's **Stop** button does the same — it now kills
+interrupt. The chat's **Stop** button does the same — it stops
 both the LLM response AND the text-to-speech so you don't keep hearing
 an answer you've already canceled.
 

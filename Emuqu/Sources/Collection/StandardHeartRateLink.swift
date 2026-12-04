@@ -180,7 +180,7 @@ final class StandardHeartRateLink: NSObject {
         search = next
         let id = next.id
         searchTimer = Task { [weak self] in
-            guard await Self.pause(seconds) else { return }
+            guard await pauseUnlessCancelled(seconds: seconds) else { return }
             self?.endSearch(id, found: nil)
         }
         advanceSearch()
@@ -211,16 +211,6 @@ final class StandardHeartRateLink: NSObject {
         searchTimer = nil
         if central.isScanning { central.stopScan() }
         current.continuation.resume(returning: peripheralId)
-    }
-
-    /// False when cancelled before `seconds` passed.
-    private static func pause(_ seconds: TimeInterval) async -> Bool {
-        do {
-            try await Task.sleep(for: .seconds(max(seconds, 0)))
-            return true
-        } catch {
-            return false
-        }
     }
 
     // MARK: - The subscription

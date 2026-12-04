@@ -28,7 +28,9 @@ final class WorkoutLocationManager: NSObject {
 
     private(set) var authorizationStatus: CLAuthorizationStatus
     private(set) var currentLocation: CLLocation?
-    private(set) var isTracking = false
+    /// Fixes count only while true (`receive`). `startTracking` sets it and
+    /// `stopTracking` clears it.
+    var isTracking = false
     /// A workout asked to track before location was allowed. The answer to
     /// the permission prompt arrives later, through the authorization
     /// callback, and that is where tracking starts; without this the first
@@ -337,13 +339,17 @@ final class WorkoutLocationManager: NSObject {
         }
     }
 
-    #if DEBUG
-        /// Takes `fixes` as the delegate would, as though tracking, for tests.
-        func ingestForTesting(_ fixes: [CLLocation]) {
-            isTracking = true
-            fixes.forEach(ingest(location:))
-        }
-    #endif
+    /// One delegate batch, on the main actor: each fix is taken into the
+    /// track while tracking, and the freshest goes to the ambient service so
+    /// the AI's location tools can fast-path. Workout-while-backgrounded is
+    /// the user's primary case ("phone locked, audiobook, workout running");
+    /// the ambient service itself is stopped in that state, so without this
+    /// push its cache would stay empty and the AI would cold-fetch and time
+    /// out.
+    func receive(_ fixes: [CLLocation]) {
+        fixes.forEach(ingest(location:))
+        if let last = fixes.last { ambientLocation.record(last) }
+    }
 
     // MARK: - Internal
 
@@ -492,21 +498,7 @@ final class WorkoutLocationManager: NSObject {
 extension WorkoutLocationManager: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         let fixes = locations
-        Task { @MainActor in
-            for fix in fixes {
-                self.ingest(location: fix)
-            }
-            // Forward the freshest fix to the ambient
-            // service so the AI's location tools can fast-path.
-            // Workout-while-backgrounded is the user's primary case
-            // ("phone locked, audiobook, workout running"); the
-            // ambient service itself is stopped in that state, so
-            // without this push the cache would stay empty and the
-            // AI would cold-fetch + time out.
-            if let last = fixes.last {
-                self.ambientLocation.record(last)
-            }
-        }
+        Task { @MainActor in self.receive(fixes) }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

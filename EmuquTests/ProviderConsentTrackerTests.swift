@@ -342,7 +342,7 @@ final class ProviderConsentTrackerTests: XCTestCase {
         let reply = ChatTurn(role: .assistant, text: "", providerID: .openai)
         viewModel.turns = [question, reply]
         let (held, second, requests) = (HeldTool(), ToolRunCounter(), RequestCounter())
-        let registry = FactResolverRegistry()
+        let registry = FactResolverRegistry { Date() }
         registry.register(TwoLocationToolsNamespace(first: held, second: second))
         let provider = ScriptedRoundsProvider(id: .openai, rounds: [
             [.toolUse(id: "1", name: "location_current", inputJSON: "{}"), .toolUse(id: "2", name: "location_situation", inputJSON: "{}"), .done],

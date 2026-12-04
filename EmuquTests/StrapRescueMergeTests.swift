@@ -48,7 +48,7 @@ final class StrapRescueMergeTests: XCTestCase {
         try await super.setUp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         isolateFromHostRecordingState()
-        hostDefaults = HostDefaults.setAside([Self.cloudPullKey, StrapRescueLedger.key] + Self.pausedKeys + HostDefaults.cloudSyncBookkeeping)
+        hostDefaults = HostDefaults.setAside([Self.cloudPullKey, IdLedger.strapRescues.key] + Self.pausedKeys + HostDefaults.cloudSyncBookkeeping)
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.cloudPullKey)
     }
 
@@ -73,7 +73,7 @@ final class StrapRescueMergeTests: XCTestCase {
         radio.setRecording(ongoing: true, entryId: strapId)
         radio.addExercise(entryId: strapId, date: nightStart, rrMs: heart[..<resume].map { UInt32($0.rr_ms) })
         try await collector.polarManager.recording.startFreshRecording()
-        let rescueId = try XCTUnwrap(StrapRescueLedger.ids().first, "the strap's recording was not set aside as a rescue")
+        let rescueId = try XCTUnwrap(IdLedger.strapRescues.ids().first, "the strap's recording was not set aside as a rescue")
 
         // While the night goes on, its paused half is not filled.
         await collector.recovery.mergeStrandedFullerBackups()
@@ -92,7 +92,7 @@ final class StrapRescueMergeTests: XCTestCase {
         XCTAssertEqual(merged.rrSeries?.points.map(\.t_ms), heart.map(\.t_ms), "the night does not hold each beat of the night once, in its place")
         XCTAssertFalse(collector.rawBackup.unarchivedSessionIds.contains(rescueId), "the merged rescue's backup was not marked archived")
         XCTAssertEqual(archive.archivedId(of: rescueId), nightId, "the rescue is not kept under its night")
-        XCTAssertTrue(StrapRescueLedger.ids().isEmpty)
+        XCTAssertTrue(IdLedger.strapRescues.ids().isEmpty)
         let lost = await collector.recovery.checkForLostSessions()
         XCTAssertFalse(lost.contains { $0.id == rescueId }, "Lost Sessions still offers the merged rescue")
     }
@@ -108,7 +108,7 @@ final class StrapRescueMergeTests: XCTestCase {
         let nightId = UUID()
         _ = try archive.archive(night(nightId, points: Array(heart[..<crash]), state: .complete), skipSameNightMerge: true)
         XCTAssertTrue(rescue(heart, startedAt: nightStart))
-        let rescueId = try XCTUnwrap(StrapRescueLedger.ids().first)
+        let rescueId = try XCTUnwrap(IdLedger.strapRescues.ids().first)
 
         await collector.recovery.mergeStrandedFullerBackups()
 
@@ -128,14 +128,14 @@ final class StrapRescueMergeTests: XCTestCase {
         let nightId = UUID()
         _ = try archive.archive(night(nightId, points: Array(heart[crash ..< resume]), state: .complete), skipSameNightMerge: true)
         XCTAssertTrue(rescue(heart, startedAt: nightStart))
-        let rescueId = try XCTUnwrap(StrapRescueLedger.ids().first)
+        let rescueId = try XCTUnwrap(IdLedger.strapRescues.ids().first)
 
         await collector.recovery.mergeStrandedFullerBackups()
 
         XCTAssertEqual(try archive.retrieve(nightId)?.rrSeries?.points.count, resume - crash, "the night took part of a rescue it cannot wholly hold")
         XCTAssertTrue(collector.rawBackup.unarchivedSessionIds.contains(rescueId), "the rescue's backup was marked archived")
         XCTAssertNotEqual(archive.archivedId(of: rescueId), nightId, "the rescue was kept under the night")
-        XCTAssertEqual(StrapRescueLedger.ids(), [rescueId])
+        XCTAssertEqual(IdLedger.strapRescues.ids(), [rescueId])
         let lost = await collector.recovery.checkForLostSessions()
         XCTAssertTrue(lost.contains { $0.id == rescueId }, "Lost Sessions no longer offers the rescue")
     }
@@ -149,7 +149,7 @@ final class StrapRescueMergeTests: XCTestCase {
         _ = try archive.archive(held, skipSameNightMerge: true)
         XCTAssertGreaterThan(heart[30].t_ms, 28000, "the fixture expects the night's first beat about 30 s in")
         XCTAssertTrue(rescue(Array(heart[..<resume]), startedAt: nightStart))
-        let rescueId = try XCTUnwrap(StrapRescueLedger.ids().first)
+        let rescueId = try XCTUnwrap(IdLedger.strapRescues.ids().first)
         XCTAssertTrue(collector.recovery.recoveryService.rescuedRecordingPlacements(excludingNights: []).isEmpty, "a rescue with beats before the night was placed")
 
         await collector.recovery.mergeStrandedFullerBackups()
@@ -169,14 +169,14 @@ final class StrapRescueMergeTests: XCTestCase {
         let held = night(nightId, points: Array(heart[..<crash]), state: .complete)
         _ = try archive.archive(held, skipSameNightMerge: true)
         XCTAssertTrue(rescue(heart + beats(600, from: msFromNightStart(to: bound(of: held)) + 60000), startedAt: nightStart))
-        let rescueId = try XCTUnwrap(StrapRescueLedger.ids().first)
+        let rescueId = try XCTUnwrap(IdLedger.strapRescues.ids().first)
         XCTAssertTrue(collector.recovery.recoveryService.rescuedRecordingPlacements(excludingNights: []).isEmpty, "a rescue running past the night was placed")
 
         await collector.recovery.mergeStrandedFullerBackups()
 
         XCTAssertEqual(try archive.retrieve(nightId)?.rrSeries?.points.count, crash, "the night took beats from past its overnight window")
         XCTAssertTrue(collector.rawBackup.unarchivedSessionIds.contains(rescueId), "the rescue's backup was marked archived")
-        XCTAssertEqual(StrapRescueLedger.ids(), [rescueId])
+        XCTAssertEqual(IdLedger.strapRescues.ids(), [rescueId])
         let lost = await collector.recovery.checkForLostSessions()
         XCTAssertTrue(lost.contains { $0.id == rescueId }, "Lost Sessions no longer offers the rescue")
     }
@@ -238,7 +238,7 @@ final class StrapRescueMergeTests: XCTestCase {
         await collector.recovery.mergeStrandedFullerBackups()
 
         XCTAssertEqual(try archive.retrieve(nightId)?.rrSeries?.points.count, heart.count - (resume - crash), "the night took beats that are not its strap's")
-        XCTAssertEqual(StrapRescueLedger.ids().count, 2)
+        XCTAssertEqual(IdLedger.strapRescues.ids().count, 2)
         XCTAssertEqual(collector.rawBackup.unarchivedSessionIds.count, 3, "a backup no night took was marked archived")
     }
 
@@ -258,7 +258,7 @@ final class StrapRescueMergeTests: XCTestCase {
     func testARescueDeletedFromLostSessionsIsNotMerged() async throws {
         let nightId = try archiveNightWithAGap()
         XCTAssertTrue(rescue(Array(heart[..<resume]), startedAt: nightStart))
-        let rescueId = try XCTUnwrap(StrapRescueLedger.ids().first)
+        let rescueId = try XCTUnwrap(IdLedger.strapRescues.ids().first)
         XCTAssertEqual(collector.recovery.recoveryService.deleteLostSessions([rescueId]), [rescueId])
 
         await collector.recovery.mergeStrandedFullerBackups()
@@ -276,7 +276,7 @@ final class StrapRescueMergeTests: XCTestCase {
         await collector.recovery.mergeStrandedFullerBackups()
 
         XCTAssertEqual(try archive.retrieve(id)?.rrSeries?.points.count, heart.count - (resume - crash))
-        XCTAssertEqual(StrapRescueLedger.ids().count, 1)
+        XCTAssertEqual(IdLedger.strapRescues.ids().count, 1)
     }
 
     /// Accept writes the review card's copy whole when the archived beats
@@ -290,12 +290,12 @@ final class StrapRescueMergeTests: XCTestCase {
         await collector.recovery.mergeStrandedFullerBackups()
 
         XCTAssertEqual(try archive.retrieve(nightId)?.rrSeries?.points.count, heart.count - (resume - crash))
-        XCTAssertEqual(StrapRescueLedger.ids().count, 1)
+        XCTAssertEqual(IdLedger.strapRescues.ids().count, 1)
     }
 
     func testOnlyARecordingTheStrapDatedIsListedAsARescue() {
         XCTAssertTrue(rescue(Array(heart[..<resume]), startedAt: nil))
-        XCTAssertTrue(StrapRescueLedger.ids().isEmpty)
+        XCTAssertTrue(IdLedger.strapRescues.ids().isEmpty)
         XCTAssertEqual(collector.rawBackup.unarchivedSessionIds.count, 1, "the undated recording was not kept for Lost Sessions")
     }
 
@@ -437,11 +437,11 @@ extension StrapRescueMergeTests {
         await recover(Array(heart[..<resume]), into: before)
         let rescueId = try XCTUnwrap(collector.sessionState.reviewDownload?.backupId)
         XCTAssertNotEqual(rescueId, nightId)
-        XCTAssertEqual(StrapRescueLedger.ids(), [rescueId], "the download was not set aside as a rescue")
+        XCTAssertEqual(IdLedger.strapRescues.ids(), [rescueId], "the download was not set aside as a rescue")
         try await discardThenEndTheReviewAndRelaunch()
 
         XCTAssertEqual(try archive.retrieve(nightId)?.rrSeries?.points.count, heart.count - (resume - crash), "the declined rescue filled the night")
-        XCTAssertTrue(StrapRescueLedger.ids().isEmpty, "the declined rescue is still listed for the rescue merge")
+        XCTAssertTrue(IdLedger.strapRescues.ids().isEmpty, "the declined rescue is still listed for the rescue merge")
         let lost = await collector.recovery.checkForLostSessions()
         XCTAssertTrue(lost.contains { $0.id == rescueId }, "the declined rescue is not offered in Lost Sessions")
     }

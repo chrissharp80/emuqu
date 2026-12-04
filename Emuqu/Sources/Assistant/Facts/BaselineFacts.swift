@@ -38,7 +38,7 @@ struct BaselineNamespace: FactNamespaceResolver {
     /// rule: a night begun 23:00 two evenings ago is 33 hours old at 08:00,
     /// so after a skipped night yesterday morning's deviation would be
     /// presented as today's.
-    nonisolated static func lastNight(in all: [Sample], now: Date = AppClock.now, calendar: Calendar = .current) -> Sample? {
+    nonisolated static func lastNight(in all: [Sample], now: Date, calendar: Calendar = .current) -> Sample? {
         guard let latest = all.last, calendar.isDate(latest.day, inSameDayAs: now) else { return nil }
         return latest
     }
@@ -77,10 +77,10 @@ struct BaselineNamespace: FactNamespaceResolver {
         return Sample(date: session.startDate, day: SessionDay.date(of: session), rmssd: td.rmssd, hr: td.meanHR)
     }
 
-    /// The samples within the trailing `days` days (7 matches
+    /// The samples within the `days` days before `now` (7 matches
     /// BaselineTracker's `baselineWindowDays`, its short display window).
-    private static func window(_ all: [Sample], days: Int) -> [Sample] {
-        guard let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: AppClock.now) else {
+    private static func window(_ all: [Sample], days: Int, now: Date) -> [Sample] {
+        guard let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: now) else {
             return []
         }
         return all.filter { $0.date >= cutoff }
@@ -90,10 +90,11 @@ struct BaselineNamespace: FactNamespaceResolver {
     /// earlier sessions within `days`.
     private func rmssdDeviationPct(days: Int) -> FactValue {
         let all = samples()
-        guard let today = Self.lastNight(in: all) else {
+        let now = services.now
+        guard let today = Self.lastNight(in: all, now: now) else {
             return .missing(reason: .notRecorded, detail: "no overnight session from last night")
         }
-        let prior = Self.window(all, days: days).filter { $0.date < today.date }.map(\.rmssd)
+        let prior = Self.window(all, days: days, now: now).filter { $0.date < today.date }.map(\.rmssd)
         guard let baseline = Self.geometricMean(prior), baseline > 0 else {
             return .missing(reason: .notYetComputed, detail: "no prior \(days)-day data to compare against")
         }
@@ -102,7 +103,7 @@ struct BaselineNamespace: FactNamespaceResolver {
 
     /// Geometric mean of RMSSD over the trailing `days`.
     private func rmssdMean(days: Int) -> FactValue {
-        guard let gm = Self.geometricMean(Self.window(samples(), days: days).map(\.rmssd)) else {
+        guard let gm = Self.geometricMean(Self.window(samples(), days: days, now: services.now).map(\.rmssd)) else {
             return .missing(reason: .notYetComputed, detail: "fewer than 1 valid overnight session in the last \(days) days")
         }
         return .double(gm)
@@ -110,7 +111,7 @@ struct BaselineNamespace: FactNamespaceResolver {
 
     /// Arithmetic mean of overnight mean HR over the trailing `days`.
     private func hrMean(days: Int) -> FactValue {
-        let recent = Self.window(samples(), days: days).map(\.hr)
+        let recent = Self.window(samples(), days: days, now: services.now).map(\.hr)
         guard !recent.isEmpty else {
             return .missing(reason: .notYetComputed, detail: "fewer than 1 valid overnight session in the last \(days) days")
         }
@@ -228,21 +229,24 @@ struct BaselineNamespace: FactNamespaceResolver {
             description: "Last night's overnight mean HR as a percentage deviation from the prior 30-day overnight mean. Positive = elevated (often seen with stress, fatigue or a hard training block). %.",
             valueType: "Double",
             availability: { self.baselineAvailability() },
-            resolve: {
-                let all = self.samples()
-                guard let today = Self.lastNight(in: all) else {
-                    return .missing(reason: .notRecorded, detail: "no overnight session from last night")
-                }
-                let prior = Self.window(all, days: 30).filter { $0.date < today.date }.map(\.hr)
-                guard !prior.isEmpty else {
-                    return .missing(reason: .notYetComputed, detail: "no prior 30-day data to compare against")
-                }
-                let baseline = prior.reduce(0, +) / Double(prior.count)
-                guard baseline > 0 else { return .missing(reason: .notYetComputed) }
-                let pct = ((today.hr - baseline) / baseline) * 100.0
-                return .double(pct)
-            }
+            resolve: { self.hrDeviationPctTodayVs30d() }
         )
+    }
+
+    /// Last night's mean HR against the mean of the 30 days before it, in percent.
+    private func hrDeviationPctTodayVs30d() -> FactValue {
+        let all = samples()
+        let now = services.now
+        guard let today = Self.lastNight(in: all, now: now) else {
+            return .missing(reason: .notRecorded, detail: "no overnight session from last night")
+        }
+        let prior = Self.window(all, days: 30, now: now).filter { $0.date < today.date }.map(\.hr)
+        guard !prior.isEmpty else {
+            return .missing(reason: .notYetComputed, detail: "no prior 30-day data to compare against")
+        }
+        let baseline = prior.reduce(0, +) / Double(prior.count)
+        guard baseline > 0 else { return .missing(reason: .notYetComputed) }
+        return .double(((today.hr - baseline) / baseline) * 100.0)
     }
 
     private var baselineDaysOfHistoryEntry: FactEntry {

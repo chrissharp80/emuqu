@@ -18,7 +18,7 @@ extension SessionDataMigrations {
     /// training context from current HealthKit workout history using the
     /// current math. A night HealthKit did not answer for is left as stored,
     /// and the migration then runs again on a later launch, up to
-    /// `maxTrainingMigrationAttempts` (`finishTrainingMigration`). It also
+    /// `MigrationConstants.maxIncompletePasses` (`endMigrationPass`). It also
     /// runs again while the training recalibration has not finished, so its
     /// context stays the one the archive keeps (see the ordering note on
     /// `SessionDataMigrations`).
@@ -38,7 +38,7 @@ extension SessionDataMigrations {
         let sessions = archivedSessions
         debugLog("[TrimpRepairMigration] Starting — \(sessions.count) sessions in archive")
         let result = await reanalysisService.repairTrainingSnapshots(sessions: sessions) { _, _ in }
-        let finished = Self.finishTrainingMigration(
+        let finished = Self.endMigrationPass(
             key: Self.trimpRepairMigrationKey, complete: result.coversEverySession && trainingRecalibrationFinished
         )
         debugLog("[TrimpRepairMigration] \(finished ? "Complete" : "Pass done, runs again"). Repaired \(result.repaired) of \(result.candidates) candidates (\(result.unanswered) unanswered, \(result.errors) errors).")

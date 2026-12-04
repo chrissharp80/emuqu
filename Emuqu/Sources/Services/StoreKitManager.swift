@@ -599,7 +599,7 @@ final class StoreKitManager {
 
     /// The expiry of a monthly subscription whose period has ended on this
     /// device while StoreKit says it is set to renew, within
-    /// `PaywallGatePolicy.renewalHold` of that expiry; nil otherwise. A phone
+    /// `EntitlementConstants.renewalHold` of that expiry; nil otherwise. A phone
     /// offline when the period ended holds the old transaction and no
     /// renewal, so without this a paying subscriber meets the paywall until
     /// they are back online. One that was cancelled is not held.
@@ -660,7 +660,7 @@ final class StoreKitManager {
     /// Until when a verified, unrevoked monthly subscription in
     /// `currentEntitlements` grants access as far as the cache can tell: its
     /// expiry, or now when Apple's billing grace period keeps it past that
-    /// expiry (the cache then holds it for `PaywallGatePolicy.renewalHold`).
+    /// expiry (the cache then holds it for `EntitlementConstants.renewalHold`).
     /// Nil for anything else. `currentEntitlements` holds only subscriptions
     /// that grant access, so being there is the answer.
     private func activeSubscriptionExpiry(_ result: VerificationResult<StoreKit.Transaction>, now: Date) -> Date? {
@@ -887,11 +887,14 @@ final class StoreKitManager {
         }
     }
 
-    /// A UI-test run skips the lookup: on a simulator with no Apple Account
-    /// it raises the system's sign-in alert, which takes the app out of the
-    /// foreground the tests drive.
+    /// Only a build that can be on the store looks the install up. A Debug
+    /// build is already a developer install (`isDebugBuild`), which the
+    /// lookup could grant nothing more, and on a simulator with no Apple
+    /// Account the lookup's sign-in alert takes the app out of the foreground.
+    nonisolated static var looksUpAppTransaction: Bool { !isDebugBuild }
+
     private func verifyAppTransactionInBackground() {
-        guard !UITestLaunchArguments.isUITestRun else { return }
+        guard Self.looksUpAppTransaction else { return }
         Task.detached(priority: .utility) { [weak self] in
             guard await Self.verifyAppTransactionWithRetries() else { return }
             await self?.refreshStatus()
@@ -937,7 +940,7 @@ final class StoreKitManager {
     }
 
     /// Compile-time flag for Xcode/debug runs.
-    private static var isDebugBuild: Bool {
+    nonisolated private static var isDebugBuild: Bool {
         #if DEBUG
             return true
         #else

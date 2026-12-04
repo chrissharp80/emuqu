@@ -77,11 +77,19 @@ extension StrapRecordingCoordinator {
     }
 
     /// Throws `CancellationError` when the session no longer wants the strap
-    /// armed, the task was cancelled, or a transfer is using the strap.
+    /// armed or the task was cancelled. While a transfer is using the strap
+    /// it throws `strapBusyWithTransfer`, which the arming's readiness wait
+    /// (`StrapLinkControl.whenFeatureUsable`) waits out and tries again: a
+    /// transfer can hold the strap for minutes, and a workout's arming taken
+    /// as ended by it would never arm.
     func requireArmingAllowed(_ stillWanted: () -> Bool) throws {
-        guard stillWanted(), !Task.isCancelled, device.transfersInFlight == 0 else {
-            debugLog("[PolarManager] Arming withdrawn: the session is ending or a transfer is using the strap")
+        guard stillWanted(), !Task.isCancelled else {
+            debugLog("[PolarManager] Arming withdrawn: the session is ending")
             throw CancellationError()
+        }
+        guard device.transfersInFlight == 0 else {
+            debugLog("[PolarManager] Arming waits: a transfer is using the strap")
+            throw PolarManager.PolarError.strapBusyWithTransfer
         }
     }
 
@@ -211,13 +219,60 @@ extension StrapRecordingCoordinator {
                 do {
                     rescued = try await fetchRecording(exerciseId: entryId, budget: .attended)
                 } catch {
-                    debugLogExternal("Couldn't download a recording the strap holds — \(error). Its own recording was not started, which would have deleted it.", cause: .strap)
+                    debugLogExternal("Couldn't download a recording the strap holds — \(error). It stays on the strap, and no new recording starts over it.", cause: .strap)
                     throw PolarManager.PolarError.strapHoldsUndownloadedRecording
                 }
                 guard device.rescueToBackup(rescued) else {
-                    debugLogExternal("Couldn't save a recording the strap holds. Its own recording was not started, which would have deleted it.", cause: .strap)
+                    debugLogExternal("Couldn't save a recording the strap holds. It stays on the strap, and no new recording starts over it.", cause: .strap)
                     throw PolarManager.PolarError.strapHoldsUndownloadedRecording
                 }
+            }
+        }
+
+        /// Takes off an H10, unasked, each stored recording this app filed
+        /// that it does not hold and that began during a night the user kept
+        /// (`belongsToKeptNight`), each to the rescue backup, which the
+        /// rescue merge then adds to that night. Nothing is stopped, cleared
+        /// or started: a strap that is recording is left alone (that may be
+        /// another app's recording, and stopping it is the user's choice on
+        /// the Recover card), and a recording with no date of this app's, or
+        /// one whose night was discarded, stays for the Recover card. Run
+        /// while the strap is connected and no session uses it, the moment a
+        /// download is quick. Counts as a transfer from the first question to
+        /// the last download, so no arming starts and nothing clears the
+        /// strap in between. Returns how many were saved; throws
+        /// `strapHoldsUndownloadedRecording` when one cannot be.
+        @discardableResult
+        func rescueHeldRecordings(belongsToKeptNight: (Date) -> Bool) async throws -> Int {
+            guard linkState.connectedDeviceType == .h10, let api = strapAPI,
+                  let deviceId = linkState.connectedDeviceId else { return 0 }
+            try link.requireUsable(.h10Recording)
+            device.transfersInFlight += 1
+            defer { device.transfersInFlight -= 1 }
+            let strapRecording = await deviceIsRecording()
+            guard !strapRecording else { return 0 }
+            var saved = 0
+            for entryId in try await heldNightExerciseIds(api: api, deviceId: deviceId, belongsToKeptNight: belongsToKeptNight) {
+                beginTransfer()
+                let rescued = try await fetchRecording(exerciseId: entryId, budget: .attended)
+                guard device.rescueToBackup(rescued) else { throw PolarManager.PolarError.strapHoldsUndownloadedRecording }
+                saved += 1
+            }
+            // Each download set the stored date to its own start; the strap
+            // is asked again so it names the newest it holds.
+            await checkForStoredExercises()
+            return saved
+        }
+
+        /// Stored exercises this app filed (dated by their id), not yet held,
+        /// that began during a night the user kept.
+        private func heldNightExerciseIds(
+            api: any StrapRadio, deviceId: String, belongsToKeptNight: (Date) -> Bool
+        ) async throws -> [String] {
+            try await listStoredExercises(api: api, deviceId: deviceId).compactMap { entry in
+                guard let start = StrapExerciseDecoder.recordingStart(fromExerciseId: entry.entryId),
+                      !device.isRecordingSaved(startedAt: start), belongsToKeptNight(start) else { return nil }
+                return entry.entryId
             }
         }
 
@@ -484,6 +539,9 @@ extension StrapRecordingCoordinator {
     /// H10: stored exercises. Verity Sense: offline PPI recordings. The
     /// Record screen's "Discard & Start Fresh".
     func discardStoredExercises() async throws {
+        // A download still taking recordings off the strap would lose the
+        // ones it has not saved yet.
+        guard device.transfersInFlight == 0 else { throw PolarManager.PolarError.strapBusyWithTransfer }
         #if canImport(PolarBleSdk)
             guard let api = strapAPI, let deviceId = linkState.connectedDeviceId else {
                 throw PolarManager.PolarError.notConnected

@@ -2,13 +2,13 @@
 
 **Constants-hash version locks, a machine-checked science register, gates that must prove they fail, and one-way budget ratchets**
 
-Technical White Paper • v1.6 • 27 November 2026
+Technical White Paper • v1.7 • 4 December 2026
 
 Chris Sharp • github.com/chrissharp80
 
-Describes Emuqu (formerly Flow HRV, then Flow Recovery) as of 2026-12-03, scoring version v3.15.dec2026. The counts in Section 6 and Appendix A, and the observed history in Section 3.6.4, were measured at source revision 44a11ce (2026-11-21) and are labelled with it. Emuqu is a consumer wellness app, not a medical device.
+Describes Emuqu (formerly Flow HRV, then Flow Recovery). A file path it cites exists in the current tree or at source revision 44a11ce. It states no counts: Section 6 names the command that prints each one from the tree. Emuqu is a consumer wellness app, not a medical device.
 
-Cite as: Sharp C. Emuqu — Build-Time Governance of a Consumer Physiology Score. Technical White Paper v1.6, 27 November 2026. github.com/chrissharp80/emuqu, docs/whitepapers/04-claims-governance.md.
+Cite as: Sharp C. Emuqu — Build-Time Governance of a Consumer Physiology Score. Technical White Paper v1.7, 4 December 2026. github.com/chrissharp80/emuqu, docs/whitepapers/04-claims-governance.md.
 
 ---
 
@@ -16,16 +16,16 @@ Cite as: Sharp C. Emuqu — Build-Time Governance of a Consumer Physiology Score
 
 Emuqu is an iOS app that turns overnight beat-to-beat (RR) intervals from a chest strap, together with sleep and vitals data, into a daily recovery score. Like most consumer composite scores, its weights and bands are hand-calibrated: some inputs rest on published methods, others are product rules whose evidence status the app records openly. Keeping such a score consistent with its evidence means preventing four kinds of quiet drift: a scoring constant changes and stored history mixes two algorithms under one name; a heuristic's evidence status is forgotten and copy starts to imply more than the evidence supports; a quality gate reports "clean" while measuring nothing; and a debt ceiling is raised to make the build pass.
 
-Emuqu answers each with build-time checks, shell and Python scripts that almost all run in continuous integration (CI); the test-mutation harness runs by hand on an iOS simulator.
+Emuqu answers each with build-time checks, shell and Python scripts that run in continuous integration (CI); the test-mutation harness needs an iOS simulator, so it runs on demand and before every TestFlight upload rather than on every change.
 
-- **A constants-hash version lock.** Every numeric literal in the recovery score's source, named constants and the numbers written inline in the scoring code alike, is hashed with SHA-256 (Secure Hash Algorithm, 256-bit), keyed by the declaration it sits in. The build fails if the digest moves while the scoring version stays the same, or if the recorded version and digest are not the code's. Every stored score carries its version; older records decode to an explicit `unversioned` sentinel.
-- **A machine-checked science register.** A JSON (JavaScript Object Notation) inventory classifies 19 heuristics into a closed status vocabulary defined in the register itself: 3 `validated` (the register's label for a use backed by a peer-reviewed result or checked against reference data on every build), 4 `supported-transfer` and 12 `awaiting-validation`. Each entry states the wording copy may and may not use, and every score-adjusting function found by a name scan must be claimed or waived.
-- **Gates that test the gates.** Every gate but the coverage-floor gate must go red on a planted violation (86 plants), every gate must fail closed on temp-file errors, and every gate must run in the CI workflows. A separate harness applies 125 targeted mutations that named test suites must catch.
+- **A constants-hash version lock.** Every token of the recovery score's source, and of every declaration it reaches by name, is hashed with SHA-256 (Secure Hash Algorithm, 256-bit), keyed by the declaration it sits in. The build fails if the digest moves while the scoring version stays the same, or if the recorded version and digest are not the code's. Every stored score carries its version; older records decode to an explicit `unversioned` sentinel.
+- **A machine-checked science register.** A JSON (JavaScript Object Notation) inventory classifies every score-adjusting heuristic into a closed status vocabulary defined in the register itself: `validated` (the register's label for a use backed by a peer-reviewed result or checked against reference data on every build), `supported-transfer` and `awaiting-validation`. Each entry states the wording copy may and may not use, and every score-adjusting function found by a name scan must be claimed or waived.
+- **Gates that test the gates.** Every gate but the coverage-floor gate must go red on a planted violation, the gates that write a temporary file fail closed when it cannot be made, and every gate must run in the CI workflows. A separate harness applies targeted mutations that named test suites must catch.
 - **One-way budget ratchets.** Each numeric CI budget file may move only in the tightening direction its filename declares, unless a commit trailer acknowledges the loosening; deleting a budget, or making it non-numeric, counts as a loosening (Section 3.6.2).
 
 The parts form one chain: a change to a constant in a designated scoring file forces a version change, which forces an edit of the register's permitted wording, which the regulated-claim perimeter of Paper 3, *A Measurement-Grounded Assistant with a Multilingual Regulated-Claim Perimeter* ([link](03-grounded-health-assistant.md)), polices for prohibited vocabulary. Section 4 compares the published tools this builds on, and Section 5 states what is new.
 
-Section 5 gives the dated record for each statement and Section 8 the provenance; the earliest form of each was publicly disclosed on 2026-09-08. Section 6 lists the counts the gates themselves print at this revision.
+Section 5 gives the dated record for each statement and Section 8 the provenance; the earliest form of each was publicly disclosed on 2026-09-08. Section 6 lists the commands that print the current counts.
 
 ---
 
@@ -154,32 +154,12 @@ The same script also confines a ranking key. The probable-cause list orders cand
 | Construction | A new `ScoreBreakdown` defaults its `scoringVersion` field to the current version |
 | Decoding | A stored breakdown with no `scoringVersion` key decodes to the literal string `unversioned`, never to the current version. Scores from before the stamp may come from the v1 algorithm (which preceded v2.may2026) or from v2.may2026, because the app offered a v1-to-v2 history recompute the user may or may not have run. |
 | Derived copies | Code that rebuilds a breakdown copies the version field forward. This covers the vitals refresh after scoring and the stripped copy prepared for iCloud sync. |
-| Display | The recovery-score detail screen shows "Scored by v3.15.dec2026" (the stored value), or "Scored before score versions were recorded" for `unversioned`. A legacy session with a stored score but no stored breakdown also shows "Scored before score versions were recorded": the breakdown on screen is recomputed on display, and its version is not the one that produced the score. When that recompute differs from the stored score, the breakdown is pinned to the stored score and marked `unversioned`. Beneath the version line is a fixed line saying the inputs are research-informed and the weights and bands are calibrated, not outcome-validated. |
+| Display | The recovery-score detail screen shows "Scored by" and the stored version string, or "Scored before score versions were recorded" for `unversioned`. A legacy session with a stored score but no stored breakdown also shows "Scored before score versions were recorded": the breakdown on screen is recomputed on display, and its version is not the one that produced the score. When that recompute differs from the stored score, the breakdown is pinned to the stored score and marked `unversioned`. Beneath the version line is a fixed line saying the inputs are research-informed and the weights and bands are calibrated, not outcome-validated. |
 | Assistant | The in-app assistant's fact catalog (key `score.algorithm.version`) and its context block report the current version string and describe the v1 weighting older history may carry. |
 
 **Why it works.** Freezing and versioning each stored score keeps history attributable: a user comparing this month with last month can see whether the same algorithm produced both. The `unversioned` sentinel is the honest default for old records. Their true version is unknowable, because a recompute may or may not have run, and labeling them with the current version would assert something false. Carrying the stamp through every derived copy matters because a stamp dropped on sync or refresh would quietly relabel old scores as new. Placing the stamp next to the fixed "calibrated, not outcome-validated" line puts the version and the evidence status in front of the user together.
 
-**Table 3.2.** Scoring versions in the public repository.
-
-| Version | Introduced |
-|---|---|
-| v2.may2026 | 2026-09-08 (public initial commit) |
-| v3.oct2026 | 2026-10-03 |
-| v3.1.oct2026 | 2026-10-04 |
-| v3.2.oct2026 | 2026-10-13 |
-| v3.3.nov2026 | 2026-11-21 |
-| v3.4.nov2026 | 2026-11-23 |
-| v3.5.nov2026 | 2026-11-27 |
-| v3.6.nov2026 | 2026-11-27 |
-| v3.7.nov2026 | 2026-11-28 |
-| v3.8.nov2026 | 2026-11-28 |
-| v3.9.nov2026 | 2026-11-29 |
-| v3.10.nov2026 | 2026-11-29 |
-| v3.11.nov2026 | 2026-11-30 |
-| v3.12.nov2026 | 2026-11-30 |
-| v3.13.dec2026 | 2026-12-01 |
-| v3.14.dec2026 | 2026-12-01 |
-| v3.15.dec2026 | 2026-12-03 |
+The current version is `current` in `Emuqu/Sources/Analysis/ScoringVersion.swift`; each earlier one is in the repository history.
 
 ### 3.2 The science register
 
@@ -193,33 +173,24 @@ One JSON file holds the register. Its top-level keys:
 |---|---|
 | `_purpose` | Prose: a governed inventory of heuristics that change a number the user sees |
 | `_what_the_gate_can_and_cannot_prove` | Prose statement of the gate's scope (quoted in Section 7) |
-| `_retracted_claims` | Object whose `claims` list holds evidence phrasings that were once stated and later corrected (3 strings at this revision: two spellings of one reliability range, and one citation to a replication study) |
+| `_retracted_claims` | Object whose `claims` list holds evidence phrasings that were once stated and later corrected |
 | `_status_meanings` | Map from each allowed status word to its definition. The gate reads the vocabulary from this map. |
-| `_waived_symbols` | Map from function name to the reason it is not an entry (1 at this revision: a display-only translation helper) |
+| `_waived_symbols` | Map from function name to the reason it is not an entry |
 | `scoring_version` | Must equal the code's current version |
 | `entries` | List of classified heuristics |
 
 **Table 3.4.** Status vocabulary (exact words; meanings abridged from the register).
 
-| Status | Meaning | Count |
-|---|---|---|
-| `validated` | An external peer-reviewed result supports this specific use, or the repository verifies it against reference data on every build | 3 |
-| `supported-transfer` | A real published result exists, but the app applies it outside the population, protocol or endpoint it was established in. Defensible, not established. | 4 |
-| `awaiting-validation` | A hand-calibrated product rule with no outcome evidence for these particular numbers. Retained because it is bounded and removing it would change stored scores; version-stamped so a later removal is visible. | 12 |
-| `scheduled-for-removal` | Kept only until a replacement lands | 0 |
-
-**Table 3.5.** Register entries at this revision.
-
-| Status | Entries |
+| Status | Meaning |
 |---|---|
-| `validated` | `hrv-time-domain-arithmetic`, `lnrmssd-swc-band`, `dfa-artifact-rejection` |
-| `supported-transfer` | `dfa-a1-exercise-threshold`, `hrr-12bpm-band`, `training-load-ladder`, `tanaka-hrmax` |
-| `awaiting-validation` | `resting-dfa-a1-reference-band`, `lfhf-window-filter`, `pns-sns-gap-readiness`, `acwr-readiness-damper`, `composite-weights-60-25-15`, `sleep-score-six-factor`, `hrv-sleep-staging`, `vitals-illness-pattern`, `spo2-flat-penalty`, `cause-ranking-weights`, `rmssd-absolute-fallback-bands`, `baseline-staleness-penalty` |
-| `scheduled-for-removal` | none |
+| `validated` | An external peer-reviewed result supports this specific use, or the repository verifies it against reference data on every build |
+| `supported-transfer` | A real published result exists, but the app applies it outside the population, protocol or endpoint it was established in. Defensible, not established. |
+| `awaiting-validation` | A hand-calibrated product rule with no outcome evidence for these particular numbers. Retained because it is bounded and removing it would change stored scores; version-stamped so a later removal is visible. |
+| `scheduled-for-removal` | Kept only until a replacement lands |
 
-In these identifiers, `dfa-a1` is the short-term scaling exponent α1 of detrended fluctuation analysis (DFA); `hrr` is heart-rate recovery; `lfhf` is the LF/HF ratio; `pns-sns` is the parasympathetic-minus-sympathetic index gap; `acwr` is the ACWR; and `spo2` is blood-oxygen saturation (SpO₂).
+`scripts/check_science_register.sh` prints the tally by status; the entries themselves are in `Tools/science_register/register.json`.
 
-**Table 3.6.** Entry fields.
+**Table 3.5.** Entry fields.
 
 | Field | Required by the gate | Role |
 |---|---|---|
@@ -244,7 +215,7 @@ In these identifiers, `dfa-a1` is the short-term scaling exponent α1 of detrend
    The retracted list itself is the only place the strings may appear, which is why this paper describes them without quoting them.
 5. **Discovery.** Over every Swift file in the analysis directory, excluding the cause-detection subdirectory, collect the names matched by
    `func\s+([a-zA-Z]+(?:Adjustment|Penalty|Bonus|Modifier|Damper|Fraction))\b`.
-   Discard names ending in `Descriptions` or `Message`. At this revision the scan finds 13 functions: 12 claimed and 1 waived.
+   Discard names ending in `Descriptions` or `Message`.
 6. Let `claimed` be the union of all entries' `symbols`, and `waived` the non-underscore keys of `_waived_symbols`.
    - Each discovered name in neither set is a problem ("a score-adjusting function no register entry claims").
    - Each name in `claimed ∪ waived` that was not discovered is a problem ("claimed or waived but no longer exists"). A stale claim fails, just as a missing one does.
@@ -270,7 +241,7 @@ For this paper, the point is the division of labor. The perimeter is lexical: it
 
 ### 3.4 Gates that test the gates
 
-The repository has 48 gate scripts (names beginning `check_` or `enforce_`). Two meta-gates and one harness establish three properties of every gate: it **goes red** on a real violation, it **fails closed** when it cannot measure, and it **is wired**, meaning a step of the full-CI workflow runs it, and so does the per-push Linux workflow unless a recorded exemption says why the gate cannot run there.
+A gate script's name begins with `check_` or `enforce_`. A harness, a helper library and a meta-gate establish three properties of the gates: it **goes red** on a real violation, it **fails closed** when it cannot measure, and it **is wired**, meaning a step of the full-CI workflow runs it, and so does the per-push Linux workflow unless a recorded exemption says why the gate cannot run there.
 
 **Why three properties.** A green result means "nothing is wrong" only if the gate could have gone red, actually measured something, and actually ran. Each property fails independently: a gate with a typo in its pattern stays green on real violations; a gate whose temp file was not created greps nothing; a gate missing from the workflow never runs. Checking each property separately, for every gate, is what lets a green CI run be read as evidence.
 
@@ -285,14 +256,11 @@ The planted-violation harness holds a list of plants. Each plant is defined as `
 5. Run the gate again, record its exit code, and restore every touched file.
 6. A non-zero exit is PASS. A zero exit is FAIL ("STAYED GREEN — this gate protects nothing").
 
-At this revision there are 86 plants. Examples: a retracted phrase appended to a register evidence field; an unknown register status; the hash baseline zeroed under the same version; a budget raised by 100000 with no trailer; a CI step renamed to a nonexistent script; the pNN50 mutation of Section 3.5.1 left in place; a bare `mktemp` in a gate; a stale code-map record. Several gates have more than one plant, one for each shape of miss the gate is meant to catch.
+Examples of plants: a retracted phrase appended to a register evidence field; an unknown register status; the hash baseline zeroed under the same version; a budget raised by 100000 with no trailer; a CI step renamed to a nonexistent script; the pNN50 mutation of Section 3.5.1 left in place. Several gates have more than one plant, one for each shape of miss the gate is meant to catch.
 
-**A gate that needs a simulator, planted against a stand-in.** The Thread Sanitizer gate runs the unit suite on a simulator under the sanitizer. Its five plants run it against a stand-in `xcodebuild`, a short script put first on `PATH`, that behaves as the real tool does in the ways the gate depends on: a race report reaches the output only when parallel testing is off, a report ends the host unless it is told `halt_on_error=0`, and a blind host reports nothing. The plants are a race in the suite, a blind host, parallel testing left on (which hides race reports), the canary not asked to race, and the halt left on (which ends the host on the canary's race). On a real run a canary, `ThreadSanitizerCanaryTests`, races on purpose inside the suite's own process when the host gets `EMUQU_TSAN_CANARY=1`, and the run counts only if that race is reported in its log: a sanitized host is sometimes blind for its whole life, so a canary in a separate process would prove nothing about the suite's.
+**A gate that needs a simulator, planted against a stand-in.** The Thread Sanitizer gate runs the unit suite on a simulator under the sanitizer. Its plants run it against a stand-in `xcodebuild`, a short script put first on `PATH`, that behaves as the real tool does in the ways the gate depends on: a race report reaches the output only when parallel testing is off, a report ends the host unless it is told `halt_on_error=0`, and a blind host reports nothing. The plants include a race in the suite, a blind host, parallel testing left on (which hides race reports), the canary not asked to race, and the halt left on (which ends the host on the canary's race). On a real run a canary, `ThreadSanitizerCanaryTests`, races on purpose inside the suite's own process when the host gets `EMUQU_TSAN_CANARY=1`, and the run counts only if that race is reported in its log: a sanitized host is sometimes blind for its whole life, so a canary in a separate process would prove nothing about the suite's.
 
-**Every gate has a plant.** After the plants run, the harness lists every `check_*.sh` and `enforce_*.sh` in the scripts directory and drops two groups:
-
-- a one-entry `NEEDS_BUILD` exemption list: the coverage-floor gate, which needs a real build and is verified by its own runs;
-- the preflight gate of Section 3.4.2, which the harness classifies as the preflight library's self-test rather than as a gate. It still has two plants of its own.
+**Every gate has a plant.** After the plants run, the harness lists every `check_*.sh` and `enforce_*.sh` in the scripts directory and drops the one-entry `NEEDS_BUILD` exemption list: the coverage-floor gate, which needs a real build and is verified by its own runs.
 
 For each remaining gate, the harness searches its own source for the gate's path on a line that is a plant's gate command (a quoted argument line, or a `NAME="…"` command a plant is given), not merely in a comment or a message. If any gate is missing, the run exits 1 and lists the unplanted gates, so adding a gate and adding its plant must happen in the same change.
 
@@ -312,21 +280,15 @@ The gates run with `set -uo pipefail` but not `-e`, because several rely on `gre
 
 The temp-file helpers are called inside `$( )`, which is a subshell, so their `exit` cannot stop the caller. Every such call site must therefore append `|| exit $?`.
 
-*Preflight gate.* For every `.sh` file in the scripts directory except itself, it scans each non-comment line and reports:
-
-1. any bare `mktemp` (one not part of a `gate_mktemp` call);
-2. any line calling `gate_mktemp` without `|| exit` on the same line;
-3. any `source "$(dirname "$0")/<path>"` whose target does not exist, because a mistyped source path would silently define no helpers.
-
-Any finding exits 1. At this revision it scans 54 scripts and finds 11 guarded temp-file uses.
+The gates that write a temporary file (the Thread Sanitizer, coverage, log-redaction and unchecked-`Sendable` gates, among others) call these helpers. No gate checks that a script uses them; a reviewer does.
 
 The scoring and register gates also fail closed on configuration problems: a missing input exits 2, not 0. In CI, the ratchet treats a missing baseline as a failure (Section 3.6.2).
 
-**Why it works.** Fail-open behavior comes from one predictable place, an unchecked resource whose absence looks like an empty result. Routing every temp-file creation through one helper puts the failure handling in a single audited function, and the static scan makes that routing mandatory. Checking the `|| exit` guard at the call site closes the subshell gap that would otherwise let the helper's exit vanish.
+**Why it works.** Fail-open behavior comes from one predictable place, an unchecked resource whose absence looks like an empty result. Routing temp-file creation through one helper puts the failure handling in a single audited function, and the `|| exit` guard at each call site closes the subshell gap that would otherwise let the helper's exit vanish.
 
 #### 3.4.3 Is wired: CI reachability
 
-The wiring gate reads two workflow files, the full-CI workflow (`.github/workflows/ci.yml`) and the per-push Linux workflow (`.github/workflows/gates.yml`), and the `Makefile`; each path can be overridden by an environment variable, and a missing file exits 2. From each workflow it collects the text of every `run:` command, skipping comment lines, trailing comments, steps and jobs disabled with `if: false`, and anything that is not a `run:` value, then appends the recipe of every `make` target those commands invoke, following prerequisites and nested `make` calls. A gate runs in a workflow when its filename occurs in that text as a whole name. Every `check_*.sh` or `enforce_*.sh` that does not run in the full-CI workflow is reported, and so is every one that does not run in the per-push workflow. Exemptions are recorded by name with a reason: the coverage-floor gate, which the coverage step invokes, is exempt from both; the SwiftLint warning budget (SwiftLint's rule set differs on Linux) and the Thread Sanitizer gate (it needs Xcode and a simulator) are exempt from the per-push workflow only. An exemption naming a gate that no longer exists also fails. Any finding exits 1. At this revision 47 gates run in the full-CI workflow, 45 of them also in the per-push workflow, and 1 is invoked by the coverage step.
+The wiring gate reads two workflow files, the full-CI workflow (`.github/workflows/ci.yml`) and the per-push Linux workflow (`.github/workflows/gates.yml`), and the `Makefile`; each path can be overridden by an environment variable, and a missing file exits 2. From each workflow it collects the text of every `run:` command, skipping comment lines, trailing comments, steps and jobs disabled with `if: false`, and anything that is not a `run:` value, then appends the recipe of every `make` target those commands invoke, following prerequisites and nested `make` calls. A gate runs in a workflow when its filename occurs in that text as a whole name. Every `check_*.sh` or `enforce_*.sh` that does not run in the full-CI workflow is reported, and so is every one that does not run in the per-push workflow. Exemptions are recorded by name with a reason: the coverage-floor gate, which the coverage step invokes, is exempt from both; the SwiftLint warning budget (SwiftLint's rule set differs on Linux) and the Thread Sanitizer gate (it needs Xcode and a simulator) are exempt from the per-push workflow only. An exemption naming a gate that no longer exists also fails. Any finding exits 1.
 
 **Why it works.** A gate that exists but never runs protects nothing and looks complete. Deriving the list of gates from the directory and the list of steps from the workflows makes reachability a property the build checks, rather than something a reviewer infers. Reading only what a step would execute, through the make targets it calls, means a gate named in a comment, a disabled step or a step's name does not count as run.
 
@@ -346,7 +308,7 @@ For each mutation:
 2. If the baseline result is 2 or 4, retry once. If the baseline is still not 0, print SKIP with the reason.
 3. Back up the file and apply the mutation. Each mutation asserts that its original text occurs exactly once, so a mutation cannot silently land in a doc comment or the wrong place. If it cannot be applied, print SKIP.
 4. Run the suite and restore. A mutated run classified 2 is split by the compiler errors in its log: an error in the mutated file means the mutation does not compile; any other build failure, and an interrupted run, is retried once and, if it persists, is not a test result.
-5. A result of 1 is PASS ("caught"). A result of 0 is FAIL ("SURVIVED — <suite> asserts nothing about this"). A mutation that does not compile is FAIL as an invalid mutation ("rewrite it to change behaviour, not syntax"), because no test was asked about it. A build failure not caused by the mutation, or a run interrupted twice, is SKIP: only a recorded assertion failure counts as a catch. `scripts/lib/mutation_result_probe.sh` runs this classification against a stand-in `xcodebuild`, and a planted case in `verify_gates_fail.sh` proves the probe goes red if an interrupted run is counted as a catch again.
+5. A result of 1 is PASS ("caught"). A result of 0 is FAIL ("SURVIVED — <suite> asserts nothing about this"). A mutation that does not compile is FAIL as an invalid mutation ("rewrite it to change behaviour, not syntax"), because no test was asked about it. A build failure not caused by the mutation, or a run interrupted twice, is SKIP: only a recorded assertion failure counts as a catch. `scripts/lib/mutation_result_probe.sh` runs this classification against a stand-in `xcodebuild`, and a planted case in `verify_gates_fail.sh` proves the probe goes red if an interrupted run is counted as a catch.
 6. At the end, **any FAIL, any invalid mutation or any SKIP exits 1**. "A skip is not a pass."
 
 This harness needs a simulator and a build per mutation. It is not part of `make ci`. `.github/workflows/mutations.yml` runs it on demand and as a required job of the TestFlight deploy (`testflight.yml`), which ships only when every mutation is caught.
@@ -413,7 +375,6 @@ The documentation-links gate scans every Markdown file. Whenever a line names a 
 - *A required baseline in CI.* A comparison that did not happen must not look like one that passed. Locally, the gate skips without a baseline so that uncommitted work needs no justification addressed to no one; in CI the require flag makes the same condition a failure.
 - *No restated values in documentation.* A number copied into prose is a second copy that the ratchet cannot update. Pointing at the file keeps one source of truth.
 
-**Observed history.** Across the 215 commits of the public repository's history at 44a11ce (2026-09-08 to 2026-11-21, merges and side branches included), every budget whose value changed moved in its tightening direction. The SwiftLint warning, `try?`, test-skip and localization-orphan ceilings each fell more than once, and the refactor-spec watch ceiling fell to zero. The views-coverage floor rose. Three budget files were removed: a superseded SwiftLint budget file on 2026-09-30, before the gate counted a deletion as a loosening, and the two code-map open-findings budgets on 2026-10-13, when they moved to a local, untracked findings overlay; that commit carries a `budget-raise-ok:` trailer for each. No other trailer has been used.
 
 ### 3.7 Costed CI posture and the evidence report
 
@@ -423,16 +384,16 @@ The repository is public, and GitHub's standard hosted runners cost a public rep
 
 | Workflow | Trigger | Runner | Content |
 |---|---|---|---|
-| Script gates | Every pull request and every push to main | Linux | Every gate that needs only bash, Python and git: regulated-claim perimeter, perimeter sync, science register, scoring governance, localization, source-hygiene guards (including the leaked-mutation backstop), documentation, software bill of materials (SBOM) and pinned-package checks, the code map, wiring and preflight meta-gates, tech-debt budgets, and the monotonicity ratchet |
+| Script gates | Every pull request and every push to main | Linux | Every gate that needs only bash, Python and git: regulated-claim perimeter, perimeter sync, science register, scoring governance, localization, source-hygiene guards (including the leaked-mutation backstop), documentation, software bill of materials (SBOM) and pinned-package checks, the wiring meta-gate, tech-debt budgets, and the monotonicity ratchet |
 | Full CI | Every pull request and every push to main (scope `unit`); on demand; called by the release workflow (scope `full`) | macOS (strict-concurrency check on Linux) | SwiftLint and its budget, all budgets, the planted-violation harness, every gate step and the strict-concurrency check; scope `unit` adds the Release build, the unit suite with the views-coverage floor and the unit suite under Thread Sanitizer; scope `full` adds the UI tests and the overall and logic coverage floors. A manual `gates` scope runs only the first group. |
 | Local | `make ci` | Developer machine | Every gate, the planted-violation harness, the Release build, the unit suite under Thread Sanitizer and the full test suite with coverage |
-| Manual | By hand | Developer machine with simulator | Targeted test-mutation harness (Section 3.5.1) |
+| Mutations | On demand; called by the release workflow | macOS | Targeted test-mutation harness (Section 3.5.1) |
 
 `main` merges only when the Linux job and the five full-CI jobs pass on a branch that is up to date with it. The planted-violation harness runs in the full-CI workflow and in `make ci` but not in the Linux workflow, because several of its plants exercise SwiftLint, whose rule set differs on Linux and would make the warning budget unreliable.
 
 The **evidence report** script prints, in seconds and without building, live counts (files, tests, locales, waivers) and every budget value, as text or JSON. It omits coverage and pass/fail results on purpose: those need a simulator, and a cached number would be stale.
 
-**Why it works.** The hash lock, the register, the perimeter, the preflight and wiring meta-gates, the ratchet and the leak backstop need only bash, Python and git, so they run on Linux for every push to main and every pull request in about a minute. The guarantees that matter most are therefore checked most often and answer first, the macOS jobs add the builds and the unit suite on the same changes, and the UI target, the slowest work, is spent where a release needs it.
+**Why it works.** The hash lock, the register, the perimeter, the wiring meta-gate, the ratchet and the leak backstop need only bash, Python and git, so they run on Linux for every push to main and every pull request. The guarantees that matter most are therefore checked most often and answer first, the macOS jobs add the builds and the unit suite on the same changes, and the UI target, the slowest work, is spent where a release needs it.
 
 ### 3.8 How the parts form one chain
 
@@ -573,21 +534,20 @@ canfail, didrun and restore-verified were published on PyPI on 2026-08-31 [17][1
 
 ## 6. Verification
 
-Each gate's ability to fail is itself checked (Section 3.4). The counts below are printed by the gates at 44a11ce, or counted in the scripts and history at that revision.
+Each gate's ability to fail is itself checked (Section 3.4). The paper states no counts, because each one moves with the code; these commands print them from the tree, without a build.
 
-**Table 6.1.** Counts at 44a11ce.
+**Table 6.1.** Where each count is printed.
 
-| Check | Result at 44a11ce |
+| Count | Command |
 |---|---|
-| Constants hashed by the scoring-governance gate | 188 (91 + 63 + 4 + 30) |
-| Register entries | 19: 3 validated, 4 supported-transfer, 12 awaiting-validation |
-| Score-adjusting functions found by discovery | 13: 12 claimed, 1 waived |
-| Gate scripts | 48 |
-| Planted violations in the gate harness | 86, with the every-gate-has-a-plant check applied to all gates except the coverage-floor gate and the preflight gate (which has its own plants) |
-| Scripts scanned by the preflight gate | 54, with 11 guarded temp-file uses |
-| Gates run by the CI workflows | 47 in the full-CI workflow, 45 of them also in the per-push workflow; 1 invoked by the coverage step |
-| Targeted test mutations parsed by the leak detector | 125 of 125 parsed; no leaked mutation |
-| Budgets changed across the 215 commits of the public history | Every value change in its tightening direction; three budget files removed, two of them under a `budget-raise-ok:` trailer (Section 3.6.4) |
+| Scoring tokens hashed, the hash and the scheme | `./scripts/check_scoring_governance.sh` |
+| Register entries by status; score-adjusting functions discovered, claimed and waived | `./scripts/check_science_register.sh` |
+| Gate scripts | `ls scripts/check_*.sh scripts/enforce_*.sh \| wc -l` |
+| Planted violations in the gate harness | `grep -c '^check "' scripts/verify_gates_fail.sh` |
+| Gates run by each CI workflow, and those invoked by another step | `./scripts/check_gates_wired.sh` |
+| Targeted test mutations verified absent from the tree | `./scripts/check_no_leaked_mutations.sh` |
+| Budget values, files, tests and locales | `./scripts/evidence_report.sh` |
+| Budget changes against a base revision | `./scripts/check_budget_monotonicity.sh <base>` |
 
 The analysis methods that the register classifies were also checked by a separate reimplementation in Python, built from the Swift source at b87eb64 (2026-10-07) and run against the app's unit-test expectations and PhysioNet recordings; the scripts are in `Tools/validation/` [31].
 
@@ -605,7 +565,7 @@ The analysis methods that the register classifies were also checked by a separat
 
 **Structure, not truth.** The register gate checks fields, links, versions and phrasings; whether a status is honest, and whether copy matches an entry's `allowed_language`, remain maintainer judgments that the version gate forces to be revisited.
 
-**Targeted, manual mutation.** Curated mutations name the behavior at stake but cover only the behaviors listed, and the harness runs by hand because each case needs a simulator build; the static leak detector is its standing check on every push to main and every pull request.
+**Targeted, manual mutation.** Curated mutations name the behavior at stake but cover only the behaviors listed, and the harness runs on demand and before every TestFlight upload, not on every change, because each case needs a simulator build; the static leak detector is its standing check on every push to main and every pull request.
 
 **Measured ceilings.** Setting each ceiling at the measured value tolerates existing debt, which ADR 004 calls "debt inventories rather than assurance targets", in exchange for gates that can be satisfied on the day they land.
 
@@ -654,10 +614,6 @@ Neither Substack article disclosed any method in Section 5 of this paper.
 
 Chris Sharp is the sole author of these papers and of the design, and the only person who commits to the repositories above. The code was written by AI coding assistants under his direction, and some commits carry "Claude" as author or co-author; he supplied the requirements, design direction, review, testing and acceptance, and wrote no code by hand. He developed the methods described here independently and did not learn them from anyone.
 
-### 8.6 Document history
-
-v1.0, v1.1, v1.2 and v1.3 all published 2026-10-08. v1.1 added prior-art comparison and provenance; v1.2 restructured method-first and moved verification detail to the cross-implementation report; v1.3 applied an editorial review (series-wide format, corrected internal references, tightened claims). v1.3 described source revision b87eb64 (2026-10-07). v1.4, published 2026-11-22, brings the whole paper to source revision 44a11ce (2026-11-21) and scoring version v3.3.nov2026. Changed: the hashed sources (two scoring enums added, 188 constants), the rule that the recorded (version, hash) pair must be the code's, and the empty-match check (Section 3.1.1, B.1); the display of a legacy score without a stored breakdown (Section 3.1.3); scoring versions v3.2.oct2026 and v3.3.nov2026 (Table 3.2); every-spelling expansion in perimeter sync (Section 3.3); 48 gates and 86 plants, the Thread Sanitizer gate planted against a stand-in with its canary, the one-entry build exemption, plants that must be run, and skips that fail (Section 3.4.1, B.3); the explicit directory template (Section 3.4.2); the wiring gate's reading of executed steps through make targets in both workflows (Section 3.4.3, B.4); classification of the mutated run and invalid mutations (Section 3.5.1, B.5); the lock's PID wait (Section 3.5.2); slack and whole-number rules and the Watch budget (Section 3.6.1); decimal values, deletions and the push baseline in the ratchet (Section 3.6.2, B.6); the observed history (Section 3.6.4); the CI posture (Section 3.7); N1, N2, N7, N9, N10 and N12 and their records (Section 5); the counts (Section 6, Appendix A); the source map (Appendix C). v1.5, published 2026-11-27, describes scoring version v3.4.nov2026 and the gates as they now stand: the scoring hash covers every number in the designated scoring sources under a recorded hashing scheme, and the base comparison measures a push from the tip before it (Section 3.1.1, B.1, N1); the mutation harness credits only a recorded assertion failure (Section 3.5.1, B.5); the wiring section no longer describes a removed preflight gate (B.4). v1.6, published 2026-11-27, describes scoring version v3.5.nov2026: the scoring hash covers the scoring code token by token, operators included, and every declaration it reaches by name, wherever declared, under the `decl-tokens` scheme; the base's sources are also hashed under the current scheme (Section 3.1.1, B.1); scoring versions v3.4.nov2026 and v3.5.nov2026 (Table 3.2). The counts in Section 6 and Appendix A and the observed history in Section 3.6.4 remain as measured at 44a11ce.
-
 ---
 
 ## References
@@ -700,35 +656,27 @@ Items marked [S] were seen only through a search-engine extract on 2026-10-08.
 
 ## Appendix A: Parameters
 
-**Table A.1.** Parameters and counts at 44a11ce.
+**Table A.1.** Parameters.
 
 | Name | Value | Unit | Role |
 |---|---|---|---|
-| Hashed sources | 2 files, 2 enums | — | Recovery-score constants file and HRV thresholds file; score-bounds and composite-weights enums of the general constants file |
-| Hashed constants | 188 (91 + 63 + 4 + 30) | declarations | Count at this revision |
-| Constant regex | `static let\s+(\w+)\s*:?\s*[\w<>\[\], .]*=\s*([-\d.]+)` | — | Extracts symbol and literal value |
-| Comment strip (hash) | `//[^\n]*` → empty | — | Line comments only |
-| Hash line format | `<path>:<symbol>=<value>\n`; `<path>:<enum>.<symbol>=<value>\n` in an enum | UTF-8 | One per constant, sorted per file or enum |
+| Hashed sources | Scoring files, named roots, and every declaration they reach by name | — | Section 3.1.1 |
+| Comment and string strip (hash) | `//` and `/* */` comments removed; string literals emptied | — | Rewording copy or a comment never moves the hash |
+| Hash line format | `<key>=<tokens joined by spaces>\n` | UTF-8 | One per declaration key, in sorted key order |
 | Digest | SHA-256, first 16 hexadecimal characters | 64 bits | Constants fingerprint |
-| Baseline line | `<version> <hash>` | — | Recorded pair; must equal the code's |
-| Current version | v3.3.nov2026 | — | Version this build computes |
+| Baseline line | `<version> <hash> <scheme>` | — | Recorded triple; version and hash must equal the code's |
+| Current version | `current` in `ScoringVersion.swift` | — | Version this build computes |
 | Legacy sentinel | `unversioned` | — | Decoded value for unstamped records |
 | Ranking-key identifier | `rankingWeight` | — | Allowed only in the cause-detection directory |
-| Register entries | 19 | entries | Count at this revision |
 | Status vocabulary | validated, supported-transfer, awaiting-validation, scheduled-for-removal | — | Keys of `_status_meanings` |
 | Required non-empty fields | affects, evidence, allowed_language | — | Per entry |
-| Retracted strings | 3 | strings | Scanned in entries, app sources and docs (.swift, .md) |
+| Retracted strings | `_retracted_claims.claims` | — | Scanned in entries, app sources and docs (.swift, .md) |
 | Discovery suffixes | Adjustment, Penalty, Bonus, Modifier, Damper, Fraction | — | Function-name shape |
 | Discovery exclusions | names ending Descriptions or Message; cause-detection directory | — | Not score inputs |
-| Discovered functions | 13 (12 claimed, 1 waived) | functions | At this revision |
-| Gate scripts | 48 | scripts | `check_*` and `enforce_*` |
-| Planted violations | 86 | plants | Planted-violation harness |
-| Plant-completeness exclusions | coverage-floor gate (needs a real build); preflight gate (helper library's self-test, has its own plants) | — | Not searched for |
-| Thread Sanitizer plants | 3, against a stand-in `xcodebuild` | plants | Race in the suite; parallel testing on; halt-on-error removed |
-| Targeted test mutations | 125 | mutations | Test-mutation harness |
+| Plant-completeness exclusions | coverage-floor gate (needs a real build) | — | Not searched for |
+| Thread Sanitizer plants | Against a stand-in `xcodebuild` | — | Section 3.4.1 |
 | Build-failure retry | 1 | retry | Baseline suite run only |
 | Wiring exemptions | 1 from both workflows; 2 more from the per-push workflow | gates | Coverage gate runs inside the coverage step; SwiftLint budget and Thread Sanitizer gate cannot run on Linux |
-| Preflight-scanned scripts | 54 | scripts | All shell scripts in the scripts directory except the preflight gate |
 | Lock PID wait | 2 | s | Before a lock without a PID is called ownerless |
 | Gate exit codes | 0 clean, 1 violation, 2 configuration error | — | Scoring, register, wiring gates |
 | Helper exit code | 70 (EX_OSERR) | — | Temp-file or empty-input failure |

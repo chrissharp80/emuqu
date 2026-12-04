@@ -14,11 +14,8 @@ import Foundation
 /// save it (`WorkoutSessionLifecycle.saveNotArchived`); its backups stay until
 /// the user leaves the summary without saving.
 enum WorkoutAccidentalStart {
-    /// Active seconds from which a workout is always saved.
-    static let maxActiveSeconds: TimeInterval = 60
-
     static func isAccidental(beats: Int, distanceMeters: Double?, sampleCount: Int, activeSeconds: TimeInterval) -> Bool {
-        guard activeSeconds < maxActiveSeconds else { return false }
+        guard activeSeconds < WorkoutConstants.accidentalStartMaxActiveSec else { return false }
         return beats < 60 && (distanceMeters ?? 0) <= 50 && sampleCount < 30
     }
 }

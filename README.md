@@ -143,8 +143,8 @@ The repository is set up so that a regression cannot land quietly.
   and legacy-observable counts, and more. Every budget ratchets in one
   direction ([ADR 004](docs/adr/004-ratcheted-budgets.md)).
 - **The gates are tested.** One script plants a violation for each gate and
-  proves it goes red. Another proves each gate fails closed on a missing
-  input. A third proves each is wired into CI.
+  proves it goes red. Another proves each is wired into CI and that no pull
+  request can skip it.
 - **Tests.** Over 4,000 unit tests and over 100 UI tests, including snapshot tests for
   the score views, characterization tests for the collector's observable
   surface, and negative tests for the gates. Coverage floors are measured and
@@ -279,16 +279,17 @@ routine step.
 Emuqu is developed by one person, pushing to `main`. Six workflows live in
 `.github/workflows/`:
 
-- **`gates.yml`** runs on every pull request and push to `main`, on a Linux runner, in about a minute:
-  every gate in `make ci` that needs only bash and python, plus the two
-  meta-gates that prove the others are wired and fail closed.
+- **`gates.yml`** runs on every pull request and push to `main`, on a Linux
+  runner: every gate in `make ci` that needs only bash and python, including
+  the check that every gate is wired into CI. The planted-violation run needs
+  SwiftLint, so it runs in `ci.yml`.
 - **`ci.yml`** runs on every pull request and push to `main` at scope `unit`,
   on demand at any scope, and is called by `testflight.yml` at scope `full`
   before a release. It runs lint and budgets, the test suite with coverage, the
   strict-concurrency check and Thread Sanitizer, which runs the suite serially
   after a deliberately racing canary test proves that a race fails the run. Coverage is enforced against
   ratcheted floors read from `.ci/` at run time: overall, logic and views, and one per
-  critical area (each source folder but `Protocols/`, the archive, the assistant's confirmation
+  critical area (each source folder but `Protocols/` and `Views/`, the archive, the assistant's confirmation
   step and the log scrubber).
 - **`mutations.yml`** runs the mutation harness on demand and before every
   TestFlight upload: each mutation changes one high-stakes behaviour (the

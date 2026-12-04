@@ -238,9 +238,10 @@ struct FloEvalRun {
         return (driver, info)
     }
 
+    /// Asks with the container's clock set to `moment`, so the assistant
+    /// reads the user's history as of the question's `as_of`.
     private func ask(_ question: String, at moment: Date, driver: FloEvalTurnDriver) async -> FloEvalTranscript {
-        let pinned = AppClock.pin(moment)
-        defer { pinned.end() }
+        world.dependencies.overrides.clock = { moment }
         return await driver.ask(question)
     }
 }

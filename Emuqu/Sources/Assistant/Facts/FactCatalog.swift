@@ -276,10 +276,9 @@ extension FactEntry {
         )
     }
 
-    /// Availability-carrying sync factory. Declaration sites that used
-    /// to call the enum case directly (passing a plain closure for
-    /// `resolve:`) bind here unchanged now that the case stores a
-    /// `FactResolveBody`.
+    /// Availability-carrying sync factory: a declaration passes a plain
+    /// closure for `resolve:`, which this wraps in the `FactResolveBody` the
+    /// case stores.
     static func fixed(
         key: String,
         description: String,

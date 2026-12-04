@@ -116,6 +116,26 @@ final class StrapRecoveryFlowTests: XCTestCase {
         XCTAssertFalse(radio.calls.contains(.stopRecording))
     }
 
+    /// Recover while a download is using the strap is refused as a busy
+    /// strap, not as a recording in progress, and touches nothing.
+    func testRecoverDuringADownloadSaysADownloadIsRunning() async {
+        let radio = FakeStrapRadio()
+        let collector = makeCollector(radio)
+        collector.polarManager.deviceRecording.isRecordingOnDevice = true
+        collector.polarManager.deviceRecording.transfersInFlight = 1
+        do {
+            _ = try await collector.recovery.recoverFromDevice()
+            XCTFail("Recover ran over a download")
+        } catch {
+            guard case .strapBusyWithTransfer? = error as? PolarManager.PolarError else {
+                return XCTFail("expected the busy-strap refusal, got \(error)")
+            }
+        }
+        XCTAssertTrue(collector.sessionState.lastError is PolarManager.PolarError, "the refusal was not shown")
+        XCTAssertFalse(radio.calls.contains(.stopRecording))
+        collector.polarManager.deviceRecording.transfersInFlight = 0
+    }
+
     /// A workout the app died during owns the strap's recording: Stop,
     /// Recover and Discard leave it for workout recovery, which rebuilds the
     /// workout with its route, instead of filing it as a night.

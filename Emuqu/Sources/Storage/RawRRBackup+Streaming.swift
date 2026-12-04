@@ -262,9 +262,8 @@ extension RawRRBackup {
     /// Always merged in time order, so a beat written twice (an append
     /// retried after a partial write) is recovered once: a beat is the same
     /// beat only when every field matches. Two beats may share a timestamp
-    /// (a composite an earlier build saved stamped a streamed batch's beats
-    /// with its one arrival time), so the timestamp alone would keep only one
-    /// of them. Beats with one timestamp keep the order they were written in.
+    /// (a stored composite can stamp a streamed batch's beats with its one
+    /// arrival time), so the timestamp alone would keep only one of them. Beats with one timestamp keep the order they were written in.
     /// Without siblings the live file must exist. Only files are read: a
     /// folder set aside in a points file's place holds no beats
     /// (`BackupFiles.isFile`).

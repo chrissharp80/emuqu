@@ -15,6 +15,9 @@ struct AnalyzeDataDateSide: Sendable {
     let analyzeSideKey: String
     let analyzeSideAmount: Double?
     let analyzeSideKind: String?
+    /// The lookup's own failure, when it failed for another reason than an
+    /// empty day (`analyzeDataFailure`).
+    var analyzeSideFailure: FactValue?
 }
 
 // `analyze_data`: averages, lowest and highest days, trends and comparisons
@@ -105,13 +108,24 @@ extension CompactToolRouter {
         let series = await analyzeDataSeries(request, period: period)
         if let failure = series.analyzeFailure { return failure }
         let taggedKey = "tags.tagged_in_period(\(tag),\(period))"
-        let taggedDays = Set(AnalyzeDataReport.analyzeDataRecords(await registry.resolveAsync(taggedKey)).compactMap(Self.analyzeDataTaggedDay))
-        var withTag = series, withoutTag = series
-        withTag.analyzePoints = series.analyzePoints.filter { taggedDays.contains($0.analyzeDay) }
-        withoutTag.analyzePoints = series.analyzePoints.filter { !taggedDays.contains($0.analyzeDay) }
+        let tagged = await registry.resolveAsync(taggedKey)
+        if let failure = Self.analyzeDataFailure(tagged) { return failure }
+        let taggedDays = Set(AnalyzeDataReport.analyzeDataRecords(tagged).compactMap(Self.analyzeDataTaggedDay))
         var fields = Self.analyzeDataHeader(request, op: "compare_tag")
         fields["tag"] = .string(tag)
         fields["tag_lookup"] = .string(taggedKey)
+        return Self.analyzeDataTagSplit(fields, series: series, period: period, taggedDays: taggedDays)
+    }
+
+    /// `fields` with the period's days split by `taggedDays`: each side's
+    /// summary and the difference of their means.
+    private static func analyzeDataTagSplit(
+        _ header: [String: FactValue], series: AnalyzeDataSeries, period: String, taggedDays: Set<String>
+    ) -> FactValue {
+        var fields = header
+        var withTag = series, withoutTag = series
+        withTag.analyzePoints = series.analyzePoints.filter { taggedDays.contains($0.analyzeDay) }
+        withoutTag.analyzePoints = series.analyzePoints.filter { !taggedDays.contains($0.analyzeDay) }
         fields["with_tag"] = Self.analyzeDataPeriodSide(period, series: withTag)
         fields["without_tag"] = Self.analyzeDataPeriodSide(period, series: withoutTag)
         let means = [withoutTag, withTag].map { AnalyzeDataMath.analyzeDataMean($0.analyzePoints.map(\.analyzeAmount)) }
@@ -125,11 +139,13 @@ extension CompactToolRouter {
     }
 
     private func analyzeDataCompareDates(_ request: AnalyzeDataRequest, args: [String: String]) async -> FactValue {
-        guard let dayA = Self.analyzeDataDay(args["date_a"]), let dayB = Self.analyzeDataDay(args["date_b"]) else {
+        let now = registry.now()
+        guard let dayA = Self.analyzeDataDay(args["date_a"], now: now), let dayB = Self.analyzeDataDay(args["date_b"], now: now) else {
             return Self.analyzeDataInvalid("op='compare_dates' requires 'date_a' and 'date_b' as YYYY-MM-DD (or today / yesterday)")
         }
         let sideA = await analyzeDataDateSide(request, day: dayA)
         let sideB = await analyzeDataDateSide(request, day: dayB)
+        if let failure = sideA.analyzeSideFailure ?? sideB.analyzeSideFailure { return failure }
         var fields = Self.analyzeDataHeader(request, op: "compare_dates")
         fields.merge(Self.analyzeDataSideFields(sideA, suffix: "a")) { current, _ in current }
         fields.merge(Self.analyzeDataSideFields(sideB, suffix: "b")) { current, _ in current }
@@ -146,13 +162,13 @@ extension CompactToolRouter {
     private func analyzeDataSeries(_ request: AnalyzeDataRequest, period: String) async -> AnalyzeDataSeries {
         let source = request.analyzeSource
         var series = AnalyzeDataSeries(analyzeSourceKey: source.analyzeDataPeriodKey(period, sport: request.analyzeSport))
-        if let invalid = PeriodParser.invalidPeriod(period) {
+        if let invalid = PeriodParser.invalidPeriod(period, now: registry.now()) {
             series.analyzeFailure = invalid
             return series
         }
         let listed = await registry.resolveAsync(series.analyzeSourceKey)
-        if case let .missing(reason, _) = listed, reason != .notRecorded {
-            series.analyzeFailure = listed
+        if let failure = Self.analyzeDataFailure(listed) {
+            series.analyzeFailure = failure
             return series
         }
         guard source.analyzeDataIsOvernight else {
@@ -165,20 +181,34 @@ extension CompactToolRouter {
     /// Overnight records placed on their filed day (from session.recent),
     /// one per day, with the period's days that had no recording.
     private func analyzeDataOvernightSeries(_ series: AnalyzeDataSeries, listed: FactValue, metric: String, period: String) async -> AnalyzeDataSeries {
-        let nights = await analyzeDataNights(period)
+        let recent = await registry.resolveAsync("session.recent(\(period))")
+        if let failure = Self.analyzeDataFailure(recent) {
+            var failed = series
+            failed.analyzeFailure = failure
+            return failed
+        }
+        let nights = Self.analyzeDataNights(recent)
         let items = AnalyzeDataReport.analyzeDataRecords(listed).compactMap { AnalyzeDataReport.analyzeDataItem($0, nights: nights) }
         let recorded = Set(nights.values.map(\.analyzeNightDay))
         var out = AnalyzeDataReport.analyzeDataFilled(series, items: AnalyzeDataReport.analyzeDataOnePerDay(items), metric: metric, recordedDays: recorded)
         let seen = recorded.union(items.map(\.analyzeDay))
-        out.analyzeDaysWithoutRecording = AnalyzeDataReport.analyzeDataDays(in: period)?.filter { !seen.contains($0) }
+        out.analyzeDaysWithoutRecording = AnalyzeDataReport.analyzeDataDays(in: period, now: registry.now())?.filter { !seen.contains($0) }
         return out
     }
 
-    /// Every overnight recording in the period by start second: its filed
-    /// day and length.
-    private func analyzeDataNights(_ period: String) async -> [Int: AnalyzeDataNight] {
+    /// A lookup that failed for another reason than an empty period or day
+    /// (`.notRecorded`, which is an answer: nothing there). Its failure is
+    /// handed back as `analyze_data`'s, never read as no data.
+    static func analyzeDataFailure(_ value: FactValue) -> FactValue? {
+        guard case let .missing(reason, _) = value, reason != .notRecorded else { return nil }
+        return value
+    }
+
+    /// Every overnight recording in `recent` (the period's `session.recent`)
+    /// by start second: its filed day and length.
+    private static func analyzeDataNights(_ recent: FactValue) -> [Int: AnalyzeDataNight] {
         var nights: [Int: AnalyzeDataNight] = [:]
-        for fields in AnalyzeDataReport.analyzeDataRecords(await registry.resolveAsync("session.recent(\(period))")) {
+        for fields in AnalyzeDataReport.analyzeDataRecords(recent) {
             guard case let .date(start)? = fields["date"], case let .string(day)? = fields["day"] else { continue }
             let length = AnalyzeDataReport.analyzeDataNumber(fields["duration_sec"]) ?? 0
             nights[Int(start.timeIntervalSince1970.rounded())] = AnalyzeDataNight(analyzeNightDay: day, analyzeNightDuration: length)
@@ -189,10 +219,14 @@ extension CompactToolRouter {
     /// One day's value from the by-date lookup.
     private func analyzeDataDateSide(_ request: AnalyzeDataRequest, day: String) async -> AnalyzeDataDateSide {
         let key = request.analyzeSource.analyzeDataDateKey(day, sport: request.analyzeSport)
-        let record = AnalyzeDataReport.analyzeDataRecords(await registry.resolveAsync(key)).first ?? [:]
+        let value = await registry.resolveAsync(key)
+        let record = AnalyzeDataReport.analyzeDataRecords(value).first ?? [:]
         var kind: String?
         if case let .string(type)? = record["session_type"], type != SessionType.overnight.rawValue { kind = type }
-        return AnalyzeDataDateSide(analyzeSideDay: day, analyzeSideKey: key, analyzeSideAmount: AnalyzeDataReport.analyzeDataNumber(record[request.analyzeMetric]), analyzeSideKind: kind)
+        return AnalyzeDataDateSide(
+            analyzeSideDay: day, analyzeSideKey: key, analyzeSideAmount: AnalyzeDataReport.analyzeDataNumber(record[request.analyzeMetric]),
+            analyzeSideKind: kind, analyzeSideFailure: Self.analyzeDataFailure(value)
+        )
     }
 
     // MARK: - Shaping
@@ -230,13 +264,13 @@ extension CompactToolRouter {
         return .missing(reason: .notRecorded, detail: "no \(request.analyzeMetric) values in \(period) from \(series.analyzeSourceKey)\(recorded)")
     }
 
-    /// A yyyy-MM-dd day; today and yesterday become the local day.
-    static func analyzeDataDay(_ raw: String?) -> String? {
+    /// A yyyy-MM-dd day; today and yesterday become the local day of `now` and the one before.
+    static func analyzeDataDay(_ raw: String?, now: Date) -> String? {
         guard let text = analyzeDataArg(raw)?.lowercased() else { return nil }
         let formatter = FactLocalDay.formatter()
         switch text {
-        case "today", "tonight", "last_night": return formatter.string(from: Date())
-        case "yesterday": return Calendar.current.date(byAdding: .day, value: -1, to: Date()).map(formatter.string(from:))
+        case "today", "tonight", "last_night": return formatter.string(from: now)
+        case "yesterday": return Calendar.current.date(byAdding: .day, value: -1, to: now).map(formatter.string(from:))
         default: return text.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil && formatter.date(from: text) != nil ? text : nil
         }
     }

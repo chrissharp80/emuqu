@@ -8,11 +8,14 @@ import Foundation
 /// The SDK refuses a call that needs a feature whose notifications are not
 /// enabled yet, and it does so locally, before any radio traffic:
 /// `notificationNotEnabled` from a readiness check, or `gattDisconnected` from
-/// a stream opened before the service's transport exists. Both are safe to
-/// retry on the same link. Everything else is a real outcome of the call.
+/// a stream opened before the service's transport exists. The app refuses an
+/// arming the same way while a download is using the strap
+/// (`strapBusyWithTransfer`). All are safe to retry on the same link.
+/// Everything else is a real outcome of the call.
 enum StrapErrorClassifier {
     static func isNotReadyYet(_ error: Error) -> Bool {
         if case PolarManager.PolarError.featureNotReady = error { return true }
+        if case PolarManager.PolarError.strapBusyWithTransfer = error { return true }
         #if canImport(PolarBleSdk)
             if let polar = error as? PolarErrors {
                 switch polar {

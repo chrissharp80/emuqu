@@ -25,12 +25,11 @@ extension ReanalysisService {
     /// morning did.
     func scoringBaseline(for session: HRVSession) -> BaselineTracker.RecoveryBaselineStats? {
         let schedule = settingsProvider().sleepSchedule
-        let candidates = Self.archivedBaselineCandidates(before: session, in: archive, sleepSchedule: schedule)
-        let oldest = candidates.last.map { schedule.nightKey(for: $0.date) }
-        guard !baselineTracker.holdsRecoveryWindow(forNightOf: session, sleepSchedule: schedule, oldestArchivedNight: oldest) else {
+        let source = Self.baselineWindowSource(for: session, tracker: baselineTracker, archive: archive, sleepSchedule: schedule)
+        guard case let .archive(candidates) = source else {
             return baselineTracker.recoveryBaselineStats(excludingNightOf: session, sleepSchedule: schedule)
         }
-        let key = ArchivedBaselineMemo.key(for: session, candidates: candidates)
+        let key = ArchivedBaselineMemo.Key(session: session, candidates: candidates, sleepSchedule: schedule)
         if let memo = archivedBaselineMemo.value(for: key) { return memo.stats }
         let stats = Self.rebuiltBaseline(for: session, candidates: candidates, in: archive, sleepSchedule: schedule)
         archivedBaselineMemo.store(stats, for: key)
@@ -43,10 +42,9 @@ extension ReanalysisService {
     /// on the main actor.
     func prepareScoringBaseline(for session: HRVSession) async {
         let schedule = settingsProvider().sleepSchedule
-        let candidates = Self.archivedBaselineCandidates(before: session, in: archive, sleepSchedule: schedule)
-        let oldest = candidates.last.map { schedule.nightKey(for: $0.date) }
-        guard !baselineTracker.holdsRecoveryWindow(forNightOf: session, sleepSchedule: schedule, oldestArchivedNight: oldest) else { return }
-        let key = ArchivedBaselineMemo.key(for: session, candidates: candidates)
+        let source = Self.baselineWindowSource(for: session, tracker: baselineTracker, archive: archive, sleepSchedule: schedule)
+        guard case let .archive(candidates) = source else { return }
+        let key = ArchivedBaselineMemo.Key(session: session, candidates: candidates, sleepSchedule: schedule)
         guard archivedBaselineMemo.value(for: key) == nil else { return }
         let archive = archive
         let stats = await Task.detached(priority: .userInitiated) {
@@ -75,6 +73,22 @@ extension ReanalysisService {
     nonisolated static func scoredWithoutBaseline(_ breakdown: RecoveryScoreCalculator.ScoreBreakdown) -> Bool {
         let noBaseline: Set = [ScoreFactorFacts.Note.hrvNoBaseline.rawValue, ScoreFactorFacts.Note.hrvNoBaselineUsingReadiness.rawValue]
         return breakdown.factors.contains { $0.facts?.note.map(noBaseline.contains) ?? false }
+    }
+
+    /// Where the baseline `session` is scored against comes from: the
+    /// tracker's stored nights when they are the night's whole window
+    /// (`BaselineTracker.holdsRecoveryWindow`), else the archived candidates
+    /// the window is rebuilt from. A re-score (`scoringBaseline`) and an
+    /// import (`ImportScoring.baseline`) both decide by it.
+    nonisolated static func baselineWindowSource(
+        for session: HRVSession, tracker: BaselineTracker, archive: SessionArchive, sleepSchedule: SleepSchedule
+    ) -> BaselineWindowSource {
+        let candidates = archivedBaselineCandidates(before: session, in: archive, sleepSchedule: sleepSchedule)
+        let oldest = candidates.last.map { sleepSchedule.nightKey(for: $0.date) }
+        guard !tracker.holdsRecoveryWindow(forNightOf: session, sleepSchedule: sleepSchedule, oldestArchivedNight: oldest) else {
+            return .tracker
+        }
+        return .archive(candidates)
     }
 
     /// The archived overnight sessions that may hold a baseline night before
@@ -119,36 +133,56 @@ extension ReanalysisService {
     }
 }
 
+/// Where a night's baseline comes from (`ReanalysisService.baselineWindowSource`).
+enum BaselineWindowSource {
+    /// The tracker's stored nights are the night's whole window.
+    case tracker
+    /// The window is rebuilt from these archived candidates, newest first.
+    case archive([SessionArchiveEntry])
+}
+
 /// Archive-rebuilt baselines already computed, so the several reads one
 /// re-score makes (window, classification, score) rebuild once. Keyed by the
-/// night and the index entries it was built from (ids and file hashes), so a
-/// session archived, changed or deleted since is a different key and nothing
-/// stale is read.
+/// night, the sleep schedule that places the nights, and the index entries
+/// the window was built from (ids and file hashes), compared in full: a
+/// session archived, changed or deleted since, or a schedule changed since,
+/// is a different key and nothing stale is read.
 struct ArchivedBaselineMemo {
     struct Value {
         let stats: BaselineTracker.RecoveryBaselineStats?
     }
 
-    private var values: [Int: Value] = [:]
-    private static let capacity = 64
-
-    static func key(for session: HRVSession, candidates: [SessionArchiveEntry]) -> Int {
-        var hasher = Hasher()
-        hasher.combine(session.id)
-        hasher.combine(session.startDate)
-        for entry in candidates {
-            hasher.combine(entry.sessionId)
-            hasher.combine(entry.fileHash)
+    struct Key: Hashable {
+        struct Candidate: Hashable {
+            let sessionId: UUID
+            let fileHash: String
         }
-        return hasher.finalize()
+
+        let sessionId: UUID
+        let sessionStart: Date
+        let bedtimeHour: Int
+        let bedtimeMinute: Int
+        let sleepHours: Double
+        let candidates: [Candidate]
+
+        init(session: HRVSession, candidates: [SessionArchiveEntry], sleepSchedule: SleepSchedule) {
+            sessionId = session.id
+            sessionStart = session.startDate
+            (bedtimeHour, bedtimeMinute, sleepHours) = (sleepSchedule.bedtimeHour, sleepSchedule.bedtimeMinute, sleepSchedule.sleepHours)
+            self.candidates = candidates.map { Candidate(sessionId: $0.sessionId, fileHash: $0.fileHash) }
+        }
     }
 
-    func value(for key: Int) -> Value? {
+    private var values: [Key: Value] = [:]
+
+    func value(for key: Key) -> Value? {
         values[key]
     }
 
-    mutating func store(_ stats: BaselineTracker.RecoveryBaselineStats?, for key: Int) {
-        if values.count >= Self.capacity { values.removeAll() }
+    /// Stores `stats`; a memo at `ReanalysisConstants.baselineMemoCapacity`
+    /// is emptied first, so it never grows past that.
+    mutating func store(_ stats: BaselineTracker.RecoveryBaselineStats?, for key: Key) {
+        if values.count >= ReanalysisConstants.baselineMemoCapacity { values.removeAll() }
         values[key] = Value(stats: stats)
     }
 }

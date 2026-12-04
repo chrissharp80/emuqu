@@ -225,15 +225,17 @@ final class PDFReportGenerator {
         /// heart rate from when the night has none stored yet.
         init(from vitals: RecoveryVitals?, night: HRVSession, result: HRVAnalysisResult? = nil) {
             let analysis = result ?? night.analysisResult
-            self.init(from: vitals.map { night.withSleepHeartRate($0, from: analysis) })
-            restingHRSource = Self.source(of: restingHeartRate, strapSleepHR: analysis.flatMap(night.strapSleepHeartRate(in:)))
+            let withSleepHR = vitals.map { night.withSleepHeartRate($0, from: analysis) }
+            self.init(from: withSleepHR)
+            restingHRSource = Self.source(of: withSleepHR, strapSleepHR: analysis.flatMap(night.strapSleepHeartRate(in:)))
         }
 
-        /// The source of `restingHeartRate`: the strap's when it equals the
-        /// night's strap sleep HR, Apple Health's otherwise, unknown without one.
-        static func source(of restingHeartRate: Double?, strapSleepHR: Double?) -> RestingHRSource {
-            guard let restingHeartRate else { return .unknown }
-            return restingHeartRate == strapSleepHR ? .strapSleep : .appleResting
+        /// The source of `vitals`' resting HR: the strap's when it is the
+        /// night's strap sleep HR (`RecoveryVitals.restingHeartRateIsStrapSleepHR`),
+        /// Apple Health's otherwise, unknown without one.
+        static func source(of vitals: RecoveryVitals?, strapSleepHR: Double?) -> RestingHRSource {
+            guard let vitals, vitals.restingHeartRate != nil else { return .unknown }
+            return vitals.restingHeartRateIsStrapSleepHR(strapSleepHR) ? .strapSleep : .appleResting
         }
     }
 

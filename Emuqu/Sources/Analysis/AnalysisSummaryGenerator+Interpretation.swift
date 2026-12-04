@@ -60,7 +60,7 @@ extension AnalysisSummaryGenerator {
     }
 
     /// The score's own band as a category: above is excellent, within good,
-    /// below fair, and below `hrvWellBelowBaselineZ` low. Nil without a
+    /// below fair, and below `HRVBaselineBands.wellBelowZ` low. Nil without a
     /// positive reading and spread.
     static func personalCategory(rmssd: Double, lnMean: Double, lnSD: Double) -> RMSSDCategory? {
         guard let z = RecoveryScoreCalculator.hrvBaselineZ(rmssd: rmssd, lnMean: lnMean, lnSD: lnSD),
@@ -68,7 +68,7 @@ extension AnalysisSummaryGenerator {
         switch band {
         case .above: return .excellent
         case .within: return .good
-        case .below: return z >= RecoveryScoreCalculator.hrvWellBelowBaselineZ ? .fair : .low
+        case .below: return z >= RecoveryScoreConstants.HRVBaselineBands.wellBelowZ ? .fair : .low
         }
     }
 

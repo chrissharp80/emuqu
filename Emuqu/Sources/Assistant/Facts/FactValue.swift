@@ -268,14 +268,14 @@ enum FactValue: Sendable {
     /// `missingReason` is non-null, the value is absent and here's why.
     /// No prompt rule required.
     ///
-    /// `asOf` is the resolve time and `confidence` is always "high".
+    /// `asOf` is the moment the caller resolved at and `confidence` is always "high".
     /// Keys are sorted so the same value always encodes in the same key
     /// order; `asOf` still changes per call, so payloads are not
     /// byte-identical across calls. Dates are ISO 8601 with the device's
     /// local UTC offset, so the calendar day matches the local
     /// `yyyy-MM-dd` dates the tools take as parameters.
-    var toolResultJSON: String {
-        let raw: [String: Any] = envelope()
+    func toolResultJSON(asOf: Date) -> String {
+        let raw: [String: Any] = envelope(asOf: asOf)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         if let data = attempt("factValue.encode", { try encoder.encode(AnyFactJSON(raw)) }),
@@ -294,14 +294,14 @@ enum FactValue: Sendable {
     ///
     /// The same bytes as `toolResultJSON`: one encoder, so the two entry
     /// points cannot drift apart.
-    func toToolResultJSON() -> String {
-        toolResultJSON
+    func toToolResultJSON(asOf: Date) -> String {
+        toolResultJSON(asOf: asOf)
     }
 
     /// Build the dictionary that `toolResultJSON` encodes.
-    private func envelope() -> [String: Any] {
+    private func envelope(asOf: Date) -> [String: Any] {
         var env: [String: Any] = [
-            "asOf": Self.localISO8601(AppClock.now),
+            "asOf": Self.localISO8601(asOf),
             "confidence": "high"
         ]
         switch self {
@@ -310,7 +310,7 @@ enum FactValue: Sendable {
             env["missingReason"] = reason.rawValue
             if let detail { env["detail"] = detail }
         default:
-            env["value"] = toAnyJSON()
+            env["value"] = toAnyJSON(asOf: asOf)
             // missingReason deliberately omitted on success — its presence
             // is THE signal to the model that a value is absent.
         }
@@ -320,7 +320,7 @@ enum FactValue: Sendable {
     /// Walk the FactValue tree into Foundation-native types
     /// (String/Int/Double/Bool/[Any]/[String:Any]/NSNull) so an encodable
     /// wrapper can emit them as JSON.
-    private func toAnyJSON() -> Any {
+    private func toAnyJSON(asOf: Date) -> Any {
         switch self {
         case .integer(let n): return n
         case .double(let d):
@@ -334,11 +334,11 @@ enum FactValue: Sendable {
         case .missing:
             // Nested missing inside a list/record. Emit the envelope
             // inline so the model can read field-level absence.
-            return envelope()
+            return envelope(asOf: asOf)
         case .list(let items):
-            return items.map { $0.toAnyJSON() }
+            return items.map { $0.toAnyJSON(asOf: asOf) }
         case .record(let r):
-            return r.mapValues { $0.toAnyJSON() }
+            return r.mapValues { $0.toAnyJSON(asOf: asOf) }
         }
     }
 

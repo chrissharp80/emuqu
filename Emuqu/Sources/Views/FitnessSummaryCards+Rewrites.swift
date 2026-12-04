@@ -161,7 +161,7 @@ extension FitnessSummaryCards {
         }.value
         switch outcome {
         case .success(let updated?):
-            refreshedSession = updated
+            showRefreshedSession(updated)
             collector.archiveSignal.notifyChanged()
             elevResmoothPreview = nil
             debugLog("[ResmoothElevation] rewrote gain=\(Int(gain)) loss=\(Int(loss)) for session \(id)")
@@ -314,7 +314,7 @@ extension FitnessSummaryCards {
             reanalyzeError = String(localized: "Couldn't save re-analyzed α1: \(error.localizedDescription)", bundle: LanguageManager.appBundle)
             return
         }
-        refreshedSession = updated
+        showRefreshedSession(updated)
         // The α1 stats cache key covers the values too, so the new samples
         // miss it anyway; clearing it here also frees the old entry at once.
         alpha1StatsCache.cachedKey = nil

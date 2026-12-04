@@ -71,10 +71,11 @@ extension CloudDeletionCoordinator {
     /// (`mayDeleteInSignedInAccount`); in a different account the remote
     /// step deletes nothing and returns `.differentAccount`, and the purge
     /// tells the user to sign into the account this device used and run it
-    /// again. The account check runs inside the same 30 s cap.
+    /// again. The account check runs inside the same cap
+    /// (`CloudSyncConstants.remoteDeletionTimeoutSec`).
     private func performDeleteAllRemoteData() async -> RemoteDeletionOutcome {
         let zoneNames = allCustomZoneIDs.map(\.zoneName).joined(separator: ", ")
-        let attempt = await manager.withTimeoutResult(seconds: 30) { () async throws -> RemoteDeletionOutcome in
+        let attempt = await manager.withTimeoutResult(seconds: CloudSyncConstants.remoteDeletionTimeoutSec) { () async throws -> RemoteDeletionOutcome in
             switch await self.mayDeleteInSignedInAccount() {
             case .mayDelete: return try await self.deleteCustomZonesOnce() ? .deleted : .failed
             case .differentAccount: return .differentAccount

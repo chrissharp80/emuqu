@@ -6,12 +6,11 @@ import Foundation
 ///
 /// Facts keep metric numbers: seconds per kilometre, metres, degrees
 /// Celsius. A model asked to say them in miles or Fahrenheit has to convert,
-/// and in simulated runs it read 340 s/km as "5:40 per mile" (it is 9:07)
-/// and quoted kilometres to an imperial user. Each such field gets a sibling
-/// display string ("9:07 /mi", "3.11 mi", "+0.7 °F"), so the model quotes
-/// instead of converting. A date arrives as ISO text; asked about "last
-/// time", a model named a Thursday run "Wednesday", so each date gets
-/// `<key>_weekday` and `<key>_days_ago` beside it.
+/// and models convert wrongly (340 s/km read as "5:40 per mile"; it is 9:07).
+/// Each such field gets a sibling display string ("9:07 /mi", "3.11 mi",
+/// "+0.7 °F"), so the model quotes instead of converting. A date arrives as
+/// ISO text, from which a model can name the wrong weekday, so each date
+/// gets `<key>_weekday` and `<key>_days_ago` beside it.
 enum UnitDisplay {
     /// The user's unit choices, read once per annotation.
     struct Units: Sendable {
@@ -30,13 +29,13 @@ enum UnitDisplay {
 
     /// `value` with display strings added. A bare number from a measured
     /// field (`field` names it) becomes a record holding the number and its
-    /// display.
-    static func annotate(_ value: FactValue, field: String? = nil, units: Units) -> FactValue {
+    /// display. Days ago count back from `now`.
+    static func annotate(_ value: FactValue, field: String? = nil, units: Units, now: Date) -> FactValue {
         switch value {
         case let .record(fields):
-            return .record(unitAnnotated(fields, units: units))
+            return .record(unitAnnotated(fields, units: units, now: now))
         case let .list(items):
-            return .list(items.map { annotate($0, units: units) })
+            return .list(items.map { annotate($0, units: units, now: now) })
         case let .double(number):
             guard let field, let display = unitDisplayText(field, number, units: units) else { return value }
             return .record([field: value, unitDisplayKey(for: field): .string(display)])
@@ -45,24 +44,24 @@ enum UnitDisplay {
         }
     }
 
-    private static func unitAnnotated(_ fields: [String: FactValue], units: Units) -> [String: FactValue] {
-        var out = fields.mapValues { annotate($0, units: units) }
+    private static func unitAnnotated(_ fields: [String: FactValue], units: Units, now: Date) -> [String: FactValue] {
+        var out = fields.mapValues { annotate($0, units: units, now: now) }
         for (key, value) in fields {
             out[unitDisplayKey(for: key)] = out[unitDisplayKey(for: key)] ?? unitDisplayValue(key, value, units: units)
-            out.merge(unitDateFields(key, value)) { current, _ in current }
+            out.merge(unitDateFields(key, value, now: now)) { current, _ in current }
         }
         return out
     }
 
-    /// The weekday (in the user's time zone) and calendar days before today.
-    private static func unitDateFields(_ key: String, _ value: FactValue) -> [String: FactValue] {
+    /// The weekday (in the user's time zone) and calendar days before `now`'s day.
+    private static func unitDateFields(_ key: String, _ value: FactValue, now: Date) -> [String: FactValue] {
         guard case let .date(date) = value else { return [:] }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = .current
         formatter.dateFormat = "EEEE"
         let calendar = Calendar.current
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: AppClock.now)).day ?? 0
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
         return ["\(key)_weekday": .string(formatter.string(from: date)), "\(key)_days_ago": .integer(days)]
     }
 

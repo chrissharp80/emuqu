@@ -431,7 +431,8 @@ extension WorkoutLiveCoachingNamespace {
     private static let directionsRouteToDestinationDescription = """
     What to route to. One of: 'origin' (the breadcrumb origin where the user dropped the pin via Get Me Back mode), 'home' (the user's saved home address from Settings — returns notRecorded if unset, hint-the-user to add it), 'parking' \
     (nearest parking lot), 'park' (nearest park), 'help' (nearest hospital, when the user asks to be routed to one), 'police' (nearest police station), 'fire' (nearest fire station), 'address' (forward-geocode \
-    the `address` argument). 'start', 'where i started' and 'trailhead' also mean 'origin'. \
+    the `address` argument). 'start', 'where i started' and 'trailhead' also mean 'origin'; 'hospital', 'medical', 'emergency' and 'er' mean 'help'; \
+    'parking lot', 'police station' and 'fire station' mean 'parking', 'police' and 'fire'. \
     Pick 'origin' for 'lead me back' / 'back to the trailhead', 'home' for 'lead me home', 'help' for 'nearest hospital', 'address' when the user names a specific place ('Lakeside Park trailhead'). This is not an emergency \
     service: a hospital result carries `safety_first`, which you say before anything else. If the user says they are hurt, injured or unwell, tell them to call their local emergency number first.
     """
@@ -533,34 +534,38 @@ extension WorkoutLiveCoachingNamespace {
         for destinationKey: String,
         args: [String: String]
     ) -> DestinationResolution {
-        if let poi = poiDestination(for: destinationKey) { return .resolved(poi) }
-        switch destinationKey {
-        case "origin", "start", "where i started", "trailhead":
-            return .resolved(.origin)
-        case "address":
-            return addressDestination(args)
-        case "home":
-            return homeDestination()
-        default:
-            return .failed(.missing(reason: .invalidParameter, detail: "unknown destination '\(destinationKey)'. Use one of: origin, home, parking, park, help, police, fire, address."))
+        switch Self.routeToPlaces[destinationKey] {
+        case .origin?: return .resolved(.origin)
+        case .home?: return homeDestination()
+        case .address?: return addressDestination(args)
+        case let .nearest(query)?: return .resolved(.poi(query: query))
+        case nil:
+            let keys = Self.routeToPlaces.keys.sorted().joined(separator: ", ")
+            return .failed(.missing(reason: .invalidParameter, detail: "unknown destination '\(destinationKey)'. Use one of: \(keys)."))
         }
     }
 
-    private func poiDestination(for destinationKey: String) -> DirectionsService.Destination? {
-        switch destinationKey {
-        case "parking", "parking lot":
-            .poi(query: "parking lot")
-        case "park":
-            .poi(query: "park")
-        case "help", "hospital", "medical", "emergency", "er":
-            .poi(query: Self.medicalPOIQuery)
-        case "police", "police station":
-            .poi(query: "police station")
-        case "fire", "fire station":
-            .poi(query: "fire station")
-        default: nil
-        }
+    /// A place `directions.routeTo` routes to: the Get Me Back pin, the home
+    /// address saved in Settings, the `address` argument geocoded, or the
+    /// nearest place of a kind, by its MapKit search query.
+    enum RouteToPlace: Equatable, Sendable {
+        case origin, home, address
+        case nearest(String)
     }
+
+    /// Every destination key `directions.routeTo` takes, synonyms included,
+    /// with the place each names: the one list the resolver and the write
+    /// policy (`directionsRouteToWrites`) both read, so a key the resolver
+    /// knows is never refused as an undeclared operation.
+    static let routeToPlaces: [String: RouteToPlace] = [
+        "origin": .origin, "start": .origin, "where i started": .origin, "trailhead": .origin,
+        "home": .home, "address": .address,
+        "parking": .nearest("parking lot"), "parking lot": .nearest("parking lot"), "park": .nearest("park"),
+        "help": .nearest(medicalPOIQuery), "hospital": .nearest(medicalPOIQuery), "medical": .nearest(medicalPOIQuery),
+        "emergency": .nearest(medicalPOIQuery), "er": .nearest(medicalPOIQuery),
+        "police": .nearest("police station"), "police station": .nearest("police station"),
+        "fire": .nearest("fire station"), "fire station": .nearest("fire station")
+    ]
 
     /// A typed address engages turn-by-turn guidance to it, so the user
     /// confirms it first (`routeUnconfirmed`): an address the model took from

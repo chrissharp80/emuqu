@@ -93,10 +93,16 @@ final class LoadScaleAndRoundingTests: XCTestCase {
 
     // MARK: - Thresholds on the TSS scale
 
-    /// The "has a fitness base" boundary was 3.2 on the TRIMP scale; an hour
+    /// The "has a fitness base" boundary is 3.2 on the TRIMP scale; an hour
     /// at threshold is 100 TSS and about 152 TRIMP at the default anchors.
+    /// A sharp load increase is read against a chronic load just over that
+    /// boundary on the TSS scale, and set aside just under it.
     func testTheFitnessBaseBoundaryIsOnTheTSSScale() {
-        XCTAssertEqual(RecoveryScoreConstants.Readiness.ctlThreshold, 3.2 / 1.52, accuracy: 0.01)
+        let boundary = TrainingLoadSeries.HeartRateAnchors(restingHR: 60, maxHR: 180).tss(fromTRIMP: 3.2)
+        let above = TrainingAdviceGate.assess(.init(acwr: 2, ctl: boundary + 0.01))
+        let below = TrainingAdviceGate.assess(.init(acwr: 2, ctl: boundary - 0.01))
+        XCTAssertEqual(above.reasons, [.sharpIncrease], "CTL \(boundary + 0.01) TSS/day has a fitness base")
+        XCTAssertEqual(below.reasons, [], "CTL \(boundary - 0.01) TSS/day has none")
         XCTAssertEqual(
             TrainingLoadSeries.HeartRateAnchors(restingHR: 60, maxHR: 180).tss(fromTRIMP: 152), 100, accuracy: 0.5,
             "the factor the thresholds are converted at"
@@ -110,6 +116,18 @@ final class LoadScaleAndRoundingTests: XCTestCase {
         XCTAssertEqual(Set(words).count, 5, "one band each side of 20, 40, 70 and 100")
         XCTAssertEqual(renderer.interpretCTL(65), renderer.interpretCTL(45), "65 TSS/day is consistent training, not high")
         XCTAssertEqual(renderer.interpretCTL(99), renderer.interpretCTL(71))
+    }
+
+    /// The Deep Dive fatigue line reads the acute:chronic bands every other
+    /// surface uses (`ACWRBand`): over 1.5 far exceeds, over 1.3 elevated,
+    /// over 1 exceeds, and any fatigue over no fitness base far exceeds.
+    func testTheATLLineReadsTheACWRBands() {
+        let renderer = DeepDiveReportRenderer(generator: PDFReportGenerator(settingsProvider: { UserSettings() }))
+        let lines = [40.0, 60, 70, 76].map { renderer.interpretATL($0, ctl: 50) }
+        XCTAssertEqual(Set(lines).count, 4, "one line each for 0.8, 1.2, 1.4 and 1.52")
+        XCTAssertEqual(renderer.interpretATL(75, ctl: 50), lines[2], "1.5 is still the elevated band")
+        XCTAssertEqual(renderer.interpretATL(5, ctl: 0), lines[3])
+        XCTAssertEqual(renderer.interpretATL(0, ctl: 0), lines[0])
     }
 
     // MARK: - One energy figure

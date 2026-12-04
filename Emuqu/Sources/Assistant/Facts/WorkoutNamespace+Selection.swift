@@ -141,13 +141,14 @@ extension WorkoutNamespace {
     /// Runs `body` on the period's workouts (of the sport, when named), or
     /// answers why there are none.
     func withWorkoutsInPeriod(_ raw: String, _ body: (WorkoutPeriodFilter, [HRVSession]) -> FactValue) -> FactValue {
+        let now = services.now
         let filter: WorkoutPeriodFilter
         do throws(FactArgumentError) {
-            filter = try WorkoutPeriodFilter.parsePeriodFilter(raw)
+            filter = try WorkoutPeriodFilter.parsePeriodFilter(raw, now: now)
         } catch {
             return error.factValue
         }
-        let sessions = entriesInPeriod(filter.period).compactMap { archive.retrieveLightweightOrLog($0.sessionId) }.filter(filter.keeps)
+        let sessions = entriesInPeriod(filter.period, now: now).compactMap { archive.retrieveLightweightOrLog($0.sessionId) }.filter(filter.keeps)
         guard !sessions.isEmpty else { return .missing(reason: .notRecorded, detail: "no workouts in \(raw)") }
         return body(filter, sessions)
     }
@@ -155,13 +156,14 @@ extension WorkoutNamespace {
     /// How many workouts in the period: from the index alone unless a sport
     /// is named, which needs each workout's sport.
     func workoutCount(_ raw: String) -> FactValue {
+        let now = services.now
         let filter: WorkoutPeriodFilter
         do throws(FactArgumentError) {
-            filter = try WorkoutPeriodFilter.parsePeriodFilter(raw)
+            filter = try WorkoutPeriodFilter.parsePeriodFilter(raw, now: now)
         } catch {
             return error.factValue
         }
-        let entries = entriesInPeriod(filter.period)
+        let entries = entriesInPeriod(filter.period, now: now)
         guard filter.sport != nil else { return .integer(entries.count) }
         return .integer(entries.compactMap { archive.retrieveLightweightOrLog($0.sessionId) }.filter(filter.keeps).count)
     }

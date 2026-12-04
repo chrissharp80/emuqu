@@ -443,12 +443,16 @@ final class AssistantContextBuilderTests: XCTestCase {
     /// Apple's whole window is 4,096 tokens for instructions, tools,
     /// transcript and reply. The shared prompt overflowed it on its own, so
     /// Apple gets a short rebuild; its fixed part must leave room for the
-    /// data, the tools and the conversation.
+    /// data, the tools and the conversation. Only the fixed part is measured:
+    /// the per-send half carries whatever the app holds at the time (the
+    /// training load, pending corrections, a live workout), which the
+    /// shared app state left by other tests changes from run to run.
     @MainActor
     func testApplePromptFitsTheOnDeviceWindow() {
-        let composed = AssistantSystemPrompt.compose(
+        let split = AssistantSystemPrompt.composeSplit(
             services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", voiceMode: true, toolMode: true
         )
+        let composed = AssistantSystemPrompt.Composed(stable: split.stable, variable: "").combinedWithMarker
         let apple = AssistantSystemPrompt.appleInstructions(fromComposed: composed, settings: UserSettings())
         XCTAssertLessThan(AppleContextCompactor.estimateTokens(apple), 1_400, "Apple's fixed prompt must stay small — got \(apple.count) chars")
         XCTAssertTrue(apple.contains("findahelpline.com"), "the crisis reply must survive the condensing")

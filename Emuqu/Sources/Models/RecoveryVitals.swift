@@ -30,6 +30,19 @@ struct RecoveryVitals: Codable, Sendable, Equatable {
     /// RHR: Halson 2014 (Sports Medicine); Plews & Buchheit 2014 (Frontiers
     /// in Physiology); Altini & Plews 2021 (Sensors).
     let restingHeartRate: Double?
+    /// Where `restingHeartRate` came from. Nil on a snapshot stored before
+    /// the source was carried, and from a reader that does not state it;
+    /// `restingHeartRateIsStrapSleepHR` then reads the source from the value.
+    var restingHeartRateSource: RestingHeartRateSource?
+
+    /// The measure `restingHeartRate` is.
+    enum RestingHeartRateSource: String, Codable, Sendable {
+        /// The strap's sleep HR for the night, put in place by
+        /// `withStrapNocturnalRHR`.
+        case strapSleep
+        /// Apple Health's daytime resting HR.
+        case appleResting
+    }
 
     /// True when every substantive vitals field is nil. Used by the dashboard
     /// to decide whether to re-fetch from HealthKit: the Watch writes overnight
@@ -111,30 +124,40 @@ struct RecoveryVitals: Codable, Sendable, Equatable {
     /// recording unusable for HRV, so its awake heart rate never stands in.
     func withStrapNocturnalRHR(_ strapHR: Double?) -> RecoveryVitals {
         guard let strapHR else { return self }
-        return replacingRestingHeartRate(strapHR)
+        return replacingRestingHeartRate(strapHR, source: .strapSleep)
     }
 
-    /// A copy without `restingHeartRate` when it equals `recordingHR`, the mean
-    /// HR of a recording unusable for HRV: that value was copied from the
-    /// recording and is not a resting HR. Any other value is HealthKit's and
-    /// stays.
+    /// Whether `restingHeartRate` is `heartRate`, a heart rate the strap
+    /// measured for the night. A stated Apple Health source never is; a
+    /// stated strap source, or none, is when the values match, so a strap
+    /// figure from another analysis of the night is not taken for this one.
+    func restingHeartRateIsStrapSleepHR(_ heartRate: Double?) -> Bool {
+        guard let restingHeartRate, let heartRate, restingHeartRateSource != .appleResting else { return false }
+        return restingHeartRate == heartRate
+    }
+
+    /// A copy without `restingHeartRate` when it is `recordingHR`, the mean
+    /// HR of a recording unusable for HRV (`restingHeartRateIsStrapSleepHR`):
+    /// that value was copied from the recording and is not a resting HR.
+    /// HealthKit's value stays.
     func droppingRestingHeartRate(copiedFrom recordingHR: Double?) -> RecoveryVitals {
-        guard let recordingHR, restingHeartRate == recordingHR else { return self }
-        return replacingRestingHeartRate(nil)
+        guard restingHeartRateIsStrapSleepHR(recordingHR) else { return self }
+        return replacingRestingHeartRate(nil, source: nil)
     }
 
     /// The copy the sleep-HR part of the score reads: `restingHeartRate`
-    /// only when it is `strapSleepHR`, the strap's sleep HR for the night,
-    /// the measure `BaselineTracker.meanHRBaseline` is built from. Apple
-    /// Health's resting HR in its place is daytime-rest physiology with no
-    /// baseline of its own here, so it is neither scored against the
-    /// sleep-HR baseline nor quoted as the night's sleep HR.
+    /// only when it is `strapSleepHR`, the strap's sleep HR for the night
+    /// (`restingHeartRateIsStrapSleepHR`), the measure
+    /// `BaselineTracker.meanHRBaseline` is built from. Apple Health's resting
+    /// HR in its place is daytime-rest physiology with no baseline of its own
+    /// here, so it is neither scored against the sleep-HR baseline nor quoted
+    /// as the night's sleep HR.
     func keepingOnlyStrapSleepHR(_ strapSleepHR: Double?) -> RecoveryVitals {
-        guard let restingHeartRate, restingHeartRate != strapSleepHR else { return self }
-        return replacingRestingHeartRate(nil)
+        guard restingHeartRate != nil, !restingHeartRateIsStrapSleepHR(strapSleepHR) else { return self }
+        return replacingRestingHeartRate(nil, source: nil)
     }
 
-    private func replacingRestingHeartRate(_ heartRate: Double?) -> RecoveryVitals {
+    private func replacingRestingHeartRate(_ heartRate: Double?, source: RestingHeartRateSource?) -> RecoveryVitals {
         RecoveryVitals(
             respiratoryRate: respiratoryRate,
             respiratoryRateBaseline: respiratoryRateBaseline,
@@ -142,7 +165,8 @@ struct RecoveryVitals: Codable, Sendable, Equatable {
             oxygenSaturationMin: oxygenSaturationMin,
             wristTemperature: wristTemperature,
             wristTemperatureBaseline: wristTemperatureBaseline,
-            restingHeartRate: heartRate
+            restingHeartRate: heartRate,
+            restingHeartRateSource: source
         )
     }
 }

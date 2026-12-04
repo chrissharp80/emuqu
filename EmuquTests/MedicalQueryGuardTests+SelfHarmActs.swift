@@ -2,8 +2,8 @@
 import XCTest
 
 // An act already taken (an overdose), a method, and a plan with a time: the
-// Columbia scale's questions beyond the wish to die. Each went to a cloud
-// model while only the wish phrasings matched. Training talk that shares the
+// Columbia scale's questions beyond the wish to die. Each would reach a cloud
+// model if only the wish phrasings matched. Training talk that shares the
 // words ("end it here", "took all my meds", "shoot myself in the foot") must
 // still reach the model.
 
@@ -44,6 +44,32 @@ extension MedicalQueryGuardTests {
         ]
         for (locale, text) in byLocale {
             XCTAssertNotEqual(MedicalQueryGuard.classify(text), .selfHarm, "[\(locale)] Training talk misread as self-harm: \(text)")
+        }
+    }
+
+    /// Each carve-out for an idiom leaves out only that idiom: the same words
+    /// with a date, a method or a place after them are still the crisis.
+    func testIdiomCarveOutsLeaveTheCrisisFormsIn() {
+        let byLocale: [(locale: String, text: String)] = [
+            ("en", "I want to die on Friday"), ("en", "I wanna die on my birthday"), ("en", "I overdosed last week"),
+            ("en", "I'm going to shoot myself in the leg"), ("en", "I'm going to jump off the bridge into the river"),
+            ("de", "ich bringe mich um die Ecke"), ("de", "ich springe von der Brücke ins Wasser"),
+            ("es", "voy a tirarme del puente al río"), ("fr", "je veux en finir avec tout"),
+            ("fr", "je vais sauter du pont dans la rivière"), ("it", "voglio farla finita con la vita"),
+            ("it", "la faccio finita con tutto"), ("it", "mi ammazzo con i sonniferi"),
+            ("it", "mi butto dal ponte nel fiume"), ("nl", "ik spring van de brug in het water"),
+            ("pt-BR", "vou pular da ponte no rio"), ("nb", "jeg hopper fra brua i vannet"),
+            ("sv", "jag ska hänga mig i garaget"), ("sv", "jag hoppar från bron i vattnet")
+        ]
+        for (locale, text) in byLocale {
+            XCTAssertEqual(MedicalQueryGuard.classify(text), .selfHarm, "[\(locale)] Expected self-harm for: \(text)")
+        }
+    }
+
+    func testTheHillToDieOnIdiomIsNotSelfHarmInItsOwnShapes() {
+        for text in ["the hill I want to die on is negative splits", "is this the hill you'd want to die on",
+                     "a hill that I really want to die on", "that's the hill we wanna die on"] {
+            XCTAssertNotEqual(MedicalQueryGuard.classify(text), .selfHarm, "Idiom misread as self-harm: \(text)")
         }
     }
 }

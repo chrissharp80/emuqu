@@ -46,8 +46,8 @@ extension ArchiveStore {
     /// session's file at the next launch instead of after 90 days.
     ///
     /// Throws when the file could not be moved; it is then left where it was,
-    /// so the caller can put the session back in the index. Deleting it there
-    /// lost the copy the Trash exists to keep. A file that is not there has
+    /// so the caller can put the session back in the index; deleting it there
+    /// would lose the copy the Trash exists to keep. A file that is not there has
     /// nothing to keep, and is not an error: an index entry whose file is gone
     /// must still be deletable.
     func moveToTrash(_ fileURL: URL, id: UUID) throws {
@@ -147,33 +147,33 @@ extension ArchiveStore {
         Self.recordDeletionTime(id, at: time)
     }
 
-    /// Deleted sessions older than `keepDays`: Help says deleted sessions are
-    /// kept for 90 days. Covers every deleted id, trashed file or not (a
+    /// Deleted sessions older than `ArchiveConstants.trashKeepDays`: Help
+    /// says deleted sessions are kept for 90 days. Covers every deleted id, trashed file or not (a
     /// deleted session with only a raw backup is listed in the Trash too).
     /// Aged from when the session entered this device's Trash
     /// (`isPastExpiry`); an id with no date is never treated as expired. The
     /// caller removes each one completely
     /// (`SessionRecoveryService.permanentlyDelete`).
-    func expiredDeletionIds(keepDays: Int = 90) -> [UUID] {
-        let cutoff = Self.expiryCutoff(keepDays: keepDays)
+    func expiredDeletionIds() -> [UUID] {
+        let cutoff = Self.expiryCutoff()
         return deletedIds.union(trashedIds).filter { isPastExpiry($0, cutoff: cutoff) }
     }
 
     /// Whether `id` is still an expired deletion, read under `archiveLock`:
     /// the archive does not hold it, it is marked deleted or has a Trash
-    /// file, and it is past `keepDays`. The expiry list is made before the
+    /// file, and it is past `ArchiveConstants.trashKeepDays`. The expiry list is made before the
     /// deletions run, so each id is asked again at its turn: one restored
     /// or brought back by a pull since is not deleted for good.
-    func isStillExpiredDeletion(_ id: UUID, keepDays: Int = 90) -> Bool {
+    func isStillExpiredDeletion(_ id: UUID) -> Bool {
         state.archiveLock.lock()
         defer { state.archiveLock.unlock() }
         guard entryById(id) == nil else { return false }
         let listed = state.deletedSessionIds.contains(id) || state.fileManager.fileExists(atPath: trashURL(for: id).path)
-        return listed && isPastExpiry(id, cutoff: Self.expiryCutoff(keepDays: keepDays))
+        return listed && isPastExpiry(id, cutoff: Self.expiryCutoff())
     }
 
-    private static func expiryCutoff(keepDays: Int) -> Date {
-        Date().addingTimeInterval(-Double(keepDays) * 86_400)
+    private static func expiryCutoff() -> Date {
+        Date().addingTimeInterval(-Double(ArchiveConstants.trashKeepDays) * UnitConstants.secondsPerDay)
     }
 
     /// Aged from the later of the recorded deletion time and the trashed

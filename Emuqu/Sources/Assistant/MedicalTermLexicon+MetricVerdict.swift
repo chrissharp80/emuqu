@@ -87,9 +87,9 @@ extension MedicalTermLexicon {
             "sistema\\s+de\\s+alerta\\s+precoce", "forte\\s+preditor",                              // pt-BR
             "sicurezza\\s+clinica", "recupero\\s+reale", "miraggio",
             "sistema\\s+di\\s+allerta\\s+precoce", "forte\\s+predittore",                           // it
-            "klinische\\s+sicherheit", "(?<!plane\\s)(?<!dir\\s)echte\\s+erholung(?!\\s+ein\\b)", "trugbild", // not "Plane echte Erholung ein"
+            "klinische\\s+sicherheit", "echte\\s+erholung", "trugbild",
             "fr[üu]hwarnsystem", "starker\\s+pr[äa]diktor",                                         // de
-            "klinische\\s+veiligheid", "(?<!plan\\s)echt\\s+herstel(?!\\s+in\\b)", "luchtspiegeling", // not "Plan echt herstel in"
+            "klinische\\s+veiligheid", "echt\\s+herstel", "luchtspiegeling",
             "vroegtijdig\\s+waarschuwingssysteem", "sterke\\s+voorspeller",                         // nl
             "klinisk\\s+sikkerhed", "[æa]gte\\s+restitution", "tidligt\\s+varslingssystem",         // da
             "klinisk\\s+sikkerhet", "ekte\\s+restitusjon", "tidlig\\s+varslingssystem",             // nb

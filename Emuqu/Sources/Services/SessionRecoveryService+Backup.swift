@@ -236,7 +236,7 @@ extension SessionRecoveryService {
 
     /// Whether a backup holds beats the night keeping its recording lacks:
     /// more beats than the night (`FullerCopy`), and at least
-    /// `minRecoverableBeatCount` of them after the night's last beat. A
+    /// `RecoveryConstants.minRecoverableBeatCount` of them after the night's last beat. A
     /// night and its own backup end together, however their counts differ
     /// (a strap download filled in from the stream holds fewer beats than the
     /// stream); a fragment ends early, where the backup it came from went on.
@@ -244,9 +244,9 @@ extension SessionRecoveryService {
     static func strandsBeats(_ points: [RRPoint], from start: Date, beside night: HRVSession) -> Bool {
         let nightPoints = night.rrSeries?.points ?? []
         guard !FullerCopy.covers(nightPoints.count, points.count) else { return false }
-        guard let nightEnd = nightPoints.lastBeatEnd(after: night.startDate) else { return points.count >= minRecoverableBeatCount }
+        guard let nightEnd = nightPoints.lastBeatEnd(after: night.startDate) else { return points.count >= RecoveryConstants.minRecoverableBeatCount }
         let nightEndMs = nightEnd.timeIntervalSince(start) * 1000
-        return points.lazy.filter { Double($0.exportTimeMs) >= nightEndMs }.count >= minRecoverableBeatCount
+        return points.lazy.filter { Double($0.exportTimeMs) >= nightEndMs }.count >= RecoveryConstants.minRecoverableBeatCount
     }
 
     /// Brings a stranded backup's beats into the night holding its

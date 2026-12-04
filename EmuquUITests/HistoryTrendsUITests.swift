@@ -102,6 +102,29 @@ final class HistoryTrendsUITests: XCTestCase {
         )
     }
 
+    /// A finished run opens from History as the full workout summary, and the
+    /// summary scrolls to its last card. Every card is built on the way: the
+    /// splits, the route history, the coach report and the export card, the
+    /// cards an iPhone's main thread ran out of stack drawing.
+    func testAWorkoutOpensItsSummaryAndScrollsToTheEnd() {
+        app.terminate()
+        app.launchArguments = ["-UITests", "-UITests-FreshInstall", "-UITests-SeedArchive", "-UITests-SeedWorkout"] + UITestLanguage.english
+        app.launch()
+        _ = app.buttons[UITestID.disclaimerAgree].waitForExistence(timeout: UITestTiming.s(30))
+        UITestLaunch.toMainUI(app)
+        XCTAssertTrue(UITestNav.openHistory(app), "History must be reachable — \(UITestFind.onScreen(app))")
+        let run = app.descendants(matching: .any).matching(identifier: "history.entryRow")
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Workout")).firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: UITestTiming.s(8)), "History must list the seeded run — \(UITestFind.onScreen(app))")
+        run.tap()
+        let footer = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "overnight recovery will show how you recovered")
+        ).firstMatch
+        for _ in 0 ..< 30 where !footer.exists { app.swipeUp() }
+        XCTAssertEqual(app.state, .runningForeground, "the app must still be running after the summary is drawn")
+        XCTAssertTrue(footer.exists, "the summary must scroll to its last card — \(UITestFind.onScreen(app))")
+    }
+
     /// History exposes a search field, and a query that matches nothing
     /// leaves the screen standing.
     func testHistorySearchWithNoMatchIsSafe() {

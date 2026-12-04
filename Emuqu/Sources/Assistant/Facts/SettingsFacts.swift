@@ -119,10 +119,9 @@ struct WebSearchNamespace: FactNamespaceResolver {
         ) {
             let enabled = services.settingsManager.settingsSnapshot.enableWebSearch
             let hasTavilyKey = services.apiKeyStore.hasServiceKey(for: .tavilyWebSearch)
-            // The resolver is invoked on the main actor by the
-            // AssistantViewModel tool-use loop; `assumeIsolated`
-            // satisfies the actor-isolation check on
-            // `ProviderRegistry.activeProvider`.
+            // The resolver runs on the main actor (`.fixed` takes a
+            // `@MainActor` closure), where `ProviderRegistry.activeProvider`
+            // is read.
             let nativeSearch = providerHasNativeSearch()
             return .boolean(enabled && (hasTavilyKey || nativeSearch))
         }

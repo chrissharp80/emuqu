@@ -2,10 +2,11 @@
 import XCTest
 
 /// A reply's numbers are checked against last night's sleep, today's
-/// overnight and today's training load only when the user's turn asks about
-/// now. A reply to "How did I sleep on Monday?" that says "you slept 5 hours"
-/// without naming Monday is about Monday: correcting it to last night's value
-/// would show, speak and save a false number.
+/// overnight and today's training load when the user's turn asks about now,
+/// and on a turn about another time only where the reply itself places them
+/// at now. A reply to "How did I sleep on Monday?" that says "you slept 5
+/// hours" without naming Monday is about Monday: correcting it to last
+/// night's value would show, speak and save a false number.
 @MainActor
 final class TurnReferentVerificationTests: XCTestCase {
     override func setUp() async throws {
@@ -185,7 +186,7 @@ final class TurnReferentVerificationTests: XCTestCase {
         )
         _ = try archive.archive(night, skipSameNightMerge: true)
         let base = ChatServices(.current).verifiedAppState
-        return MetricsVerifier.AppState(settings: base.settings, trainingMetricsCache: base.trainingMetricsCache, archive: archive)
+        return MetricsVerifier.AppState(settings: base.settings, trainingMetricsCache: base.trainingMetricsCache, archive: archive, now: base.now)
     }
 
     private func verified(_ reply: String, answering questions: [String], in state: MetricsVerifier.AppState) -> String {
@@ -201,6 +202,30 @@ final class TurnReferentVerificationTests: XCTestCase {
         XCTAssertEqual(verified(reply, answering: ["How did I sleep?"], in: state), "You slept 6 hours and 55 minutes.")
         XCTAssertEqual(verified(reply, answering: ["How did I sleep on Monday?"], in: state), reply)
         XCTAssertEqual(verified(reply, answering: ["And the efficiency?", "How did I sleep on Monday?"], in: state), reply)
+    }
+
+    /// A turn about another time does not switch the checks off for the
+    /// whole reply: a claim the reply places at now is still checked.
+    func testAClaimPlacedAtNowIsCheckedOnATurnAboutAnotherTime() throws {
+        let state = try stateWithLastNight()
+        let monday = ["How did I sleep on Monday?"]
+        XCTAssertEqual(
+            verified("On Monday you slept 7 hours. Last night you slept 5 hours and 10 minutes.", answering: monday, in: state),
+            "On Monday you slept 7 hours. Last night you slept 6 hours and 55 minutes."
+        )
+        XCTAssertEqual(
+            verified("## Last night\n- You slept 5 hours and 10 minutes", answering: monday, in: state),
+            "## Last night\n- You slept 6 hours and 55 minutes"
+        )
+    }
+
+    /// A reading taken right now is not last night's: on a turn about
+    /// another time it is not checked against the overnight value either.
+    func testARightNowReadingIsNotPlacedAtLastNight() throws {
+        let state = try stateWithLastNight()
+        let reply = "Your RMSSD right now is 31 ms."
+        XCTAssertEqual(verified(reply, answering: ["How was my HRV on Monday?"], in: state), reply)
+        XCTAssertEqual(verified(reply, answering: ["How is my HRV?"], in: state), reply)
     }
 
     /// The chat reads the question from the conversation the reply is in.

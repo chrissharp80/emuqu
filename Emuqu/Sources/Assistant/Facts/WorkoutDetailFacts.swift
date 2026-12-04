@@ -444,7 +444,7 @@ extension WorkoutNamespace {
     private func resolveWorkoutSegmentCompareParams(_ rawParams: String) -> FactValue {
         let query: SegmentQuery
         do throws(FactArgumentError) {
-            query = try SegmentQuery.parseSegmentQuery(rawParams)
+            query = try SegmentQuery.parseSegmentQuery(rawParams, now: services.now)
         } catch {
             return error.factValue
         }
@@ -529,7 +529,7 @@ extension WorkoutNamespace {
         let cal = Calendar.current
         let workoutDays: Set<Date> = Set(self.workoutEntries().map { cal.startOfDay(for: $0.date) })
         var streak = 0
-        var probe = cal.startOfDay(for: Date())
+        var probe = cal.startOfDay(for: services.now)
         while workoutDays.contains(probe) {
             streak += 1
             guard let prev = cal.date(byAdding: .day, value: -1, to: probe) else { break }
@@ -546,7 +546,7 @@ extension WorkoutNamespace {
             availability: { self.workoutAvailability() },
             resolve: {
                 let cal = Calendar.current
-                let now = Date()
+                let now = services.now
                 guard let weekStart = cal.dateInterval(of: .weekOfYear, for: now)?.start else {
                     return .missing(reason: .internalError, detail: "couldn't resolve week boundary")
                 }

@@ -101,15 +101,32 @@ final class PeriodAndTagReachTests: XCTestCase {
         }
     }
 
+    // MARK: - The container's clock
+
+    /// With the container's clock set to a past moment, a rolling period
+    /// counts back from that moment and `app.now` states it, so a question
+    /// asked as of a past day reads the history it had then.
+    func testRollingPeriodsAndAppNowReadTheContainersClock() async throws {
+        let moment = date(month: 2, day: 12, hour: 12)
+        let dependencies = AppDependencies()
+        dependencies.overrides.clock = { moment }
+        let (registry, nights) = try makeRegistry(services: FactServices(dependencies))
+        XCTAssertEqual(registry.now(), moment)
+        let week = await registry.resolveAsync("hrv.recent(7d)")
+        XCTAssertEqual(dates(items(week)), [nights[1].startDate], "seven days back from Feb 12 hold only the Feb 10 night")
+        guard case let .string(today) = await registry.resolveAsync("app.now.local_date") else { return XCTFail("app.now.local_date is a day") }
+        XCTAssertEqual(today, iso(month: 2, day: 12))
+    }
+
     // MARK: - Past date ranges
 
     func testAMonthLastYearReadsOnlyThatMonthsNightsAndEndsInThePast() async throws {
         let (registry, nights) = try makeRegistry()
-        let interval = try XCTUnwrap(PeriodParser.interval(for: february))
+        let interval = try XCTUnwrap(PeriodParser.interval(for: february, now: Date()))
         XCTAssertEqual(interval.start, date(month: 2, day: 1))
         XCTAssertEqual(interval.end, date(month: 3, day: 1), "the month ends after its last day")
         XCTAssertLessThan(interval.end, Date(), "a past month ends in the past, not now")
-        XCTAssertNil(PeriodParser.invalidPeriod(february))
+        XCTAssertNil(PeriodParser.invalidPeriod(february, now: Date()))
         let router = CompactToolRouter(registry: registry)
         let value = await router.resolveTool(name: "get_hrv", argsJSON: #"{"which":"recent","period":"\#(february)"}"#)
         XCTAssertEqual(dates(items(value)), [nights[0].startDate, nights[1].startDate], "February's nights by midpoint, none from March")
@@ -122,7 +139,7 @@ final class PeriodAndTagReachTests: XCTestCase {
         XCTAssertEqual(dates(items(ranged)), [nights[0].startDate, nights[1].startDate], "both end days are in the range")
         let year = await registry.resolveAsync("hrv.recent(\(self.year))")
         XCTAssertEqual(items(year).count, 4)
-        XCTAssertNotNil(PeriodParser.invalidPeriod("\(iso(month: 2, day: 10))..\(iso(month: 2, day: 1))"), "a range that runs backwards is invalid")
+        XCTAssertNotNil(PeriodParser.invalidPeriod("\(iso(month: 2, day: 10))..\(iso(month: 2, day: 1))", now: Date()), "a range that runs backwards is invalid")
     }
 
     // MARK: - Field projection
@@ -159,7 +176,7 @@ final class PeriodAndTagReachTests: XCTestCase {
         }
         XCTAssertGreaterThan(omitted, 0)
         XCTAssertEqual(kept.count + omitted, list.count)
-        XCTAssertLessThanOrEqual(value.toolResultJSON.utf8.count, FactResolverRegistry.outputSizeCapBytes)
+        XCTAssertLessThanOrEqual(value.toolResultJSON(asOf: Date()).utf8.count, FactResolverRegistry.outputSizeCapBytes)
         guard case let .record(first) = kept.first, case let .record(newest) = list.first else { return XCTFail("records expected") }
         XCTAssertEqual(first["date"].map(String.init(describing:)), newest["date"].map(String.init(describing:)), "the newest items are kept")
     }

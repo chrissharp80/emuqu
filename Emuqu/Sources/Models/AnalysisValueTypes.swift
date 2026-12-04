@@ -40,9 +40,8 @@ struct RMSSDThresholds: Equatable, Sendable {
 
 /// Minutes spent in each sleep stage.
 ///
-/// `unspecified` intervals are folded into ``core`` — the same convention the
-/// accumulator has always used, now stated where the type is defined rather
-/// than only inside the loop that applies it.
+/// `unspecified` intervals are folded into ``core``, the convention the
+/// accumulator applies.
 struct SleepStageMinutes: Equatable, Sendable {
     let deep: Int
     let rem: Int

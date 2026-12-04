@@ -82,6 +82,7 @@ struct AppDependencies: Sendable {
     /// `Sendable` without an unchecked conformance.
     final class Overrides: Sendable {
         private struct Values: Sendable {
+            var clock: (@Sendable () -> Date)?
             var alpha1StatsCache: Alpha1StatsCache?
             var crashLogManager: CrashLogManager?
             var debugLogger: DebugLogger?
@@ -161,6 +162,10 @@ struct AppDependencies: Sendable {
 
         private let values = OSAllocatedUnfairLock(initialState: Values())
 
+        var clock: (@Sendable () -> Date)? {
+            get { values.withLock { $0.clock } }
+            set { values.withLock { $0.clock = newValue } }
+        }
         var alpha1StatsCache: Alpha1StatsCache? {
             get { values.withLock { $0.alpha1StatsCache } }
             set { values.withLock { $0.alpha1StatsCache = newValue } }
@@ -475,6 +480,8 @@ struct AppDependencies: Sendable {
 struct UtilityServices: Sendable {
     let overrides: AppDependencies.Overrides
 
+    /// Now: the device clock, unless the container sets another clock.
+    var now: Date { overrides.clock?() ?? Date() }
     @MainActor
     var alpha1StatsCache: Alpha1StatsCache {
         if let substitute = overrides.alpha1StatsCache { return substitute }

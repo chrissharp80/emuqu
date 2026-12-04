@@ -356,8 +356,8 @@ extension CollectorBindings {
     /// The task holds the recovery coordinator strongly, so a one-time migration keeps
     /// its owner alive until it finishes. A night whose repair could not be
     /// written leaves the flag unset, so a later launch tries it again, up to
-    /// `SessionDataMigrations.maxTrainingMigrationAttempts` passes in all
-    /// (`finishTrainingMigration`, as the other launch repairs count theirs);
+    /// `MigrationConstants.maxIncompletePasses` passes in all
+    /// (`endMigrationPass`, as the other launch repairs count theirs);
     /// nights already repaired read as healthy and are skipped.
     func runMergeDataLossMigrationIfNeeded() {
         guard Self.runsMergeDataLossRepair(
@@ -382,13 +382,13 @@ extension CollectorBindings {
 
     /// Ends a pass of the merge data-loss repair: marks it done when no
     /// night's write failed, or once it has run
-    /// `SessionDataMigrations.maxTrainingMigrationAttempts` times. True when
+    /// `MigrationConstants.maxIncompletePasses` times. True when
     /// it was marked done.
     @discardableResult
     nonisolated static func finishMergeDataLossMigration(
         _ outcome: SessionRecoveryCoordinator.MergeRepairOutcome, defaults: UserDefaults = .standard
     ) -> Bool {
-        SessionDataMigrations.finishTrainingMigration(
+        SessionDataMigrations.endMigrationPass(
             key: UserDefaultsKeys.mergeDataLossRepaired, complete: outcome.failed == 0, defaults: defaults
         )
     }

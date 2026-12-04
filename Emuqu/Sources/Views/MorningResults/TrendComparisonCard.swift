@@ -253,8 +253,9 @@ struct TrendComparisonCard: View {
     /// exists). A reading the score replaced with the baseline is not graded:
     /// the insight says what happened to it. With a baseline, above, within or
     /// below is the score's own band (`hrvBand`) and the percent only sets how
-    /// strong the wording is (beyond ±20 %); before one, within ±10 % reads as
-    /// "consistent", and exactly ±10 % says nothing. A large rise is not called
+    /// strong the wording is (beyond ±`TrendBands.hrvStrongChangePercent`);
+    /// before one, within ±`TrendBands.hrvConsistentPercent` reads as
+    /// "consistent", and exactly that percent says nothing. A large rise is not called
     /// "excellent recovery": a one-off jump well above baseline can also
     /// follow heavy training (parasympathetic saturation, Plews 2012).
     private func rmssdInsight(_ stats: TrendStats) -> String? {
@@ -265,18 +266,20 @@ struct TrendComparisonCard: View {
         switch hrvBand ?? Self.fixedCutOffBand(rmssdPct) {
         case .within?:
             return String(localized: "Your HRV is consistent with your recent average (\(avg)ms).", bundle: LanguageManager.appBundle)
-        case .above?: return rmssdAboveAverage(pct: pct, avg: avg, strong: rmssdPct > 20)
-        case .below?: return rmssdBelowAverage(pct: pct, avg: avg, strong: rmssdPct < -20)
+        case .above?: return rmssdAboveAverage(pct: pct, avg: avg, strong: rmssdPct > TrendBands.hrvStrongChangePercent)
+        case .below?: return rmssdBelowAverage(pct: pct, avg: avg, strong: rmssdPct < -TrendBands.hrvStrongChangePercent)
         case nil: return nil
         }
     }
 
-    /// Before a baseline exists: within ±10 % of the recent nights' average
-    /// is "consistent"; exactly ±10 % is neither and says nothing.
+    /// Before a baseline exists: within ±`TrendBands.hrvConsistentPercent`
+    /// of the recent nights' average is "consistent"; exactly that percent
+    /// is neither and says nothing.
     private static func fixedCutOffBand(_ percent: Double) -> HRVBaselineBand? {
-        if abs(percent) < 10 { return .within }
-        if percent > 10 { return .above }
-        return percent < -10 ? .below : nil
+        let band = TrendBands.hrvConsistentPercent
+        if abs(percent) < band { return .within }
+        if percent > band { return .above }
+        return percent < -band ? .below : nil
     }
 
     private func rmssdAboveAverage(pct: String, avg: String, strong: Bool) -> String {

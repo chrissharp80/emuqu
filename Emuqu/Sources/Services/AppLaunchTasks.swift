@@ -173,10 +173,12 @@ extension EmuquApp {
     }
 
     /// Under `-UITests-SeedArchive` (Debug only) one scored night is archived
-    /// before the first screen; a no-op otherwise.
+    /// before the first screen, and under `-UITests-SeedWorkout` one run; a
+    /// no-op otherwise.
     private func seedArchiveForUITests() async {
         #if DEBUG
             await UITestArchiveSeed.plantIfRequested(into: collector)
+            UITestWorkoutSeed.plantIfRequested(into: collector)
         #endif
     }
 
@@ -612,7 +614,7 @@ extension EmuquApp {
         }
         return {
             NSLog("[App][bg] iCloud sync — start")
-            await syncManagerJob.performFullSyncIfNeeded(minInterval: 30 * 60)
+            await syncManagerJob.performFullSyncIfNeeded(minInterval: CloudSyncConstants.launchFullSyncMinInterval)
             NSLog("[App][bg] iCloud sync — done")
         }
     }

@@ -95,3 +95,15 @@ func sleepQuietly(_ nanoseconds: UInt64, context: String, file: String = #file, 
         debugLog("[Sleep] interrupted during \(context): \(error)", file: file, line: line)
     }
 }
+
+/// Waits `seconds` (none when negative). False when the task was cancelled
+/// before they passed, so a loop that paces itself with it ends at its
+/// caller's cancellation instead of pausing on.
+nonisolated func pauseUnlessCancelled(seconds: TimeInterval) async -> Bool {
+    do {
+        try await Task.sleep(for: .seconds(max(seconds, 0)))
+        return true
+    } catch {
+        return false
+    }
+}

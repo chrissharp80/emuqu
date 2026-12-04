@@ -1093,6 +1093,13 @@ check "swiftlint_rule/no_unowned" \
     "Emuqu/Sources/Utilities/Errors.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'final class PlantedUnowned { unowned let owner: AnyObject; init(owner: AnyObject) { self.owner = owner } }'+chr(10))"
 
+# SwiftLint exempts a force-unwrapped URL(string:) with a literal argument
+# by default; the config turns that exemption off, so this must go red.
+check "swiftlint_rule/force_unwrap_literal_url" \
+    "./scripts/enforce_swiftlint_budget.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'let plantedURL = URL(string: \"https://example.com\")!'+chr(10))"
+
 check "swiftlint_rule/no_dated_comment" \
     "./scripts/enforce_swiftlint_budget.sh" \
     "Emuqu/Sources/Utilities/Errors.swift" \
@@ -1362,7 +1369,7 @@ check "scoring_governance/banister_weighting_edit" \
 check "scoring_governance/trimp_to_tss_lthr_edit" \
     "./scripts/check_scoring_governance.sh" \
     "Emuqu/Sources/Analysis/TrainingLoadSeries.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/TrainingLoadSeries.swift');s=p.read_text();o='?? maxHR * 0.88';assert s.count(o)==1;p.write_text(s.replace(o,'?? maxHR * 0.85'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/TrainingLoadSeries.swift');s=p.read_text();o='        static let estimatedLTHRFractionOfMaxHR = 0.88';assert s.count(o)==1;p.write_text(s.replace(o,'        static let estimatedLTHRFractionOfMaxHR = 0.85'))"
 
 check "scoring_governance/morning_load_day_edit" \
     "./scripts/check_scoring_governance.sh" \

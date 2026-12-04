@@ -316,8 +316,8 @@ struct WorkoutMetadata: Codable, Equatable {
     /// start to end less every pause. The per-second samples can hold far
     /// less (a workout with no sensor records none while the phone is
     /// locked), so where this is stored it is the duration shown
-    /// (`WorkoutActiveTime`). Nil for a workout saved before this existed,
-    /// which reads its duration from the samples as it always did.
+    /// (`WorkoutActiveTime`). Nil for a workout saved without it, which
+    /// reads its duration from the samples.
     var activeSeconds: Double?
 
     // MARK: Per-tick time series
@@ -928,8 +928,8 @@ struct WorkoutWeatherSnapshot: Codable, Equatable, Sendable {
     /// When the weather was observed: the fetch time for a live capture, the
     /// workout start for weather read from Apple Health.
     let observedAt: Date
-    /// True on snapshots older builds filled in later from a weather archive;
-    /// decoded so those records load. New snapshots are always `false`.
+    /// True on a stored snapshot filled in later from a weather archive;
+    /// decoded so those records load. A snapshot taken now is `false`.
     let backfilled: Bool
 }
 

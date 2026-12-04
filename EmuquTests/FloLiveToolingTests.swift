@@ -159,10 +159,11 @@ final class FloLiveToolingTests: XCTestCase {
             let world = try world(town)
             let track = world.rows.map { FloLiveSamples.location($0, heading: -1, at: Date(timeIntervalSince1970: Double($0.t))) }
             let route = Route.fromGPX(name: town.name, track: track)
+            let turnNames = RouteTurnNames()
             var names: [Int: String] = [:]
             let deadline = Date().addingTimeInterval(10)
             while names.count < town.legs.count - 1, Date() < deadline {
-                names = RouteTurnNames.names(for: route, roadGraph: world.location.roadGraph)
+                names = turnNames.names(for: route, roadGraph: world.location.roadGraph)
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             let turns = WorkoutAIContextBuilder.computeUpcomingTurns(route: route, fromDistanceAlongMeters: 0, roadNames: names)

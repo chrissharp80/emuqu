@@ -88,22 +88,24 @@ final class AppleContextBudgetTests: XCTestCase {
     /// spent the model is told to answer with what it has.
     func testAllowanceCapsEachResultAndRunsOut() {
         var allowance = Compactor.ToolOutputAllowance(remaining: 700, perCallCap: 400)
+        let asOf = Date()
         let big = String(repeating: "x", count: 10000)
 
-        let first = allowance.admit(big)
+        let first = allowance.admit(big, asOf: asOf)
         XCTAssertLessThanOrEqual(Compactor.estimateTokens(first), 400)
-        let second = allowance.admit(big)
+        let second = allowance.admit(big, asOf: asOf)
         XCTAssertLessThanOrEqual(Compactor.estimateTokens(first) + Compactor.estimateTokens(second), 700)
         XCTAssertLessThan(allowance.remaining, Compactor.minToolOutputTokens)
-        XCTAssertEqual(allowance.admit(big), Compactor.ToolOutputAllowance.spentNote)
+        XCTAssertEqual(allowance.admit(big, asOf: asOf), Compactor.ToolOutputAllowance.spentNote(asOf: asOf))
     }
 
     /// A small result passes through whole and costs its text plus the role
     /// marker it sits under in the transcript.
     func testSmallResultPassesThroughWhole() {
         var allowance = Compactor.ToolOutputAllowance(remaining: 500, perCallCap: 300)
+        let asOf = Date()
         let small = #"{"value":63,"confidence":"high"}"#
-        XCTAssertEqual(allowance.admit(small), small)
+        XCTAssertEqual(allowance.admit(small, asOf: asOf), small)
         // 32 ASCII chars × 1.05 / 4 = 8.4 → 9 tokens, + 8 role marker:
         // 500 − 9 − 8 = 483.
         XCTAssertEqual(allowance.remaining, 483)
@@ -114,17 +116,18 @@ final class AppleContextBudgetTests: XCTestCase {
     /// reused session's ledger can charge them.
     func testAllowanceCountsWhatTheTurnSpent() {
         var allowance = Compactor.ToolOutputAllowance(remaining: 300, perCallCap: 250)
+        let asOf = Date()
         let call = #"sleep.last_night{"metric":"duration"}"#
         allowance.charge(call)
-        let result = allowance.admit(String(repeating: "y", count: 4000))
-        let spentNote = allowance.admit("more")
+        let result = allowance.admit(String(repeating: "y", count: 4000), asOf: asOf)
+        let spentNote = allowance.admit("more", asOf: asOf)
         // Call: 37 ASCII chars × 1.05 / 4 = 9.7 → 10 tokens, + 8 = 18; 282 left.
         // Result: capped at min(250, 282 − 8) = 250, cut to 249 tokens, + 8 = 257;
         // 25 left, under the 60-token floor, so "more" gets the spent note.
         // The note carries a timestamp, so its own size is measured.
         let expected = 18 + 257 + Compactor.estimateTokens(spentNote) + 8
         XCTAssertEqual(Compactor.estimateTokens(result), 249)
-        XCTAssertEqual(spentNote, Compactor.ToolOutputAllowance.spentNote)
+        XCTAssertEqual(spentNote, Compactor.ToolOutputAllowance.spentNote(asOf: asOf))
         XCTAssertEqual(allowance.spent, expected)
     }
 

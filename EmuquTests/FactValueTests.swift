@@ -298,8 +298,11 @@ final class FactValueTests: XCTestCase {
 
     // MARK: - Tool-result envelope
 
+    /// A fixed moment the envelopes below are stamped with.
+    private static let asOf = Date(timeIntervalSince1970: 1_700_000_000)
+
     private func envelope(_ value: FactValue) -> [String: Any] {
-        let json = value.toToolResultJSON()
+        let json = value.toToolResultJSON(asOf: Self.asOf)
         guard let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else {
@@ -317,7 +320,7 @@ final class FactValueTests: XCTestCase {
             "a missingReason key on a successful result reads as absence to the model"
         )
         XCTAssertEqual(env["confidence"] as? String, "high")
-        XCTAssertNotNil(env["asOf"])
+        XCTAssertEqual(env["asOf"] as? String, FactValue.localISO8601(Self.asOf), "asOf is the moment the caller resolved at")
     }
 
     func testNonFiniteDoubleNullsOnlyThatField() {
@@ -374,7 +377,7 @@ final class FactValueTests: XCTestCase {
     func testEnvelopeKeysAreSorted() {
         // Deterministic ordering keeps tool_result payloads inside the
         // cached prompt prefix across retries.
-        let json = FactValue.missing(reason: .notRecorded, detail: "d").toToolResultJSON()
+        let json = FactValue.missing(reason: .notRecorded, detail: "d").toToolResultJSON(asOf: Self.asOf)
         let keyOrder = ["\"asOf\"", "\"confidence\"", "\"detail\"", "\"missingReason\"", "\"value\""]
         let positions = keyOrder.compactMap { json.range(of: $0)?.lowerBound }
         XCTAssertEqual(positions.count, keyOrder.count, json)
@@ -396,20 +399,10 @@ final class FactValueTests: XCTestCase {
             .record(["atl": .integer(71), "note": .string("x")])
         ]
         for value in values {
-            let a = strippingTimestamp(value.toolResultJSON)
-            let b = strippingTimestamp(value.toToolResultJSON())
+            let a = value.toolResultJSON(asOf: Self.asOf)
+            let b = value.toToolResultJSON(asOf: Self.asOf)
             XCTAssertEqual(a, b, "entry points disagree for \(value.humanReadable)")
         }
-    }
-
-    /// `asOf` is stamped with `Date()` at call time, so the two entry
-    /// points can legitimately differ by a second. Everything else must match.
-    private func strippingTimestamp(_ json: String) -> String {
-        json.replacingOccurrences(
-            of: "\"asOf\":\"[^\"]*\"",
-            with: "\"asOf\":\"?\"",
-            options: .regularExpression
-        )
     }
 
     func testEnvelopeIsAlwaysValidJSON() throws {
@@ -421,7 +414,7 @@ final class FactValueTests: XCTestCase {
             .list([])
         ]
         for value in values {
-            let json = value.toToolResultJSON()
+            let json = value.toToolResultJSON(asOf: Self.asOf)
             let data = json.data(using: .utf8)
             XCTAssertNotNil(data, json)
             XCTAssertNoThrow(

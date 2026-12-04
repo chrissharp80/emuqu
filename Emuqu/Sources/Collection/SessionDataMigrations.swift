@@ -17,7 +17,7 @@ import Foundation
 /// snapshot (and the readiness derived from it), each with its own anchor,
 /// and the TRIMP repair runs second, so its context is the one the archive
 /// keeps. Both leave a night HealthKit did not answer for as stored and run
-/// again on a later launch (`finishTrainingMigration`); the TRIMP repair is
+/// again on a later launch (`endMigrationPass`); the TRIMP repair is
 /// not marked done before the recalibration is, so it still runs last.
 /// Neither moves the recovery score, which does not read training. The
 /// stagger spreads the archive reads past the dashboard's first render so the
@@ -106,23 +106,17 @@ final class SessionDataMigrations {
 // MARK: - One-shot training migrations that HealthKit has to answer
 
 extension SessionDataMigrations {
-    /// Launches a training migration retries while HealthKit leaves some of
-    /// its nights unanswered (the store locked before first unlock, a
-    /// timeout). Those nights are left as stored on every pass, so giving up
-    /// after this many only stops the retries; nothing is rewritten from an
-    /// unanswered query.
-    nonisolated static let maxTrainingMigrationAttempts = 5
-
-    /// Ends a pass of the one-shot migration under `key`. Its flag is set
-    /// when the pass covered every candidate (`complete`: each one read,
-    /// answered and written), or once it has run
-    /// `maxTrainingMigrationAttempts` times; otherwise it runs again on a
-    /// later launch. True when the flag was set.
+    /// Ends a pass of the one-shot migration under `key` (a training,
+    /// nap, time-in-bed or workout-sleep repair). Its flag is set when the
+    /// pass covered every candidate (`complete`: each one read, answered and
+    /// written), or once it has run
+    /// `MigrationConstants.maxIncompletePasses` times; otherwise it runs
+    /// again on a later launch. True when the flag was set.
     @discardableResult
-    nonisolated static func finishTrainingMigration(key: String, complete: Bool, defaults: UserDefaults = .standard) -> Bool {
+    nonisolated static func endMigrationPass(key: String, complete: Bool, defaults: UserDefaults = .standard) -> Bool {
         let attemptsKey = key + "_attempts"
         let attempts = defaults.integer(forKey: attemptsKey) + 1
-        guard complete || attempts >= maxTrainingMigrationAttempts else {
+        guard complete || attempts >= MigrationConstants.maxIncompletePasses else {
             defaults.set(attempts, forKey: attemptsKey)
             return false
         }

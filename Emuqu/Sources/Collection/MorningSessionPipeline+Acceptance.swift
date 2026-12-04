@@ -110,6 +110,9 @@ extension MorningSessionPipeline {
         sessionState.recoveryWindow = nil
         healthWrites.stopObservingSleepData()
         onReviewEnded?()
+        // The night is no longer on the review card, so its vitals fill,
+        // which skips a night under review, can run now.
+        if let sessionId { SessionAcceptanceService.requestVitalsBackfill(of: sessionId) }
     }
 
     /// Reject the current session: clears the persisted recording state, the

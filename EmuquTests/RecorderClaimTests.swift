@@ -60,13 +60,20 @@ final class RecorderClaimTests: XCTestCase {
         XCTAssertFalse(state.blocksStart())
     }
 
-    func testAClaimLeftBehindStopsBlockingOnceStale() {
+    /// A claim held past the longest expected hold is stuck work: it is
+    /// reported as overdue and stops blocking, so a leaked claim cannot keep
+    /// the user from recording; a recent claim still blocks.
+    func testAnOverdueClaimIsReportedAndStopsBlocking() {
         let state = SessionState()
         let now = Date()
-        _ = state.claimRecorder(now: now.addingTimeInterval(-SessionState.staleRecorderClaimAge - 1))
-        XCTAssertFalse(state.blocksStart(now: now))
-        _ = state.claimRecorder(now: now.addingTimeInterval(-60))
-        XCTAssertTrue(state.blocksStart(now: now))
+        let old = state.claimRecorder(now: now.addingTimeInterval(-RecorderClaimConstants.longestExpectedHold - 1))
+        let recent = state.claimRecorder(now: now.addingTimeInterval(-60))
+        XCTAssertEqual(state.overdueClaims(now: now), [old])
+        XCTAssertTrue(state.blocksStart(now: now), "a recent claim must block")
+        XCTAssertThrowsError(try state.refuseStartWhileClaimed(starting: "a test", now: now))
+        state.releaseRecorder(recent)
+        XCTAssertFalse(state.blocksStart(now: now), "a leaked claim kept the user from recording")
+        XCTAssertNoThrow(try state.refuseStartWhileClaimed(starting: "a test", now: now))
     }
 
     /// Every start refuses while the recorder is claimed, before anything

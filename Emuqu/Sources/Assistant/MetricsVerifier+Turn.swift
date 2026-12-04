@@ -4,10 +4,12 @@ import Foundation
 // with the current value: today's training load, today's overnight and last
 // night's sleep. A reply to "How did I sleep on Monday?" that says "you slept
 // 6 hours" without naming Monday is about Monday, and correcting it to last
-// night's value would show, speak and save a false number. So those checks run
-// only when the turn is about now; a claim's own sentence and the structure
-// around it still place each claim when it is. The user may ask in any of the
-// app's languages (`MetricsVerifier+TurnWords.swift`).
+// night's value would show, speak and save a false number. So on a turn about
+// another time only the claims the reply itself places at now ("your TSB
+// today is -30", a "## Today" heading) are checked; on a turn about now a
+// claim's own sentence and the structure around it still place each claim.
+// The user may ask in any of the app's languages
+// (`MetricsVerifier+TurnWords.swift`).
 extension MetricsVerifier {
     /// What time a question names, if any.
     enum NamedTime: Equatable {
@@ -84,8 +86,8 @@ extension MetricsVerifier {
 extension MetricsVerifier.AppState {
     /// This state for the reply at `replyIndex` of `turns`: with the user's
     /// messages it answers (`MetricsVerifier.questions(answeredBy:in:)`), so
-    /// the app-state checks run only on a turn about now. No index, no
-    /// messages.
+    /// on a turn about another time the app-state checks read only the claims
+    /// the reply places at now. No index, no messages.
     func answering(replyAt replyIndex: Int?, in turns: [ChatTurn]) -> MetricsVerifier.AppState {
         var state = self
         state.questions = replyIndex.map { MetricsVerifier.questions(answeredBy: $0, in: turns) } ?? []

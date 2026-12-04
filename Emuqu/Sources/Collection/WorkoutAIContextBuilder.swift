@@ -21,6 +21,9 @@ final class WorkoutAIContextBuilder {
     let capture: WorkoutCapture
     let signals: WorkoutLiveSignals
     let coaching: WorkoutCoachingInputs
+    /// The street names of the followed route's turns, looked up once per
+    /// route (`RouteTurnNames`).
+    let turnNames = RouteTurnNames()
 
     init(
         core: RecordingCore, services: WorkoutServices, settingsProvider: @escaping @MainActor () -> UserSettings,

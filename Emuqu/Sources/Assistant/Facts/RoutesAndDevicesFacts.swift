@@ -44,16 +44,17 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
     }
 
     /// Workouts that could be saved, newest first: the ones started on
-    /// `dateISO`, or without a date the 20 most recent.
+    /// `dateISO`, read by the day rule every workout lookup uses
+    /// (`WorkoutNamespace.entriesOnDay`), or without a date the
+    /// `recentRouteCandidates` most recent.
     private func workoutCandidates(matching dateISO: String?) -> [SessionArchiveEntry] {
-        let workouts = archive.store.entries
-            .filter { $0.sessionType == .workout }
-            .sorted { $0.date > $1.date }
-        guard let dateISO else { return Array(workouts.prefix(20)) }
-        guard let target = FactLocalDay.formatter().date(from: dateISO) else { return [] }
-        let cal = Calendar.current
-        return workouts.filter { cal.isDate($0.date, inSameDayAs: target) }
+        let workouts = WorkoutNamespace(services: services, archive: archive)
+        guard let dateISO else { return Array(workouts.workoutEntries().prefix(Self.recentRouteCandidates)) }
+        return workouts.entriesOnDay(dateISO).reversed()
     }
+
+    /// How many recent workouts a save without a date looks through.
+    private static let recentRouteCandidates = 20
 
     /// The first candidate whose session has a GPS polyline, as a route.
     private func firstSavableRoute(
@@ -198,7 +199,7 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
             """,
             parameters: [
                 ActionParam("name", "The name the user has asked to save the route under. Example: 'Daily 1'."),
-                ActionParam("date", "Optional yyyy-MM-dd date of the workout to save. Omit (or pass empty string) to save the newest GPS workout among the 20 most recent.", required: false)
+                ActionParam("date", "Optional yyyy-MM-dd date of the workout to save. Omit (or pass empty string) to save the newest GPS workout among the \(Self.recentRouteCandidates) most recent.", required: false)
             ],
             writes: .confirmed
         ) { args in self.resolveRoutesLibrarySaveWorkout(args) }
@@ -430,6 +431,8 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
 // close that gap.
 struct AppNowNamespace: FactNamespaceResolver {
     let namespace = "app"
+    /// The moment these facts state as now, read on each resolve.
+    let now: @Sendable () -> Date
 
     var entries: [FactEntry] {
         [
@@ -448,7 +451,7 @@ struct AppNowNamespace: FactNamespaceResolver {
         ) {
             let f = ISO8601DateFormatter()
             f.formatOptions = [.withInternetDateTime]
-            return .string(f.string(from: AppClock.now))
+            return .string(f.string(from: self.now()))
         }
     }
 
@@ -458,7 +461,7 @@ struct AppNowNamespace: FactNamespaceResolver {
             description: "Today's date in the user's local timezone, yyyy-MM-dd. Use this when the user asks about 'today' / 'yesterday' / a relative day so date math respects their TZ.",
             valueType: "String"
         ) {
-            .string(FactLocalDay.formatter().string(from: AppClock.now))
+            .string(FactLocalDay.formatter().string(from: self.now()))
         }
     }
 
@@ -481,7 +484,7 @@ struct AppNowNamespace: FactNamespaceResolver {
             let f = DateFormatter()
             f.dateFormat = "EEEE"
             f.locale = Locale.current
-            return .string(f.string(from: AppClock.now))
+            return .string(f.string(from: self.now()))
         }
     }
 }

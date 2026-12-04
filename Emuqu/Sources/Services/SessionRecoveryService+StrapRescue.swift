@@ -1,6 +1,6 @@
 import Foundation
 
-// A strap recording rescued under an id of its own (`StrapRescueLedger`),
+// A strap recording rescued under an id of its own (`IdLedger.strapRescues`),
 // merged into the finished night it began during. The strap keeps recording
 // through an app crash; when the night resumes, arming the strap again
 // downloads that recording to a rescue backup first, so the night's own copy
@@ -14,11 +14,11 @@ extension SessionRecoveryService {
         let nightId: UUID
     }
 
-    /// The rescued strap recordings (`StrapRescueLedger`) that began during a
+    /// The rescued strap recordings (`IdLedger.strapRescues`) that began during a
     /// finished overnight the archive keeps and hold beats that night lacks
     /// (`rescueFill`, up to the night's overnight window end), each with
     /// that night. A rescue that is no longer an
-    /// unarchived backup, or began more than `rescueMergeWindow` ago, leaves
+    /// unarchived backup, or began more than `RecoveryConstants.rescueMergeWindow` ago, leaves
     /// the ledger here.
     ///
     /// The night is the one Recover from strap merges into
@@ -34,21 +34,16 @@ extension SessionRecoveryService {
     /// the first unlock): every backup would look gone.
     func rescuedRecordingPlacements(excludingNights excluded: Set<UUID>) -> [RescuePlacement] {
         guard !rawBackup.indexLock.withLock({ rawBackup.indexReadFailed }) else { return [] }
-        let recent = Set(rawBackup.sessionIds(indexedSince: Date().addingTimeInterval(-Self.rescueMergeWindow)))
-        StrapRescueLedger.prune(keeping: Set(rawBackup.unarchivedSessionIds).intersection(recent))
+        let recent = Set(rawBackup.sessionIds(indexedSince: Date().addingTimeInterval(-RecoveryConstants.rescueMergeWindow)))
+        IdLedger.strapRescues.prune(keeping: Set(rawBackup.unarchivedSessionIds).intersection(recent))
         let deleted = archive.store.deletedIds.union(ForgottenSessions.ids)
-        return StrapRescueLedger.ids().compactMap { id in
+        return IdLedger.strapRescues.ids().compactMap { id in
             guard !deleted.contains(id), let backup = storedBackup(id), let night = nightRescueBegan(during: backup),
                   !excluded.contains(night.id), !deleted.contains(night.id),
                   Self.rescueFill(backup.points, startedAt: backup.captureDate, into: night, until: rescueBound(of: night)) != nil else { return nil }
             return RescuePlacement(rescueId: id, nightId: night.id)
         }
     }
-
-    /// How long a rescue is looked at, from the recording's start: its night
-    /// is finished within days, and each look reads the whole backup. An
-    /// older rescue that found no night stays in Lost Sessions.
-    static let rescueMergeWindow: TimeInterval = 7 * 86400
 
     /// The finished overnight the archive keeps that `backup`'s recording
     /// began during; nil when there is none.
@@ -98,7 +93,7 @@ extension SessionRecoveryService {
     /// would not hold every beat of the recording (`holdsRescue`: a beat
     /// before the night's first one, or one ending after `bound`), since the
     /// merge keeps the rescue under the night and marks its backup archived;
-    /// when that adds fewer than `minRecoverableBeatCount` beats; or when
+    /// when that adds fewer than `RecoveryConstants.minRecoverableBeatCount` beats; or when
     /// the night holds none.
     static func rescueFill(_ rescuePoints: [RRPoint], startedAt rescueStart: Date, into night: HRVSession, until bound: Date) -> RescueFill? {
         let nightPoints = night.rrSeries?.points ?? []
@@ -110,7 +105,7 @@ extension SessionRecoveryService {
         let fromNightStart = afterFirst.filter { $0.timeMs + Int64($0.point.rr_ms) <= boundMs }.map(\.point)
         let filled = DataSourceSelector.mergeAddingOnlyUncoveredBeats(internal: nightPoints, streaming: fromNightStart)
         let added = filled.count - nightPoints.count
-        guard added >= minRecoverableBeatCount, holdsRescue(onNightClock, in: filled) else { return nil }
+        guard added >= RecoveryConstants.minRecoverableBeatCount, holdsRescue(onNightClock, in: filled) else { return nil }
         return RescueFill(points: filled, added: added)
     }
 
@@ -195,7 +190,7 @@ extension SessionRecoveryService {
         }
         guard wrote == true else { return false }
         rawBackup.markAsArchived(rescueId)
-        StrapRescueLedger.clear(rescueId)
+        IdLedger.strapRescues.clear(rescueId)
         NightBeatsEdit.requestReanalysis(of: imported, detail: "a rescued strap recording's beats were merged in", scoreBeforeEdit: scoreBeforeEdit)
         debugLog("[SessionRecoveryService] Merged the rescued strap recording \(rescueId.uuidString.prefix(8)) into night \(imported.id.uuidString.prefix(8)) (\(filledCount) beats)")
         return true

@@ -118,7 +118,8 @@ struct UserSettings: Codable, Equatable {
     /// but good enough to anchor hrTSS comparability across sessions.
     var lactateThresholdHR: Int?
 
-    /// Resolved LTHR — user override, else 0.88 x `effectiveMaxHR`, with a 120
+    /// Resolved LTHR — user override, else `effectiveMaxHR` times
+    /// `TrainingLoadSeries.HeartRateAnchors.estimatedLTHRFractionOfMaxHR`, with a 120
     /// floor.
     ///
     /// The 120 floor binds only for a max HR under 137: a low user-entered
@@ -130,7 +131,7 @@ struct UserSettings: Codable, Equatable {
     /// figure.
     var effectiveLTHR: Int {
         if hasUserLTHR, let user = lactateThresholdHR { return user }
-        let fromMax = Int(Double(effectiveMaxHR) * 0.88)
+        let fromMax = Int(Double(effectiveMaxHR) * TrainingLoadSeries.HeartRateAnchors.estimatedLTHRFractionOfMaxHR)
         return max(120, fromMax)
     }
 

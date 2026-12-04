@@ -125,10 +125,37 @@ final class DebugLogger {
         _errorCatalog = entries.filter { Self.shouldCatalog(message: $0.message, level: $0.level) }
     }
 
-    /// Resolve the log file path once, preferring the shared app-group container
-    /// so extensions write to the same file, then Documents, then the temporary
-    /// directory.
+    /// Resolve the log file path once: `logFileLocation`, with a log left at
+    /// the container's top level moved there first.
     nonisolated private static func resolveLogFileURL() -> URL {
+        let url = logFileLocation
+        let legacy = legacyLogFileLocation
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if fm.fileExists(atPath: legacy.path), !fm.fileExists(atPath: url.path) {
+                try fm.moveItem(at: legacy, to: url)
+            }
+        } catch {
+            // NSLog, as in `relaxFileProtection`: this runs inside the
+            // logger's own initialiser.
+            NSLog("[DebugLogger] preparing the log location failed: %@", error.localizedDescription)
+        }
+        return url
+    }
+
+    /// The log file: in the shared app-group container, so extensions write
+    /// to the same file, under its `Library/Logs`, the part of the container
+    /// a Mac can copy from a cabled iPhone (`xcrun devicectl device copy from
+    /// --domain-type appGroupDataContainer`); the container's top level
+    /// cannot be copied.
+    nonisolated static var logFileLocation: URL {
+        AppConfig.sharedContainerURL().appendingPathComponent("Library/Logs/debug_log.txt")
+    }
+
+    /// A log at the container's top level, which launch moves into
+    /// `logFileLocation`.
+    nonisolated static var legacyLogFileLocation: URL {
         AppConfig.sharedContainerURL().appendingPathComponent("debug_log.txt")
     }
 

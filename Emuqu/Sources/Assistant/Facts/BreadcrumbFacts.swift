@@ -139,7 +139,7 @@ struct BreadcrumbNamespace: FactNamespaceResolver {
     """
 
     private func resolveTrailList(_ period: String) -> FactValue {
-        guard let interval = PeriodParser.interval(for: period) else { return PeriodParser.unknownPeriod(period) }
+        guard let interval = PeriodParser.interval(for: period, now: services.now) else { return PeriodParser.unknownPeriod(period) }
         let trails = services.breadcrumbStore.loadArchive().filter { interval.containsBeforeEnd($0.startedAt) }
         guard !trails.isEmpty else {
             return .missing(reason: .notRecorded, detail: "no archived trails started in that period")

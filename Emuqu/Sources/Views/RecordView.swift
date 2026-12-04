@@ -27,6 +27,11 @@ struct RecordView: View {
     /// answers are persisted to the session's morning-feeling tags and
     /// `morningPresentation` is set, triggering the actual results sheet.
     @HeapState var pendingMorningPresentation: ResultsPresentation?
+    /// The morning feeling, asked before the night's score is first shown:
+    /// from the Stop, while the strap downloads and the night is analysed,
+    /// or, for a night that reached review another way, once it is ready
+    /// (`routeOvernightAcceptance`).
+    @State var morningFeeling: MorningFeelingAsk?
     @State var fetchFailed = false
     @State var isRetrying = false
     @State var showingDiscardConfirm = false
@@ -110,6 +115,9 @@ struct RecordView: View {
             .onChange(of: sessionState.needsAcceptance, initial: true) { _, needsAcceptance in
                 routeOvernightAcceptance(needsAcceptance)
             }
+            .onChange(of: morningFeeling != nil, initial: true) { _, pending in
+                sessionState.morningFeelingPending = pending
+            }
             .onAppear { restoreCaptureMode() }
             // A Verity Sense can't do `.both`; if it connects while that mode is
             // selected (e.g. carried over from an H10 default), fall back to a
@@ -128,12 +136,13 @@ struct RecordView: View {
             .background(AppTheme.background)
             .sheet(isPresented: $showingTagPicker) { tagPickerSheet }
             .fullScreenCover(item: $pendingMorningPresentation) { preScoreCover($0) }
+            .fullScreenCover(isPresented: askingMorningFeeling) { morningFeelingCover }
             .fullScreenCover(item: $morningPresentation) { morningCover($0) }
             .fullScreenCover(item: $quickPresentation) { quickCover($0) }
     }
 
     private var isResultsCoverPresented: Bool {
-        pendingMorningPresentation != nil || morningPresentation != nil || quickPresentation != nil
+        pendingMorningPresentation != nil || morningFeeling?.isAsking == true || morningPresentation != nil || quickPresentation != nil
     }
 
     // MARK: - Body structure
@@ -202,6 +211,31 @@ struct RecordView: View {
         }, shown: true)
     }
 
+    /// Shown while the morning feeling is asked. Dismissed only by the
+    /// prompt's own answer or skip.
+    private var askingMorningFeeling: Binding<Bool> {
+        Binding(get: { morningFeeling?.isAsking == true }, set: { _ in })
+    }
+
+    /// Answered or skipped, the answer is kept for the night it was asked
+    /// for, and the night goes on to its score if it is ready; if not, the
+    /// processing card shows until it is.
+    private var morningFeelingCover: some View {
+        withErrorAlert(PreScorePromptView { answers, _ in
+            guard case let .asking(nightId) = morningFeeling else { return }
+            guard sessionState.currentSession?.id == nightId else {
+                // The night was accepted another way while the question was
+                // open: the answer goes onto the archived night.
+                storeMorningFeeling(answers, onArchivedNight: nightId)
+                morningFeeling = nil
+                selectedTab = .dashboard
+                return
+            }
+            morningFeeling = .answered(answers, nightId: nightId)
+            routeOvernightAcceptance(sessionState.needsAcceptance)
+        }, shown: true)
+    }
+
     /// The strap / session error alert, presented where the user is: on the
     /// screen while no report cover is up, on the cover while one is.
     /// Dismissing it in either place clears `showingError`.
@@ -258,16 +292,67 @@ struct RecordView: View {
     /// Also run when the view is first built (`initial: true`): a night
     /// finalised while this tab was never built (a paused session finalised
     /// at low battery) is already waiting for acceptance.
-    private func routeOvernightAcceptance(_ needsAcceptance: Bool) {
+    ///
+    /// The user is asked how they feel before the score is first shown, so
+    /// the answer is not anchored to the number (`morningFeeling`): asked at
+    /// the Stop, or here for a night with no feeling and no answer yet. The
+    /// night is accepted and shown once it is answered or skipped, with the
+    /// answer given for it stored on it.
+    func routeOvernightAcceptance(_ needsAcceptance: Bool) {
         // Overnight/nap: go to Dashboard and auto-accept immediately.
         // Device fetch is inline (completed before score is shown),
         // so the score is final — no background refinement to wait for.
-        if needsAcceptance,
-           let session = sessionState.currentSession,
-           session.analysisResult != nil,
-           session.sessionType == .overnight || session.sessionType == .nap {
+        guard let session = sessionState.currentSession else { return }
+        switch Self.morningRoute(needsAcceptance: needsAcceptance, session: session, ask: morningFeeling) {
+        case .none: return
+        case .askFeelingFirst:
+            // Asked from the Record tab, whatever tab the night ended on,
+            // so the question is on screen before anything shows the score.
+            selectedTab = .record
+            morningFeeling = .asking(nightId: session.id)
+        case .acceptAndShow:
+            if case let .answered(answers, nightId) = morningFeeling, nightId == session.id {
+                applyMorningFeelingAnswers(answers, to: session)
+            }
+            morningFeeling = nil
             selectedTab = .dashboard
             autoAcceptOvernight()
+        }
+    }
+
+    /// The morning feeling question for one night.
+    enum MorningFeelingAsk: Equatable {
+        /// On screen.
+        case asking(nightId: UUID)
+        /// Answered or skipped (a nil feeling), not yet stored on the night.
+        case answered(PreScorePromptView.Answers, nightId: UUID)
+
+        var isAsking: Bool {
+            if case .asking = self { true } else { false }
+        }
+    }
+
+    /// What a finished reading awaiting acceptance leads to.
+    enum MorningRoute: Equatable {
+        /// Not a scored night or nap waiting for acceptance, or its feeling
+        /// is on screen now.
+        case none
+        /// No feeling yet: ask it before the score is shown.
+        case askFeelingFirst
+        /// Accept the night and open the Dashboard on its score.
+        case acceptAndShow
+    }
+
+    /// The feeling counts as given when the night holds one or the question
+    /// asked for this night was answered or skipped; an answer given for
+    /// another night does not count.
+    nonisolated static func morningRoute(needsAcceptance: Bool, session: HRVSession, ask: MorningFeelingAsk?) -> MorningRoute {
+        guard needsAcceptance, session.analysisResult != nil,
+              session.sessionType == .overnight || session.sessionType == .nap else { return .none }
+        switch ask {
+        case .asking?: return .none
+        case let .answered(_, nightId)? where nightId == session.id: return .acceptAndShow
+        default: return session.morningFeeling == nil ? .askFeelingFirst : .acceptAndShow
         }
     }
 

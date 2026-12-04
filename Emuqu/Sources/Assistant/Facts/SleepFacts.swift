@@ -118,8 +118,8 @@ enum OvernightArchive {
     /// An unknown period gives []; callers reject it first with
     /// `PeriodParser.invalidPeriod` so the model is not told the user has
     /// no data.
-    static func inPeriod(_ period: String, archive: SessionArchive, types: Set<SessionType>? = nil) -> [HRVSession] {
-        guard let interval = PeriodParser.interval(for: period) else { return [] }
+    static func inPeriod(_ period: String, now: Date, archive: SessionArchive, types: Set<SessionType>? = nil) -> [HRVSession] {
+        guard let interval = PeriodParser.interval(for: period, now: now) else { return [] }
         let allowed = types ?? hrvBearingTypes
         return reliableEntries(archive, scoredOnly: false)
             .filter { allowed.contains($0.sessionType) && interval.containsBeforeEnd(midpoint(of: $0)) }
@@ -272,7 +272,7 @@ struct SleepNamespace: FactNamespaceResolver {
     private func liveSleepRecord(for session: HRVSession, userAge: Int?, typicalSleepHours: Double) async -> FactValue? {
         do {
             let data = try await services.healthKitManager.sleepQueries.fetchSleepData(
-                for: session.startDate, recordingEnd: session.endDate ?? Date()
+                for: session.startDate, recordingEnd: session.endDate ?? services.now
             )
             guard data.nightSleepMinutes > 0 else { return nil }
             return Self.sleepRecordFromData(data, session: session, userAge: userAge, typicalSleepHours: typicalSleepHours, live: true)
@@ -319,8 +319,9 @@ struct SleepNamespace: FactNamespaceResolver {
             """,
             availability: { OvernightArchive.availability(self.archive) },
             resolve: { param, _ in
-                if let invalid = PeriodParser.invalidPeriod(param) { return invalid }
-                let sessions = OvernightArchive.inPeriod(param, archive: self.archive, types: [.overnight, .nap])
+                let now = self.services.now
+                if let invalid = PeriodParser.invalidPeriod(param, now: now) { return invalid }
+                let sessions = OvernightArchive.inPeriod(param, now: now, archive: self.archive, types: [.overnight, .nap])
                 guard !sessions.isEmpty else {
                     return .missing(reason: .notRecorded, detail: "no overnight sessions in period")
                 }
@@ -362,6 +363,8 @@ struct SleepNamespace: FactNamespaceResolver {
 struct HRVNamespace: FactNamespaceResolver {
     let namespace = "hrv"
     let archive: SessionArchive
+    /// The moment periods are read back from, read on each resolve.
+    let now: @Sendable () -> Date
 
     /// `archive` lets a single-night lookup load the session's RR series,
     /// which the lightweight decode skips, to put the nadir and the analysis
@@ -578,8 +581,9 @@ struct HRVNamespace: FactNamespaceResolver {
             """,
             availability: { OvernightArchive.availability(self.archive) },
             resolve: { param, _ in
-                if let invalid = PeriodParser.invalidPeriod(param) { return invalid }
-                let sessions = OvernightArchive.inPeriod(param, archive: self.archive)
+                let now = self.now()
+                if let invalid = PeriodParser.invalidPeriod(param, now: now) { return invalid }
+                let sessions = OvernightArchive.inPeriod(param, now: now, archive: self.archive)
                 guard !sessions.isEmpty else {
                     return .missing(reason: .notRecorded, detail: "no overnight sessions in period")
                 }
@@ -692,17 +696,19 @@ struct VitalsNamespace: FactNamespaceResolver {
             \(RecordFields.sentence(RecordFields.vitals, except: ["data_source"]))
             """,
             availability: { OvernightArchive.availability(self.archive) },
-            resolve: { param, _ in
-                if let invalid = PeriodParser.invalidPeriod(param) { return invalid }
-                let records = OvernightArchive.inPeriod(param, archive: self.archive, types: [.overnight])
-                    .filter { $0.vitalsSnapshot?.isEmpty == false }
-                    .map(Self.vitalsRecord(for:))
-                guard !records.isEmpty else {
-                    return .missing(reason: .notRecorded, detail: "no overnight vitals in period")
-                }
-                return .list(records)
-            }
+            resolve: { param, _ in self.vitalsRecentPeriod(param) }
         )
+    }
+
+    /// One vitals record per overnight in `param`'s period, most recent first; nights without vitals left out.
+    private func vitalsRecentPeriod(_ param: String) -> FactValue {
+        let now = services.now
+        if let invalid = PeriodParser.invalidPeriod(param, now: now) { return invalid }
+        let records = OvernightArchive.inPeriod(param, now: now, archive: archive, types: [.overnight])
+            .filter { $0.vitalsSnapshot?.isEmpty == false }
+            .map(Self.vitalsRecord(for:))
+        guard !records.isEmpty else { return .missing(reason: .notRecorded, detail: "no overnight vitals in period") }
+        return .list(records)
     }
 
     private var vitalsLatestEntry: FactEntry {
@@ -737,7 +743,7 @@ struct VitalsNamespace: FactNamespaceResolver {
             return .record([
                 "bpm": .double(result.bpm),
                 "observed_at": .date(result.at),
-                "age_seconds": .double(Date().timeIntervalSince(result.at)),
+                "age_seconds": .double(services.now.timeIntervalSince(result.at)),
                 "source": .string(result.source)
             ])
         }
@@ -754,7 +760,7 @@ struct VitalsNamespace: FactNamespaceResolver {
     /// nil on any failure. A thrown HealthKit error is swallowed on purpose:
     /// absence is exactly what `notRecorded` means to the caller.
     private func newestHeartRateInLastTenMinutes() async -> (bpm: Double, at: Date, source: String)? {
-        let now = Date()
+        let now = services.now
         do {
             let samples = try await services.healthKitManager
                 .heartRate.fetchHeartRateSamplesDetailed(from: now.addingTimeInterval(-600), to: now)
@@ -780,6 +786,8 @@ struct RecoveryNamespace: FactNamespaceResolver {
     let settings: @Sendable () -> UserSettings
     /// The training-load cache the Dashboard's live readiness reads.
     let trainingMetrics: @MainActor @Sendable () -> TrainingMetrics?
+    /// The moment periods and today's readiness are read at, read on each resolve.
+    let now: @Sendable () -> Date
 
     /// The recovery score plus the parallel signals the AI needs to caveat it.
     ///
@@ -882,8 +890,9 @@ struct RecoveryNamespace: FactNamespaceResolver {
             """,
             availability: { OvernightArchive.availability(self.archive) },
             resolve: { param, _ in
-                if let invalid = PeriodParser.invalidPeriod(param) { return invalid }
-                let records = OvernightArchive.inPeriod(param, archive: self.archive).map { Self.scoreRecord(for: $0) }.filter(Self.isRecord)
+                let now = self.now()
+                if let invalid = PeriodParser.invalidPeriod(param, now: now) { return invalid }
+                let records = OvernightArchive.inPeriod(param, now: now, archive: self.archive).map { Self.scoreRecord(for: $0) }.filter(Self.isRecord)
                 guard !records.isEmpty else {
                     return .missing(reason: .notRecorded, detail: "no scored overnight sessions in period")
                 }
@@ -904,18 +913,18 @@ struct RecoveryNamespace: FactNamespaceResolver {
             use it instead of the latest/today facts, which need a fresh reading.
             """,
             availability: { OvernightArchive.availability(self.archive) },
-            resolve: { param, _ in Self.resolveRecoveryTrend(param, archive: self.archive) }
+            resolve: { param, _ in Self.resolveRecoveryTrend(param, archive: self.archive, now: self.now()) }
         )
     }
 
-    private static func resolveRecoveryTrend(_ param: String, archive: SessionArchive) -> FactValue {
+    private static func resolveRecoveryTrend(_ param: String, archive: SessionArchive, now: Date) -> FactValue {
         // Archive-backed, NOT strap-gated: window the overnight
         // sessions by the requested period, then let the analyzer
         // (period .all — inPeriod already did the windowing) apply the
         // shared trend verdict the Trends screen uses. Needs ≥2 readings
         // for statistics and ≥4 for a direction.
-        if let invalid = PeriodParser.invalidPeriod(param) { return invalid }
-        let sessions = OvernightArchive.inPeriod(param, archive: archive)
+        if let invalid = PeriodParser.invalidPeriod(param, now: now) { return invalid }
+        let sessions = OvernightArchive.inPeriod(param, now: now, archive: archive)
         guard let summary = TrendAnalyzer.analyze(sessions: sessions, period: .all) else {
             return .missing(
                 reason: .notYetComputed,
@@ -985,7 +994,7 @@ struct RecoveryNamespace: FactNamespaceResolver {
             """,
             valueType: "Record",
             availability: { OvernightArchive.availability(self.archive) },
-            resolve: { Self.latestScoreRecord(for: OvernightArchive.latest(self.archive, scoredOnly: true), now: AppClock.now) }
+            resolve: { Self.latestScoreRecord(for: OvernightArchive.latest(self.archive, scoredOnly: true), now: self.now()) }
         )
     }
 }

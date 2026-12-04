@@ -52,7 +52,11 @@ extension OvernightStreamingCoordinator {
         }
     }
 
-    /// Long enough for a strap call already in flight to answer.
+    /// Long enough for an arming between strap commands to end; shorter than
+    /// a strap command (`StrapRecordingPolicy.strapCommandSeconds`), so a
+    /// morning does not wait on an arming that never armed. A command the
+    /// arming already sent still runs in the SDK, and the morning's own
+    /// commands wait behind it there.
     private static let armingWindDownSeconds: UInt64 = 15
 
     /// Whether this night still wants the strap armed.

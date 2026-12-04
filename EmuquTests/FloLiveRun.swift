@@ -111,7 +111,7 @@ extension FloLiveRun {
         let registry = AppFactResolverFactory.build(
             archive: world.archive, settings: { [settings = world.settings.settings] in settings }, services: FactServices(world.dependencies)
         )
-        return await CompactToolRouter(registry: registry).resolveTool(name: "get_workout_live", argsJSON: "{}").toolResultJSON
+        return await CompactToolRouter(registry: registry).resolveTool(name: "get_workout_live", argsJSON: "{}").toolResultJSON(asOf: registry.now())
     }
 }
 

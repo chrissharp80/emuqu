@@ -31,7 +31,7 @@ struct VoiceServices: Sendable {
     var verifiedAppState: MetricsVerifier.AppState {
         MetricsVerifier.AppState(
             settings: settingsManager.settings, trainingMetricsCache: container.analysis.trainingMetricsCache,
-            archive: container.storage.sessionArchive, liveWorkout: container.assistant.liveWorkoutBroker.currentSnapshot()
+            archive: container.storage.sessionArchive, now: container.app.now, liveWorkout: container.assistant.liveWorkoutBroker.currentSnapshot()
         )
     }
 }

@@ -94,6 +94,24 @@ final class ClaimStructureScopeTests: XCTestCase {
         }
     }
 
+    /// A heading's small words ("plan", "try", "not") do not exempt the
+    /// numbers under it; one that names a target, a condition or a time ahead
+    /// does: "If you take two easy days, you'll be at:" projects the numbers
+    /// under it.
+    func testAHeadingExemptsOnlyByNamingATargetOrAnotherTime() {
+        let checked = ["## Training plan\n- TSB: -5", "**Try this**\n- TSB -5", "**Not bad**\n- TSB -5"]
+        for text in checked {
+            XCTAssertEqual(MetricsVerifier.trainingLoadClaims(in: text, tsb: -20, atl: 40, ctl: 42, acwr: nil).map(\.metric), ["TSB"], text)
+        }
+        let target = [
+            "## Targets\n- TSB: -5", "## Tomorrow\n- TSB: -5", "| Metric | Average |\n|---|---|\n| TSB | -5 |",
+            "If you take two easy days, you'll be at:\n- TSB: -5", "**After a rest week you would see**\n- TSB -5"
+        ]
+        for text in target {
+            XCTAssertTrue(MetricsVerifier.trainingLoadClaims(in: text, tsb: -20, atl: 40, ctl: 42, acwr: nil).isEmpty, text)
+        }
+    }
+
     func testSleepUnderAnotherNightsHeadingIsLeftAlone() {
         let other = ["## Sleep on Nov 25\n- You slept 5 hours and 10 minutes", "**Tuesday**\n- Sleep: 5h 10m"]
         for text in other {
@@ -168,7 +186,7 @@ final class ClaimStructureScopeTests: XCTestCase {
         buffer.commitCorrections()
         buffer.releaseHeldText()
         XCTAssertEqual(model.turns.first { $0.id == turn.id }?.text, "Yesterday's run:\n- Your HR is 150 bpm.\n- Your HR is 150 bpm.")
-        XCTAssertNil(MetricsVerifier.consumePendingCorrectionsBlock(), "A true past value was reported as a fabrication")
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(), "A true past value was reported as a fabrication")
     }
 
     func testTheSpokenReplyStartsAfreshOnReset() {

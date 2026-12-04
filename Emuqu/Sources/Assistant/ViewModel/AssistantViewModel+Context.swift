@@ -678,7 +678,7 @@ final class StreamTextBuffer {
         }
         owner.turns[index].text.append(publishable)
         if thisRoundIsEmpty, publishable.contains(where: { CoachVoiceGuard.sentenceTerminators.contains($0) }),
-           !holdsANumberForTheTurnCheck(owner.turns[index].text) {
+           !holdsTextForTheTurnCheck(owner.turns[index].text) {
             owner.speakableTextCursor[turnID] = owner.turns[index].text.count
         }
         lastPublishAt = Date()
@@ -715,12 +715,15 @@ final class StreamTextBuffer {
         owner.store.save(owner.turns)
     }
 
-    /// Whether the text not yet released to voice states a number: it waits
-    /// for the end-of-round check against the turn's data
-    /// (`ReplyNumberGrounding`) before it may be spoken.
-    private func holdsANumberForTheTurnCheck(_ text: String) -> Bool {
+    /// Whether the text not yet released to voice states a number or
+    /// refuses the user's data: it waits for the end-of-round checks
+    /// (`ReplyNumberGrounding`, `BlindRefusalPolicy`) before it may be
+    /// spoken, so a number the data doesn't hold, or a refusal the round
+    /// then withdraws, is never said aloud.
+    private func holdsTextForTheTurnCheck(_ text: String) -> Bool {
         let released = min(max(owner.speakableTextCursor[turnID] ?? 0, roundStartTextLen), text.count)
-        return Self.statesANumberToCheck(String(text.dropFirst(released)))
+        let unreleased = String(text.dropFirst(released))
+        return Self.statesANumberToCheck(unreleased) || BlindRefusalPolicy.isRefusal(unreleased)
     }
 
     /// The FDA output perimeter, applied BEFORE the text becomes visible.

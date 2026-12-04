@@ -26,6 +26,26 @@ extension MedicalTermLexicon {
     /// The concepts a negated clause exempts.
     static let disclaimableClaims: [Concept] = [regulatoryClearance, diagnosis, treatmentClaim]
 
+    /// "Not only", "not just" and their translations add to a claim rather
+    /// than deny it ("Emuqu is not only FDA-cleared but also CE-marked"), so
+    /// the negation inside one opens no negated span. A negation before it
+    /// keeps its own ("Emuqu isn't FDA-cleared — it's not just a US thing").
+    static let notOnly = Concept(
+        id: "not-only",
+        latin: [
+            "not\\s+(?:only|just|merely|simply)", "\\w+n['’]t\\s+(?:only|just|merely|simply)",       // en
+            "(?:ne\\s+|n['’]\\s*)?(?:\\w+\\s+)?pas\\s+(?:seulement|uniquement|que|simplement)", "non\\s+seulement", // fr
+            "no\\s+(?:solo|s[óo]lo|solamente|[úu]nicamente)",                                         // es
+            "n[ãa]o\\s+(?:s[óo]|apenas|somente)",                                                      // pt-BR
+            "non\\s+(?:solo|soltanto|solamente|semplicemente)",                                       // it
+            "nicht\\s+(?:nur|bloß|bloss|einfach)", "niet\\s+(?:alleen|enkel|slechts)",               // de, nl
+            "ikke\\s+(?:bare|kun|blot)", "inte\\s+(?:bara|endast|enbart)",                            // da, nb, sv
+            "ei\\s+(?:vain|ainoastaan|pelk[äa]st[äa][äa]n)", "ekki\\s+(?:bara|a[ðd]eins|einungis)",   // fi, is
+            "не\\s+только", "ليس\\s+فقط"                                                            // ru, ar
+        ],
+        unbounded: ["不仅", "不只", "不但", "だけでなく", "だけではなく", "뿐만 아니라", "뿐 아니라"]
+    )
+
     /// A negation that opens the clause it denies.
     static let negationAhead = Concept(
         id: "negation-ahead",
@@ -169,17 +189,26 @@ extension MedicalTermLexicon {
         let cuts = breaks.matches(in: text, range: whole).map(\.range)
         let clauseStart = { (location: Int) in cuts.last { NSMaxRange($0) <= location }.map(NSMaxRange) ?? 0 }
         let clauseEnd = { (location: Int) in cuts.first { $0.location >= location }?.location ?? whole.length }
-        return spans(of: ahead, in: text) { ($0.location, clauseEnd(NSMaxRange($0))) }
-            + spans(of: inClause, in: text) { (clauseStart($0.location), clauseEnd(NSMaxRange($0))) }
-            + spans(of: behind, in: text) { (clauseStart($0.location), NSMaxRange($0)) }
+        guard let notOnly = notOnlyRegex else { return [] }
+        let additive = notOnly.matches(in: text, range: whole).map(\.range)
+        return spans(of: ahead, in: text, except: additive) { ($0.location, clauseEnd(NSMaxRange($0))) }
+            + spans(of: inClause, in: text, except: additive) { (clauseStart($0.location), clauseEnd(NSMaxRange($0))) }
+            + spans(of: behind, in: text, except: additive) { (clauseStart($0.location), NSMaxRange($0)) }
     }
 
-    /// One span per match of `negation`, from the bounds `span` gives it.
-    private static func spans(of negation: NSRegularExpression, in text: String, span: (NSRange) -> (Int, Int)) -> [NSRange] {
-        negation.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
-            let (start, end) = span(match.range)
-            return NSRange(location: start, length: max(0, end - start))
-        }
+    /// One span per match of `negation`, from the bounds `span` gives it. A
+    /// match inside a "not only" (`additive`) denies nothing and gives none;
+    /// every other negation keeps its span. With the "not only" pattern
+    /// missing, `negatedSpans` exempts nothing.
+    private static func spans(
+        of negation: NSRegularExpression, in text: String, except additive: [NSRange], span: (NSRange) -> (Int, Int)
+    ) -> [NSRange] {
+        negation.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            .filter { match in !additive.contains { NSIntersectionRange($0, match.range).length > 0 } }
+            .map { match in
+                let (start, end) = span(match.range)
+                return NSRange(location: start, length: max(0, end - start))
+            }
     }
 
     private static let disclaimableIDs = Set(disclaimableClaims.map(\.id))
@@ -187,4 +216,5 @@ extension MedicalTermLexicon {
     private static let negationInClauseRegex = regex(for: negationInClause)
     private static let negationBehindRegex = regex(for: negationBehind)
     private static let clauseBreakRegex = regex(for: clauseBreak)
+    private static let notOnlyRegex = regex(for: notOnly)
 }

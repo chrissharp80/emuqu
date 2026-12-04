@@ -32,7 +32,7 @@ final class AssistantWriteBindingTests: XCTestCase {
     }
 
     private func context() -> AssistantMemoryNamespace.DestructiveActionContext {
-        AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns)
+        AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns, now: Date())
     }
 
     private func field(_ value: FactValue?, _ key: String) -> FactValue? {

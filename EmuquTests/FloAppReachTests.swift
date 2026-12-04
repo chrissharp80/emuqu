@@ -102,6 +102,25 @@ final class FloAppReachTests: XCTestCase {
         XCTAssertFalse(try stored(world.archive).tags.contains { $0.id == tag.id })
     }
 
+    /// A workout edit picks its workout as every workout lookup does: a day
+    /// with a run and then a walk edits the run when the selector names it.
+    func testSessionEditPicksTheWorkoutTheSelectorNames() async throws {
+        let world = world()
+        let day = Calendar.current.startOfDay(for: Date()).addingTimeInterval(-86_400)
+        for (sport, hour) in [(Sport.run, 8.0), (Sport.walk, 17.0)] {
+            var workout = HRVSession(startDate: day.addingTimeInterval(hour * 3_600), tags: [], sessionType: .workout)
+            workout.endDate = workout.startDate.addingTimeInterval(1_800)
+            workout.state = .complete
+            workout.workoutMetadata = WorkoutMetadata(sport: sport)
+            _ = try world.archive.archive(workout, skipSameNightMerge: true)
+        }
+        let iso = FactLocalDay.formatter().string(from: day)
+        await confirmedEdit(world, #"{"do":"set_note","which":"workout","date":"\#(iso),run","note":"hill repeats"}"#)
+        let sessions = try world.archive.store.entries.compactMap { try world.archive.retrieve($0.sessionId) }
+        XCTAssertEqual(sessions.first { $0.workoutMetadata?.sport == .run }?.notes, "hill repeats")
+        XCTAssertNil(sessions.first { $0.workoutMetadata?.sport == .walk }?.notes)
+    }
+
     func testSessionEditAsksBeforeReplacingANote() async throws {
         let world = world()
         _ = try world.archive.archive(night(endingDaysAgo: 0), skipSameNightMerge: true)
@@ -194,6 +213,28 @@ final class FloAppReachTests: XCTestCase {
         guard case let .record(record) = BeatConsistencyNamespace.beatConsistencyRecord(calibrating, night: Date()) else { return XCTFail("no record") }
         XCTAssertEqual(text(record["state"]), "calibrating")
         XCTAssertEqual(number(record["nights_needed"]), 14)
+    }
+
+    /// A reader of the earlier nights' features is resumed by the warm-up
+    /// itself: nights without a beat stream yield no features, so only the
+    /// walk's end can release it, and it returns then rather than at the
+    /// wait's deadline.
+    func testPriorsReturnWhenTheWarmUpEnds() async throws {
+        let world = world()
+        for days in 1 ... 3 {
+            _ = try world.archive.archive(night(endingDaysAgo: days), skipSameNightMerge: true)
+        }
+        let ids = world.archive.store.entries.map(\.sessionId)
+        XCTAssertEqual(ids.count, 3, "the premise: three nights archived")
+        let cache = AppDependencies().analysis.beatConsistencyPriorsCache
+        addTeardownBlock { @MainActor in
+            for id in ids { cache.invalidate(id) }
+        }
+        let startedAt = Date()
+        let priors = await cache.priors(for: ids, archive: world.archive)
+        XCTAssertTrue(priors.isEmpty, "nights without a beat stream feed no baseline")
+        XCTAssertFalse(cache.isWarming, "the reader waited for the walk to end")
+        XCTAssertLessThan(Date().timeIntervalSince(startedAt), BeatConsistencyPriorsWait.maxWaitSec / 2, "the walk's end resumed the reader, not its deadline")
     }
 
     // MARK: - Every new read is reachable

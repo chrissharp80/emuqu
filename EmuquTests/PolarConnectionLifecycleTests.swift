@@ -172,7 +172,7 @@ final class PolarConnectionLifecycleTests: XCTestCase {
     func testRepeatedPairingRejectionsStopAndAskTheUserToConnectAgain() {
         let manager = linkedManager(streaming: true)
         drop(manager, loss: .pairingRejected(reason: "pairingNegotiationFailed"))
-        for _ in 1..<PolarReconnectPolicy.pairingRejectionLimit {
+        for _ in 1..<StrapLinkConstants.pairingRejectionLimit {
             manager.linkEvents.apply(.connecting(deviceId: "H10-ABC123"))
             drop(manager, loss: .pairingRejected(reason: "pairingNegotiationFailed"))
         }

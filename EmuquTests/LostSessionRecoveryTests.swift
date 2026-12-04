@@ -122,12 +122,12 @@ final class LostSessionRecoveryTests: XCTestCase {
     /// rule deletes recorded beats the user did not delete.
     func testABackupTooShortToRecoverIsKeptButNotListed() async throws {
         let short = UUID()
-        _ = try collector.rawBackup.backup(points: beats(SessionRecoveryService.minRecoverableBeatCount - 1), sessionId: short)
+        _ = try collector.rawBackup.backup(points: beats(RecoveryConstants.minRecoverableBeatCount - 1), sessionId: short)
 
         let lost = await collector.recovery.checkForLostSessions()
 
         XCTAssertFalse(lost.map(\.id).contains(short))
-        XCTAssertEqual(try collector.rawBackup.retrieve(short)?.points.count, SessionRecoveryService.minRecoverableBeatCount - 1)
+        XCTAssertEqual(try collector.rawBackup.retrieve(short)?.points.count, RecoveryConstants.minRecoverableBeatCount - 1)
     }
 
     /// A second recording of a night the archive already held is folded into

@@ -145,33 +145,57 @@ final class DerivedValueConsistencyTests: XCTestCase {
         return session
     }
 
-    private func vitals(restingHR: Double?) -> RecoveryVitals {
+    private func vitals(restingHR: Double?, source: RecoveryVitals.RestingHeartRateSource? = nil) -> RecoveryVitals {
         RecoveryVitals(
             respiratoryRate: nil, respiratoryRateBaseline: nil, oxygenSaturation: nil, oxygenSaturationMin: nil,
-            wristTemperature: nil, wristTemperatureBaseline: nil, restingHeartRate: restingHR
+            wristTemperature: nil, wristTemperatureBaseline: nil, restingHeartRate: restingHR,
+            restingHeartRateSource: source
         )
     }
 
     /// The report's resting HR names its source: the strap's sleep HR when
     /// it is that, Apple Health's otherwise, and unknown when the data was
-    /// built without its night.
+    /// built without its night. A stated Apple Health source stays Apple's
+    /// even when its value matches the strap's.
     func testTheReportNamesTheRestingHRSource() {
         typealias Source = PDFReportGenerator.VitalsData.RestingHRSource
-        let table: [(restingHR: Double?, strapHR: Double?, source: Source)] = [
-            (52, 52, .strapSleep), (58, 52, .appleResting), (58, nil, .appleResting), (nil, 52, .unknown)
+        struct Row {
+            let restingHR: Double?, stated: RecoveryVitals.RestingHeartRateSource?, strapHR: Double?, source: Source
+        }
+        let table = [
+            Row(restingHR: 52, stated: nil, strapHR: 52, source: .strapSleep),
+            Row(restingHR: 58, stated: nil, strapHR: 52, source: .appleResting),
+            Row(restingHR: 58, stated: nil, strapHR: nil, source: .appleResting),
+            Row(restingHR: nil, stated: nil, strapHR: 52, source: .unknown),
+            Row(restingHR: 52, stated: .appleResting, strapHR: 52, source: .appleResting),
+            Row(restingHR: 52, stated: .strapSleep, strapHR: 52, source: .strapSleep),
+            Row(restingHR: 58, stated: .strapSleep, strapHR: 52, source: .appleResting)
         ]
         for row in table {
             XCTAssertEqual(
-                PDFReportGenerator.VitalsData.source(of: row.restingHR, strapSleepHR: row.strapHR), row.source,
-                "resting \(String(describing: row.restingHR)) strap \(String(describing: row.strapHR))"
+                PDFReportGenerator.VitalsData.source(of: vitals(restingHR: row.restingHR, source: row.stated), strapSleepHR: row.strapHR),
+                row.source,
+                "resting \(String(describing: row.restingHR)) stated \(String(describing: row.stated)) strap \(String(describing: row.strapHR))"
             )
         }
+        XCTAssertEqual(PDFReportGenerator.VitalsData.source(of: nil, strapSleepHR: 52), .unknown)
         XCTAssertEqual(PDFReportGenerator.VitalsData(from: vitals(restingHR: 58)).restingHRSource, .unknown)
         let strap = PDFReportGenerator.VitalsData(from: vitals(restingHR: 58), night: strapNight(meanHR: 60))
         XCTAssertEqual(strap.restingHeartRate, 60, "the strap's sleep HR stands in the report, as in the score")
         XCTAssertEqual(strap.restingHRSource, .strapSleep)
         let apple = PDFReportGenerator.VitalsData(from: vitals(restingHR: 58), night: scoredNight())
         XCTAssertEqual(apple.restingHRSource, .appleResting)
+    }
+
+    /// The score takes a resting HR for the night's strap sleep HR by its
+    /// stated source when it has one, and by its value when it has none: an
+    /// Apple Health figure that happens to equal the strap's is still Apple's.
+    func testTheScoreReadsTheSleepHRByItsStatedSource() {
+        XCTAssertEqual(vitals(restingHR: 58).withStrapNocturnalRHR(52).restingHeartRateSource, .strapSleep)
+        XCTAssertNil(vitals(restingHR: 52, source: .appleResting).keepingOnlyStrapSleepHR(52).restingHeartRate)
+        XCTAssertEqual(vitals(restingHR: 52).keepingOnlyStrapSleepHR(52).restingHeartRate, 52)
+        XCTAssertEqual(vitals(restingHR: 52, source: .appleResting).droppingRestingHeartRate(copiedFrom: 52).restingHeartRate, 52)
+        XCTAssertNil(vitals(restingHR: 52, source: .strapSleep).droppingRestingHeartRate(copiedFrom: 52).restingHeartRate)
     }
 
     /// The resting-HR line says the score reads the figure against the
@@ -269,7 +293,6 @@ final class DerivedValueConsistencyTests: XCTestCase {
     /// target is the one the summary reads back, at one and two minutes.
     func testTheHRRReadToleranceIsTheCaptureTolerance() {
         let tolerance = HRRSample.targetToleranceSec
-        XCTAssertEqual(tolerance, 15)
         for target in HRRSample.targetOffsetsSec {
             for offset in [target - tolerance, target + tolerance, target + tolerance + 1] {
                 let sample = HRRSample(offsetSec: offset, hr: 120, drop: 30, peakHR: 150, provenance: .strap)

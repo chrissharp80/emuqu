@@ -187,6 +187,8 @@ struct HRVLiveNamespace: FactNamespaceResolver {
 struct TagsNamespace: FactNamespaceResolver {
     let namespace = "tags"
     let archive: SessionArchive
+    /// The moment periods are read back from, read on each resolve.
+    let now: @Sendable () -> Date
 
     /// Match a tag parameter against a ReadingTag (case-insensitive name
     /// match). Accepts either the system-tag accessor (e.g. "caffeine")
@@ -278,7 +280,7 @@ struct TagsNamespace: FactNamespaceResolver {
     }
 
     private func resolveTagsCountInPeriod(_ raw: String) -> FactValue {
-        guard let (tag, interval) = Self.tagAndPeriod(raw) else { return Self.invalidTagAndPeriod(raw) }
+        guard let (tag, interval) = Self.tagAndPeriod(raw, now: now()) else { return Self.invalidTagAndPeriod(raw) }
         return .integer(sessionsWithTag(tag).filter { interval.containsBeforeEnd(Self.anchor(of: $0)) }.count)
     }
 
@@ -286,11 +288,11 @@ struct TagsNamespace: FactNamespaceResolver {
     /// comma, no tag or a period `PeriodParser` does not read. The tag is
     /// everything before the LAST comma, so a tag name that contains one
     /// still resolves.
-    private static func tagAndPeriod(_ raw: String) -> (String, DateInterval)? {
+    private static func tagAndPeriod(_ raw: String, now: Date) -> (String, DateInterval)? {
         guard let comma = raw.lastIndex(of: ",") else { return nil }
         let tag = raw[..<comma].trimmingCharacters(in: .whitespaces)
         let period = raw[raw.index(after: comma)...].trimmingCharacters(in: .whitespaces)
-        guard !tag.isEmpty, let interval = PeriodParser.interval(for: period) else { return nil }
+        guard !tag.isEmpty, let interval = PeriodParser.interval(for: period, now: now) else { return nil }
         return (tag, interval)
     }
 
@@ -339,7 +341,7 @@ struct TagsNamespace: FactNamespaceResolver {
     }
 
     private func resolveTaggedInPeriod(_ raw: String) -> FactValue {
-        guard let (tag, interval) = Self.tagAndPeriod(raw) else { return Self.invalidTagAndPeriod(raw) }
+        guard let (tag, interval) = Self.tagAndPeriod(raw, now: now()) else { return Self.invalidTagAndPeriod(raw) }
         let sessions = taggedSessions(in: interval).filter { entry in entry.tags.contains { Self.nameMatches(tag, tag: $0) } }
         guard !sessions.isEmpty else {
             return .missing(reason: .notRecorded, detail: "no sessions tagged '\(tag)' in that period")
@@ -362,7 +364,7 @@ struct TagsNamespace: FactNamespaceResolver {
     }
 
     private func resolveTagsList(_ period: String) -> FactValue {
-        guard let interval = PeriodParser.interval(for: period) else { return PeriodParser.unknownPeriod(period) }
+        guard let interval = PeriodParser.interval(for: period, now: now()) else { return PeriodParser.unknownPeriod(period) }
         let sessions = taggedSessions(in: interval)
         guard !sessions.isEmpty else {
             return .missing(reason: .notRecorded, detail: "no tagged sessions in that period")
@@ -467,11 +469,13 @@ struct TagsNamespace: FactNamespaceResolver {
 struct HRRNamespace: FactNamespaceResolver {
     let namespace = "hrr"
     let archive: SessionArchive
+    /// The moment periods are read back from, read on each resolve.
+    let now: @Sendable () -> Date
 
     /// Sessions in period that carry HRR samples. Sorted newest first. Nil
     /// when `period` is not one `PeriodParser` reads.
     private func sessionsWithHRR(_ period: String) -> [HRVSession]? {
-        guard let interval = PeriodParser.interval(for: period) else { return nil }
+        guard let interval = PeriodParser.interval(for: period, now: now()) else { return nil }
         return archive.store.entries
             .filter { $0.sessionType == .workout && interval.containsBeforeEnd($0.date) }
             .sorted { $0.date > $1.date }
