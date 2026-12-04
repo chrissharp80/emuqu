@@ -10,7 +10,11 @@ import SwiftUI
 /// being duplicated here.
 @MainActor
 struct RecoveryScoreCharts {
-    let session: HRVSession
+    /// The session, kept on the heap: held inline it is several kilobytes,
+    /// copied into every Debug frame that builds one of these
+    /// (`ViewSizeTests`).
+    let sessionBox: HeapValue<HRVSession>
+    var session: HRVSession { sessionBox.value }
     /// The session's beats (`effectiveRRSeries`), which place every `t_ms`
     /// position on the chart's clock (`HRVSession.clockTime(forTMs:series:)`);
     /// nil for a lightweight session whose beats have not loaded.
@@ -46,7 +50,7 @@ struct RecoveryScoreCharts {
 extension RecoveryScoreDetailView {
     var charts: RecoveryScoreCharts {
         RecoveryScoreCharts(
-            session: session, rrSeries: effectiveRRSeries,
+            sessionBox: HeapValue(session), rrSeries: effectiveRRSeries,
             result: result,
             onReanalyzeAt: onReanalyzeAt,
             hrChartSeries: hrChartSeries,

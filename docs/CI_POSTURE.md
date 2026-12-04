@@ -113,7 +113,7 @@ A gate is worth its runtime only if all three have an answer:
 | Question | Answered by |
 |---|---|
 | Does it go red on a real violation? | `verify_gates_fail.sh` — a planted violation per gate |
-| Does it fail closed when its input is missing? | `scripts/lib/preflight.sh`, which every gate sources |
+| Does it fail closed when its input is missing? | Each gate's own input checks, and `scripts/lib/preflight.sh` in the gates that write a temporary file |
 | Does CI actually run it? | `check_gates_wired.sh` |
 
 ### Two things must not read the tree at the same time
@@ -127,7 +127,7 @@ and restore it in an `EXIT` trap. Two things follow from that:
 * Anything reading the tree *while* one of them runs sees a planted violation as
   a real one.
 
-Both harnesses now take a lock (`.git/emuqu-tree-mutation.lock`) and
+Both harnesses take a lock (`.git/emuqu-tree-mutation.lock`) and
 `simulate_ci.sh` refuses to start while it is held. A lock whose owner process
 is gone is stale: it is taken over, with a warning that the killed run never
 restored and the tree should be checked.

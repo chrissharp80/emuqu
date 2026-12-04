@@ -159,7 +159,7 @@ struct HRVDetailV2View: View {
         /// on ln(RMSSD) against the personal baseline mean+SD: above reads
         /// "excellent", within (the Smallest-Worthwhile-Change deadband, so a
         /// night at baseline) "good", below "fair", and below
-        /// `hrvWellBelowBaselineZ` "low". Not a percentage of a LOGARITHM,
+        /// `RecoveryScoreConstants.HRVBaselineBands.wellBelowZ` "low". Not a percentage of a LOGARITHM,
         /// which shrinks real deviations, worse for higher-HRV users.
         static func from(rmssd: Double, mean: Double?, sd: Double?) -> HRVVerdict {
             if let mean, let sd,
@@ -178,7 +178,7 @@ struct HRVDetailV2View: View {
             switch band {
             case .above: .excellent
             case .within: .good
-            case .below: z >= RecoveryScoreCalculator.hrvWellBelowBaselineZ ? .fair : .low
+            case .below: z >= RecoveryScoreConstants.HRVBaselineBands.wellBelowZ ? .fair : .low
             }
         }
     }
@@ -328,56 +328,11 @@ struct HRVDetailV2View: View {
     /// finish.
     private func loadBeatConsistencyBaseline() async {
         let archive = collector.archive
-        let priorIds = overnightPriorIds(archive: archive)
-        var cache: BeatConsistencyPriorsCache { dependencies.analysis.beatConsistencyPriorsCache }
-        cache.startWarm(priorIds, archive: archive)
-        let resolved = await waitForPriors(priorIds, cache: cache)
+        let priorIds = BeatConsistencyPriorsCache.priorNightIds(excluding: session.id, in: archive)
+        let resolved = await dependencies.analysis.beatConsistencyPriorsCache.priors(for: priorIds, archive: archive)
         guard !Task.isCancelled else { return }
         beatConsistencyComputed = await scoreNight(priors: resolved)
         baselineLoadCompleted = true
-    }
-
-    /// Pull priors from the FULL archive index (overnight only), NOT
-    /// the dashboard's mixed 35-recent slice. A workout-heavy user's recent list
-    /// can hold < 14 overnight nights, which pegs the baseline at "Calibrating"
-    /// forever. The in-memory index carries sessionType + date for every session.
-    ///
-    /// `entries` (a lock-safe snapshot, already sorted newest-first),
-    /// not the raw `index` array. Reading `index` unlocked from this background
-    /// task races the deferred migrations that rewrite it under the lock (launch
-    /// +4 s and after every CloudKit pull) — a concurrent read during mutation of
-    /// a CoW array is undefined behaviour.
-    private func overnightPriorIds(archive: SessionArchive) -> [UUID] {
-        Array(
-            archive.store.entries
-                .filter { $0.sessionType == .overnight && $0.sessionId != session.id }
-                .prefix(28)
-                .map(\.sessionId)
-        )
-    }
-
-    /// Poll until enough nights are cached to score (14), or the walk finishes,
-    /// or ~20 s elapse — then render whatever we have. We never block
-    /// indefinitely: the card ALWAYS resolves (to a score if ≥14 nights are
-    /// ready, else the honest "Calibrating — N of 14"). The walk keeps filling
-    /// the rest in the background and persists it, so the next open reads
-    /// straight from disk and is instant.
-    private func waitForPriors(
-        _ priorIds: [UUID],
-        cache: BeatConsistencyPriorsCache
-    ) async -> [BeatConsistency.Features] {
-        let needed = min(BeatConsistency.Config.default.minNightsForLowConfidence, priorIds.count)
-        var cachedCount = priorIds.reduce(0) { $0 + (cache.features(for: $1) != nil ? 1 : 0) }
-        var waitedTicks = 0
-        while cachedCount < needed, cache.isWarming, waitedTicks < 40 {
-            await sleepQuietly(500_000_000, context: "waitedTicks")
-            if Task.isCancelled { break }
-            cachedCount = priorIds.reduce(0) { $0 + (cache.features(for: $1) != nil ? 1 : 0) }
-            waitedTicks += 1
-        }
-        let resolved: [BeatConsistency.Features] = priorIds.compactMap { cache.features(for: $0) }
-        debugLog("[BeatConsistency.priors] candidate=\(priorIds.count) cached=\(resolved.count) needed=\(needed) waitedTicks=\(waitedTicks) stillWarming=\(cache.isWarming)")
-        return resolved
     }
 
     /// Scores the night against the priors' baseline off the main actor,
@@ -754,9 +709,10 @@ extension HRVDetailV2View {
         let band: HRVBaselineBand?
 
         /// Neutral inside the score's band when one is given, else within
-        /// ±5 %; otherwise better or worse by direction.
+        /// ±`TrendBands.neutralDeltaPercent`; otherwise better or worse by
+        /// direction.
         @MainActor func color(pct: Double, higherIsBetter: Bool) -> Color {
-            let stable = band.map { $0 == .within } ?? (abs(pct) < 5)
+            let stable = band.map { $0 == .within } ?? (abs(pct) < TrendBands.neutralDeltaPercent)
             if stable { return AppTheme.textTertiary }
             return (pct >= 0) == higherIsBetter ? AppTheme.wongOptimal : AppTheme.wongCaution
         }

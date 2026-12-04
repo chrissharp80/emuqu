@@ -396,11 +396,11 @@ final class EntitlementAnchorTests: XCTestCase {
     private let day: TimeInterval = 86_400
 
     /// Another device whose clock was set weeks ahead raised the synced mark;
-    /// here it counts at most `maxHighWaterLead` past this install's own
+    /// here it counts at most `EntitlementConstants.maxHighWaterLead` past this install's own
     /// time, so the trial is not ended on every device.
     func testAnotherDevicesClockSetAheadCostsAtMostADay() {
         let bounded = EntitlementAnchor.boundedHighWaterMark(own: epoch, merged: epoch.addingTimeInterval(40 * day), proven: nil)
-        XCTAssertEqual(bounded, epoch.addingTimeInterval(EntitlementAnchor.maxHighWaterLead))
+        XCTAssertEqual(bounded, epoch.addingTimeInterval(EntitlementConstants.maxHighWaterLead))
         let start = epoch.addingTimeInterval(-10 * day)
         XCTAssertEqual(TrialPolicy.daysRemaining(start: start, now: bounded), 19)
     }

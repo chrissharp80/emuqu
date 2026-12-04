@@ -52,7 +52,8 @@ struct TrendComparisonRow: View {
     let higherIsBetter: Bool
     /// For HRV against the score's baseline: the score's own band
     /// (`RecoveryScoreCalculator.hrvBaselineBand`) decides stable, better or
-    /// worse. Nil for every other row, which reads ±5 % as stable.
+    /// worse. Nil for every other row, which reads
+    /// ±`TrendBands.neutralDeltaPercent` as stable.
     var hrvBand: HRVBaselineBand?
 
     private var diff: Double {
@@ -60,9 +61,9 @@ struct TrendComparisonRow: View {
     }
 
     /// Whether the row reads as no change: inside the score's band when one
-    /// is given, else within ±5 %.
+    /// is given, else within ±`TrendBands.neutralDeltaPercent`.
     private var isStable: Bool {
-        hrvBand.map { $0 == .within } ?? (abs(pctDiff) < 5)
+        hrvBand.map { $0 == .within } ?? (abs(pctDiff) < TrendBands.neutralDeltaPercent)
     }
 
     private var pctDiff: Double {
@@ -75,7 +76,7 @@ struct TrendComparisonRow: View {
 
         if isStable { return AppTheme.textSecondary }
         if isGood { return AppTheme.sage }
-        if isBad, abs(pctDiff) > 15 { return AppTheme.terracotta }
+        if isBad, abs(pctDiff) > TrendBands.warningDeltaPercent { return AppTheme.terracotta }
         if isBad { return AppTheme.softGold }
         return AppTheme.textSecondary
     }

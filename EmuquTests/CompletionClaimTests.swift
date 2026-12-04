@@ -64,7 +64,7 @@ final class CompletionClaimTests: XCTestCase {
         let backlog = ids(60)
         let log = PushLog(backlog)
         await CloudKitSyncManager.drain(
-            backlog, batchSize: CloudKitSyncManager.pushBatchLimit,
+            backlog, batchSize: CloudSyncConstants.pushBatchLimit,
             push: { batch in
                 log.batches.append(batch)
                 log.outstanding.subtract(batch)
@@ -318,14 +318,14 @@ final class CompletionClaimTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        XCTAssertFalse(SessionDataMigrations.finishTrainingMigration(key: "pass", complete: false, defaults: defaults))
+        XCTAssertFalse(SessionDataMigrations.endMigrationPass(key: "pass", complete: false, defaults: defaults))
         XCTAssertFalse(defaults.bool(forKey: "pass"))
-        XCTAssertTrue(SessionDataMigrations.finishTrainingMigration(key: "pass", complete: true, defaults: defaults))
+        XCTAssertTrue(SessionDataMigrations.endMigrationPass(key: "pass", complete: true, defaults: defaults))
         XCTAssertTrue(defaults.bool(forKey: "pass"))
     }
 
     /// The merge data-loss repair runs again while a night's write fails,
-    /// but only `maxTrainingMigrationAttempts` passes in all: it does not
+    /// but only `MigrationConstants.maxIncompletePasses` passes in all: it does not
     /// read every linked night on every launch for good.
     func testTheMergeDataLossRepairRetriesAFailedWriteABoundedNumberOfTimes() throws {
         let suite = "CompletionClaimTests-\(UUID().uuidString)"
@@ -335,7 +335,7 @@ final class CompletionClaimTests: XCTestCase {
         failed.failed = 1
         let key = UserDefaultsKeys.mergeDataLossRepaired
 
-        for pass in 1 ..< SessionDataMigrations.maxTrainingMigrationAttempts {
+        for pass in 1 ..< MigrationConstants.maxIncompletePasses {
             XCTAssertFalse(CollectorBindings.finishMergeDataLossMigration(failed, defaults: defaults))
             XCTAssertFalse(defaults.bool(forKey: key), "marked done on pass \(pass) with a write failed")
         }

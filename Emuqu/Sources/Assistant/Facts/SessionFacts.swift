@@ -21,6 +21,8 @@ struct SessionNamespace: FactNamespaceResolver {
     let namespace = "session"
     let archive: SessionArchive
     let settings: @Sendable () -> UserSettings
+    /// The moment periods are read back from, read on each resolve.
+    let now: @Sendable () -> Date
 
     /// Metadata-only: whether any overnight exists, and the range of their
     /// start dates. Reads the in-memory archive index — no disk I/O, no
@@ -396,6 +398,8 @@ struct WalksNamespace: FactNamespaceResolver {
     let namespace = "walks"
     let archive: SessionArchive
     let settings: @Sendable () -> UserSettings
+    /// The moment periods are read back from, read on each resolve.
+    let now: @Sendable () -> Date
 
     /// The FTPs a walk's load is scored with.
     private var loadAnchors: TrainingLoadPrecedence.FTPAnchors { .current(settings()) }
@@ -405,7 +409,7 @@ struct WalksNamespace: FactNamespaceResolver {
     /// Runs `body` on the walks in the period; an unknown period is the
     /// caller's error, not a period without walks.
     private func withWalks(in period: String, _ body: ([HRVSession]) -> FactValue) -> FactValue {
-        guard let interval = PeriodParser.interval(for: period) else {
+        guard let interval = PeriodParser.interval(for: period, now: now()) else {
             return PeriodParser.unknownPeriod(period)
         }
         return body(walksInPeriod(interval))
@@ -700,7 +704,7 @@ struct TrainingLoadNamespace: FactNamespaceResolver {
             """,
             availability: { self.historicalAvailability() },
             resolve: { param, _ in
-                guard let interval = PeriodParser.interval(for: param) else {
+                guard let interval = PeriodParser.interval(for: param, now: services.now) else {
                     return .missing(reason: .invalidParameter, detail: "unknown period '\(param)' — accepts 7d/14d/30d/60d/90d/180d/365d, last_week/this_week, last_month, last_quarter, last_year, all_time")
                 }
                 let samples = loadSamples(in: interval)
@@ -792,7 +796,7 @@ struct TrainingLoadNamespace: FactNamespaceResolver {
     }
 
     private func resolveTrainingLoadBySportPeriod(_ param: String) -> FactValue {
-        guard let interval = PeriodParser.interval(for: param) else {
+        guard let interval = PeriodParser.interval(for: param, now: services.now) else {
             return .missing(reason: .invalidParameter, detail: "unknown period '\(param)' — accepts 7d/14d/30d/60d/90d/180d/365d, last_week/this_week, last_month, last_quarter, last_year, all_time")
         }
         let entries = self.archive.store.entries

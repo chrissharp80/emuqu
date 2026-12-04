@@ -10,6 +10,9 @@ struct ChatServices: Sendable {
 
     init(_ container: AppDependencies) { self.container = container }
 
+    /// The moment a tool result the view model returns is stamped with.
+    var now: Date { container.app.now }
+
     /// The services the fact registry this view model builds is handed.
     var facts: FactServices { FactServices(container) }
 
@@ -46,7 +49,7 @@ struct ChatServices: Sendable {
     var verifiedAppState: MetricsVerifier.AppState {
         MetricsVerifier.AppState(
             settings: settingsManager.settings, trainingMetricsCache: trainingMetricsCache, archive: sessionArchive,
-            liveWorkout: liveWorkoutBroker.currentSnapshot()
+            now: container.app.now, liveWorkout: liveWorkoutBroker.currentSnapshot()
         )
     }
     @MainActor

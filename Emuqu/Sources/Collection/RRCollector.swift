@@ -1,5 +1,6 @@
 import Foundation
 import os
+import UIKit
 
 /// RR interval collector - orchestrates Polar device recording and analysis.
 ///
@@ -85,6 +86,14 @@ final class RRCollector {
         rebuild: { [weak rebuilder = baselineRebuild] in rebuilder?.rebuildFromArchive() }
     )
     var lastEmergencyFlush: Date?
+    /// The download of what the strap holds that the app lacks, while it
+    /// runs (`downloadHeldStrapRecordings`).
+    @ObservationIgnored var heldStrapDownload: Task<Void, Never>?
+    /// Whether the app is in front, read before an unasked strap download
+    /// and when one ends. A dependency like the others the collector is
+    /// built with, so a test sets the answer instead of reading the host
+    /// app's state.
+    @ObservationIgnored var appIsInFront: @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }
 
     /// Process → analyse → accept. Built first: every other coordinator
     /// calls it, and it calls none of them.

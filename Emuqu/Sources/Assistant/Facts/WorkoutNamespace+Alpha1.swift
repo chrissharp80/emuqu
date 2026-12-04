@@ -73,7 +73,7 @@ extension WorkoutNamespace {
 
     @MainActor
     private func alpha1ThresholdTrend(_ period: String) -> FactValue {
-        guard let interval = PeriodParser.interval(for: period) else { return PeriodParser.unknownPeriod(period) }
+        guard let interval = PeriodParser.interval(for: period, now: services.now) else { return PeriodParser.unknownPeriod(period) }
         let points: [(Date, String, Int)] = workoutEntries().filter { interval.containsBeforeEnd($0.date) }.sorted { $0.date < $1.date }.compactMap { entry in
             guard let session = archive.retrieveLightweightOrLog(entry.sessionId), let samples = session.workoutMetadata?.samples,
                   let hr = Alpha1ReportCards.alpha1BandTotals(samples: samples, shadows: Alpha1ReportCards.ectopicShadows(in: samples)).firstCrossing?.1 else { return nil }

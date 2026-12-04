@@ -7,8 +7,7 @@ extension RRDataImporter {
 
     /// The metadata and date slots are part of the tuple contract this importer
     /// shares with the other parsers; the CSV path has nowhere to read them
-    /// from and has always returned them empty. Preserved rather than changed,
-    /// because the signature is shared.
+    /// from and returns them empty.
     func parseCSV(_ content: String) throws -> ([Int], [String: String], Date?) {
         // Comments go before the header is looked for, so a leading comment
         // is never taken for the header and the RR column is still found.
@@ -39,17 +38,23 @@ extension RRDataImporter {
 
     /// The RR column of each data line, in milliseconds. Zero, negative or
     /// absurd values ("1e30") are not beats, and would overflow the running
-    /// time sums downstream, so they are dropped.
+    /// time sums downstream, so their rows are dropped and counted
+    /// (`ImportErrorLog.skipped`).
     private func rrValues(from lines: some Sequence<String>, layout: DelimitedLayout, rrColumn: Int?) throws -> [Int] {
         let separator = layout.separator
         var values: [Int] = []
+        var skipped = 0
         for line in lines {
             let columns = Self.fields(of: line, separator: separator)
             let numbers = layout.decimalComma ? columns.map(Self.withDecimalPoint) : columns
             guard let value = Self.rrValue(fromColumns: numbers, rrColumnIndex: rrColumn, convert: convertToMilliseconds),
-                  Self.storableRRRange.contains(value) else { continue }
+                  Self.storableRRRange.contains(value) else {
+                skipped += 1
+                continue
+            }
             try Self.appendBeat(value, to: &values)
         }
+        ImportErrorLog.skipped(skipped, of: skipped + values.count, in: "CSV", "rows with no storable RR")
         return values
     }
 
@@ -223,13 +228,16 @@ extension RRDataImporter {
             return try textTableRRValues(lines, table: table)
         }
         var values: [Int] = []
+        var tokenCount = 0
         for line in lines {
             // Space-, comma- or semicolon-separated values on one line.
             let tokens = line.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" })
+            tokenCount += tokens.count
             for value in tokens.lazy.compactMap(validRRValue(in:)) {
                 try Self.appendBeat(value, to: &values)
             }
         }
+        ImportErrorLog.skipped(tokenCount - values.count, of: tokenCount, in: "text", "values that are not a storable RR")
         return values
     }
 
@@ -355,7 +363,7 @@ extension RRDataImporter {
     /// "05/04" in the same file is the 5th of April, not the 4th of May.
     /// When every slash date is ambiguous the file is read month/day, the US
     /// order: Elite HRV, the app whose summary exports carry these dates, is
-    /// a US app, and month/day is how the importer has always read them.
+    /// a US app.
     static func slashDateOrder(of dates: some Sequence<String>) -> SlashDateOrder {
         for date in dates {
             let first = date.trimmingCharacters(in: .whitespaces).split(separator: "/", maxSplits: 1).first

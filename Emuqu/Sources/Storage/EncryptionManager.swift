@@ -88,7 +88,7 @@ final class EncryptionManager: Sendable {
     /// blobs costs one Keychain read, not one each.
     private let keyRefreshInterval: TimeInterval
 
-    init(keyStore: KeyStore, keyRefreshInterval: TimeInterval = 10) {
+    init(keyStore: KeyStore, keyRefreshInterval: TimeInterval = EncryptionConstants.keyRefreshInterval) {
         self.keyStore = keyStore
         self.keyRefreshInterval = keyRefreshInterval
     }

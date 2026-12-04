@@ -237,7 +237,7 @@ final class TimeBaseTests: XCTestCase {
     // MARK: - A Watch control that arrives after the phone moved on
 
     /// A control applies only when it was tapped at or after the last change
-    /// it would act on, or within `watchClockTolerance` before it (the
+    /// it would act on, or within `WorkoutConstants.watchClockTolerance` before it (the
     /// Watch's clock a moment behind); one with no tap time, or no change
     /// before it, applies.
     func testAWatchControlAppliesOnlyWhenTappedAfterTheLastChange() {

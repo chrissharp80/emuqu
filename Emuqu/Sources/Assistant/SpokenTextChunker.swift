@@ -158,6 +158,9 @@ final class SpokenTextChunker {
         return s
     }
 
+    /// A list number as spoken: "3. Cool down" reads "3, Cool down".
+    private static let spokenListNumber = "$1, "
+
     /// Regex rewrites, in order:
     ///   • a single `*` between letters, or `_` between word chars, as
     ///     emphasis; never next to a digit, so math like "5*3" and "5 * 3"
@@ -170,9 +173,6 @@ final class SpokenTextChunker {
     ///     a list item ("5. Nice work" after "Reps done:") must not lose it
     ///   • ATX headers (#, ##, ###)
     ///   • markdown links: [label](url) → label
-    /// A list number as spoken: "3. Cool down" reads "3, Cool down".
-    private static let spokenListNumber = "$1, "
-
     private static let markdownPatterns: [(String, String)] = [
         (#"(?<=\p{L})\*(?=\p{L})"#, ""),
         (#"(?<=\w)_(?=\w)"#, ""),

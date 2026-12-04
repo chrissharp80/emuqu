@@ -46,8 +46,10 @@ struct SessionEditNamespace: FactNamespaceResolver {
     @MainActor
     private func sessionEdit(_ args: [String: String]) -> FactValue {
         let workout = args["which"]?.lowercased() == "workout"
-        guard let session = sessionEditTarget(workout: workout, date: args["date"]) else {
-            return .missing(reason: .notRecorded, detail: "no \(workout ? "workout" : "overnight reading") on \(args["date"] ?? "record")")
+        let session: HRVSession
+        switch sessionEditTarget(workout: workout, date: args["date"]) {
+        case let .picked(picked): session = picked
+        case let .notPicked(reply): return reply
         }
         switch args["do"]?.lowercased() {
         case "add_tag": return sessionEditRetag(session, adding: true, name: args["tag"])
@@ -59,15 +61,20 @@ struct SessionEditNamespace: FactNamespaceResolver {
     }
 
     /// The session asked about: the latest or that day's overnight reading,
-    /// or that day's latest workout.
-    private func sessionEditTarget(workout: Bool, date: String?) -> HRVSession? {
+    /// or the workout `date` selects as every workout lookup does
+    /// (`WorkoutSelector`: that day's latest, or the sport and position it
+    /// names), the latest workout when it names no day.
+    private func sessionEditTarget(workout: Bool, date: String?) -> WorkoutPick {
         let archive = services.sessionArchive
         let day = date.flatMap { $0.lowercased() == "latest" ? nil : $0 }
-        guard workout else { return day.map { OvernightArchive.anyByDate($0, archive: archive) } ?? OvernightArchive.latest(archive) }
-        let formatter = FactLocalDay.formatter()
-        let entries = archive.store.entries.filter { $0.sessionType == .workout }.sorted { $0.date > $1.date }
-        let entry = day.map { iso in entries.first { formatter.string(from: $0.date) == iso } } ?? entries.first
-        return entry.flatMap { archive.retrieveLightweightOrLog($0.sessionId) }
+        guard workout else {
+            let night: HRVSession? = day.map { OvernightArchive.anyByDate($0, archive: archive) } ?? OvernightArchive.latest(archive)
+            return night.map { WorkoutPick.picked($0) } ?? .notPicked(.missing(reason: .notRecorded, detail: "no overnight reading on \(day ?? "record")"))
+        }
+        let workouts = WorkoutNamespace(services: services, archive: archive)
+        if let day { return workouts.pickWorkout(day) }
+        guard let latest = workouts.workoutEntries().first else { return .notPicked(.missing(reason: .notRecorded, detail: "no workout on record")) }
+        return workouts.pickWorkout(latest.sessionId.uuidString)
     }
 
     // MARK: - Tags

@@ -61,3 +61,34 @@ final class HeapValue<Value> {
         self.value = value
     }
 }
+
+/// A binding whose value is kept off the stack, for a card builder's
+/// `HRVSession` binding (see `HeapState`).
+///
+/// SwiftUI's `Binding` carries a copy of its current value inline, so a
+/// `Binding<HRVSession?>` is several kilobytes, copied into every Debug
+/// frame that builds the type holding it. This holds the binding's getter
+/// and setter, which keep the `Binding` on the heap, and reads and writes
+/// through them as the binding would. Built from the binding:
+/// `HeapBinding($session)`.
+@MainActor
+@propertyWrapper
+struct HeapBinding<Value> {
+    private let get: @MainActor () -> Value
+    private let set: @MainActor (Value) -> Void
+
+    init(_ binding: Binding<Value>) {
+        get = { binding.wrappedValue }
+        set = { binding.wrappedValue = $0 }
+    }
+
+    var wrappedValue: Value {
+        get { get() }
+        nonmutating set { set(newValue) }
+    }
+
+    /// A `Binding` to hand on to a view that takes one.
+    var projectedValue: Binding<Value> {
+        Binding(get: get, set: set)
+    }
+}

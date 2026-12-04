@@ -678,7 +678,7 @@ final class CloudKitSyncManager {
     /// The launch's sync, when uploads are allowed.
     private func syncAfterIndexLoaded() async {
         guard cloudUploadsAllowed else { return }
-        await performFullSyncIfNeeded(minInterval: 30 * 60)
+        await performFullSyncIfNeeded(minInterval: CloudSyncConstants.launchFullSyncMinInterval)
     }
 
     /// Mark a batch of sessions as needing re-upload. Called after migrations

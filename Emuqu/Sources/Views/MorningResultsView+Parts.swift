@@ -21,7 +21,7 @@ extension MorningResultsView {
         MorningDetailCards(
             vm: vm,
             settingsManager: dependencies.app.settingsManager,
-            session: session,
+            sessionBox: HeapValue(session),
             result: result,
             recentSessions: recentSessions,
             linkedSegments: linkedSegments,
@@ -41,7 +41,7 @@ extension MorningResultsView {
     /// Reanalysis, manual-window, strap-merge and report-export controls.
     var reanalysis: MorningReanalysisControls {
         MorningReanalysisControls(
-            vm: vm, session: session, result: result, recentSessions: recentSessions, collector: collector,
+            vm: vm, sessionBox: HeapValue(session), result: result, recentSessions: recentSessions, collector: collector,
             sessionReanalysis: dependencies.collection.sessionReanalysis,
             trainingMetricsCache: dependencies.analysis.trainingMetricsCache, settingsManager: dependencies.app.settingsManager,
             onReanalyze: onReanalyze,

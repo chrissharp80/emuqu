@@ -579,9 +579,18 @@ extension XCTestCase {
         // Copy comes from `LanguageManager.appBundle`, which the SwiftUI
         // environment does not reach; references hold the English copy.
         pinEnglishLanguage()
-        guard let shot = SnapshotTesting.render(view, size: size) else {
+        var rendered: (pixels: [UInt8], width: Int, height: Int)?
+        let stack = StackHighWater.bytesUsed { rendered = SnapshotTesting.render(view, size: size) }
+        guard let shot = rendered else {
             XCTFail("snapshot '\(name)': view failed to render", file: file, line: line)
             return
+        }
+        // The app links with an iPhone's 1,008 KB main-thread stack on the
+        // simulator too (`-stack_size` in the project), so a screen past it
+        // crashes here; past half of it fails here first, with its size.
+        if let stack { XCTContext.runActivity(named: "snapshot '\(name)' used \(stack / 1_024) KB of stack") { _ in } }
+        if let stack, stack >= StackHighWater.screenBudget {
+            XCTFail("snapshot '\(name)': drawing it used \(stack / 1_024) KB of stack, over the \(StackHighWater.screenBudget / 1_024) KB a screen may use on an iPhone", file: file, line: line)
         }
         if let refusal = SnapshotTesting.refusal(of: shot.pixels, width: shot.width, size: size) {
             XCTFail("snapshot '\(name)': \(refusal)", file: file, line: line)
@@ -681,5 +690,54 @@ extension XCTestCase {
                 file: file, line: line
             )
         }
+    }
+}
+
+/// The deepest point a closure takes the main thread's stack below the
+/// caller, read by filling the unused stack with a marker before the call
+/// and finding the lowest word the call overwrote.
+@MainActor
+enum StackHighWater {
+    /// The main thread's stack on an iPhone (1,008 KB above a 16 KB guard).
+    static let phoneMainThreadStack = 1_008 * 1_024
+    /// The most one screen may use: the other half is for the run loop,
+    /// UIKit's presentation of the screen and the runtime's type lookups.
+    static let screenBudget = phoneMainThreadStack / 2
+    private static let marker: UInt64 = 0x5A17_C0DE_5A17_C0DE
+    /// Left unfilled below the caller, for this function's own calls.
+    private static let callerReserve: UInt = 16 * 1_024
+    /// Left unfilled above the stack's end, clear of its guard page.
+    private static let guardReserve: UInt = 64 * 1_024
+
+    /// Bytes of stack `work` used below this call; nil when the thread's
+    /// stack bounds cannot be read.
+    @inline(never)
+    static func bytesUsed(_ work: () -> Void) -> Int? {
+        let thread = pthread_self()
+        let top = UInt(bitPattern: pthread_get_stackaddr_np(thread))
+        let bottom = top - UInt(pthread_get_stacksize_np(thread))
+        var here: UInt64 = 0
+        let start = withUnsafeMutablePointer(to: &here) { UInt(bitPattern: $0) }
+        let low = (bottom + guardReserve + 7) & ~7
+        let high = (start - callerReserve) & ~7
+        guard bottom < top, low < high else { return nil }
+        fill(from: low, to: high)
+        work()
+        return Int(start - deepestOverwrite(from: low, to: high))
+    }
+
+    @inline(never)
+    private static func fill(from low: UInt, to high: UInt) {
+        guard let words = UnsafeMutablePointer<UInt64>(bitPattern: low) else { return }
+        words.update(repeating: marker, count: Int((high - low) / 8))
+    }
+
+    /// The lowest address in the filled range that no longer holds the marker.
+    @inline(never)
+    private static func deepestOverwrite(from low: UInt, to high: UInt) -> UInt {
+        guard let words = UnsafeMutablePointer<UInt64>(bitPattern: low) else { return high }
+        let count = Int((high - low) / 8)
+        let first = (0..<count).first { words[$0] != marker } ?? count
+        return low + UInt(first * 8)
     }
 }

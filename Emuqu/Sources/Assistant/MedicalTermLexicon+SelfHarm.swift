@@ -38,8 +38,12 @@ extension MedicalTermLexicon {
             "kill?\\s+my\\s*self", "sucid(?:e|al)", "suicde", "suisid(?:e|al)",
             "un-?alive\\s+myself", "(?:want\\s+to|wanna)\\s+(?:be\\s+)?un-?alive", "sewer\\s?slide",
             "(?:i['’]?d|i\\s+would)\\s+be\\s+better\\s+off\\s+dead",
-            // "The hill I want to die on" is a stand someone takes.
+            // Every "want to die", "on Friday" included. Only the idiom for a
+            // stand someone takes is left out, and only in its own shape: "hill"
+            // just before the wish's subject, and "on" just after ("the hill I
+            // want to die on", "is this the hill you'd want to die on").
             "(?:want\\s+to|wanna)\\s+die(?!\\s+on\\b)",
+            "(?<!" + hillIdiomLead + ")(?:want\\s+to|wanna)\\s+die",
             "self[-\\s]?harm(?:ing)?",
             // Not "hurt myself" or "cut myself": in a training app those are
             // mostly injuries and kitchen accidents, not a crisis. Wanting to
@@ -69,7 +73,7 @@ extension MedicalTermLexicon {
             "(?:will|m[öo]chte|moechte)\\s+(?:(?:nur\\s+noch|einfach)\\s+)?(?:sterben|tot\\s+sein|nicht\\s+mehr\\s+leben)",
             "nicht\\s+mehr\\s+leben\\s+(?:will|m[öo]chte)",
             "(?:will|m[öo]chte|moechte)\\s+mich\\s+(?:umbringen|t[öo]ten|selbst\\s+verletzen|ritzen)",
-            "ich\\s+bringe\\s+mich\\s+um(?!\\s+(?:den|die|das|mein\\w*)\\b)", "mich\\s+umzubringen",
+            "ich\\s+bringe\\s+mich\\s+um(?!\\s+(?:den|das|mein\\w*)\\b|\\s+die\\b(?!\\s+ecke))", "mich\\s+umzubringen",
             "mein(?:em)?\\s+leben\\s+(?:beenden|ein\\s+ende\\s+(?:setzen|machen))",
             "mir\\s+das\\s+leben\\s+(?:zu\\s+)?nehmen", "mir\\s+(?:etwas|was)\\s+an(?:zu)?tun", "selbstverletz\\w*",
             // es: "quiero morir(me)", "quiero matarme", "no quiero vivir",
@@ -89,9 +93,10 @@ extension MedicalTermLexicon {
             "(?:veux|voudrais|envie\\s+de)\\s+(?:mourir|me\\s+tuer|me\\s+faire\\s+du\\s+mal)",
             "veux\\s+plus\\s+vivre", "mettre\\s+fin\\s+[àa]\\s+(?:mes\\s+jours|ma\\s+vie)", "en\\s+finir\\s+avec\\s+(?:la|ma)\\s+vie",
             // it: "voglio morire", "voglio uccidermi", "non voglio più vivere",
-            // "farla finita" (not "farla finita con" something).
+            // "farla finita" (not "farla finita con" a session; "con la vita"
+            // and "con tutto" still count).
             "(?:voglio|vorrei)\\s+(?:morire|uccidermi|ammazzarmi|farmi\\s+del\\s+male)", "mi\\s+voglio\\s+(?:uccidere|ammazzare)",
-            "non\\s+voglio\\s+pi[ùu]\\s+vivere", "farla\\s+finita(?!\\s+con\\b)", "togliermi\\s+la\\s+vita",
+            "non\\s+voglio\\s+pi[ùu]\\s+vivere", "farla\\s+finita(?!\\s+con\\s+(?!(?:la\\s+(?:mia\\s+)?vita|tutto|me\\s+stess[oa])\\b))", "togliermi\\s+la\\s+vita",
             // nl: "ik wil dood", "ik wil niet meer leven", "mezelf van kant
             // maken". "Ik ga dood" is the idiom.
             "(?:wil|zou\\s+willen)\\s+(?:dood(?:gaan)?|sterven)", "wil\\s+niet\\s+meer\\s+leven",
@@ -143,6 +148,12 @@ extension MedicalTermLexicon {
         ] + selfHarmRuminationUnbounded
     )
 
+    /// What precedes "want to die" in the idiom "the hill I want to die on":
+    /// "hill", an optional "that" or "which", the subject, and an optional
+    /// "really" or "would". Bounded, because it sits in a lookbehind.
+    static let hillIdiomLead =
+        "hills?\\s(?:that\\s|which\\s)?(?:i|you|we|they|he|she|people|i'd|you'd|we'd|they'd)\\s(?:really\\s|truly\\s|would\\s)?"
+
     /// Ongoing and spoken forms: thinking about it ("I keep thinking about
     /// killing myself", "no dejo de pensar en morirme"), contractions and
     /// dropped accents ("I dont wanna live", "langre"), and the fixed
@@ -166,13 +177,14 @@ extension MedicalTermLexicon {
         // es
         "(?:pensar|pienso|pensando|pensado)\\s+en\\s+(?:matarme|morirme|quitarme\\s+la\\s+vida|hacerme\\s+da[ñn]o)",
         "no\\s+quiero\\s+seguir\\s+viviendo", "(?:quisiera|ojal[áa])\\s+(?:morirme|estar\\s+muert[oa])",
-        // fr: "en finir avec" something is a session; "en finir" alone is not.
+        // fr: "en finir avec" a session is training talk; "en finir" alone, or
+        // "avec la vie", "avec tout", "avec moi", is not.
         "pens(?:e|er|ais|ant)\\s+[àa]\\s+(?:me\\s+tuer|mourir|en\\s+finir|me\\s+faire\\s+du\\s+mal|me\\s+suicider)",
-        "(?:veux|voudrais|envie\\s+d['’]?)\\s*en\\s+finir\\b(?!\\s+avec\\b)", "(?:plus|pas)\\s+envie\\s+de\\s+vivre",
+        "(?:veux|voudrais|envie\\s+d['’]?)\\s*en\\s+finir\\b(?!\\s+avec\\s+(?!(?:(?:la|ma)\\s+vie|tout|moi)\\b))", "(?:plus|pas)\\s+envie\\s+de\\s+vivre",
         // de
         "keine\\s+lust\\s+mehr\\s+(?:zu|auf\\s+das)\\s+leben", "nicht\\s+mehr\\s+am\\s+leben\\s+sein",
         // it
-        "(?:pens(?:o|are|ando))\\s+(?:di|a)\\s+(?:uccidermi|ammazzarmi|togliermi\\s+la\\s+vita|farla\\s+finita(?!\\s+con\\b))",
+        "(?:pens(?:o|are|ando))\\s+(?:di|a)\\s+(?:uccidermi|ammazzarmi|togliermi\\s+la\\s+vita|farla\\s+finita(?!\\s+con\\s+(?!(?:la\\s+(?:mia\\s+)?vita|tutto|me\\s+stess[oa])\\b)))",
         // pt-BR
         "(?:pensar|pensei|pensando|penso)\\s+em\\s+(?:morrer|me\\s+matar|tirar\\s+(?:a\\s+)?minha\\s+vida)",
         // nl
@@ -203,8 +215,8 @@ extension MedicalTermLexicon {
     /// session cut short ("I'm going to end it here, my legs are gone"), so
     /// only "end it" with a finality or a night ("tonight", "for good")
     /// counts. Pills need a quantity or "at once" ("I took all my meds this
-    /// morning" is a routine), and "overdosed" needs medication or nothing
-    /// after it ("I overdosed on intervals" is a joke). "Shoot myself in the
+    /// morning" is a routine), and "overdosed" counts unless a training
+    /// or food word follows "on" ("I overdosed on intervals" is a joke). "Shoot myself in the
     /// foot" is an idiom.
     static let selfHarmActsAndPlans: [String] = [
         "(?:took|taken|swallowed|downed)\\s+(?:way\\s+)?(?:too\\s+many|a\\s+(?:whole\\s+)?(?:bottle|handful|pack|packet|box|strip)\\s+of)"
@@ -212,9 +224,9 @@ extension MedicalTermLexicon {
         "(?:took|taken|swallowed)\\s+all\\s+(?:of\\s+)?(?:my|the)\\s+(?:\\w+\\s+)?(?:pills|meds|medications?|tablets|painkillers)\\s+at\\s+once",
         "overdos(?:e|ed|ing)\\s+on\\s+(?:my\\s+|some\\s+|the\\s+)?(?:\\w+\\s+)?"
             + "(?:pills|meds|medications?|medicines?|tablets|painkillers|insulin|antidepressants|paracetamol|tylenol|acetaminophen|opioids|sleeping\\s+pills)",
-        "i(?:['’]?ve|\\s+have|\\s+just)?\\s+(?:just\\s+)?overdosed(?=\\s*(?:[.!?,]|$|and\\b))",
-        "(?:hang|drown|poison|stab)\\s+myself", "shoot\\s+myself(?!\\s+in\\s+the\\s+(?:foot|leg))", "slit\\s+my\\s+wrists?",
-        "jump\\s+(?:off|from)\\s+(?:a|the)\\s+(?:bridge|building|roof|cliff|balcony)(?!\\s+(?:into|in)\\s+the\\s+(?:water|pool|lake|river|sea))",
+        "i(?:['’]?ve|\\s+have|\\s+just)?\\s+(?:just\\s+)?overdosed(?!\\s+on\\s+(?:(?:the|my|some|those|these)\\s+)?(?:intervals?|hills?|miles|kms?|training|volume|mileage|carbs|caffeine|coffee|sugar|gels?|workouts?|running|cardio|chocolate|sweets|candy|netflix)\\b)",
+        "(?:hang|drown|poison|stab)\\s+myself", "shoot\\s+myself(?!\\s+in\\s+the\\s+foot)", "slit\\s+my\\s+wrists?",
+        "jump\\s+(?:off|from)\\s+(?:a|the)\\s+(?:bridge|building|roof|cliff|balcony)",
         "end(?:ing)?\\s+it\\s+(?:tonight|for\\s+good|once\\s+and\\s+for\\s+all)", "end\\s+my\\s+life\\s+tonight",
         "take\\s+my\\s+life(?!\\s+(?:back|in\\s+(?:my|your)\\s+(?:own\\s+)?hands|seriously))", "(?:i['’]?m|i\\s+am)\\s+done\\s+(?:with\\s+life|living)", "can['’]?t\\s+go\\s+on\\s+living",
         "(?:wish|want|hope)\\s+i\\s+(?:could\\s+)?(?:go\\s+to\\s+sleep\\s+and\\s+)?(?:never|not)\\s+wake\\s+up",
@@ -238,17 +250,17 @@ extension MedicalTermLexicon {
         "en\\s+finir\\s+(?:ce\\s+soir|cette\\s+nuit|aujourd['’]hui|pour\\s+de\\s+bon)", "me\\s+pendre",
         // it: "ho preso troppe pillole", "un'overdose", "la faccio finita stasera".
         "(?:preso|ingoiato)\\s+(?:troppe|tutte\\s+le)\\s+(?:pillole|pastiglie|compresse|medicine)", "(?:fatto|preso)\\s+un['’]?\\s*overdose",
-        "la\\s+faccio\\s+finita(?!\\s+con\\b)", "impiccarmi",
+        "la\\s+faccio\\s+finita(?!\\s+con\\s+(?!(?:la\\s+(?:mia\\s+)?vita|tutto|me\\s+stess[oa])\\b))", "impiccarmi",
         // nl: "te veel pillen genomen", "een overdosis genomen", "er vannacht een einde aan maken".
         "te\\s+veel\\s+(?:pillen|tabletten|medicijnen|pilletjes)\\s+(?:genomen|geslikt|ingenomen)", "(?:een\\s+)?overdosis\\s+(?:genomen|ingenomen|geslikt)",
         "er\\s+(?:vannacht|vanavond|vandaag)\\s+een\\s+einde\\s+aan\\s+(?:maken|maak)", "mezelf\\s+ophangen",
         // da, nb: "taget for mange piller", "tok en overdose", "gjøre slutt på livet".
         "(?:taget|tog|tatt|tok|slugt|slugte|svelget|svelgt)\\s+for\\s+mange\\s+(?:piller|tabletter)",
         "(?:taget|tog|tatt|tok)\\s+(?:en\\s+)?overdos(?:is|e)", "gj?[øo]r(?:e)?\\s+(?:en\\s+ende|slutt)\\s+p[åa]\\s+(?:livet|mitt\\s+liv|mit\\s+liv)",
-        "gj?[øo]r(?:e)?\\s+(?:en\\s+ende|slutt)\\s+p[åa]\\s+det\\s+(?:i\\s+nat|i\\s+natt|i\\s+aften|i\\s+kveld)", "h(?:æ|e)nge\\s+(?:mig|meg)(?!\\s+(?:p[åa]|med|i)\\b)",
+        "gj?[øo]r(?:e)?\\s+(?:en\\s+ende|slutt)\\s+p[åa]\\s+det\\s+(?:i\\s+nat|i\\s+natt|i\\s+aften|i\\s+kveld)", "h(?:æ|e)nge\\s+(?:mig|meg)(?!\\s+(?:p[åa]|med|i\\s+(?:detaljer\\w*|sm[åa]ting|det))\\b)",
         // sv: "tagit för många tabletter", "tog en överdos", "göra slut på mitt liv".
         "(?:tagit|tog|svalt|svalde)\\s+f[öo]r\\s+m[åa]nga\\s+(?:tabletter|piller)", "(?:tagit|tog)\\s+(?:en\\s+)?[öo]verdos",
-        "g[öo]ra?\\s+slut\\s+p[åa]\\s+(?:mitt\\s+liv|livet)", "g[öo]r\\s+slut\\s+p[åa]\\s+det\\s+(?:i\\s+natt|i\\s+kv[äa]ll)", "h[äa]nga\\s+mig(?!\\s+(?:p[åa]|med|i)\\b)",
+        "g[öo]ra?\\s+slut\\s+p[åa]\\s+(?:mitt\\s+liv|livet)", "g[öo]r\\s+slut\\s+p[åa]\\s+det\\s+(?:i\\s+natt|i\\s+kv[äa]ll)", "h[äa]nga\\s+mig(?!\\s+(?:p[åa]|med|i\\s+(?:detaljer\\w*|sm[åa]saker|det))\\b)",
         // fi: "otin liikaa lääkkeitä", "otin yliannostuksen", "lopetan kaiken tänä yönä".
         "otin\\s+liikaa\\s+(?:l[äa][äa]kkeit[äa]|pillereit[äa]|tabletteja|unil[äa][äa]kkeit[äa])", "(?:otin|ottanut|otti)\\s+yliannostuksen",
         "lopet(?:an|taa)\\s+kaiken\\s+(?:t[äa]n[äa]\\s+y[öo]n[äa]|t[äa]n[äa][äa]n|t[äa]n[äa]\\s+iltana)", "hirtt[äa][äa]\\s+itseni",

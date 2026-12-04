@@ -191,11 +191,11 @@ final class FloDiscoverabilityTests: XCTestCase {
             "current_pace_sec_per_km": .double(340),
             "nested": .list([.record(["pace_sec_per_km_at_point": .double(300)])])
         ])
-        guard case let .record(fields) = UnitDisplay.annotate(record, units: .init(length: .imperial, temperature: .fahrenheit)) else { return XCTFail("expected a record") }
+        guard case let .record(fields) = UnitDisplay.annotate(record, units: .init(length: .imperial, temperature: .fahrenheit), now: Date()) else { return XCTFail("expected a record") }
         XCTAssertEqual(text(fields["current_pace_display"]), "9:07 /mi")
         guard case let .list(items) = fields["nested"], case let .record(inner) = items.first else { return XCTFail("nested lost") }
         XCTAssertEqual(text(inner["pace_display_at_point"]), "8:03 /mi", "482.8 s/mi rounds to the nearest second")
-        guard case let .record(single) = UnitDisplay.annotate(.double(340), field: "pace_sec_per_km", units: .init(length: .metric, temperature: .celsius)) else {
+        guard case let .record(single) = UnitDisplay.annotate(.double(340), field: "pace_sec_per_km", units: .init(length: .metric, temperature: .celsius), now: Date()) else {
             return XCTFail("a bare pace becomes a record")
         }
         XCTAssertEqual(text(single["pace_display"]), "5:40 /km")
@@ -211,7 +211,7 @@ final class FloDiscoverabilityTests: XCTestCase {
             "weather_temperature_c": .double(20), "threshold_sec_per_km": .double(300), "reverse_split_delta_sec_per_km": .double(12)
         ])
         let imperial = UnitDisplay.Units(length: .imperial, temperature: .fahrenheit)
-        guard case let .record(fields) = UnitDisplay.annotate(record, units: imperial) else { return XCTFail("expected a record") }
+        guard case let .record(fields) = UnitDisplay.annotate(record, units: imperial, now: Date()) else { return XCTFail("expected a record") }
         XCTAssertEqual(text(fields["distance_display"]), imperial.length.formatDistance(meters: 5_000))
         XCTAssertEqual(text(fields["elevation_gain_display"]), imperial.length.formatElevation(meters: 100))
         XCTAssertEqual(text(fields["wrist_temperature_deviation_display"]), "+0.9 °F", "a deviation converts without the 32")
@@ -219,7 +219,7 @@ final class FloDiscoverabilityTests: XCTestCase {
         XCTAssertEqual(text(fields["threshold_pace_display"]), "8:03 /mi")
         XCTAssertNil(fields["reverse_split_delta_pace_display"], "a gap between paces is not a pace")
         let metric = UnitDisplay.Units(length: .metric, temperature: .celsius)
-        guard case let .record(plain) = UnitDisplay.annotate(record, units: metric) else { return XCTFail("expected a record") }
+        guard case let .record(plain) = UnitDisplay.annotate(record, units: metric, now: Date()) else { return XCTFail("expected a record") }
         XCTAssertEqual(text(plain["weather_temperature_display"]), "20.0 °C")
         let summary = AnalyzeDataReport.analyzeDataWithUnitDisplay(.record(["mean": .double(5_000), "difference": .double(-1_000)]), metric: "distance_m", units: imperial)
         guard case let .record(stats) = summary else { return XCTFail("expected a record") }
@@ -230,9 +230,10 @@ final class FloDiscoverabilityTests: XCTestCase {
     /// A date comes with its weekday and how many days ago it was, so a
     /// model never works a weekday out from ISO text.
     func testEveryDateComesWithItsWeekdayAndDaysAgo() throws {
-        let twoDaysAgo = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -2, to: Date()))
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let twoDaysAgo = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -2, to: now))
         let units = UnitDisplay.Units(length: .metric, temperature: .celsius)
-        guard case let .record(fields) = UnitDisplay.annotate(.record(["date": .date(twoDaysAgo)]), units: units) else { return XCTFail("expected a record") }
+        guard case let .record(fields) = UnitDisplay.annotate(.record(["date": .date(twoDaysAgo)]), units: units, now: now) else { return XCTFail("expected a record") }
         let weekday = DateFormatter()
         weekday.locale = Locale(identifier: "en_US_POSIX")
         weekday.dateFormat = "EEEE"

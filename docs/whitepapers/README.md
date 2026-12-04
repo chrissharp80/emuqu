@@ -1,6 +1,6 @@
 # Emuqu technical white papers
 
-Five technical white papers by Chris Sharp. Papers 1 to 4 (v1.4) describe the methods in Emuqu (formerly Flow HRV, then Flow Recovery) at source revision `44a11ce` (2026-11-21), scoring version `v3.3.nov2026`. Paper 5 describes the design method used to build it. Where a paper and the code disagree, the code is authoritative. Emuqu is a consumer wellness app, not a medical device.
+Five technical white papers by Chris Sharp. Papers 1 to 3 (v1.4) describe the methods in Emuqu (formerly Flow HRV, then Flow Recovery) at source revision `44a11ce` (2026-11-21), scoring version `v3.3.nov2026`. Paper 4 (v1.7) describes the gates in the current tree and names the command that prints each count instead of stating it. Paper 5 describes the design method used to build it. Where a paper and the code disagree, the code is authoritative. Emuqu is a consumer wellness app, not a medical device.
 
 | # | Paper | Covers |
 |---|---|---|

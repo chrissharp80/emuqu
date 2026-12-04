@@ -1,9 +1,10 @@
 @testable import Emuqu
 import XCTest
 
-/// "It's a database: give the AI all of it." The named lookups pick their
-/// fields; `get_stored_record` returns every session as the archive saved
-/// it, so a field nobody picked, or one added later, is still reachable.
+/// The named lookups pick their fields; `get_stored_record` returns every
+/// session in its stored form, each field the allow-list names under its
+/// stored key, so a field no named lookup returns is still reachable. A
+/// field off the allow-list, one added later included, is not.
 @MainActor
 final class StoredRecordReachTests: XCTestCase {
     private func temporaryDirectory() -> URL {
@@ -57,7 +58,7 @@ final class StoredRecordReachTests: XCTestCase {
     }
 
     /// A night with every stored property set, so the reflection check below
-    /// sees each one come back or sit on the deny-list.
+    /// sees each one come back or sit on the list of fields left out.
     private func fullNight() -> HRVSession {
         let start = nightStart
         let provenance = DeviceProvenance(
@@ -211,7 +212,7 @@ final class StoredRecordReachTests: XCTestCase {
     func testAFieldNoNamedLookupReturnsComesBackByDateAndByID() async throws {
         let seeded = try seed()
         let session = await seeded.router.resolveTool(name: "get_session", argsJSON: #"{"which":"by_date","date":"\#(nightDay)"}"#)
-        XCTAssertFalse(session.toolResultJSON.contains("\(streamedBeats)"), "the premise: get_session does not return the streamed beat count")
+        XCTAssertFalse(session.toolResultJSON(asOf: Date()).contains("\(streamedBeats)"), "the premise: get_session does not return the streamed beat count")
 
         let byDate = try await stored(seeded.router, ["date": nightDay, "kind": "overnight"])
         let night = try XCTUnwrap(items(byDate).first, "the night is filed under \(nightDay): \(byDate)")
@@ -229,7 +230,7 @@ final class StoredRecordReachTests: XCTestCase {
         let id = seeded.workout.id.uuidString
         for which in ["by_id", "deep_dive"] {
             let named = await seeded.router.resolveTool(name: "get_workout", argsJSON: #"{"which":"\#(which)","id":"\#(id)"}"#)
-            XCTAssertFalse(named.toolResultJSON.contains(estimateRoute), "the premise: get_workout \(which) does not return extrapolationRouteName")
+            XCTAssertFalse(named.toolResultJSON(asOf: Date()).contains(estimateRoute), "the premise: get_workout \(which) does not return extrapolationRouteName")
         }
         let byID = try await stored(seeded.router, ["id": id])
         XCTAssertEqual(text(fields(fields(byID)["workoutMetadata"] ?? .list([]))["extrapolationRouteName"]), estimateRoute)
@@ -246,7 +247,7 @@ final class StoredRecordReachTests: XCTestCase {
         XCTAssertEqual(parsed.timeIntervalSince1970, night.startDate.timeIntervalSince1970, accuracy: 1)
     }
 
-    // MARK: - (b) The deny-list never leaks
+    // MARK: - (b) Only the allow-list reaches the model
 
     func testDenyListedPathsNeverAppear() async throws {
         var night = fullNight()
@@ -262,43 +263,76 @@ final class StoredRecordReachTests: XCTestCase {
             StoredSessionTree.storedRecordTree(of: night), StoredSessionTree.storedRecordTree(of: workout()),
             try await stored(seeded.router, ["period": "last_30d"])
         ]
-        let leaked = trees.flatMap { storedPaths($0) }.filter { path in
-            StoredSessionTree.isStoredPathDenied(path, key: path.components(separatedBy: ".").last ?? path)
-        }
-        XCTAssertEqual(Set(leaked).sorted(), [], "deny-listed stored paths reached the assistant")
+        // `get_stored_record` files each tree under its day and kind, beside the stored fields.
+        let filedBeside: Set<String> = ["date", "session_type"]
+        let leaked = trees.flatMap { storedPaths($0) }.filter { !filedBeside.contains($0) && !StoredSessionTree.isStoredPathAllowed($0) }
+        XCTAssertEqual(Set(leaked).sorted(), [], "stored paths off the allow-list reached the assistant")
         let neverShared: Set<String> = [
-            "rrSeries", "artifactFlags", "aiContext", "healthKitExportedAt", "healthKitExportFailureCount", "workoutMetadata.samples",
-            "workoutMetadata.healthKitHROffsets", "workoutMetadata.gpsPolyline", "workoutMetadata.gpsFixTimes", "workoutMetadata.gpsSegmentStarts"
+            "rrSeries", "artifactFlags", "aiContext", "healthKitExportedAt", "healthKitExportFailureCount", "modifiedAt", "workoutMetadata.samples",
+            "workoutMetadata.healthKitHROffsets", "workoutMetadata.gpsPolyline", "workoutMetadata.gpsFixTimes", "workoutMetadata.gpsSegmentStarts",
+            "deviceProvenance.deviceId", "deviceProvenance.appVersion", "deviceProvenance.osVersion"
         ]
         XCTAssertEqual(Set(trees.flatMap { storedPaths($0) }).intersection(neverShared).sorted(), [], "raw beats, samples, positions or bookkeeping reached the assistant")
         XCTAssertFalse(trees.flatMap { storedPaths($0) }.contains { $0.hasSuffix("schemaVersion") })
     }
 
-    // MARK: - (c) Every stored property is returned or deny-listed
+    // MARK: - (c) Every stored property is returned or left out by decision
+
+    /// The stored keys the model never gets, each by decision: raw beats,
+    /// bookkeeping and the assistant's own context.
+    private static let storedKeysLeftOut: Set<String> = [
+        "rrSeries", "artifactFlags", "aiContext", "healthKitExportedAt", "healthKitExportFailureCount", "modifiedAt", "schemaVersion"
+    ]
 
     /// A property added to HRVSession later fails here until it is seeded
-    /// above, and then it is returned automatically unless it is put on the
-    /// deny-list: a stored field cannot silently go missing.
-    func testEveryStoredPropertyIsReturnedOrDenyListed() async throws {
+    /// above and either added to `StoredSessionTree.storedRecordAllowList` or
+    /// left out above. Until then it stays out of what the model gets: a
+    /// stored field reaches a cloud model only by decision.
+    func testEveryStoredPropertyIsReturnedOrLeftOut() async throws {
         let seeded = try seed()
         let night = try await stored(seeded.router, ["id": seeded.night.id.uuidString])
         let workout = try await stored(seeded.router, ["id": seeded.workout.id.uuidString])
         let returned = Set(fields(night).keys).union(fields(workout).keys)
-        let denied = StoredSessionTree.storedRecordDenyList
 
         var encodedKeys = Set<String>()
         for session in [seeded.night, seeded.workout] {
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: SessionArchive.sessionEncoder.encode(session)) as? [String: Any])
             encodedKeys.formUnion(object.keys)
         }
-        let unaccounted = encodedKeys.filter { !returned.contains($0) && !StoredSessionTree.isStoredPathDenied($0, key: $0) }
-        XCTAssertEqual(unaccounted.sorted(), [], "stored keys neither returned nor deny-listed")
+        let unaccounted = encodedKeys.filter { !returned.contains($0) && !Self.storedKeysLeftOut.contains($0) }
+        XCTAssertEqual(unaccounted.sorted(), [], "stored keys neither returned nor left out")
 
         // The transient decode stamp is never written, so it has no stored key.
         let transient: Set<String> = ["sourceSchemaVersion"]
         let properties = Set(Mirror(reflecting: seeded.night).children.compactMap(\.label)).subtracting(transient)
-        let missing = properties.filter { !returned.contains($0) && !denied.contains($0) }
-        XCTAssertEqual(missing.sorted(), [], "HRVSession properties the stored record does not return; seed them above or deny-list them")
+        let missing = properties.filter { !returned.contains($0) && !Self.storedKeysLeftOut.contains($0) }
+        XCTAssertEqual(missing.sorted(), [], "HRVSession properties the stored record does not return; seed them above, then allow or leave them out")
+    }
+
+    /// Every stored workout field reaches the model but the per-second
+    /// samples, the HealthKit offsets and the GPS track. A field added to
+    /// `WorkoutMetadata` fails here until it is allowed or left out.
+    func testEveryStoredWorkoutFieldIsAllowedOrLeftOut() {
+        let leftOut: Set<String> = ["samples", "healthKitHROffsets", "gpsPolyline", "gpsFixTimes", "gpsSegmentStarts"]
+        // Read back from `sport` on decode, never written under its own key.
+        let transient: Set<String> = ["unrecognizedSportRawValue"]
+        let fields = Set(Mirror(reflecting: WorkoutMetadata(sport: .row)).children.compactMap(\.label)).subtracting(transient)
+        for field in fields {
+            XCTAssertEqual(StoredSessionTree.isStoredPathAllowed("workoutMetadata.\(field)"), !leftOut.contains(field), field)
+        }
+        XCTAssertTrue(fields.isSuperset(of: ["strokeCount", "averageSplitSecPer500m", "dragFactor"]), "the premise: rowing fields are stored")
+    }
+
+    /// A field the allow-list does not name is left out, the strap's own
+    /// identifier included.
+    func testAFieldOffTheAllowListIsLeftOut() throws {
+        let tree = fields(StoredSessionTree.storedRecordTree(of: fullNight()))
+        let provenance = fields(try XCTUnwrap(tree["deviceProvenance"]))
+        XCTAssertEqual(Set(provenance.keys), ["deviceModel", "firmwareVersion"])
+        XCTAssertFalse(StoredSessionTree.isStoredPathAllowed("deviceProvenance.deviceId"))
+        XCTAssertFalse(StoredSessionTree.isStoredPathAllowed("aFieldAddedLater"))
+        XCTAssertFalse(StoredSessionTree.isStoredPathAllowed("workoutMetadata.aFieldAddedLater"))
+        XCTAssertTrue(StoredSessionTree.isStoredPathAllowed("analysisResult.timeDomain.rmssd"))
     }
 
     // MARK: - (d) Kind filter and period list
@@ -359,6 +393,6 @@ final class StoredRecordReachTests: XCTestCase {
         XCTAssertEqual(CompactToolRouter.bareValueOption["get_stored_record"], "date")
         let seeded = try seed()
         let found = await seeded.router.resolveTool(name: "find_data", argsJSON: #"{"query":"full stored record every field saved"}"#)
-        XCTAssertTrue(found.toolResultJSON.contains("stored."), "find_data should reach the stored lookups: \(found)")
+        XCTAssertTrue(found.toolResultJSON(asOf: Date()).contains("stored."), "find_data should reach the stored lookups: \(found)")
     }
 }

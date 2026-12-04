@@ -35,29 +35,14 @@ struct BeatConsistencyNamespace: FactNamespaceResolver {
         guard let full, let series = full.rrSeries, !series.points.isEmpty else {
             return .missing(reason: .notRecorded, detail: "beat consistency needs the raw beat stream from an overnight session")
         }
-        let priors = await beatConsistencyPriors(excluding: night.id)
+        let cache = services.beatConsistencyPriorsCache
+        let priors = await cache.priors(for: BeatConsistencyPriorsCache.priorNightIds(excluding: night.id, in: archive), archive: archive)
         let sleep = BeatConsistency.sleepWindowOnBeatClock(sleepStartMs: full.sleepStartMs, sleepEndMs: full.sleepEndMs, series: series, sessionStart: full.startDate)
         let flags = full.artifactFlags ?? []
         let result = await Task.detached(priority: .userInitiated) {
             BeatConsistency.score(rr: series.points, flags: flags, sleepStartMs: sleep.startMs, sleepEndMs: sleep.endMs, baseline: BeatConsistency.buildBaseline(priorNights: priors))
         }.value
         return Self.beatConsistencyRecord(result, night: full.startDate)
-    }
-
-    /// The earlier overnights' features, waiting up to 20 s for the cache to
-    /// warm enough nights to score, as the night's screen does.
-    @MainActor
-    private func beatConsistencyPriors(excluding id: UUID) async -> [BeatConsistency.Features] {
-        let ids = Array(archive.store.entries.filter { $0.sessionType == .overnight && $0.sessionId != id }.prefix(28).map(\.sessionId))
-        let cache = services.beatConsistencyPriorsCache
-        cache.startWarm(ids, archive: archive)
-        let needed = min(BeatConsistency.Config.default.minNightsForLowConfidence, ids.count)
-        var waited = 0
-        while waited < 40, cache.isWarming, ids.count(where: { cache.features(for: $0) != nil }) < needed {
-            await sleepQuietly(500_000_000, context: "beatConsistencyPriors")
-            waited += 1
-        }
-        return ids.compactMap { cache.features(for: $0) }
     }
 
     static func beatConsistencyRecord(_ result: BeatConsistency.NightlyResult, night: Date) -> FactValue {
@@ -87,5 +72,23 @@ struct BeatConsistencyNamespace: FactNamespaceResolver {
         case .normal: ["state": .string("scored")]
         case .insufficientData: ["state": .string("not_enough_windows")]
         }
+    }
+}
+
+// MARK: - The earlier nights a night is scored against
+
+extension BeatConsistencyPriorsCache {
+    /// The overnight sessions a night's beat consistency is scored against:
+    /// the newest `BeatConsistencyPriorsWait.priorNights` overnights other
+    /// than `id`, from the archive's whole index (a recent-sessions slice
+    /// mixed with workouts can hold too few overnights to ever leave
+    /// calibration). `entries` is the index's lock-safe snapshot, newest first.
+    nonisolated static func priorNightIds(excluding id: UUID, in archive: SessionArchive) -> [UUID] {
+        Array(
+            archive.store.entries
+                .filter { $0.sessionType == .overnight && $0.sessionId != id }
+                .prefix(BeatConsistencyPriorsWait.priorNights)
+                .map(\.sessionId)
+        )
     }
 }

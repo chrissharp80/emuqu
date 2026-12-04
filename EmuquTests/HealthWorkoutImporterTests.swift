@@ -145,6 +145,13 @@ final class HealthWorkoutImporterTests: XCTestCase {
 
     func testThresholdsMatchTheAuditedValues() {
         XCTAssertEqual(Importer.minimumImportableDuration, 60)
-        XCTAssertEqual(Importer.duplicateStartToleranceSec, 300)
+    }
+
+    /// Starts up to five minutes apart are one workout, the figure the
+    /// workout deduplicator uses; further apart they are two.
+    func testStartsFiveMinutesApartAreOneWorkout() {
+        let start = Date()
+        XCTAssertTrue(Importer.isAlreadyArchived(start: start, existingStarts: [start.addingTimeInterval(5 * 60)]))
+        XCTAssertFalse(Importer.isAlreadyArchived(start: start, existingStarts: [start.addingTimeInterval(5 * 60 + 1)]))
     }
 }

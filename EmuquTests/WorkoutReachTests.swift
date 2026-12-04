@@ -190,10 +190,10 @@ final class WorkoutReachTests: XCTestCase {
     }
 
     func testAPeriodBoundIsParsedAndARadiusStillIs() throws {
-        let query = try SegmentQuery.parseSegmentQuery("39.781,-89.652,30,last_90d")
+        let query = try SegmentQuery.parseSegmentQuery("39.781,-89.652,30,last_90d", now: Date())
         XCTAssertEqual(query.radius, 30)
         XCTAssertNotNil(query.bound)
-        XCTAssertThrowsError(try SegmentQuery.parseSegmentQuery("39.781,-89.652,30,someday"))
+        XCTAssertThrowsError(try SegmentQuery.parseSegmentQuery("39.781,-89.652,30,someday", now: Date()))
     }
 
     // MARK: - Fields projection

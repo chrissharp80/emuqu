@@ -25,15 +25,16 @@ struct FitnessStrapSection {
     let formattedDate: (Date) -> String
     let requestDeleteWorkout: (UUID) -> Void
 
-    @Binding var lastCompletedSession: HRVSession?
-    @Binding var latestWorkoutSession: HRVSession?
+    // `HeapBinding`: a `Binding` would carry each session inline.
+    @HeapBinding var lastCompletedSession: HRVSession?
+    @HeapBinding var latestWorkoutSession: HRVSession?
     /// The newest workout's decoded GPS route, loaded with it, for the hero's
     /// trace.
     @Binding var latestWorkoutRoute: [CLLocation]
     /// The newest workout's file couldn't be read; the hero says so instead
     /// of spinning.
     @Binding var latestWorkoutLoadFailed: Bool
-    @Binding var selectedHistorySession: HRVSession?
+    @HeapBinding var selectedHistorySession: HRVSession?
     /// A tapped recent workout's file couldn't be read; the tab alerts.
     @Binding var recentWorkoutLoadFailed: Bool
     @Binding var meanHRR1m7d: Double?
@@ -58,11 +59,11 @@ extension FitnessTabView {
             relativeDate: { relativeDate($0) },
             formattedDate: { formattedDate($0) },
             requestDeleteWorkout: { pendingRecentDeleteId = $0 },
-            lastCompletedSession: $lastCompletedSession,
-            latestWorkoutSession: $latestWorkoutSession,
+            lastCompletedSession: HeapBinding($lastCompletedSession),
+            latestWorkoutSession: HeapBinding($latestWorkoutSession),
             latestWorkoutRoute: $latestWorkoutRoute,
             latestWorkoutLoadFailed: $latestWorkoutLoadFailed,
-            selectedHistorySession: $selectedHistorySession,
+            selectedHistorySession: HeapBinding($selectedHistorySession),
             recentWorkoutLoadFailed: $recentWorkoutLoadFailed,
             meanHRR1m7d: $meanHRR1m7d
         )

@@ -16,11 +16,11 @@ struct RouteBaseline {
     }
 
     /// Only efforts long enough to be a real repeat of the route contribute
-    /// (>100 m and >60 s), timed on their moving time
+    /// (`WorkoutFigureMinimums`), timed on their moving time
     /// (`HRVSession.activeWorkoutSeconds`), as today's pace is.
     private mutating func accumulatePace(from prior: HRVSession) {
-        guard let dist = prior.workoutMetadata?.distanceMeters, dist > 100,
-              let dur = prior.activeWorkoutSeconds, dur > 60
+        guard let dist = prior.workoutMetadata?.distanceMeters, dist > WorkoutFigureMinimums.paceMeters,
+              let dur = prior.activeWorkoutSeconds, dur > WorkoutFigureMinimums.rateSeconds
         else { return }
         totalDistance += dist
         totalDuration += dur

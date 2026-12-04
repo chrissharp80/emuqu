@@ -87,10 +87,10 @@ struct WorkoutPeriodFilter {
     let period: String
     let sport: Sport?
 
-    /// `period` or `period,sport` ("last_30d,run").
-    static func parsePeriodFilter(_ raw: String) throws(FactArgumentError) -> WorkoutPeriodFilter {
+    /// `period` or `period,sport` ("last_30d,run"), the period read back from `now`.
+    static func parsePeriodFilter(_ raw: String, now: Date) throws(FactArgumentError) -> WorkoutPeriodFilter {
         let parts = try FactNumericArgument.fields(raw, counts: [1, 2], format: "'period' or 'period,sport'")
-        guard PeriodParser.interval(for: parts[0]) != nil else {
+        guard PeriodParser.interval(for: parts[0], now: now) != nil else {
             throw FactArgumentError(detail: detail(of: PeriodParser.unknownPeriod(parts[0])))
         }
         let sport = try parts.count == 2 ? WorkoutSelector.sport(named: parts[1]) : nil

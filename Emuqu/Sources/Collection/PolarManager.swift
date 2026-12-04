@@ -208,6 +208,10 @@ final class PolarManager: NSObject {
         /// The strap holds a recording that could not be downloaded, and
         /// starting a new one would delete it.
         case strapHoldsUndownloadedRecording
+        /// A download is using the strap. It clears when the download ends:
+        /// an arming waits it out (`StrapErrorClassifier.isNotReadyYet`), and
+        /// Recover asks the user to try again then.
+        case strapBusyWithTransfer
 
         var errorDescription: String? {
             switch self {
@@ -223,6 +227,7 @@ final class PolarManager: NSObject {
             case .noRecordingSinceSessionStart: String(localized: "No recording found on the strap for this session.", bundle: LanguageManager.appBundle)
             case let .strapBatteryTooLow(percent): Self.batteryTooLowDescription(percent: percent)
             case .strapHoldsUndownloadedRecording: String(localized: "The strap holds a recording that hasn't been downloaded, so its own recording wasn't started (that would delete it). Recover it from the Record screen; tonight records from the live stream.", bundle: LanguageManager.appBundle)
+            case .strapBusyWithTransfer: String(localized: "A download from the strap is still running. Try again once it finishes.", bundle: LanguageManager.appBundle)
             }
         }
 

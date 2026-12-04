@@ -34,7 +34,7 @@ extension SessionDataMigrations {
     /// rest runs on a later launch. A night whose nap could not be written
     /// stays unmarked and leaves the flag unset too, as does a night that
     /// could not be read, so a later launch folds it in, up to
-    /// `maxTrainingMigrationAttempts`. Runs once per install once it completes.
+    /// `MigrationConstants.maxIncompletePasses`. Runs once per install once it completes.
     func runNapRepairMigrationIfNeeded() async {
         let defaults = UserDefaults.standard
         // Flag check FIRST, before touching the archive (matches the other
@@ -45,7 +45,7 @@ extension SessionDataMigrations {
             debugLog("[NapRepairMigration] HealthKit nap data unreadable — stopping; the rest is retried next launch", level: .warning)
             return
         }
-        guard Self.finishTrainingMigration(key: Self.napRepairMigrationKey, complete: scan.failed == 0) else {
+        guard Self.endMigrationPass(key: Self.napRepairMigrationKey, complete: scan.failed == 0) else {
             debugLog("[NapRepairMigration] \(scan.failed) nights could not be read or their naps written: retrying next launch", level: .warning)
             return
         }

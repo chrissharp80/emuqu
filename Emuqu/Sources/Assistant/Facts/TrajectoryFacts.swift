@@ -22,7 +22,7 @@ extension TrainingLoadNamespace {
         guard let live = liveOrCached() else {
             return .missing(reason: .notYetComputed, detail: "not enough training history to judge a trajectory yet")
         }
-        let series = Self.screenSeries(seriesDict, live: live)
+        let series = Self.screenSeries(seriesDict, live: live, now: services.now)
         guard series.count >= 2, let today = series.last else {
             return .missing(reason: .notYetComputed, detail: "not enough training history to judge a trajectory yet")
         }
@@ -51,10 +51,11 @@ extension TrainingLoadNamespace {
     /// carrying the live CTL/ATL (historical days stay on the daily EWMA).
     private static func screenSeries(
         _ seriesDict: [Date: TrainingMetricsCache.DaySample],
-        live: TrainingLoadState
+        live: TrainingLoadState,
+        now: Date
     ) -> [TrainingMetricsCache.DaySample] {
         let calendar = Calendar.current
-        let cutoff = calendar.date(byAdding: .day, value: -90, to: AppClock.now) ?? AppClock.now
+        let cutoff = calendar.date(byAdding: .day, value: -90, to: now) ?? now
         return seriesDict.values
             .filter { $0.date >= cutoff }
             .sorted { $0.date < $1.date }

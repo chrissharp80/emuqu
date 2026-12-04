@@ -17,10 +17,10 @@ extension FitnessPostSummaryView {
     /// call is a single expression either way.
     var summary: FitnessSummaryCards {
         FitnessSummaryCards(
-            session: session, track: track, units: units,
+            sessionBox: HeapValue(session), track: track, units: units,
             collector: collector, savedRouteStore: savedRouteStore, roadGeocoder: dependencies.location.roadGeocodingService,
             archive: dependencies.storage.sessionArchive, alpha1StatsCache: dependencies.app.alpha1StatsCache,
-            settingsManager: settingsManager, refreshedSession: $refreshedSession,
+            settingsManager: settingsManager, showRefreshedSession: { refreshedSession = $0 },
             gpxExport: $gpxExport, csvExport: $csvExport, tcxExport: $tcxExport,
             exportsReady: $exportsReady, exportError: $exportError,
             recapImage: $recapImage, recapImageURL: $recapImageURL,

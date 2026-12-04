@@ -429,4 +429,18 @@ final class WorkoutAnalysisSnapshotBuilderTests: XCTestCase {
         XCTAssertNil(snap.hrZoneSeconds)
         XCTAssertEqual(snap.movingTimeSec ?? 0, 0)
     }
+
+    // MARK: - Load sentence
+
+    /// The load sentence grades by the daily-load bands the Deep Dive report
+    /// uses (`TrainingLoadBands`): under 50 light, from 50 moderate, from 150
+    /// heavy.
+    func testTheLoadSentenceGradesByTheDailyLoadBands() {
+        let bundle = LanguageManager.appBundle
+        let sentence = WorkoutAnalysisSnapshotBuilder.loadSentence
+        XCTAssertEqual(sentence(49), String(localized: "Training load \(49) — light session.", bundle: bundle))
+        XCTAssertEqual(sentence(60), String(localized: "Training load \(60) — moderate session.", bundle: bundle))
+        XCTAssertEqual(sentence(149), String(localized: "Training load \(149) — moderate session.", bundle: bundle))
+        XCTAssertEqual(sentence(150), String(localized: "Training load \(150) — heavy session.", bundle: bundle))
+    }
 }

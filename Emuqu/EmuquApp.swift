@@ -524,7 +524,7 @@ struct EmuquApp: App {
     /// the screen, so it holds a background-task assertion until it finishes;
     /// running out of budget suspends the app instead of getting it killed.
     private func autoArchivePendingSession() {
-        guard collector.sessionState.needsAcceptance else { return }
+        guard collector.sessionState.needsAcceptance, !collector.sessionState.morningFeelingPending else { return }
         let backgroundTask = BackgroundTaskAssertion(name: "EmuquApp.autoArchivePendingSession")
         Task {
             defer { backgroundTask.end() }

@@ -30,4 +30,11 @@ final class StoreKitManagerEnvironmentTests: XCTestCase {
         XCTAssertEqual(StoreKitManager.verifiedProductionInstall(for: .sandbox), false)
         XCTAssertEqual(StoreKitManager.verifiedProductionInstall(for: .xcode), false)
     }
+
+    /// A Debug build, the one tests and developer runs use, never looks the
+    /// install up, so no simulator without an Apple Account raises the
+    /// sign-in alert; it is a developer install already.
+    func testADebugBuildDoesNotLookTheInstallUp() {
+        XCTAssertFalse(StoreKitManager.looksUpAppTransaction)
+    }
 }

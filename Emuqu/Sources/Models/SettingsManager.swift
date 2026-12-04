@@ -743,7 +743,7 @@ final class SettingsManager {
 
     /// Mirrors the trial clock into settings so CloudKit carries a second
     /// copy. StoreKitManager records the App Store's trial start in the
-    /// anchor first, where it replaces any start an earlier build kept, so
+    /// anchor first, where it replaces any start already kept there, so
     /// for it this only mirrors that date. A start from anywhere else — the
     /// synced mirror `restoreFromJSON` brings back from iCloud — is adopted
     /// as a device start, which can only move earlier.

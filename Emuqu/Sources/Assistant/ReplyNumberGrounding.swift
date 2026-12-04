@@ -46,22 +46,43 @@ enum ReplyNumberGrounding {
     }
 
     /// The numbers the reply states, less those in a clause that states a
-    /// general norm. A sentence with no norm marker is read whole; one with
-    /// a marker is read clause by clause, so "Your RMSSD averaged 62 ms this
-    /// week, so I recommend an easy day" still states 62.
+    /// general norm and those a clause advises after its advice word. A
+    /// sentence with neither marker is read whole; one with a marker is read
+    /// clause by clause, so "Your RMSSD averaged 62 ms this week, so I
+    /// recommend an easy day" still states 62.
     static func statedNumbersAboutTheUser(in reply: String) -> [StatedNumber] {
         replySentences(DigitFolding.folded(reply)).flatMap { sentence -> [StatedNumber] in
-            guard hasAGeneralNormMarker(sentence) else { return statedNumbers(in: sentence) }
-            return replyClauses(sentence).filter { !statesAGeneralNorm($0) }.flatMap(statedNumbers(in:))
+            guard hasAGeneralNormMarker(sentence) || adviceStart(in: sentence) != nil else { return statedNumbers(in: sentence) }
+            return replyClauses(sentence).flatMap(numbersAboutTheUser(inClause:))
         }
+    }
+
+    /// One clause's numbers about the user. A clause on the user's own data
+    /// keeps all of them; a norm about people in general keeps none; advice
+    /// keeps the numbers before its advice word: in "With RMSSD at 25 ms I
+    /// recommend 8 hours" the 25 is the user's and the 8 is the advice.
+    private static func numbersAboutTheUser(inClause clause: String) -> [StatedNumber] {
+        guard !addressesTheUsersData(clause) else { return statedNumbers(in: clause) }
+        if hasAGeneralNormMarker(clause) { return [] }
+        guard let advice = adviceStart(in: clause) else { return statedNumbers(in: clause) }
+        return statedNumbers(in: String(clause[..<advice]))
     }
 
     /// Phrases of a sentence about people in general, not the user's data:
     /// "adults typically need 7 to 9 hours", "studies put RMSSD at 20 to 70 ms".
     private static let generalNormMarkers = [
-        "adults", "most people", "typically", "on average people", "research", "studies", "study", "guideline", "recommended",
-        "recommend", "aim for", "normal range", "for most", "in general", "population", "people your age", "healthy range"
+        "adults", "most people", "typically", "on average people", "research", "studies", "study", "guideline",
+        "normal range", "for most", "in general", "population", "people your age", "healthy range"
     ]
+
+    /// Advice: what the numbers after it are, not what the numbers before it
+    /// are ("the recommended 150 minutes", "aim for 8 hours").
+    private static let adviceMarker = #"\b(?:recommend(?:s|ed|ation)?|aim\s+for)\b"#
+
+    /// Where the first advice word of `text` starts, or nil.
+    private static func adviceStart(in text: String) -> String.Index? {
+        text.range(of: adviceMarker, options: [.regularExpression, .caseInsensitive])?.lowerBound
+    }
 
     /// Words that put a clause on the user's own data: "your RMSSD", "yours",
     /// "you slept", "you've averaged", "you're at", "you typically sit", "for
@@ -83,9 +104,15 @@ enum ReplyNumberGrounding {
     /// A clause about people in general: it has a norm marker and does not
     /// address the user's own data.
     static func statesAGeneralNorm(_ clause: String) -> Bool {
-        guard hasAGeneralNormMarker(clause) else { return false }
-        guard let regex = DebugLogger.compiledPattern(usersDataMarker, options: [.caseInsensitive]) else { return false }
-        return regex.firstMatch(in: clause, range: NSRange(clause.startIndex..., in: clause)) == nil
+        hasAGeneralNormMarker(clause) && !addressesTheUsersData(clause)
+    }
+
+    /// Whether `clause` puts a number on the user's own data
+    /// (`usersDataMarker`). With the pattern missing it does, so every
+    /// number in it is checked.
+    private static func addressesTheUsersData(_ clause: String) -> Bool {
+        guard let regex = DebugLogger.compiledPattern(usersDataMarker, options: [.caseInsensitive]) else { return true }
+        return regex.firstMatch(in: clause, range: NSRange(clause.startIndex..., in: clause)) != nil
     }
 
     private static func hasAGeneralNormMarker(_ text: String) -> Bool {
@@ -157,7 +184,7 @@ enum ReplyNumberGrounding {
     /// a ratio. Any other unit, or none, takes the value as stored.
     static func storedValueFactors(forUnit unit: String) -> [Double] {
         switch unit {
-        case "mi", "mile", "miles": [1, 1 / 1609.344, 1 / 1.609344]
+        case "mi", "mile", "miles": [1, 1 / UnitConstants.metersPerMile, 1_000 / UnitConstants.metersPerMile]
         case "km", "kilometer", "kilometers", "kilometre", "kilometres": [1, 1 / 1000]
         case "ft", "feet", "foot": [1, 1 / 0.3048]
         case "h", "hr", "hrs", "hour", "hours": [1, 1 / 60, 1 / 3600]

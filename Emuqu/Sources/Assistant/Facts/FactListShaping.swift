@@ -81,14 +81,15 @@ enum FactListShaping {
 
 extension FactListShaping {
     /// `value` cut to fit `capBytes`, or nil when it cannot be: not a list
-    /// (or a record holding one), or not even one item fits.
-    static func truncatedToFit(_ value: FactValue, capBytes: Int) -> FactValue? {
+    /// (or a record holding one), or not even one item fits. Sizes are of
+    /// the tool result stamped `asOf`.
+    static func truncatedToFit(_ value: FactValue, capBytes: Int, asOf: Date) -> FactValue? {
         switch value {
         case .list(let items):
-            return truncatedList(items, capBytes: capBytes, wrap: wrappedList)
+            return truncatedList(items, capBytes: capBytes, asOf: asOf, wrap: wrappedList)
         case .record(let fields):
             guard let (name, items) = largestListField(fields) else { return nil }
-            return truncatedList(items, capBytes: capBytes) { kept, omitted in
+            return truncatedList(items, capBytes: capBytes, asOf: asOf) { kept, omitted in
                 cutRecord(fields, field: name, kept: kept, omitted: omitted)
             }
         default:
@@ -113,7 +114,7 @@ extension FactListShaping {
 
     /// The largest count of the newest items whose wrapped form fits, found
     /// by bisection; nil when none fits.
-    private static func truncatedList(_ items: [FactValue], capBytes: Int, wrap: ([FactValue], Int) -> FactValue) -> FactValue? {
+    private static func truncatedList(_ items: [FactValue], capBytes: Int, asOf: Date, wrap: ([FactValue], Int) -> FactValue) -> FactValue? {
         let isNewestFirst = newestFirst(items)
         let ordered = isNewestFirst ? items : items.reversed()
         func fitted(_ count: Int) -> FactValue {
@@ -123,7 +124,7 @@ extension FactListShaping {
         var (low, high) = (0, items.count - 1)
         while low < high {
             let mid = (low + high + 1) / 2
-            if fitted(mid).toolResultJSON.utf8.count <= capBytes { low = mid } else { high = mid - 1 }
+            if fitted(mid).toolResultJSON(asOf: asOf).utf8.count <= capBytes { low = mid } else { high = mid - 1 }
         }
         return low > 0 ? fitted(low) : nil
     }

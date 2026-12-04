@@ -17,7 +17,12 @@ import SwiftUI
 /// snapshot suite pins that.
 @MainActor
 struct FitnessSummaryCards {
-    let session: HRVSession
+    /// The session, kept on the heap: held inline it is several kilobytes,
+    /// copied into every Debug frame that builds one of these, and a screen
+    /// that builds several at once can run out the main-thread stack
+    /// (`ViewSizeTests`).
+    let sessionBox: HeapValue<HRVSession>
+    var session: HRVSession { sessionBox.value }
     let track: [CLLocation]
     let units: UnitsPreference
     let collector: RRCollector
@@ -28,7 +33,9 @@ struct FitnessSummaryCards {
 
     let settingsManager: SettingsManager
 
-    @Binding var refreshedSession: HRVSession?
+    /// Shows the session a rewrite stored. A setter rather than a
+    /// `Binding`, which would carry a copy of the session inline.
+    let showRefreshedSession: (HRVSession) -> Void
     @Binding var gpxExport: ExportFile.Pending?
     @Binding var csvExport: ExportFile.Pending?
     @Binding var tcxExport: ExportFile.Pending?

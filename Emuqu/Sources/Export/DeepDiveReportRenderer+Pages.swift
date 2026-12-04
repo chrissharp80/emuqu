@@ -336,26 +336,36 @@ extension DeepDiveReportRenderer {
         return String(localized: "Low REM — skill learning and emotional processing may be impaired", bundle: bundle)
     }
 
+    /// CTL in TSS per day, graded by `CTLBands`.
     func interpretCTL(_ ctl: Double) -> String {
-        // CTL in TSS per day, the scale every load is on. The bands are the
-        // TrainingPeaks / Coggan Performance Manager ranges: about 20-40
-        // building, 40-70 consistent recreational training, 70-100 well
-        // trained amateur, over 100 serious endurance athlete.
         let bundle = LanguageManager.appBundle
-        if ctl > 100 { return String(localized: "Very high fitness — serious endurance athlete level", bundle: bundle) }
-        if ctl > 70 { return String(localized: "High training load — consistently well-trained volume", bundle: bundle) }
-        if ctl > 40 { return String(localized: "Moderate fitness — consistent training", bundle: bundle) }
-        if ctl > 20 { return String(localized: "Building fitness — keep consistent", bundle: bundle) }
+        if ctl > CTLBands.seriousAthleteAbove { return String(localized: "Very high fitness — serious endurance athlete level", bundle: bundle) }
+        if ctl > CTLBands.wellTrainedAbove { return String(localized: "High training load — consistently well-trained volume", bundle: bundle) }
+        if ctl > CTLBands.consistentAbove { return String(localized: "Moderate fitness — consistent training", bundle: bundle) }
+        if ctl > CTLBands.buildingAbove { return String(localized: "Building fitness — keep consistent", bundle: bundle) }
         return String(localized: "Low fitness base — building from scratch or extended break", bundle: bundle)
     }
 
+    /// The TrainingPeaks / Coggan Performance Manager ranges for CTL in TSS
+    /// per day: about 20-40 building, 40-70 consistent recreational training,
+    /// 70-100 well-trained amateur, over 100 serious endurance athlete.
+    enum CTLBands {
+        static let buildingAbove: Double = 20
+        static let consistentAbove: Double = 40
+        static let wellTrainedAbove: Double = 70
+        static let seriousAthleteAbove: Double = 100
+    }
+
+    /// Descriptive copy, not risk prediction. Fatigue above fitness is read
+    /// by the acute:chronic bands every other surface uses (`ACWRBand`).
     func interpretATL(_ atl: Double, ctl: Double) -> String {
-        // Descriptive copy, not risk-prediction.
         let bundle = LanguageManager.appBundle
-        if atl > ctl * 1.5 { return String(localized: "Fatigue far exceeds fitness — recent load is heavily outpacing your base", bundle: bundle) }
-        if atl > ctl * 1.3 { return String(localized: "Fatigue elevated relative to fitness — recent load is above your usual range", bundle: bundle) }
-        if atl > ctl { return String(localized: "Fatigue exceeds fitness — productive training zone if temporary", bundle: bundle) }
-        return String(localized: "Fatigue below fitness — you're recovering or tapering", bundle: bundle)
+        guard atl > ctl else { return String(localized: "Fatigue below fitness — you're recovering or tapering", bundle: bundle) }
+        switch ACWRBand(ratio: atl / ctl) {
+        case .sharpIncrease: return String(localized: "Fatigue far exceeds fitness — recent load is heavily outpacing your base", bundle: bundle)
+        case .aboveUsual: return String(localized: "Fatigue elevated relative to fitness — recent load is above your usual range", bundle: bundle)
+        case .belowUsual, .maintenance, .inRange: return String(localized: "Fatigue exceeds fitness — productive training zone if temporary", bundle: bundle)
+        }
     }
 
     func interpretTSB(_ tsb: Double) -> String {

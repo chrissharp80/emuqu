@@ -31,9 +31,8 @@ import HealthKit
 // analysed: it has no mean heart rate, TRIMP or hrTSS, and an elevation gain
 // only when a rebuild can read flights climbed.
 //
-// This is the same bargain the GPX importer already makes, and imported
-// sessions are deliberately built to exactly the shape the app has handled
-// since GPX import shipped.
+// This is the same bargain the GPX importer makes, and imported sessions are
+// built to exactly the shape a GPX import has.
 
 @MainActor
 struct HealthWorkoutImporter {

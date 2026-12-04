@@ -16,20 +16,17 @@ extension AssistantToolRunner {
         grokQuirks: inout GrokQuirkPolicy
     ) async -> ChatTurn? {
         if let nudge = grokQuirks.announceWithoutCallNudge(outbound: state.outbound, buffer: buffer) { return nudge }
-        if let nudge = await blindRefusalNudge(round, state: &state, buffer: buffer) { return nudge }
+        if let nudge = blindRefusalNudge(round, state: &state, buffer: buffer) { return nudge }
         return await ungroundedNumbersNudge(round, state: &state, buffer: buffer)
     }
 
     /// The re-ask for a refusal made without a lookup (`BlindRefusalPolicy`), once per turn.
-    private func blindRefusalNudge(_ round: RoundContext, state: inout ToolLoopState, buffer: StreamTextBuffer) async -> ChatTurn? {
+    private func blindRefusalNudge(_ round: RoundContext, state: inout ToolLoopState, buffer: StreamTextBuffer) -> ChatTurn? {
         guard !state.reaskedBlindRefusal, owner.liveTurnIndex(for: round.turnID) != nil else { return nil }
         let lookedUp = !state.toolRounds.isEmpty || (round.provider.id == .apple && owner.services.appleToolDispatcher.calledAToolThisAttempt)
-        guard let reask = await BlindRefusalPolicy.reask(
-            roundText: buffer.roundText,
-            question: state.outbound.last { $0.role == .user }?.text, lookedUp: lookedUp, registry: round.factRegistry
-        ) else { return nil }
+        guard let reask = BlindRefusalPolicy.reask(roundText: buffer.roundText, lookedUp: lookedUp) else { return nil }
         state.reaskedBlindRefusal = true
-        debugLog("[Assistant] refusal without a lookup; re-asking with the catalog search")
+        debugLog("[Assistant] refusal without a lookup; re-asking for the tools that answer")
         buffer.rewindToRoundStart()
         return reask
     }

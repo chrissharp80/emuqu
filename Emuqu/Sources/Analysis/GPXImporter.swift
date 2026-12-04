@@ -253,10 +253,10 @@ enum GPXImporter {
         value.isFinite && (-500.0 ... 10000.0).contains(value)
     }
 
-    /// A heart rate a person can have; 0 or 400 bpm from a malformed file is
-    /// dropped rather than imported.
+    /// A heart rate a person can have (`WatchPayloadBounds.heartRateRange`);
+    /// 0 or 400 bpm from a malformed file is dropped rather than imported.
     nonisolated static func validHeartRate(_ value: Int) -> Int? {
-        (25 ... 250).contains(value) ? value : nil
+        WatchPayloadBounds.plausibleHeartRate(value)
     }
 
 }

@@ -23,7 +23,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
         'start_trail' (Get Me Back: drops a pin here and records the way back; optional `label`, kept only when it is the user's own words from their message, at most 80 characters), 'end_trail' (keeps it in their history; asks first), 'discard_trail' (deletes it, asks first); \
         'list_health_imports' (workouts in Apple Health from the last 30 days that Emuqu doesn't have: from Strava, Garmin, another watch), 'import_health_workout' with `date` YYYY-MM-DD \
         and optional `sport` (imports that one: heart rate, distance and route, no HRV or α1; asks first); \
-        'strap_status' (whether a recording is waiting on the Polar strap), 'download_strap_recording' (downloads it; the user then reviews and accepts it on the Record tab); \
+        'strap_status' (whether a recording is waiting on the Polar strap), 'download_strap_recording' (downloads it, which stops a recording still running on the strap; asks first; the user then reviews and accepts it on the Record tab); \
         'email_report' with `kind` 'recovery' (the latest night) or 'workout' (the latest workout): makes the PDF the Send Report menu makes and opens an email with it attached for the user to send. \
         Returns what was done; say it in a few words, and never claim a step the result doesn't show.
         """
@@ -37,7 +37,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
         "list_health_imports": .readOnly,
         "import_health_workout": .confirmed,
         "strap_status": .readOnly,
-        "download_strap_recording": .unconfirmed(reason: "copies the strap's recording to the phone and clears nothing; the user reviews and accepts it on the Record tab"),
+        "download_strap_recording": .confirmed,
         "email_report": .unconfirmed(reason: "opens an email with the report attached, which the user sends or cancels themselves")
     ])
 

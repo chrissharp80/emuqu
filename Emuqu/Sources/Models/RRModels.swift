@@ -111,9 +111,9 @@ struct RRSeries: Codable {
     /// Estimated share of the recording, in percent, that was never received:
     /// the real-clock time no beat accounts for (`BeatTimeline.unreceivedMs`)
     /// over the real-clock span. The beat clock `durationMs` leaves out a
-    /// Verity Sense's rejected intervals as well as dropouts, so set against
-    /// the wall clock it counted every rejected interval as lost. Nil without
-    /// wall-clock timestamps.
+    /// Verity Sense's rejected intervals as well as dropouts, so it is not
+    /// what is set against the span: that would count every rejected
+    /// interval as lost. Nil without wall-clock timestamps.
     var estimatedDataLossPercent: Double? {
         guard hasWallClockTimestamps else { return nil }
         let spanMs = BeatTimeline.spanMs(points)
@@ -227,8 +227,9 @@ struct RRSeries: Codable {
         return closestIndex(to: targetMs) { $0.wallClockMs ?? $0.t_ms }
     }
 
-    /// When the series' last beat ended on the real clock
-    /// (`[RRPoint].lastBeatEnd(after:)`); the start when it has no beats.
+    /// When the series' last beat ended by its recorded clock
+    /// (`[RRPoint].lastBeatEnd(after:)`, not `BeatTimeline.endMs`); the start
+    /// when it has no beats.
     var actualEndDate: Date {
         points.lastBeatEnd(after: startDate) ?? startDate
     }
@@ -257,9 +258,10 @@ struct RRSeries: Codable {
 }
 
 extension [RRPoint] {
-    /// When the last beat ended, counted from `start`: its place on the real
-    /// clock (`RRPoint.exportTimeMs`) plus its interval. `t_ms` alone stops
-    /// at every streaming dropout, so by it a streamed night ended that many
+    /// When the last beat ended, counted from `start`: its recorded clock,
+    /// else its beat clock (`RRPoint.exportTimeMs`), plus its interval (for a
+    /// streamed beat, its batch's arrival, not `BeatTimeline.endMs`). `t_ms`
+    /// alone stops at every streaming dropout, so by it a streamed night ended that many
     /// minutes early; an internal recording's beats carry no wall clock and
     /// their `t_ms` is the real clock already. Nil without beats.
     func lastBeatEnd(after start: Date) -> Date? {
@@ -842,7 +844,7 @@ extension HRVAnalysisResult {
     /// An Elite HRV import saved before `estimatedMetrics` existed holds
     /// every metric but RMSSD as an unmarked estimate from RMSSD: that
     /// importer never read the file's own SDNN or pNN50, and filled the
-    /// stress index (and, in earlier builds, readiness) the same way. Such a
+    /// stress index, and sometimes readiness, the same way. Such a
     /// result, read back with its session's import `source`, is given the
     /// full estimated set and loses its ANS metrics, which the model can hold
     /// as absent. It is known by that importer's shape too: SDSD stored as

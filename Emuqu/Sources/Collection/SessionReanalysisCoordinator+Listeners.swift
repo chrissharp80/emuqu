@@ -243,7 +243,7 @@ extension SessionReanalysisCoordinator {
     /// would never get its sleep.
     nonisolated static func todaysOvernightEntry(in entries: [SessionArchiveEntry], now: Date) -> SessionArchiveEntry? {
         DashboardSessionPolicy.newestNight(in: entries.filter {
-            $0.sessionType == .overnight && now.timeIntervalSince($0.endDate ?? $0.date) < 18 * 60 * 60
+            $0.sessionType == .overnight && now.timeIntervalSince($0.endDate ?? $0.date) < SleepSchedule.nightReach
         })
     }
 

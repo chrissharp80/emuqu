@@ -120,7 +120,7 @@ extension ArchiveMigrations {
     /// fields) stays in the list for good, and every launch would re-read and
     /// decrypt all of them. A session that fails to load, or patches the
     /// index could not save, keep the flag off for a later launch, at most
-    /// `SessionDataMigrations.maxTrainingMigrationAttempts` passes in all.
+    /// `MigrationConstants.maxIncompletePasses` passes in all.
     @discardableResult
     private func runIndexMigration(
         flag: String, label: String,
@@ -138,7 +138,7 @@ extension ArchiveMigrations {
             if let patched = patch(entry, session) { patches.append((entry.sessionId, patched)) }
         }
         let saved = applyIndexPatches(patches, label: label)
-        SessionDataMigrations.finishTrainingMigration(key: flag, complete: loadedAll && saved)
+        SessionDataMigrations.endMigrationPass(key: flag, complete: loadedAll && saved)
         return patches.count
     }
 
@@ -432,7 +432,7 @@ extension ArchiveMigrations {
         archive.state.deletedSessionIds.formUnion(ids)
         do {
             try archive.state.saveDeletedIndex()
-            ids.forEach { ArchiveStore.betweenFileAndIndex?($0) }
+            ids.forEach { archive.state.betweenFileAndIndex?($0) }
             try archive.state.saveIndex()
         } catch {
             archive.state.index = preIndex
@@ -832,7 +832,7 @@ extension ArchiveMigrations {
         archive.store.markRewriteStarting(id)
         defer { archive.store.markRewriteSettled(id) }
         guard let hashString = writeRelinked(session, to: work.fileURL, id: id) else { return nil }
-        ArchiveStore.betweenFileAndIndex?(id)
+        archive.state.betweenFileAndIndex?(id)
         let result = RelinkResult(sessionId: id, hashString: hashString, links: session.linkedSessionIds ?? [])
         return indexRelinked(result, at: idx, work: work, prior: prior)
     }

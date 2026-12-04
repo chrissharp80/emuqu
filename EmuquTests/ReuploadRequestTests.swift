@@ -6,8 +6,8 @@ import XCTest
 /// A change that must reach iCloud, killed partway: what the kill leaves on
 /// disk has to carry the request to upload it again, and the next launch's
 /// sync has to act on it. Each test stops where a kill would
-/// (`ArchiveStore.betweenFileAndIndex`), or rebuilds the state from what a
-/// relaunch reads.
+/// (`ArchiveIndexState.betweenFileAndIndex`), or rebuilds the state from
+/// what a relaunch reads.
 final class ReuploadRequestTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("ReuploadRequestTests-\(UUID().uuidString)", isDirectory: true)
@@ -37,12 +37,19 @@ final class ReuploadRequestTests: XCTestCase {
     /// session's rewrite marker and its upload-again request were on disk.
     private func atKillPoint(of archive: SessionArchive, _ body: () throws -> Void) rethrows -> [UUID: (marked: Bool, requested: Bool)] {
         let seen = OSAllocatedUnfairLock(initialState: [UUID: (marked: Bool, requested: Bool)]())
-        try ArchiveStore.$betweenFileAndIndex.withValue({ id in
+        try atKillPoint(of: archive, call: { id in
             let marked = FileManager.default.fileExists(atPath: archive.store.interruptedRewriteMarker(for: id).path)
             let requested = ReuploadRequestJournal(directory: archive.archiveDirectory).pending[id] != nil
             seen.withLock { $0[id] = (marked, requested) }
-        }, operation: body)
+        }, body)
         return seen.withLock { $0 }
+    }
+
+    /// Runs `body` with `call` set as the archive's kill point, and clears it after.
+    private func atKillPoint(of archive: SessionArchive, call: @escaping @Sendable (UUID) -> Void, _ body: () throws -> Void) rethrows {
+        archive.archiveLock.withLock { archive.state.betweenFileAndIndex = call }
+        defer { archive.archiveLock.withLock { archive.state.betweenFileAndIndex = nil } }
+        try body()
     }
 
     // MARK: - The journal
@@ -134,11 +141,12 @@ final class ReuploadRequestTests: XCTestCase {
         let (foldFile, keeperId) = (archive.state.foldedIndexFile, keeper.id)
         let folded = OSAllocatedUnfairLock(initialState: false)
 
-        ArchiveStore.$betweenFileAndIndex.withValue({ id in
-            guard id == copy.id, let stored = attempt("test.readFolds", { try Data(contentsOf: foldFile) }) else { return }
+        let copyId = copy.id
+        atKillPoint(of: archive, call: { id in
+            guard id == copyId, let stored = attempt("test.readFolds", { try Data(contentsOf: foldFile) }) else { return }
             let pairs = attempt("test.decodeFolds", { try JSONDecoder().decode([String: String].self, from: stored) }) ?? [:]
-            folded.withLock { $0 = pairs[copy.id.uuidString] == keeperId.uuidString }
-        }, operation: { archive.migrations.removeDuplicates() })
+            folded.withLock { $0 = pairs[copyId.uuidString] == keeperId.uuidString }
+        }, { archive.migrations.removeDuplicates() })
 
         XCTAssertTrue(archive.store.deletedIds.contains(copy.id), "the fixture expects the copy retired")
         XCTAssertTrue(folded.withLock { $0 }, "a kill here left the retired copy resolving to nothing")

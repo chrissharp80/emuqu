@@ -820,3 +820,25 @@ final class ReanalysisFrozenReadinessTests: XCTestCase {
         XCTAssertEqual(ReanalysisService.computeFrozenReadiness(compositeScore: 90, trainingContext: load), 7.6, accuracy: 1e-9)
     }
 }
+
+// The re-score baseline memo.
+extension ReanalysisServiceTests {
+    /// A rebuilt baseline is remembered per night, schedule and archived
+    /// window: a changed sleep schedule, which places the nights differently,
+    /// or a changed file is a different entry, so nothing stale is served.
+    func testTheRebuiltBaselineMemoKeysOnTheScheduleAndTheWindow() throws {
+        let night = scoredNight(daysAfterStart: 0, rmssd: 40)
+        let earlier = scoredNight(daysAfterStart: -1, rmssd: 60)
+        try archive.archive(earlier)
+        let entries = archive.store.entries
+        let bedAtTen = SleepSchedule(bedtimeHour: 22, bedtimeMinute: 0, sleepHours: 8)
+        let bedAtMidnight = SleepSchedule(bedtimeHour: 0, bedtimeMinute: 0, sleepHours: 8)
+        let key = ArchivedBaselineMemo.Key(session: night, candidates: entries, sleepSchedule: bedAtTen)
+        var memo = ArchivedBaselineMemo()
+        memo.store(nil, for: key)
+
+        XCTAssertNotNil(memo.value(for: ArchivedBaselineMemo.Key(session: night, candidates: entries, sleepSchedule: bedAtTen)))
+        XCTAssertNil(memo.value(for: ArchivedBaselineMemo.Key(session: night, candidates: entries, sleepSchedule: bedAtMidnight)), "another schedule read the memo")
+        XCTAssertNil(memo.value(for: ArchivedBaselineMemo.Key(session: night, candidates: [], sleepSchedule: bedAtTen)), "another window read the memo")
+    }
+}

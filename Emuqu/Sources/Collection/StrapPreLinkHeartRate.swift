@@ -15,7 +15,7 @@ import Foundation
     ///
     /// Each attempt subscribes on the strap's CoreBluetooth identifier: the one
     /// saved from an earlier link, or, with none saved or after
-    /// `attemptsOnSavedId` silent attempts on it, the one found by the strap's
+    /// `StrapLinkConstants.preLinkAttemptsOnSavedId` silent attempts on it, the one found by the strap's
     /// advertised name. An attempt with no beat inside
     /// `StrapDiscoveryState.preLinkAttemptSec` is ended and another opened,
     /// which connects the Heart Rate Service afresh. The attempts go on for as
@@ -26,17 +26,6 @@ import Foundation
         let link: StrapLinkControl
         let found: StrapDiscoveryState
         let stream: StrapStreamSession
-
-        /// How long one attempt has for a beat: a strap in reach connects,
-        /// offers the service and sends a beat within a few seconds, so ten
-        /// keeps the first beat inside fifteen seconds even when the first
-        /// attempt is the one that stalls.
-        nonisolated static let attemptSec: TimeInterval = 10
-        /// How long a lookup by name may scan.
-        static let searchSec: TimeInterval = 8
-        /// Silent attempts on a saved identifier before the strap is looked up
-        /// by name instead: iOS can know a strap paired again by a new one.
-        static let attemptsOnSavedId = 2
 
         private var state: StrapLinkState { link.state }
 
@@ -89,9 +78,9 @@ import Foundation
         /// The saved identifier, or the one found by name, which is saved.
         private func peripheral(for deviceId: String, afterFailures failures: Int) async -> UUID? {
             let saved = StrapPairingStore.peripheralId(for: deviceId)
-            if let saved, failures < Self.attemptsOnSavedId { return saved }
+            if let saved, failures < StrapLinkConstants.preLinkAttemptsOnSavedId { return saved }
             guard let api = link.radio.strapAPI,
-                  let named = await api.findHeartRatePeripheral(deviceId, within: Self.searchSec)
+                  let named = await api.findHeartRatePeripheral(deviceId, within: StrapLinkConstants.preLinkSearchSec)
             else { return saved }
             StrapPairingStore.savePeripheralId(named, for: deviceId)
             return named
@@ -115,7 +104,7 @@ import Foundation
         /// beat, from its start or from the last window that had one.
         private func endWhenSilent(_ drain: Task<Int, Never>) async {
             var windowStart = Date()
-            while await Self.pause(found.preLinkAttemptSec) {
+            while await pauseUnlessCancelled(seconds: found.preLinkAttemptSec) {
                 guard (state.currentHeartRateAt ?? .distantPast) < windowStart else {
                     windowStart = Date()
                     continue
@@ -123,16 +112,6 @@ import Foundation
                 debugLog("[PolarManager] No heart rate \(Int(found.preLinkAttemptSec)) s into this attempt; connecting the Heart Rate Service again")
                 drain.cancel()
                 return
-            }
-        }
-
-        /// False when cancelled before `seconds` passed.
-        private static func pause(_ seconds: TimeInterval) async -> Bool {
-            do {
-                try await Task.sleep(for: .seconds(max(seconds, 0)))
-                return true
-            } catch {
-                return false
             }
         }
     }

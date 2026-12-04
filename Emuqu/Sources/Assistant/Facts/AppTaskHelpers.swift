@@ -89,8 +89,30 @@ struct AppTaskStrap {
         return .record(record)
     }
 
+    /// Downloads the strap's recording once the user says yes: Recover stops
+    /// a recording still running on the strap, so it is never started
+    /// without asking. The strap's listing is read fresh before each call,
+    /// and the yes is bound to what it showed when the app asked
+    /// (`strapTarget`): a yes never downloads a different recording.
     func appTaskStrapDownload() async -> FactValue {
         guard let collector = services.collectorBox.collector else { return .missing(reason: .notYetComputed, detail: "the recorder is not ready yet") }
+        await collector.polarManager.recording.checkForStoredExercises()
+        let device = collector.polarManager.deviceRecording
+        let held = Self.strapTarget(
+            strap: collector.polarManager.connectedDeviceId, recordingNow: device.isRecordingOnDevice,
+            holdsRecording: device.hasStoredExercise, recordingStarted: device.storedExerciseDate
+        )
+        let question = String(
+            localized: "Download the recording on your Polar strap? If the strap is still recording, this stops it.", bundle: LanguageManager.appBundle
+        )
+        if let ask = AssistantMemoryNamespace.DestructiveActionContext.live(services).gate(
+            action: "app.task.download_strap_recording", target: held, question: question
+        ) { return ask }
+        return await Self.downloadStrapRecording(with: collector)
+    }
+
+    /// The confirmed download: the recording, filed for review, or why not.
+    private static func downloadStrapRecording(with collector: RRCollector) async -> FactValue {
         do {
             guard let session = try await collector.recovery.recoverFromDevice() else {
                 return .missing(reason: .notRecorded, detail: "the strap had no recording to download")
@@ -102,6 +124,13 @@ struct AppTaskStrap {
         } catch {
             return .missing(reason: .internalError, detail: "the download failed: \(error.localizedDescription)")
         }
+    }
+
+    /// What a yes to the download is bound to: the connected strap, whether it
+    /// is recording now, and the recording its listing holds.
+    nonisolated static func strapTarget(strap: String?, recordingNow: Bool, holdsRecording: Bool, recordingStarted: Date?) -> String {
+        let started = recordingStarted.map { String(Int($0.timeIntervalSince1970)) } ?? "none"
+        return "\(strap ?? "no-strap")|recording:\(recordingNow)|stored:\(holdsRecording):\(started)"
     }
 }
 

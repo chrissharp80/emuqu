@@ -15,6 +15,14 @@ protocol OvernightChartViewport {
     func x(forMs ms: Int64) -> CGFloat
 }
 
+/// Where the overnight chart's note calls a night's sleep short or good.
+private enum SleepDurationNoteBands {
+    /// Under five hours.
+    static let shortBelowMinutes = 300
+    /// Seven hours or more.
+    static let goodFromMinutes = 420
+}
+
 /// Drawing the HR and HRV overnight canvases share: axis labels, tooltip
 /// clamping, sleep-segment shading, and the horizontal grid.
 @MainActor
@@ -548,15 +556,15 @@ struct OvernightChartsView<InterChartContent: View>: View {
             return String(localized: "Rough estimate from the recording length. Apple Health sleep data gives the full picture.", bundle: LanguageManager.appBundle)
         }
         let joined = (durationNotes(stats) + deepSleepNotes(stats) + awakeningNotes(stats)).joined(separator: " • ")
-        // Capitalize only the first letter; `.capitalized` title-cased every word.
+        // Capitalize only the first letter; `.capitalized` would title-case every word.
         return joined.prefix(1).uppercased(with: LanguageManager.appLocale) + joined.dropFirst()
     }
 
     private func durationNotes(_ stats: OvernightStats) -> [String] {
-        if stats.estimatedSleepDurationMinutes < 300 { // < 5 hours
+        if stats.estimatedSleepDurationMinutes < SleepDurationNoteBands.shortBelowMinutes {
             return [String(localized: "Short sleep detected", bundle: LanguageManager.appBundle)]
         }
-        if stats.estimatedSleepDurationMinutes >= 420 { // >= 7 hours
+        if stats.estimatedSleepDurationMinutes >= SleepDurationNoteBands.goodFromMinutes {
             return [String(localized: "Good sleep duration", bundle: LanguageManager.appBundle)]
         }
         return []

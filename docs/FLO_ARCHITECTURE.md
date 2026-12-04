@@ -257,7 +257,7 @@ Awaitable resolvers bound their own waits with `FactResolveTimeout.withTimeout(s
 1. `nowSnapshot()` — the current time. It sits in the variable half because it changes on every send and would break the cache in the stable half.
 2. Training-load numbers matching the dashboard.
 3. `activeWorkoutMarker()` when a workout is running (no live numbers; those come from tools).
-4. `MetricsVerifier.consumePendingCorrectionsBlock()` (§11).
+4. `MetricsVerifier.pendingCorrectionsBlock()` (§11).
 5. The summary of dropped turns.
 6. The rendered data block (Apple only).
 
@@ -340,9 +340,9 @@ Lines spoken in `.triggerSpeaking` (coach alerts, mile markers, route lines, AI-
 **File:** `MetricsVerifier.swift`
 
 - `verify(_:against: WorkoutAIContext?)` checks live-workout numbers (HR, power, α1, HR drift) in spoken text against the recorder's context; `applyHallucinationGuard` replaces wrong values back to front. Chat checks the same claims against the live broker snapshot (`verify(_:againstLive:)`, nothing while no workout records).
-- `verifyAppStateClaims(_:)` checks training-load and overnight numbers, normalizing spelled-out numbers and digits in other scripts (Arabic-Indic, fullwidth: `DigitFolding`) first, and returns corrected text. Chat runs both checks on the turn's text at the end of each round (`verifyAppStateNumbers`, §3.4); voice runs them on each chunk before TTS, the live-workout check first.
+- `verifyReply(_:after:against:)` checks training-load and overnight numbers, normalizing spelled-out numbers and digits in other scripts (Arabic-Indic, fullwidth: `DigitFolding`) first, and returns corrected text. Chat runs both checks on the turn's text at the end of each round (`verifyAppStateNumbers`, §3.4); voice runs them on each chunk before TTS, the live-workout check first.
 - A claim is checked only when what places it says it is the value now. That is its clause and the structure around it (`MetricsVerifier+Scope.swift`): the heading or bold label over it, the lead-in its list or table hangs from, the items it is nested under, its table column's header and row label, and the line before when a sentence wraps. Markdown emphasis and table pipes are masked before matching, so "**TSB:** -5" and "| TSB | -5 |" are claims too, and "85/100" names the score's scale rather than a range. A streamed piece is checked with the reply already shown before it (`verifyReply(_:after:against:)`; voice keeps the spoken reply in `SpokenTextChunker.verifiedReply`), and only the new piece is corrected.
-- `recordCorrections(_:)` (`MetricsVerifier+Corrections.swift`) stores discrepancies in a lock-guarded buffer capped at 4, skipping one already pending for the same metric, claim and value (voice catches the same claim in the spoken chunk and in the saved turn). `consumePendingCorrectionsBlock()` empties it into the next turn's variable prompt section under "# Last turn correction — DO NOT FABRICATE", so one fabrication produces one reminder. `clearCorrections()` drops them all when the conversation is cleared (`resetConversationState`).
+- `recordCorrections(_:)` (`MetricsVerifier+Corrections.swift`) stores discrepancies in a lock-guarded buffer capped at 4, skipping one already pending for the same metric, claim and value (voice catches the same claim in the spoken chunk and in the saved turn). `pendingCorrectionsBlock()` puts them in every prompt's variable section under "# Last turn correction — DO NOT FABRICATE" until a reply comes back, when `acknowledgeDeliveredCorrections()` retires the ones that prompt carried, so one fabrication produces one reminder. `clearCorrections()` drops them all when the conversation is cleared (`resetConversationState`).
 
 ---
 

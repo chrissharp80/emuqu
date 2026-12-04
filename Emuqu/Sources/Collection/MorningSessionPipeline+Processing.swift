@@ -242,7 +242,7 @@ extension MorningSessionPipeline {
     /// Discard of a review whose strap download is on a backup
     /// (`SessionState.reviewDownload`): its beats leave every automatic
     /// merge and stay recoverable by hand. A rescue backup leaves the rescue
-    /// list (`StrapRescueLedger`), so the rescue merge does not place it,
+    /// list (`IdLedger.strapRescues`), so the rescue merge does not place it,
     /// and stays in Lost Sessions. When the night's own backup took the
     /// beats and the archive keeps the night through the Discard (Recover of
     /// a night already scored), the beats are copied to a backup of their
@@ -254,7 +254,7 @@ extension MorningSessionPipeline {
     func setAsideDeclinedDownload() {
         guard let download = sessionState.reviewDownload, download.sessionId == sessionState.currentSession?.id else { return }
         sessionState.reviewDownload = nil
-        StrapRescueLedger.clear(download.backupId)
+        IdLedger.strapRescues.clear(download.backupId)
         guard download.backupId == download.sessionId, archive.store.exists(download.sessionId) else { return }
         copyToBackupOfItsOwn(download.backupId)
         rawBackup.markAsArchived(download.backupId)

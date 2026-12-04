@@ -173,14 +173,14 @@ struct ReadinessExplainView: View {
         // Accumulated load with no single named workout (multiple short
         // sessions, manual TRIMP, etc). Fall back to the bucketed word
         // without leaning on the raw number.
-        if t < 30 { return String(localized: "Easy", bundle: LanguageManager.appBundle) }
-        if t < 80 { return String(localized: "Moderate", bundle: LanguageManager.appBundle) }
-        if t < 150 { return String(localized: "Hard", bundle: LanguageManager.appBundle) }
+        if Double(t) < TrainingLoadBands.moderateFrom { return String(localized: "Easy", bundle: LanguageManager.appBundle) }
+        if Double(t) < TrainingLoadBands.hardFrom { return String(localized: "Moderate", bundle: LanguageManager.appBundle) }
+        if Double(t) < TrainingLoadBands.veryHardFrom { return String(localized: "Hard", bundle: LanguageManager.appBundle) }
         return String(localized: "Very hard", bundle: LanguageManager.appBundle)
     }
 
     /// Today's TRIMP rounded, the one value both the row's word and its tint
-    /// bucket, so 29.6 reads "Moderate" and is tinted as Moderate too.
+    /// bucket, so 49.6 reads "Moderate" and is tinted as Moderate too.
     private var todayTrimpRounded: Int { Int(readiness.todayTrimp.rounded()) }
 
     /// Light training is informational (secondary); harder training pulls the
@@ -188,9 +188,9 @@ struct ReadinessExplainView: View {
     private var todayTrainingTint: Color {
         let t = todayTrimpRounded
         if t == 0 { return AppTheme.textSecondary }
-        if t < 30 { return AppTheme.textPrimary }
-        if t < 80 { return AppTheme.wongGood }
-        if t < 150 { return AppTheme.wongCaution }
+        if Double(t) < TrainingLoadBands.moderateFrom { return AppTheme.textPrimary }
+        if Double(t) < TrainingLoadBands.hardFrom { return AppTheme.wongGood }
+        if Double(t) < TrainingLoadBands.veryHardFrom { return AppTheme.wongCaution }
         return AppTheme.wongAttention
     }
 

@@ -116,8 +116,18 @@ final class ActivityBoutResolverTests: XCTestCase {
         XCTAssertEqual(end, start.addingTimeInterval(ActivityBoutResolver.maxBoutDuration))
     }
 
-    func testThresholdsMatchTheAuditedValues() {
-        XCTAssertEqual(ActivityBoutResolver.defaultMaxGap, 600)
-        XCTAssertEqual(ActivityBoutResolver.maxBoutDuration, 21_600)
+    /// A ten-minute pause keeps the bout going; eleven minutes ends it.
+    func testATenMinutePauseIsTheLongestThatKeepsTheBout() {
+        let kept = ActivityBoutResolver.end(ofBoutStartingAt: start, activity: [window(0, 10), window(20, 30)])
+        XCTAssertEqual(kept, start.addingTimeInterval(30 * 60))
+        let ended = ActivityBoutResolver.end(ofBoutStartingAt: start, activity: [window(0, 10), window(21, 30)])
+        XCTAssertEqual(ended, start.addingTimeInterval(10 * 60))
+    }
+
+    /// A reconstructed bout is at most six hours long.
+    func testABoutIsCutAtSixHours() {
+        let steady = (0 ..< 40).map { window(Double($0) * 10, Double($0 + 1) * 10) }
+        let end = ActivityBoutResolver.end(ofBoutStartingAt: start, activity: steady)
+        XCTAssertEqual(end, start.addingTimeInterval(6 * 3_600))
     }
 }

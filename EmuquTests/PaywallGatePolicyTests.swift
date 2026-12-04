@@ -91,7 +91,7 @@ final class PaywallGatePolicyTests: XCTestCase {
     /// moment longer.
     func testACachedSubscriptionHoldsThroughTheRenewalWindowAndNoLonger() {
         let expiry = Date(timeIntervalSince1970: 1_800_000_000)
-        let holdEnd = expiry.addingTimeInterval(PaywallGatePolicy.renewalHold)
+        let holdEnd = expiry.addingTimeInterval(EntitlementConstants.renewalHold)
         XCTAssertTrue(PaywallGatePolicy.cachedSubscriptionIsActive(expiry: expiry, now: expiry.addingTimeInterval(-1)))
         XCTAssertTrue(PaywallGatePolicy.cachedSubscriptionIsActive(expiry: expiry, now: expiry.addingTimeInterval(1)))
         XCTAssertTrue(PaywallGatePolicy.cachedSubscriptionIsActive(expiry: expiry, now: holdEnd.addingTimeInterval(-1)))
@@ -103,7 +103,7 @@ final class PaywallGatePolicyTests: XCTestCase {
     /// renews, and only within the hold. A cancelled one is not held at all.
     func testAnEndedPeriodIsHeldOnlyWhileItIsSetToRenew() {
         let expiry = Date(timeIntervalSince1970: 1_800_000_000)
-        let holdEnd = expiry.addingTimeInterval(PaywallGatePolicy.renewalHold)
+        let holdEnd = expiry.addingTimeInterval(EntitlementConstants.renewalHold)
         XCTAssertTrue(PaywallGatePolicy.awaitsRenewal(expiry: expiry, willAutoRenew: true, now: expiry.addingTimeInterval(60)))
         XCTAssertFalse(PaywallGatePolicy.awaitsRenewal(expiry: expiry, willAutoRenew: false, now: expiry.addingTimeInterval(60)))
         XCTAssertFalse(PaywallGatePolicy.awaitsRenewal(expiry: expiry, willAutoRenew: true, now: holdEnd))
@@ -145,5 +145,14 @@ final class PaywallGatePolicyTests: XCTestCase {
             isAnchoredBetaTester: true, isVerifiedProductionInstall: true))
         XCTAssertFalse(PaywallGatePolicy.grantsBetaTesterAccess(
             isAnchoredBetaTester: false, isVerifiedProductionInstall: true))
+    }
+
+    /// The paywall shows Apple's EULA link only when its address parses, so
+    /// the address has to stay a valid absolute https URL.
+    @MainActor
+    func testThePaywallEULAAddressParses() {
+        let eula = PaywallView.standardEULA
+        XCTAssertEqual(eula?.scheme, "https")
+        XCTAssertEqual(eula?.host, "www.apple.com")
     }
 }

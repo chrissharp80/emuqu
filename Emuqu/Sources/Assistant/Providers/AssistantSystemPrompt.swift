@@ -277,7 +277,7 @@ enum AssistantSystemPrompt {
     private static func variableSections(
         services: PromptServices, priorSummary: String?, contextRendered: String
     ) -> [String] {
-        var sections: [String] = [nowSnapshot()]
+        var sections: [String] = [nowSnapshot(now: services.now)]
         sections += trainingLoadSections(services)
         if let liveMarker = activeWorkoutMarker(services.liveWorkoutBroker) { sections.append(liveMarker) }
         if let corrections = MetricsVerifier.pendingCorrectionsBlock() {
@@ -334,7 +334,7 @@ enum AssistantSystemPrompt {
         // the load numbers are left out, as the screens leave them out; only
         // today's recovery score is kept.
         if TrainingLoadVisibility.isPaused(services.settingsManager.settings) {
-            if let recovery = todayRecoveryLine(services.sessionArchive) { sections.append("# Today\n" + recovery) }
+            if let recovery = todayRecoveryLine(services.sessionArchive, now: services.now) { sections.append("# Today\n" + recovery) }
         } else if !suppressCache, let snap = dashboardLoadSnapshot(services) {
             sections.append(snap)
         }
@@ -536,9 +536,8 @@ enum AssistantSystemPrompt {
     /// that's a tolerable cache cost versus the alternative (the model
     /// can't tell when "now" is). Without this the model anchors to its
     /// training-cutoff date and gets every relative-time question wrong.
-    private static func nowSnapshot() -> String {
+    private static func nowSnapshot(now: Date) -> String {
         let cal = Calendar.current
-        let now = AppClock.now
         let comps = cal.dateComponents([.year, .month, .day, .hour, .minute, .timeZone], from: now)
         let rounded = cal.date(from: comps) ?? now
         let isoFormatter = ISO8601DateFormatter()
@@ -608,7 +607,7 @@ enum AssistantSystemPrompt {
             "- tsb: \(String(format: "%.1f", load.tsb))  (form: ctl − atl; negative = fatigued, positive = fresh)",
             "- acwr: \(acwr)  (atl ÷ ctl)"
         ]
-        if let recovery = todayRecoveryLine(services.sessionArchive) { lines.append(recovery) }
+        if let recovery = todayRecoveryLine(services.sessionArchive, now: services.now) { lines.append(recovery) }
         lines.append("")
         lines.append(dashboardCacheFooter)
         return lines.joined(separator: "\n")
@@ -634,8 +633,8 @@ enum AssistantSystemPrompt {
     /// reliable recording of the night that woke today. On the dashboard's
     /// 0-100 scale.
     @MainActor
-    private static func todayRecoveryLine(_ archive: SessionArchive) -> String? {
-        guard let score = DeterministicIntent.todaysOvernightEntry(now: AppClock.now, archive: archive)?.recoveryScore else { return nil }
+    private static func todayRecoveryLine(_ archive: SessionArchive, now: Date) -> String? {
+        guard let score = DeterministicIntent.todaysOvernightEntry(now: now, archive: archive)?.recoveryScore else { return nil }
         return "- recovery_score_today: \(RecoveryScoreCalculator.displayScore(score * 10)) / 100"
     }
 
@@ -677,6 +676,8 @@ struct PromptServices: Sendable {
 
     init(_ container: AppDependencies) { self.container = container }
 
+    /// The moment the prompt states as now and reads today's night at.
+    var now: Date { container.app.now }
     var liveWorkoutBroker: LiveWorkoutBroker { container.assistant.liveWorkoutBroker }
     var sessionArchive: SessionArchive { container.storage.sessionArchive }
     var settingsManager: SettingsManager { container.app.settingsManager }

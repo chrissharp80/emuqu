@@ -387,14 +387,15 @@ struct WorkoutDescriptor: Equatable {
         }
     }
 
-    /// Bucket one workout's TRIMP into the panel's intensity vocabulary. The
-    /// cut points (30/80/150) are the ones `ReadinessExplainView.todayTrainingTint`
-    /// uses, but the tint buckets the day's total TRIMP, so on a day with
-    /// several workouts the colour can sit a band above this word.
+    /// Bucket one workout's TSS-scale load into the panel's intensity
+    /// vocabulary at the bands every load label uses (`TrainingLoadBands`),
+    /// as `ReadinessExplainView.todayTrainingTint` does; the tint buckets the
+    /// day's total, so on a day with several workouts the colour can sit a
+    /// band above this word.
     private static func intensityWord(for trimp: Double) -> String {
-        if trimp < 30 { return "easy" }
-        if trimp < 80 { return "moderate" }
-        if trimp < 150 { return "hard" }
+        if trimp < TrainingLoadBands.moderateFrom { return "easy" }
+        if trimp < TrainingLoadBands.hardFrom { return "moderate" }
+        if trimp < TrainingLoadBands.veryHardFrom { return "hard" }
         return "very hard"
     }
 }

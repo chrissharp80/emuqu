@@ -36,8 +36,8 @@ extension WorkoutStatsCards {
         // Overall avg = active time / distance. More meaningful than averaging
         // per-sample pace (which can be skewed by stationary periods); paused
         // time is left out, as the recorder's clock leaves it out.
-        guard let distance = session.workoutMetadata?.distanceMeters, distance > 100,
-              let duration = activeDuration, duration > 10
+        guard let distance = session.workoutMetadata?.distanceMeters, distance > WorkoutFigureMinimums.paceMeters,
+              let duration = activeDuration, duration > WorkoutFigureMinimums.paceSeconds
         else { return nil }
         return units.formatPace(elapsedSec: Int(duration), distanceMeters: distance)
     }

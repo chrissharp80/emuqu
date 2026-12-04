@@ -5,7 +5,7 @@ import Foundation
 /// A backup is the copy of a recording written while it ran, about 1.5 MB a
 /// night. Once the archived night holds every beat of it, it is a second
 /// copy, and kept forever the folder grows without end. A backup is removed
-/// only when it was captured more than `keepDays` ago, as long as the Trash
+/// only when it was captured more than `ArchiveConstants.trashKeepDays` ago, as long as the Trash
 /// keeps a deleted session, and the night the archive keeps its recording
 /// under holds at least as many beats (`FullerCopy`), both read from their
 /// own files. The `archived` flag on the backup's row is not that proof: the
@@ -23,17 +23,13 @@ struct RawBackupRetention: Sendable {
     let archive: SessionArchive
     let rawBackup: RawRRBackup
 
-    /// Days a backup is kept whatever the archive holds: as long as the
-    /// Trash keeps a deleted session (`ArchiveStore.expiredDeletionIds`).
-    static let keepDays = 90
-
     /// Removes every backup this rule allows; how many went. Run once a
     /// launch, off the main actor (`AppLaunchTasks`): it reads each old
     /// backup and its night whole.
     @discardableResult
     func purgeCoveredBackups(now: Date = Date()) -> Int {
         guard archive.hasCompleteIndexes, !rawBackup.indexLock.withLock({ rawBackup.indexReadFailed }) else { return 0 }
-        let cutoff = now.addingTimeInterval(-Double(Self.keepDays) * 86_400)
+        let cutoff = now.addingTimeInterval(-Double(ArchiveConstants.trashKeepDays) * UnitConstants.secondsPerDay)
         let removed = archive.store.deletedIds.union(archive.store.trashedIds).union(ForgottenSessions.ids)
         let covered = rawBackup.rows(capturedBefore: cutoff).filter { isHeldByItsNight($0, removed: removed) }
         guard !covered.isEmpty else { return 0 }

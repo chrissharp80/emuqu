@@ -147,8 +147,7 @@ explicitly. Offering it as an erasure step tells the user the data is gone
 while it is not.
 
 **You still have no access to a user's private iCloud container** — you cannot
-do any of this for them. The difference from the old text is that the *app*
-can, and does.
+do any of this for them. The *app* can, and does.
 
 ## Step 4 — Third-party AI provider data
 

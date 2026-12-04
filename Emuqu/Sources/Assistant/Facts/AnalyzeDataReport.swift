@@ -97,7 +97,7 @@ enum AnalyzeDataReport {
 
     /// The local days of a period up to `analyzeDataListedLimit` + 1 of them,
     /// never past today; nil for a longer or unknown period.
-    static func analyzeDataDays(in period: String, now: Date = Date()) -> [String]? {
+    static func analyzeDataDays(in period: String, now: Date) -> [String]? {
         guard let interval = PeriodParser.interval(for: period, now: now) else { return nil }
         let calendar = Calendar.current
         let end = min(interval.end, now)

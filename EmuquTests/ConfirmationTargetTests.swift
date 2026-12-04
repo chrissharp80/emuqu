@@ -20,7 +20,7 @@ final class ConfirmationTargetTests: XCTestCase {
     }
 
     private func gate(_ action: String, target: String, question: String) -> FactValue? {
-        AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns)
+        AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns, now: Date())
             .gate(action: action, target: target, question: question)
     }
 

@@ -47,7 +47,7 @@ extension RRDataImporter {
         logSessionGroups(sessionGroups)
         let dateFormatter = Self.flowHRVSessionDateFormatter()
         return sessionGroups
-            .filter { Self.isImportableType(sessionTypes[$0.key], sessionDateStr: $0.key.sessionDate) }
+            .filter { Self.isImportableType(sessionTypes[$0.key]) }
             .flatMap { group in
                 flowHRVRecordings(key: group.key, points: group.value, sessionType: sessionTypes[group.key], formatter: dateFormatter)
             }
@@ -70,18 +70,18 @@ extension RRDataImporter {
             return [flowHRVSession(sessionDateStr: key.sessionDate, points: points, sessionType: sessionType, formatter: formatter)]
                 .compactMap { $0 }
         }
-        debugLog("[RRDataImporter] '\(key.sessionDate)' holds \(segments.count) recordings; importing each on its own")
+        debugLog("[RRDataImporter] a session date holds \(segments.count) recordings; importing each on its own")
         let starts = Self.legacySegmentStarts(key.sessionDate, segments: segments, formatter: formatter)
         return zip(segments, starts).compactMap { segment, start in
             flowHRVSession(sessionDateStr: key.sessionDate, points: segment, sessionType: sessionType, start: start)
         }
     }
 
+    /// The sessions found and their beat counts, without their dates: a
+    /// session date is the file's own text (`ImportErrorLog`).
     private func logSessionGroups(_ sessionGroups: [FlowHRVRecordingKey: [ExportedBeat]]) {
-        debugLog("[RRDataImporter] Found \(sessionGroups.count) unique sessions:")
-        for (key, points) in sessionGroups {
-            debugLog("[RRDataImporter]   '\(key.sessionDate)' -> \(points.count) RR intervals")
-        }
+        let beatCounts = sessionGroups.values.map(\.count).sorted()
+        debugLog("[RRDataImporter] Found \(sessionGroups.count) unique sessions, RR intervals each: \(beatCounts)")
     }
 
     // MARK: - parseFlowHRVMultiSession helpers
@@ -155,9 +155,9 @@ extension RRDataImporter {
 
     /// Workouts are not brought back: as an RR series alone they would read
     /// as a resting reading and feed the baseline.
-    private static func isImportableType(_ type: SessionType?, sessionDateStr: String) -> Bool {
+    private static func isImportableType(_ type: SessionType?) -> Bool {
         guard type == .workout else { return true }
-        debugLog("[RRDataImporter] Skipping '\(sessionDateStr)' - workout session")
+        debugLog("[RRDataImporter] Skipping a workout session")
         return false
     }
 
@@ -174,7 +174,9 @@ extension RRDataImporter {
     /// reading further, at a session past `maxBeatsPerRecording` beats or a
     /// file past `maxExportBeats`. Beats are kept across the whole
     /// `storableRRRange`, as the archive stored them; values outside the
-    /// physiological range are for artifact detection to judge.
+    /// physiological range are for artifact detection to judge. A row too
+    /// short for the session and RR columns, or without a storable RR, is
+    /// left out and counted (`ImportErrorLog.skipped`).
     static func groupBeatsBySession(
         dataLines: some Sequence<String>,
         columns: FlowHRVColumns,
@@ -182,11 +184,12 @@ extension RRDataImporter {
     ) throws -> [FlowHRVRecordingKey: [ExportedBeat]] {
         var groups: [FlowHRVRecordingKey: [ExportedBeat]] = [:]
         var total = 0
+        var skipped = 0
+        defer { ImportErrorLog.skipped(skipped, of: skipped + total, in: "Emuqu RR export", "rows with no session date or storable RR") }
         for line in dataLines {
-            let fields = Self.fields(of: line, separator: ",")
-            guard fields.count > max(columns.session, columns.rr) else { continue }
+            guard let row = storableRow(line, columns: columns) else { skipped += 1; continue }
+            let (fields, rrValue) = row
             let sessionKey = FlowHRVRecordingKey(fields: fields, columns: columns)
-            guard let rrValue = Int(fields[columns.rr]).flatMap(storableRR) else { continue }
             total += 1
             guard total <= maxExportBeats, groups[sessionKey, default: []].count < maxBeatsPerSession else {
                 throw ImportError.tooLarge
@@ -198,6 +201,15 @@ extension RRDataImporter {
             groups[sessionKey, default: []].append(beat)
         }
         return groups
+    }
+
+    /// A row's fields and its RR, when the row is long enough for the session
+    /// and RR columns and its RR is storable; nil for a row to skip.
+    private static func storableRow(_ line: String, columns: FlowHRVColumns) -> (fields: [String], rr: Int)? {
+        let fields = Self.fields(of: line, separator: ",")
+        guard fields.count > max(columns.session, columns.rr),
+              let rr = Int(fields[columns.rr]).flatMap(storableRR) else { return nil }
+        return (fields, rr)
     }
 
     /// The row's own `timestamp_ms` when the export carries one; otherwise a
@@ -309,8 +321,8 @@ extension RRDataImporter {
     /// recording: sorting the two together would interleave their beats.
     /// In order is the rule a recording's timeline is read by
     /// (`continuesTimeline`): a later timestamp, or the same one on two
-    /// streamed beats of one batch, which a composite an earlier build saved
-    /// stamped with the batch's arrival.
+    /// streamed beats of one batch, which a stored composite can stamp with
+    /// the batch's arrival.
     static func legacyRecordingSegments(
         _ points: [ExportedBeat]
     ) -> [[ExportedBeat]] {
@@ -369,10 +381,9 @@ extension RRDataImporter {
         formatter: DateFormatter
     ) -> FlowHRVMultiSessionResult.SessionRRData? {
         guard let parsedDate = Self.flowHRVSessionStart(sessionDateStr, formatter: formatter) else {
-            debugLog("[RRDataImporter] Skipping '\(sessionDateStr)' - session date does not parse")
+            debugLog("[RRDataImporter] Skipping a session whose date does not parse")
             return nil
         }
-        debugLog("[RRDataImporter] Parsed '\(sessionDateStr)' -> \(parsedDate)")
         return flowHRVSession(sessionDateStr: sessionDateStr, points: points, sessionType: sessionType, start: parsedDate)
     }
 
@@ -385,11 +396,11 @@ extension RRDataImporter {
         start: Date
     ) -> FlowHRVMultiSessionResult.SessionRRData? {
         guard points.count >= Self.minimumBeatsPerSession else {
-            debugLog("[RRDataImporter] Skipping '\(sessionDateStr)' - only \(points.count) beats (need \(Self.minimumBeatsPerSession))")
+            debugLog("[RRDataImporter] Skipping a session of only \(points.count) beats (need \(Self.minimumBeatsPerSession))")
             return nil
         }
-        // Ties keep the file's order: a composite an earlier build exported
-        // stamped a streamed batch's beats with one time.
+        // Ties keep the file's order: an exported composite can stamp a
+        // streamed batch's beats with one time.
         let sortedPoints = points.enumerated()
             .sorted { ($0.element.timestamp, $0.offset) < ($1.element.timestamp, $1.offset) }
             .map(\.element)

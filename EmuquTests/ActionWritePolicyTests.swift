@@ -22,10 +22,12 @@ final class ActionWritePolicyTests: XCTestCase {
     private static let unconfirmedOperations: Set<String> = [
         "assistant.email.compose",
         "workout.control pause", "workout.control resume", "workout.control unmute_coach",
-        "app.task start_trail", "app.task download_strap_recording", "app.task email_report",
+        "app.task start_trail", "app.task email_report",
         "directions.routeTo origin", "directions.routeTo start", "directions.routeTo where i started",
         "directions.routeTo trailhead", "directions.routeTo home", "directions.routeTo parking",
-        "directions.routeTo park", "directions.routeTo help", "directions.routeTo police", "directions.routeTo fire"
+        "directions.routeTo park", "directions.routeTo help", "directions.routeTo police", "directions.routeTo fire",
+        "directions.routeTo parking lot", "directions.routeTo hospital", "directions.routeTo medical", "directions.routeTo emergency",
+        "directions.routeTo er", "directions.routeTo police station", "directions.routeTo fire station"
     ]
 
     /// Every action in the catalog, with its policy and everything it tells
@@ -58,12 +60,39 @@ final class ActionWritePolicyTests: XCTestCase {
             XCTAssertEqual(workout.write(for: ["do": operation]), .confirmed, operation)
         }
         let task = try XCTUnwrap(byKey["app.task"])
-        for operation in ["end_trail", "discard_trail", "delete_route", "import_health_workout"] {
+        for operation in ["end_trail", "discard_trail", "delete_route", "import_health_workout", "download_strap_recording"] {
             XCTAssertEqual(task.write(for: ["do": operation]), .confirmed, operation)
         }
         for key in ["session.edit", "directions.clear", "routes.library.engage"] {
             XCTAssertEqual(try XCTUnwrap(byKey[key]).write(for: [:]), .confirmed, key)
         }
+    }
+
+    /// A yes to downloading the strap's recording is bound to what the strap
+    /// showed when the app asked: another strap, a recording that started or
+    /// stopped, or a different stored recording asks again.
+    func testAStrapDownloadYesIsBoundToTheStrapsState() {
+        let started = Date(timeIntervalSince1970: 1_790_000_000)
+        let asked = AppTaskStrap.strapTarget(strap: "H10 A", recordingNow: true, holdsRecording: false, recordingStarted: nil)
+        XCTAssertNotEqual(asked, AppTaskStrap.strapTarget(strap: "H10 A", recordingNow: false, holdsRecording: true, recordingStarted: started))
+        XCTAssertNotEqual(asked, AppTaskStrap.strapTarget(strap: "H10 B", recordingNow: true, holdsRecording: false, recordingStarted: nil))
+        XCTAssertNotEqual(
+            AppTaskStrap.strapTarget(strap: "H10 A", recordingNow: false, holdsRecording: true, recordingStarted: started),
+            AppTaskStrap.strapTarget(strap: "H10 A", recordingNow: false, holdsRecording: true, recordingStarted: started.addingTimeInterval(3_600))
+        )
+        XCTAssertEqual(asked, AppTaskStrap.strapTarget(strap: "H10 A", recordingNow: true, holdsRecording: false, recordingStarted: nil))
+    }
+
+    /// Every destination the route resolver takes is one the write policy
+    /// declares, so "route me to the hospital" is never refused as an
+    /// undeclared operation.
+    func testEveryRouteDestinationIsDeclared() {
+        for key in WorkoutLiveCoachingNamespace.routeToPlaces.keys {
+            XCTAssertNotNil(WorkoutLiveCoachingNamespace.directionsRouteToWrites.write(for: ["destination": key]), key)
+        }
+        XCTAssertEqual(WorkoutLiveCoachingNamespace.directionsRouteToWrites.write(for: ["destination": "hospital"]),
+                       WorkoutLiveCoachingNamespace.directionsRouteToWrites.write(for: ["destination": "help"]))
+        XCTAssertEqual(WorkoutLiveCoachingNamespace.directionsRouteToWrites.write(for: ["destination": "address"]), .confirmed)
     }
 
     /// Every operation a policy names is one the action tells the model
@@ -79,7 +108,7 @@ final class ActionWritePolicyTests: XCTestCase {
 
     func testAnOperationTheActionDoesNotDeclareNeverRuns() async {
         let counter = ToolRunCounter()
-        let registry = FactResolverRegistry()
+        let registry = FactResolverRegistry { Date() }
         registry.register(PolicyProbeNamespace(counter: counter))
 
         let refused = await registry.resolveTool(name: "probe_run", argsJSON: #"{"do":"wipe"}"#)

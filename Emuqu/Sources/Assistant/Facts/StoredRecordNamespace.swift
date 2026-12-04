@@ -2,10 +2,10 @@ import Foundation
 
 // MARK: - stored.* namespace
 
-/// Every stored session, of any kind, exactly as the app saved it: the
-/// backstop behind the hand-built lookups. Those pick their fields; a field
-/// nobody picked is still here, under its stored key
-/// (`StoredSessionTree`), and so is any field added later.
+/// Every stored session, of any kind, as the app saved it: the backstop
+/// behind the hand-built lookups. Each field they send is here under its
+/// stored key, in its stored form (`StoredSessionTree`); a field not on its
+/// allow-list, one added later included, is not.
 ///
 /// Days follow the rules the other lookups use: an overnight, nap or quick
 /// reading is filed under the local day its midpoint falls in (as
@@ -15,18 +15,20 @@ import Foundation
 struct StoredRecordNamespace: FactNamespaceResolver {
     let namespace = "stored"
     let archive: SessionArchive
+    /// The moment periods are read back from, read on each resolve.
+    let now: @Sendable () -> Date
 
     var entries: [FactEntry] { [storedByDateEntry, storedByIdEntry, storedInPeriodEntry] }
 
     /// What every stored record holds and how the archive writes it. The
     /// scales are the stored ones; the named lookups convert some of them.
     static let storedRecordEncodingNote = """
-        Every field the app saved for that session, under its stored camelCase key (startDate, endDate, sessionType, state, tags, notes, analysisResult, importedMetrics, deviceProvenance, dataSourceSummary, \
-        sleepSnapshot, vitalsSnapshot, trainingSnapshot, scoreBreakdown, autoWindowResult, linkedSessionIds, morningFeelingTags, workoutMetadata and any other), plus date (the day it is filed under) and session_type. \
+        The fields the app saved for that session, under their stored camelCase keys (startDate, endDate, sessionType, state, tags, notes, analysisResult, importedMetrics, deviceProvenance, dataSourceSummary, \
+        sleepSnapshot, vitalsSnapshot, trainingSnapshot, scoreBreakdown, autoWindowResult, linkedSessionIds, morningFeelingTags, workoutMetadata and the rest), plus date (the day it is filed under) and session_type. \
         Stored scales: recoveryScore, autoWindowScore and frozenReadiness are 0-10 (the app shows the recovery score as 0-100, so multiply by 10 as recovery.score.by_date does); analysisResult.ansMetrics.readinessScore is 1-10; \
         scoreBreakdown.compositeScore and each factor score are already 0-100, factor weight 0-1; perceivedReadiness is 0-1; morningFeeling and workoutMetadata.workoutFeeling are 1-5 (1 terrible, 5 great). \
         Fields ending in Ms are milliseconds from startDate; a workout's offsetSec and OffsetSec fields are seconds from its start, except hrrSamples, which count seconds after Stop. trainingSnapshot figures are on its loadScale (trimp or tss). \
-        Dates are ISO 8601 in the user's time zone. Left out: the raw beats and per-second samples (hrv.timeline.by_date, workout.timeline.by_date), the GPS track, HealthKit offsets, the assistant's own context, and format and export bookkeeping.
+        Dates are ISO 8601 in the user's time zone. Left out: the raw beats and per-second samples (hrv.timeline.by_date, workout.timeline.by_date), the GPS track, HealthKit offsets, the strap's identifier, the assistant's own context, and format, sync and export bookkeeping.
         """
 
     private var storedByDateEntry: FactEntry {
@@ -100,7 +102,7 @@ struct StoredRecordNamespace: FactNamespaceResolver {
     private func storedRecordsInPeriod(_ param: String) -> FactValue {
         let parsed = Self.storedSelectorAndKind(param)
         if let failure = parsed.failure { return failure }
-        guard let interval = PeriodParser.interval(for: parsed.selector) else { return PeriodParser.unknownPeriod(parsed.selector) }
+        guard let interval = PeriodParser.interval(for: parsed.selector, now: now()) else { return PeriodParser.unknownPeriod(parsed.selector) }
         let matched = storedEntries(kind: parsed.kind)
             .filter { entry in interval.containsBeforeEnd(Self.storedFilingMoment(of: entry)) }
             .sorted { lhs, rhs in lhs.date > rhs.date }

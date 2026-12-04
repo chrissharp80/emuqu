@@ -58,27 +58,19 @@ enum PaywallGatePolicy {
         return hasActiveSubscription ? .lifetimeOnly : .subscriptionAndLifetime
     }
 
-    /// How long past a subscription's expiry access is held while the renewal
-    /// has not reached the device: the phone was offline when the period
-    /// ended, or the launch gate runs before the entitlement sweep that
-    /// brings the new period in. A subscription StoreKit says will not renew
-    /// is not held (`awaitsRenewal`); one that does not renew loses access
-    /// within this window.
-    static let renewalHold: TimeInterval = 3 * 86_400
-
     /// Whether a subscription StoreKit last confirmed still grants access
-    /// before StoreKit has answered: until its expiry plus `renewalHold`,
+    /// before StoreKit has answered: until its expiry plus `EntitlementConstants.renewalHold`,
     /// read against a clock that winding the device back cannot rewind.
     static func cachedSubscriptionIsActive(expiry: Date?, now: Date) -> Bool {
         guard let expiry else { return false }
-        return now < expiry.addingTimeInterval(renewalHold)
+        return now < expiry.addingTimeInterval(EntitlementConstants.renewalHold)
     }
 
     /// Whether a subscription whose period has ended, and which StoreKit says
     /// is set to renew, still grants access while the renewal reaches the
-    /// device: within `renewalHold` of its expiry.
+    /// device: within `EntitlementConstants.renewalHold` of its expiry.
     static func awaitsRenewal(expiry: Date, willAutoRenew: Bool, now: Date) -> Bool {
-        willAutoRenew && now < expiry.addingTimeInterval(renewalHold)
+        willAutoRenew && now < expiry.addingTimeInterval(EntitlementConstants.renewalHold)
     }
 
     /// Whether the monthly product is the one the paywall's wording describes:

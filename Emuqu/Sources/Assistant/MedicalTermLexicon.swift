@@ -737,12 +737,24 @@ extension MedicalTermLexicon {
             // The claim is "you may HAVE <something>", never a past participle ("you
             // may have gone out too fast") or a coach's offer ("you could have a rest
             // day", "du könntest heute locker laufen", "puedes tener un día libre").
+            // "Developed", "contracted" and "acquired" name an illness, so they
+            // have an entry of their own after it.
             "you\\s+(?:may|might|could|likely)\\s+(?:have|be\\s+developing)\\s+(?!(?:been|gone|run|done|had|got|gotten|made|taken|felt|slept|held|kept|left|overdone|\\w+ed)\\b|(?:(?:an?|some|more|the)\\s+)?(?:\\w+\\s+)?(?:days?|sessions?|workouts?|runs?|jogs?|rest|breaks?|time|chance)\\b)\\w+",
+            "you\\s+(?:may|might|could|likely)\\s+have\\s+(?:developed|contracted|acquired)\\b",
             "vous\\s+(?:avez\\s+peut-[êe]tre|pourriez\\s+avoir)",   // fr
+            // es, pt-BR, it: "you may have" with an article ("podrías tener una
+            // infección"), and in the second person with a bare noun too
+            // ("podrías tener anemia"). Not a coach's offer of a day, a session or
+            // rest, nor an idiom ("tener en cuenta", "avere bisogno"), nor a past
+            // participle ("potresti avere fatto troppo", "você poderia ter corrido").
             "puede\\s+que\\s+tengas(?:\\s+\\w+)?",
-            "podr[íi]as?\\s+tener\\s+(?:una?|algo\\s+de)\\s+(?!d[íi]a|sesi[óo]n|semana|entreno|entrenamiento|descanso|rodaje|carrera)\\w+", // es
-            "voc[êe]\\s+pode\\s+(?:estar\\s+com|ter\\s+(?:uma?)\\s+(?!dia|sess[ãa]o|semana|treino|descanso|folga|corrida)\\w+)", // pt-BR
-            "potre(?:sti|bbe)\\s+avere\\s+(?:(?:una?|la|il|lo)\\s+|(?:un|l)['’]\\s*)(?!giorn|session|settiman|allenament|riposo|bisogno|recupero)\\w+", // it
+            "(?:puedes|podr[íi]as?)\\s+tener\\s+(?:una?|algo\\s+de)\\s+(?!(?:d[íi]as?|sesi[óo]n(?:es)?|semanas?|entrenos?|entrenamientos?|descansos?|rodajes?|carreras?|intervalos|series|minutos)\\b)\\w+", // es
+            "(?:puedes|podr[íi]as)\\s+tener\\s+(?!(?:un[oa]?s?|algo|en|que|ganas|cuidado|paciencia|presente|tiempo|m[áa]s|menos|d[íi]as?|sesi[óo]n(?:es)?|semanas?|entrenos?|entrenamientos?|descansos?|rodajes?|carreras?|intervalos|series|minutos)\\b)(?!(?:\\w+[ai]d|hech|dich)[oa]s?\\b)\\w+", // es
+            "voc[êe]\\s+(?:pode|poderia)\\s+estar\\s+com\\b", // pt-BR
+            "voc[êe]\\s+(?:pode|poderia)\\s+ter\\s+(?:uma?|algum[a]?)\\s+(?!(?:dias?|sess(?:[ãa]o|[õo]es)|semanas?|treinos?|descansos?|folgas?|corridas?|intervalos|tiros|minutos|tempo|vontade)\\b)\\w+", // pt-BR
+            "voc[êe]\\s+(?:pode|poderia)\\s+ter\\s+(?!(?:que|uma?|algum[a]?|dias?|sess(?:[ãa]o|[õo]es)|semanas?|treinos?|descansos?|folgas?|corridas?|intervalos|tiros|minutos|tempo|vontade)\\b)(?!\\w+[aei]d[oa]s?\\b|(?:feit|dit|vist|post|abert|escrit|gast|ganh|pag)[oa]s?\\b)\\w+", // pt-BR
+            "potre(?:sti|bbe)\\s+avere\\s+(?:(?:una?|uno|la|il|lo)\\s+|(?:un|l)['’]\\s*)(?!(?:giorn(?:o|i|ata|ate)|session(?:e|i)|settiman(?:a|e)|allenament(?:o|i)|riposo|recupero)\\b)\\w+", // it
+            "potresti\\s+avere\\s+(?!(?:una?|uno|la|il|lo|l|bisogno|tempo|voglia|pi[ùu]|meno|modo|ragione|torto|paura|fame|sete|sonno)\\b)(?!\\w+(?:at|ut|it)[oa]\\b|(?:fatt|dett|pres|mess|cors|vist|scritt|lett|chiest|pers|spes|soffert)[oaie]\\b)\\w+", // it
             "(?:sie\\s+k[öo]nnten|du\\s+k[öo]nntest)\\s+(?!(?:\\w+\\s+){0,2}(?:ruhetag|pause|tag|einheit|lauf|training|zeit|lust)\\w*\\b)(?:\\w+\\s+){1,3}haben",
             "(?:sie\\s+haben|du\\s+hast)\\s+m[öo]glicherweise",  // de
             "je\\s+(?:hebt\\s+mogelijk|zou\\s+kunnen\\s+hebben)",   // nl
@@ -933,13 +945,11 @@ extension MedicalTermLexicon {
             "det\\s+p[åa]g[åa]r\\s+n[åa]got\\s+viktigt",
             "du\\s+[äa]r\\s+(?:tydligt|definitivt|helt\\s+klart)",                           // sv
             "jotain\\s+merkitt[äa]v[äa][äa]\\s+on\\s+(?:meneill[äa][äa]n|tekeill[äa])",
-            // Not the app's own score copy "olet selvästi OMAN normaalisi yläpuolella".
-            "olet\\s+(?:selv[äa]sti|ehdottomasti|varmasti)(?!\\s+(?:\\w+\\s+){0,2}\\w*(?:yl[äa]|ala)puolella)", // fi
+            "olet\\s+(?:selv[äa]sti|ehdottomasti|varmasti)", // fi
             "eitthva[ðd]\\s+markt[æa]kt\\s+er\\s+a[ðd]\\s+gerast",
             "þ[úu]\\s+ert\\s+(?:greinilega|[óo]tv[íi]r[æa]tt)",                              // is
             "происходит\\s+что-то\\s+(?:серьёзное|серьезное|значимое)",
-            // Not "вы явно сохранили" (you explicitly saved): a past-tense verb is an action.
-            "вы\\s+(?:явно|определённо|определенно|несомненно)(?!\\s+\\w+(?:ли|л|ла)\\b)" // ru
+            "вы\\s+(?:явно|определённо|определенно|несомненно)" // ru
         ],
         unbounded: [
             // Not bare 明らかに / 間違いなく / 확실히: they are everyday

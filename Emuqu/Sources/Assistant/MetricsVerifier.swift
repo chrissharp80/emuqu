@@ -24,7 +24,7 @@ import os
 /// given. `Discrepancy.range` covers only the claimed value and its unit,
 /// never the metric's label, so a caller that replaces that span with
 /// `Discrepancy.actual` keeps the sentence intact. The voice pipeline does
-/// exactly that before TTS, and also applies `verifyAppStateClaims`'s
+/// exactly that before TTS, and also applies `verifyReply`'s
 /// `correctedText` to each spoken chunk; the chat pipeline applies
 /// `correctedText` to the saved turn.
 ///
@@ -97,7 +97,7 @@ enum MetricsVerifier {
             in: text,
             pattern: #"\b(?:your\s+(?:current\s+|live\s+)?(?:HR|heart\s+rate)(?:\s+is|['’]s)?|(?:HR|heart\s+rate)\s+(?:is\s+)?(?:right\s+now|currently|now))(?:\s+(?:is|now|currently|right\s+now|sitting|at|around|about))*"#
                 + #"\s+(?<claim>(?<value>\d{2,3})(?:\s*(?:bpm|beats\s+per\s+minute))?)\b(?!\s*(?:%|[-–/]|\.\d)|\s*(?:percent|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b)"#,
-            check: ClaimCheck(actual: Double(hr), tolerance: 5, metric: "HR") { "\(Int($0.rounded())) bpm" }
+            check: ClaimCheck(actual: Double(hr), tolerance: Tolerance.heartRateBPM, metric: "HR") { "\(Int($0.rounded())) bpm" }
         )
     }
 
@@ -110,7 +110,7 @@ enum MetricsVerifier {
             in: text,
             pattern: #"\b(?:your\s+(?:current\s+|live\s+)?(?:power|wattage)(?:\s+is|['’]s)?|(?:power|wattage)\s+(?:is\s+)?(?:right\s+now|currently|now))(?:\s+(?:is|now|currently|right\s+now|sitting|at|around|about))*"#
                 + #"\s+(?<claim>(?<value>\d{2,4})(?:\s*(?:W|watts?))?)\b(?!\s*(?:%|[-–/]|\.\d)|\s*(?:percent|seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b)"#,
-            check: ClaimCheck(actual: Double(watts), tolerance: 15, metric: "power_watts") { "\(Int($0.rounded())) W" }
+            check: ClaimCheck(actual: Double(watts), tolerance: Tolerance.powerWatts, metric: "power_watts") { "\(Int($0.rounded())) W" }
         )
     }
 
@@ -123,7 +123,7 @@ enum MetricsVerifier {
         return claimsMatching(
             in: text,
             pattern: #"(?:\byour\s+(?:current\s+|live\s+)?(?:DFA\s*)?(?:α1|alpha\s*1)(?:\s+is|['’]s)?|(?:DFA\s*)?(?:α1|alpha\s*1)\s+(?:is\s+)?(?:right\s+now|currently|now))(?:\s+(?:is|now|currently|right\s+now|sitting|at|around|about))*\s+(?<claim>(?<value>\d+\.\d+))"#,
-            check: ClaimCheck(actual: actual, tolerance: 0.10, metric: "alpha1") { String(format: "%.2f", $0) }
+            check: ClaimCheck(actual: actual, tolerance: Tolerance.alpha1, metric: "alpha1") { String(format: "%.2f", $0) }
         )
     }
 
@@ -133,7 +133,7 @@ enum MetricsVerifier {
         return claimsMatching(
             in: text,
             pattern: #"\b(?:your\s+(?:current\s+|live\s+)?(?:HR\s+|heart[-\s]rate\s+)?drift(?:\s+is|['’]s)?|(?:HR\s+|heart[-\s]rate\s+)?drift\s+(?:is\s+)?(?:right\s+now|currently|now))(?:\s+(?:is|now|currently|right\s+now|sitting|at|around|about))*\s+(?<claim>(?<value>\d+(?:\.\d+)?)\s*%)"#,
-            check: ClaimCheck(actual: actual, tolerance: 1.5, metric: "hr_drift_percent") { String(format: "%.1f%%", $0) }
+            check: ClaimCheck(actual: actual, tolerance: Tolerance.hrDriftPercent, metric: "hr_drift_percent") { String(format: "%.1f%%", $0) }
         )
     }
 
@@ -183,7 +183,7 @@ enum MetricsVerifier {
     /// original with only those claimed spans replaced: every other spelled
     /// number ("this one", "two sessions") stays as the model wrote it.
     struct AppStateVerifyResult {
-        /// Ranges are in the original text passed to `verifyAppStateClaims`.
+        /// Ranges are in the text the pass read (`verifyReply`).
         let discrepancies: [Discrepancy]
         /// The original text with each claimed span replaced by the actual
         /// value. nil when no discrepancies were detected (caller keeps
@@ -191,18 +191,22 @@ enum MetricsVerifier {
         let correctedText: String?
     }
 
-    /// The app's own values `verifyAppStateClaims` checks claims against.
+    /// The app's own values `verifyReply` checks claims against.
     struct AppState {
         /// The settings in force, for whether training load is paused.
         let settings: UserSettings
         let trainingMetricsCache: TrainingMetricsCache
         let archive: SessionArchive
+        /// The moment the reply is checked at: today's night is the one that
+        /// woke on this day.
+        let now: Date
         /// The live workout broker's snapshot, nil while no workout records.
         var liveWorkout: AssistantContext.LiveWorkoutSnapshot?
         /// The user's messages the reply answers, newest first
         /// (`answering(replyAt:in:)`). When they ask about another time
-        /// (`turnAsksAboutAnotherTime`) the training-load, overnight and
-        /// sleep claims are not checked against today's values.
+        /// (`turnAsksAboutAnotherTime`) only the training-load, overnight and
+        /// sleep claims the reply places at now are checked against today's
+        /// values.
         var questions: [String] = []
     }
 
@@ -249,50 +253,45 @@ enum MetricsVerifier {
         found.filter { NSRange($0.range, in: text).location >= start }
     }
 
-    /// Verify training-load, overnight HRV and last night's sleep claims
-    /// against the app's source-of-truth values (`TrainingLoadRegistry` for
-    /// ATL / CTL / TSB / ACWR, unless training load is paused; today's
+    /// Training-load, overnight HRV and last night's sleep claims that
+    /// disagree with the app's source-of-truth values (`TrainingLoadRegistry`
+    /// for ATL / CTL / TSB / ACWR, unless training load is paused; today's
     /// reliable overnight for RMSSD / recovery score, the night
     /// `recovery_score_today` in the prompt names; the session `get_sleep`
-    /// "latest" answers from for sleep duration and efficiency). Catches the
-    /// model quoting TSB values across turns that range from −9 to −29 while
-    /// the dashboard showed a single stable value. Same Discrepancy shape +
-    /// `recordCorrections` flow as `verify(_:against:)`.
+    /// "latest" answers from for sleep duration and efficiency), ranges in
+    /// `text`. Catches the model quoting TSB values across turns that range
+    /// from −9 to −29 while the dashboard showed a single stable value.
     ///
-    /// Every caller runs this on a reply the model has just produced, so it
-    /// also acknowledges the correction reminders the prompt for that reply
-    /// carried (see `acknowledgeDeliveredCorrections`).
-    ///
-    /// Reads from MainActor state — assumes caller is on main
-    /// (matches the existing AssistantViewModel + voice pipeline).
+    /// `verifyReply` runs this on each piece of a reply the model has just
+    /// produced, so it also acknowledges the correction reminders the prompt
+    /// for that reply carried (see `acknowledgeDeliveredCorrections`).
     ///
     /// Spelled-out numbers are normalised to digits BEFORE matching. The
     /// regexes capture digits, and in VOICE mode the AI replies
     /// conversationally ("TSB negative thirty-one point seven"), so without
     /// the normaliser every wrong value would escape the verifier.
-    @MainActor
-    static func verifyAppStateClaims(_ text: String, against state: AppState) -> AppStateVerifyResult {
-        let mapped = appStateDiscrepancies(text, against: state)
-        return AppStateVerifyResult(
-            discrepancies: mapped,
-            correctedText: correctedText(from: text, applying: mapped)
-        )
-    }
-
-    /// `verifyAppStateClaims`'s discrepancies, ranges in `text`. None when
-    /// the user's turn asks about another time than now: an unplaced claim
-    /// in that reply is about the time asked.
+    ///
+    /// When the user's turn asks about another time than now, an unplaced
+    /// claim in the reply is about the time asked, so only the claims the
+    /// reply itself places at now are kept (`isPlacedAtNow`).
     @MainActor
     private static func appStateDiscrepancies(_ text: String, against state: AppState) -> [Discrepancy] {
         acknowledgeDeliveredCorrections()
-        guard !turnAsksAboutAnotherTime(state.questions) else { return [] }
         let normalized = SpelledNumberNormalizer.normalizeWithRewrites(text)
         let found = trainingLoadDiscrepancies(in: normalized.text, state: state)
-            + overnightDiscrepancies(in: normalized.text, archive: state.archive)
+            + overnightDiscrepancies(in: normalized.text, archive: state.archive, now: state.now)
             + lastNightSleepDiscrepancies(in: normalized.text, archive: state.archive)
-        return found.compactMap {
+        let placed = turnAsksAboutAnotherTime(state.questions) ? found.filter { isPlacedAtNow($0, in: normalized.text) } : found
+        return placed.compactMap {
             remap($0, from: normalized.text, to: text, rewrites: normalized.rewrites)
         }
+    }
+
+    /// The metrics measured overnight, for which "last night" is now.
+    private static let overnightMetrics: Set<String> = ["RMSSD", "recovery_score", "sleep_duration", "sleep_efficiency"]
+
+    private static func isPlacedAtNow(_ discrepancy: Discrepancy, in text: String) -> Bool {
+        isPlacedAtNow(NSRange(discrepancy.range, in: text), in: text as NSString, overnight: overnightMetrics.contains(discrepancy.metric))
     }
 
     /// Training load — ATL / CTL / TSB / ACWR.
@@ -331,17 +330,17 @@ enum MetricsVerifier {
             in: text,
             pattern: #"\bTSB(?:\s+(?:is|of|at|now|currently|today|sitting|sits|reads|stands\s+at|right\s+now))*(?:\s*[:=]\s*|\s+)"#
                 + #"(?<claim>(?:(?:negative|minus)\s+)?(?<value>[-−]?\d+(?:\.\d+)?))(?!\d|\.\d|\s*%|\s*-?\s*(?:days?|d|hours?|hrs?|h|weeks?|wks?|nights?|mins?|minutes?|sessions?|workouts?)\b)"#,
-            check: ClaimCheck(actual: tsb, tolerance: 2.0, metric: "TSB", negateOnSpelled: true) { String(format: "%+.1f", $0) }
+            check: ClaimCheck(actual: tsb, tolerance: Tolerance.tsb, metric: "TSB", negateOnSpelled: true, referent: .trainingLoad) { String(format: "%+.1f", $0) }
         )
         found += claimsMatching(
             in: text,
             pattern: #"\bATL(?:\s+(?:is|of|at|now|currently|today|sitting|sits|reads|stands\s+at|right\s+now))*(?:\s*[:=]\s*|\s+)(?<claim>(?<value>\d+(?:\.\d+)?))(?!\d|\.\d|\s*%|\s*-?\s*(?:days?|d|hours?|hrs?|h|weeks?|wks?|nights?|mins?|minutes?|sessions?|workouts?)\b)"#,
-            check: ClaimCheck(actual: atl, tolerance: 3.0, metric: "ATL") { String(format: "%.1f", $0) }
+            check: ClaimCheck(actual: atl, tolerance: Tolerance.atlCTL, metric: "ATL", referent: .trainingLoad) { String(format: "%.1f", $0) }
         )
         found += claimsMatching(
             in: text,
             pattern: #"\bCTL(?:\s+(?:is|of|at|now|currently|today|sitting|sits|reads|stands\s+at|right\s+now))*(?:\s*[:=]\s*|\s+)(?<claim>(?<value>\d+(?:\.\d+)?))(?!\d|\.\d|\s*%|\s*-?\s*(?:days?|d|hours?|hrs?|h|weeks?|wks?|nights?|mins?|minutes?|sessions?|workouts?)\b)"#,
-            check: ClaimCheck(actual: ctl, tolerance: 3.0, metric: "CTL") { String(format: "%.1f", $0) }
+            check: ClaimCheck(actual: ctl, tolerance: Tolerance.atlCTL, metric: "CTL", referent: .trainingLoad) { String(format: "%.1f", $0) }
         )
         return found + acwrDiscrepancies(in: text, acwr: acwr)
     }
@@ -352,7 +351,7 @@ enum MetricsVerifier {
         return claimsMatching(
             in: text,
             pattern: #"\bACWR(?:\s+(?:is|of|at|now|currently|today|sitting|sits|reads|stands\s+at|right\s+now))*(?:\s*[:=]\s*|\s+)(?<claim>(?<value>\d+(?:\.\d+)?))(?!\d|\.\d|\s*%|\s*-?\s*(?:days?|d|hours?|hrs?|h|weeks?|wks?|nights?|mins?|minutes?|sessions?|workouts?)\b)"#,
-            check: ClaimCheck(actual: acwr, tolerance: 0.15, metric: "ACWR") { String(format: "%.2f", $0) }
+            check: ClaimCheck(actual: acwr, tolerance: Tolerance.acwr, metric: "ACWR", referent: .trainingLoad) { String(format: "%.2f", $0) }
         )
     }
 
@@ -364,8 +363,8 @@ enum MetricsVerifier {
     /// archive index; the session file is decoded only when the text names
     /// RMSSD.
     @MainActor
-    private static func overnightDiscrepancies(in text: String, archive: SessionArchive) -> [Discrepancy] {
-        guard let entry = DeterministicIntent.todaysOvernightEntry(now: AppClock.now, archive: archive) else { return [] }
+    private static func overnightDiscrepancies(in text: String, archive: SessionArchive, now: Date) -> [Discrepancy] {
+        guard let entry = DeterministicIntent.todaysOvernightEntry(now: now, archive: archive) else { return [] }
         var found: [Discrepancy] = []
         if text.range(of: "rmssd", options: .caseInsensitive) != nil,
            let rmssd = archive.retrieveLightweightOrLog(entry.sessionId)?.analysisResult?.timeDomain.rmssd {
@@ -384,7 +383,7 @@ enum MetricsVerifier {
             in: text,
             pattern: #"(?<!\bln\s)(?<!\blog\s)\bRMSSD(?:\s+(?:is|of|at|now|currently|today|sitting|sits|reads|stands\s+at|right\s+now))*(?:\s*[:=]\s*|\s+)"#
                 + #"(?<claim>(?<value>\d+(?:\.\d+)?)(?:\s*ms\b)?)(?!\d|\.\d|\s*%|\s*-?\s*(?:days?|d|hours?|hrs?|h|weeks?|wks?|nights?|mins?|minutes?|sessions?|workouts?)\b)"#,
-            check: ClaimCheck(actual: rmssd, tolerance: 8.0, metric: "RMSSD", isOvernight: true) { String(format: "%.0f ms", $0) }
+            check: ClaimCheck(actual: rmssd, tolerance: Tolerance.rmssdMs, metric: "RMSSD", referent: .overnight) { String(format: "%.0f ms", $0) }
         )
     }
 
@@ -407,8 +406,8 @@ enum MetricsVerifier {
             pattern: notTheScoreBefore + #"\brecovery(?:\s+score)?(?:\s+(?:is|of|at|now|currently|today|sitting|sits|reads|stands\s+at|right\s+now))*(?:\s*[:=]\s*|\s+)(?<claim>(?<value>\d+(?:\.\d+)?))"#
                 + #"\b(?!\.\d|\s*%|\s*-?\s*(?:days?|d|hours?|hrs?|h|weeks?|wks?|nights?|mins?|minutes?|sessions?|workouts?|m|meters?|metres?|km|kilometers?|kilometres?|k|mi|miles?|yd|yards?|ft|feet|s|secs?|seconds?|bpm|beats?|w|watts?|laps?|reps?|x|sets?|rounds?|strides?|steps?|times)\b)"#,
             check: ClaimCheck(
-                actual: Double(RecoveryScoreCalculator.displayScore(score10 * 10)), tolerance: 4.0, metric: "recovery_score",
-                isOvernight: true
+                actual: Double(RecoveryScoreCalculator.displayScore(score10 * 10)), tolerance: Tolerance.recoveryScore100, metric: "recovery_score",
+                referent: .overnight
             ) { // assume 0-100 form first
                 $0.rounded() == $0 ? String(format: "%.0f", $0) : String(format: "%.1f", $0)
             }
@@ -441,7 +440,7 @@ enum MetricsVerifier {
         guard stated != 10 || claimed <= 10 else { return nil }
         if stated == 100 { return d }
         let delta10 = abs(claimed - score10)
-        guard delta10 > 1.0 else { return nil }
+        guard delta10 > Tolerance.recoveryScore10 else { return nil }
         guard claimed <= 10 else { return d }
         let actual10 = score10.rounded() == score10 ? String(format: "%.0f", score10) : String(format: "%.1f", score10)
         return Discrepancy(metric: d.metric, claimed: d.claimed, actual: actual10, absoluteDelta: delta10, range: d.range)
@@ -523,11 +522,11 @@ enum MetricsVerifier {
         let claimRange = match.range(withName: "claim")
         guard claimRange.location != NSNotFound,
               let claimed = claimedSleepMinutes(match, in: ns),
-              isAboutTheCurrentValue(match.range, in: ns, overnight: true),
+              isAboutTheCurrentValue(match.range, in: ns, referent: .overnight),
               !isRangeOrDelta(after: claimRange, in: ns),
               let range = Range(claimRange, in: text) else { return nil }
         let delta = abs(claimed.minutes - Double(nightMinutes))
-        guard delta > (claimed.isPrecise ? 5 : 30) else { return nil }
+        guard delta > (claimed.isPrecise ? Tolerance.preciseSleepMinutes : Tolerance.wholeHourSleepMinutes) else { return nil }
         let longForm = ns.substring(with: claimRange).lowercased().contains("hour")
         return Discrepancy(
             metric: "sleep_duration", claimed: sleepDurationText(claimed.minutes, longForm: longForm),
@@ -563,7 +562,7 @@ enum MetricsVerifier {
     /// efficiency", "95% efficient". The bare forms count only in a sentence
     /// about sleep. Held to 1 point: the screen shows whole percents.
     private static func sleepEfficiencyDiscrepancies(in text: String, efficiency: Double) -> [Discrepancy] {
-        let check = ClaimCheck(actual: efficiency, tolerance: 1.0, metric: "sleep_efficiency", isOvernight: true) { "\(Int($0.rounded()))%" }
+        let check = ClaimCheck(actual: efficiency, tolerance: Tolerance.sleepEfficiencyPercent, metric: "sleep_efficiency", referent: .overnight) { "\(Int($0.rounded()))%" }
         let found = claimsMatching(
             in: text,
             pattern: #"\b(?:sleep\s+)?efficiency(?:\s+(?:of|was|is|at|came\s+in\s+at|reached|hit))*\s*:?\s+(?:(?:about|around|roughly|nearly|almost|just)\s+)?(?<claim>(?<value>\d{1,3}(?:\.\d+)?)\s*%)"#,
@@ -644,10 +643,40 @@ enum MetricsVerifier {
         /// "minus N" form, in which case the captured magnitude has to be
         /// negated by hand.
         var negateOnSpelled = false
-        /// True for a value measured overnight (RMSSD, recovery, sleep), for
-        /// which "last night" is the current value rather than another time.
-        var isOvernight = false
+        /// What the value is a reading of, which decides the words that put
+        /// a claim on something else.
+        var referent: ClaimReferent = .live
         let formatter: (Double) -> String
+    }
+
+    /// What a checked value is a reading of.
+    enum ClaimReferent {
+        /// The live workout: HR, power, α1, drift.
+        case live
+        /// Today's training load: TSB, ATL, CTL, ACWR.
+        case trainingLoad
+        /// The night measured overnight: RMSSD, recovery, sleep. "Last night"
+        /// is the current value for these rather than another time.
+        case overnight
+    }
+
+    /// How far a claim may be from the value before it is corrected, one per
+    /// metric, each the precision the screen that shows it rounds to or the
+    /// metric's own noise.
+    private enum Tolerance {
+        static let heartRateBPM = 5.0 // averaging windows and drift, never a 30 bpm fabrication
+        static let powerWatts = 15.0 // running power is noisy
+        static let alpha1 = 0.10 // the smallest physiologically meaningful difference
+        static let hrDriftPercent = 1.5
+        static let tsb = 2.0 // the dashboard's rounding of TSB, ATL and CTL
+        static let atlCTL = 3.0
+        static let acwr = 0.15
+        static let rmssdMs = 8.0
+        static let recoveryScore100 = 4.0 // the 0–100 score, and the same score on 0–10
+        static let recoveryScore10 = 1.0
+        static let preciseSleepMinutes = 5.0 // a duration to the minute or decimal hour
+        static let wholeHourSleepMinutes = 30.0 // "about 7 hours"
+        static let sleepEfficiencyPercent = 1.0 // the screen shows whole percents
     }
 
     /// Generic claim matcher. Pulls the `value` group, parses it, applies
@@ -676,7 +705,7 @@ enum MetricsVerifier {
     ) -> Discrepancy? {
         let claimRange = match.range(withName: "claim")
         guard let claimed = claimedValue(match, ns: ns, check: check),
-              isAboutTheCurrentValue(match.range, in: ns, overnight: check.isOvernight),
+              isAboutTheCurrentValue(match.range, in: ns, referent: check.referent),
               !isRangeOrDelta(after: claimRange, in: ns) else { return nil }
         let delta = abs(claimed - check.actual)
         guard delta > check.tolerance, let r = Range(claimRange, in: text) else { return nil }
@@ -751,16 +780,50 @@ enum MetricsVerifier {
     /// around it does too (`enclosingStructure`): the heading or bold label
     /// over it, the lead-in its list or table hangs from, the items it is
     /// nested under, its table column's header and row label, and the line
-    /// before when a sentence wraps. A marker in any of them leaves the claim
-    /// as written: "Night before (Nov 25)" over "- Recovery score: 55" says
-    /// the 55 is not today's.
-    private static func isAboutTheCurrentValue(_ range: NSRange, in ns: NSString, overnight: Bool = false) -> Bool {
+    /// before when a sentence wraps. A time or a referent named in any of
+    /// them leaves the claim as written: "Night before (Nov 25)" over "-
+    /// Recovery score: 55" says the 55 is not today's. The structure names a
+    /// target by a noun that names one, a condition or a time ahead
+    /// (`sectionTargetMarkers`); the other small words of a sentence ("plan",
+    /// "try", "not") read there would leave every number under a "## Training
+    /// plan" heading unchecked.
+    private static func isAboutTheCurrentValue(_ range: NSRange, in ns: NSString, referent: ClaimReferent) -> Bool {
+        let place = claimPlace(range, in: ns)
+        let times = referent == .overnight ? [earlierTimeMarkers] : [earlierTimeMarkers, lastNightMarker]
+        let referents = otherReferentMarkers(referent) + [reportedElsewhereMarkers]
+        return !anyMatches(times + [targetMarkers] + referents, in: place.text, scopes: clauseWithoutScale(place.clause, claim: range, in: place.text))
+            && !anyMatches(times + [sectionTargetMarkers] + referents, in: place.text, scopes: place.structure)
+    }
+
+    /// What places the claim at `range`: the text the scopes index (soft
+    /// wraps joined), the claim's clause up to its own end, and the
+    /// structure around it (`enclosingStructure`).
+    private static func claimPlace(_ range: NSRange, in ns: NSString) -> (text: NSString, clause: NSRange, structure: [NSRange]) {
         let structure = enclosingStructure(of: range, in: ns)
         let sentence = sentenceRange(containing: range, in: structure.text)
         let clause = NSRange(location: sentence.location, length: clauseEnd(after: range, in: sentence, ns: structure.text) - sentence.location)
-        let markers = overnight ? [earlierTimeMarkers, targetMarkers] : [earlierTimeMarkers, lastNightMarker, targetMarkers]
-        let referents = [overnight ? notTheOvernightMarkers : notTheWorkoutMarkers, reportedElsewhereMarkers]
-        return !anyMatches(markers + referents, in: structure.text, scopes: clauseWithoutScale(clause, claim: range, in: structure.text) + structure.scopes)
+        return (structure.text, clause, structure.scopes)
+    }
+
+    /// The words that put a claim on another thing than `referent`. Training
+    /// load is a day's value, so a nap, a workout or "this morning" does not
+    /// move it.
+    private static func otherReferentMarkers(_ referent: ClaimReferent) -> [String] {
+        switch referent {
+        case .live: [notTheWorkoutMarkers]
+        case .trainingLoad: []
+        case .overnight: [notTheOvernightMarkers]
+        }
+    }
+
+    /// Whether the claim at `range` is placed at now by its own clause or the
+    /// structure around it: "Your TSB today is -30", "RMSSD now 25 ms", a
+    /// "## Today" heading. For an overnight value "last night" is now too.
+    /// When the user's turn asks about another time, only these claims are
+    /// checked (`appStateDiscrepancies`).
+    private static func isPlacedAtNow(_ range: NSRange, in ns: NSString, overnight: Bool) -> Bool {
+        let place = claimPlace(range, in: ns)
+        return anyMatches([overnight ? overnightNowMarkers : nowMarkers], in: place.text, scopes: [place.clause] + place.structure)
     }
 
     /// The clause with the score's own scale right after the claim left out:
@@ -792,66 +855,6 @@ enum MetricsVerifier {
             .firstMatch(in: ns as String, range: tail)
         return separator?.range.location ?? NSMaxRange(sentence)
     }
-
-    /// Punctuation and words that open a new clause after a claim:
-    /// "Recovery 72, down from 76", "RMSSD 48 ms vs 41 ms yesterday".
-    private static let clauseSeparators =
-        #"[,;(—–]|\s-\s|\b(?:vs\.?|versus|compared|but|while|whereas|from)\b"#
-
-    /// Another time than now: "3 days ago", "yesterday", "last week", and a
-    /// day named by date or weekday, as in a list of past nights ("Nov 24:
-    /// recovery 55", "11/24 recovery 55", "Monday: recovery 61"), or a span
-    /// ("this week", "over the past 7 days"). A number placed on another day
-    /// is not checked: leaving one unchecked is harmless, while correcting a
-    /// past value to today's writes a false history.
-    /// Each part is a complete pattern so the compile check that reads this
-    /// file's raw literals can compile every one of them.
-    private static let earlierTimeMarkers = "\\b(?:" + [
-        #"ago|yesterday|last\s+(?:week|month|year|time)|previous(?:ly)?|earlier|before"#,
-        #"(?:this|past|each|every|per)\s+(?:week|month|year|day|night)s?|over\s+the\s+(?:last|past)"#,
-        "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?",
-        #"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?"#,
-        #"\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*"#,
-        #"\d{1,4}[/-]\d{1,2}(?:[/-]\d{2,4})?|(?:on\s+)?the\s+\d{1,2}(?:st|nd|rd|th)"#
-    ].joined(separator: "|") + ")\\b"
-
-    /// "Last night" is another time for a live or training-load value.
-    private static let lastNightMarker = #"\blast\s+night\b"#
-
-    /// Another reading than the night's overnight: a nap, a quick or live
-    /// reading, a breathing session, a workout. "During the night" is still
-    /// the night, so "during" counts only before one of those.
-    private static let notTheOvernightMarkers = "\\b(?:" + [
-        #"nap(?:s|ped|ping)?|quick\s+(?:reading|check|measurement|test|session)s?|spot[-\s]?checks?|live|real[-\s]?time|right\s+now|at\s+the\s+moment"#,
-        #"this\s+reading|breath(?:e|ing)\s+(?:session|exercise)s?|watch\s+breathe|workouts?|exercis(?:e|ing)|mid[-\s]?(?:run|ride|workout|session)"#,
-        #"during\s+(?:your|the|this|that|a)\s+(?:nap|workout|run|ride|session|reading|exercise)"#,
-        #"(?:your|the|this|that|today['’]s)\s+(?:run|ride|swim|walk|hike|session|intervals?|reps?)"#
-    ].joined(separator: "|") + ")\\b"
-
-    /// Another state than the live workout: asleep, at rest, a nap, the
-    /// night.
-    private static let notTheWorkoutMarkers =
-        #"\b(?:overnight|asleep|sleep(?:ing)?|nap(?:s|ped|ping)?|at\s+rest|resting|while\s+(?:lying|sitting)|in\s+bed|this\s+morning)\b"#
-
-    /// A value someone else stated: the user ("you said 38", "you told me
-    /// your TSB is -8") or another device ("your Garmin shows 52"). The
-    /// prompt treats a value the user states as theirs, so rewriting it to
-    /// the app's would contradict them.
-    private static let reportedElsewhereMarkers = "\\b(?:" + [
-        #"you\s+(?:said|say|told|tell|mentioned|reported|noted|wrote|gave|saw|see|are\s+seeing)|you['’](?:re|ve)\s+(?:seeing|said|told|mentioned|reported)"#,
-        #"according\s+to\s+(?:you|your)|what\s+you\s+(?:told|said|gave|reported)|your\s+(?:own\s+)?(?:number|figure|reading)\s+of"#,
-        #"(?:your|the)\s+(?:watch|garmin|whoop|oura|polar\s+flow|elite\s?hrv|kubios|apple\s+watch|other\s+app|ring)\s+(?:says|said|shows|showed|reads|read|gave|reports|reported)"#
-    ].joined(separator: "|") + ")\\b"
-
-    /// A summary, target, hypothetical, plan, negation or comparison rather
-    /// than the value now: "average", "keep it", "if", "higher than",
-    /// "tonight you'll want 8 hours of sleep", "you didn't get 8 hours".
-    private static let targetMarkers = "\\b(?:" + [
-        #"average|avg|mean|baseline|typical(?:ly)?|usual(?:ly)?|normally|target|goal|aim|keep|stay"#,
-        #"peak|max(?:imum)?|min(?:imum)?|lowest|highest|best|worst|trend|would|could|if|should|threshold"#,
-        #"under|below|above|over|between|range|higher|lower|than"#,
-        #"will|tonight|tomorrow|next|plan(?:ned)?|try|want|expect(?:ed)?|predict(?:ed)?|project(?:ed)?|not|never|without"#
-    ].joined(separator: "|") + ")\\b" + #"|[’']ll\b|n[’']t\b"#
 
     /// The sentence that holds `range`, by Foundation's sentence rules (which
     /// do not split "17.2"). Falls back to the match itself.

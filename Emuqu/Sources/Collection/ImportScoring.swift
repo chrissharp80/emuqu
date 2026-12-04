@@ -39,9 +39,8 @@ struct ImportScoring: Sendable {
     func baseline(
         for session: HRVSession, nights: BaselineTracker.PendingNights, earlier: [HRVSession], loaded: inout [UUID: HRVSession]
     ) -> BaselineTracker.RecoveryBaselineStats? {
-        let candidates = ReanalysisService.archivedBaselineCandidates(before: session, in: archive, sleepSchedule: sleepSchedule)
-        let oldest = candidates.last.map { sleepSchedule.nightKey(for: $0.date) }
-        guard !baselineTracker.holdsRecoveryWindow(forNightOf: session, sleepSchedule: sleepSchedule, oldestArchivedNight: oldest) else {
+        let source = ReanalysisService.baselineWindowSource(for: session, tracker: baselineTracker, archive: archive, sleepSchedule: sleepSchedule)
+        guard case let .archive(candidates) = source else {
             return baselineTracker.recoveryBaselineStats(excludingNightOf: session, sleepSchedule: sleepSchedule, in: nights)
         }
         let archived = ReanalysisService.windowSessions(from: candidates, sleepSchedule: sleepSchedule) { id in

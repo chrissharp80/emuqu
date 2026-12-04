@@ -179,50 +179,66 @@ final class SilentWriteFailureTests: XCTestCase {
         PendingNightExports.record(exported, exported: false, in: defaults)
         PendingNightExports.record(exported, exported: true, in: defaults)
 
-        XCTAssertEqual(PendingNightExports.pending(in: defaults), [failed])
+        XCTAssertEqual(PendingNightExports.ledger.ids(in: defaults), [failed])
     }
 
     func testTheKeptExportsAreBounded() throws {
         let defaults = try scratchDefaults()
-        let ids = (0 ... PendingNightExports.limit).map { _ in UUID() }
-        for id in ids { PendingNightExports.note(id, in: defaults) }
+        let ids = (0 ... PendingNightExports.ledger.limit).map { _ in UUID() }
+        for id in ids { PendingNightExports.ledger.note(id, in: defaults) }
 
-        XCTAssertEqual(PendingNightExports.pending(in: defaults), Array(ids.dropFirst()), "the oldest failure goes first")
+        XCTAssertEqual(PendingNightExports.ledger.ids(in: defaults), Array(ids.dropFirst()), "the oldest failure goes first")
+    }
+
+    /// A reading the cap drops is logged with the ledger's key, once the
+    /// logger's main-queue hop has filed it.
+    func testTheCapLogsWhatItDrops() async throws {
+        let defaults = try scratchDefaults()
+        let ledger = PendingNightExports.ledger
+        let ids = (0 ... ledger.limit).map { _ in UUID() }
+        for id in ids { ledger.note(id, in: defaults) }
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+
+        let dropped = String(ids[0].uuidString.prefix(8))
+        let logged = AppDependencies.current.app.debugLogger.errorCatalog.contains {
+            $0.message.contains(ledger.key) && $0.message.contains(dropped)
+        }
+        XCTAssertTrue(logged, "the reading the cap dropped was not logged")
     }
 
     func testTheRetryExportsAKeptReadingAndLetsItGo() async throws {
         let defaults = try scratchDefaults()
         let night = try archivedNight()
         let gone = UUID()
-        PendingNightExports.note(night.id, in: defaults)
-        PendingNightExports.note(gone, in: defaults)
+        PendingNightExports.ledger.note(night.id, in: defaults)
+        PendingNightExports.ledger.note(gone, in: defaults)
         var exportedIds: [UUID] = []
 
         await PendingNightExports.retry(archive: archive, exportEnabled: true, in: defaults) { exportedIds.append($0.id) }
 
         XCTAssertEqual(exportedIds, [night.id])
-        XCTAssertEqual(PendingNightExports.pending(in: defaults), [], "a reading no longer archived is still kept")
+        XCTAssertEqual(PendingNightExports.ledger.ids(in: defaults), [], "a reading no longer archived is still kept")
     }
 
     func testARetryThatFailsAgainKeepsTheReading() async throws {
         let defaults = try scratchDefaults()
         let night = try archivedNight()
-        PendingNightExports.note(night.id, in: defaults)
+        PendingNightExports.ledger.note(night.id, in: defaults)
 
         await PendingNightExports.retry(archive: archive, exportEnabled: true, in: defaults) { _ in throw DiskFull() }
 
-        XCTAssertEqual(PendingNightExports.pending(in: defaults), [night.id])
+        XCTAssertEqual(PendingNightExports.ledger.ids(in: defaults), [night.id])
     }
 
     func testNoRetryRunsWhileExportIsOff() async throws {
         let defaults = try scratchDefaults()
         let night = try archivedNight()
-        PendingNightExports.note(night.id, in: defaults)
+        PendingNightExports.ledger.note(night.id, in: defaults)
         var exportedIds: [UUID] = []
 
         await PendingNightExports.retry(archive: archive, exportEnabled: false, in: defaults) { exportedIds.append($0.id) }
 
         XCTAssertEqual(exportedIds, [])
-        XCTAssertEqual(PendingNightExports.pending(in: defaults), [night.id])
+        XCTAssertEqual(PendingNightExports.ledger.ids(in: defaults), [night.id])
     }
 }

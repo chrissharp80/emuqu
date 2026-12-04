@@ -506,10 +506,10 @@ extension AssistantToolRunner {
     /// pre-tool-use rewind (tool rounds), then the MetricsVerifier
     /// hallucination guard.
     ///
-    /// A round that ended text-only (no tool_use) is released to voice by
-    /// `runOneRound` once its reply checks pass, never here. Post-budget
-    /// final text is released here: the model spoke its closing line and no
-    /// re-ask follows it.
+    /// What a round that ended text-only (no tool_use) held back from voice
+    /// is released by `runOneRound` once its reply checks pass, never here.
+    /// Post-budget final text is released here: the model spoke its closing
+    /// line and no re-ask follows it.
     ///
     /// A round that had tool_use rewinds any pre-tool-use text the model
     /// emitted ("Based on your data…" before actually resolving the data).
@@ -527,9 +527,12 @@ extension AssistantToolRunner {
         budgetExhausted: Bool,
         buffer: StreamTextBuffer
     ) {
-        // A text-only round is released to voice only after its checks pass
-        // (`runOneRound`), so a refusal or a number the data doesn't hold is
-        // never spoken.
+        // A text-only round's sentences are released to voice as they are
+        // published, except from the first one that states a number or
+        // refuses the user's data (`StreamTextBuffer.flush`): that one and
+        // everything after it wait for the round's checks (`runOneRound`),
+        // so a refusal the round withdraws or a number the data doesn't hold
+        // is never spoken.
         if budgetExhausted {
             buffer.advanceSpeakableCursorToCurrentEnd()
         } else if !thisRound.isEmpty {
@@ -598,17 +601,18 @@ extension AssistantToolRunner {
         overBudget: Bool,
         round: RoundContext
     ) async -> String {
+        let asOf = owner.services.now
         if overBudget {
             return FactValue.missing(
                 reason: .rateLimited, detail: "tool budget exceeded for this turn"
-            ).toolResultJSON
+            ).toolResultJSON(asOf: asOf)
         }
-        if let refusal = toolRefusal(for: round.provider) { return refusal.toolResultJSON }
+        if let refusal = toolRefusal(for: round.provider) { return refusal.toolResultJSON(asOf: asOf) }
         guard let registry = round.factRegistry else {
-            return FactValue.missing(reason: .internalError, detail: "no resolver registered").toolResultJSON
+            return FactValue.missing(reason: .internalError, detail: "no resolver registered").toolResultJSON(asOf: asOf)
         }
         let router = CompactToolRouter(registry: registry)
-        return await router.resolveTool(name: pending.name, argsJSON: pending.inputJSON).toolResultJSON
+        return await router.resolveTool(name: pending.name, argsJSON: pending.inputJSON).toolResultJSON(asOf: registry.now())
     }
 
     /// Resolve the live turn position by id so a

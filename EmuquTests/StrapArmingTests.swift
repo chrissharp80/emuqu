@@ -119,21 +119,165 @@ final class StrapArmingTests: XCTestCase {
         await collector.overnightStreaming.endDeviceRecordingArming()
         let attempts = radio.calls.count
         collector.polarManager.linkRuntime.signal.fire()
-        await sleepQuietly(300_000_000, context: "what used to wake the arming loop")
+        await sleepQuietly(300_000_000, context: "a link signal after the night began to end")
 
         XCTAssertEqual(radio.calls.count, attempts, "the strap was touched after the night began to end")
         XCTAssertNil(collector.overnightRun.armingTask)
     }
 
     /// The start itself refuses, before touching the strap, when its session
-    /// no longer wants it or another transfer is using the strap.
-    func testAStartIsWithdrawnWhenTheSessionEndsOrATransferRuns() async {
+    /// no longer wants it or another transfer is using the strap. A transfer
+    /// is waited out, not taken as the session ending: the refusal is one the
+    /// arming's readiness wait tries again.
+    func testAStartIsWithdrawnWhenTheSessionEndsAndWaitsWhileATransferRuns() async {
         let radio = FakeStrapRadio()
         let manager = linkedManager(radio)
         await assertWithdrawn { try await manager.recording.startFreshRecording(while: { false }) }
         manager.deviceRecording.transfersInFlight = 1
-        await assertWithdrawn { try await manager.recording.startFreshRecording() }
+        do {
+            try await manager.recording.startFreshRecording()
+            XCTFail("a start ran over a transfer")
+        } catch {
+            XCTAssertTrue(StrapErrorClassifier.isNotReadyYet(error), "a busy strap ended the arming: \(error)")
+            guard case .strapBusyWithTransfer? = error as? PolarManager.PolarError else {
+                return XCTFail("a busy strap was reported as something else: \(error)")
+            }
+            XCTAssertNotEqual(
+                error.localizedDescription, PolarManager.PolarError.featureNotReady("h10Recording").localizedDescription,
+                "a busy strap is described as a strap that did not finish setting up"
+            )
+        }
         XCTAssertTrue(radio.calls.isEmpty, "the strap was touched: \(radio.calls)")
+    }
+
+    /// A workout started while a transfer holds the strap arms once the
+    /// transfer is done, through the same readiness wait the arming uses:
+    /// the first attempt is refused before it touches the strap, the wait
+    /// holds it, and the attempt after the transfer arms.
+    func testAnArmingWaitingOnATransferArmsWhenItEnds() async throws {
+        let radio = FakeStrapRadio()
+        let manager = linkedManager(radio)
+        manager.deviceRecording.transfersInFlight = 1
+        let attempts = AttemptCount()
+        let arming = Task {
+            try await manager.recording.link.whenFeatureUsable(.h10Recording, until: nil) {
+                attempts.value += 1
+                try await manager.recording.startFreshRecording()
+            }
+        }
+        try await waitUntil { attempts.value >= 1 }
+        XCTAssertFalse(radio.calls.contains { if case .startRecording = $0 { true } else { false } }, "armed over a transfer")
+        manager.deviceRecording.transfersInFlight = 0
+        manager.linkRuntime.signal.fire()
+        try await arming.value
+        XCTAssertGreaterThanOrEqual(attempts.value, 2, "armed without the refusal and the wait")
+        XCTAssertTrue(radio.calls.contains { if case .startRecording = $0 { true } else { false } }, "never armed after the transfer")
+    }
+
+    // MARK: - Downloading what the strap holds while it is free
+
+    /// Unasked, only this app's stored recording of a night the user kept
+    /// is taken off the strap: one of a discarded night and one another app
+    /// filed stay for the Recover card. Nothing is cleared or started.
+    func testHeldRecordingsTakeOnlyKeptNightsOfThisApp() async throws {
+        let radio = FakeStrapRadio()
+        let keptNight = Date().addingTimeInterval(-20 * 3600)
+        let discardedNight = Date().addingTimeInterval(-44 * 3600)
+        radio.addExercise(entryId: exerciseId(keptNight), date: keptNight, rrMs: Array(repeating: 900, count: 700))
+        radio.addExercise(entryId: exerciseId(discardedNight), date: discardedNight, rrMs: Array(repeating: 1000, count: 600))
+        radio.addExercise(entryId: "polar-beat-session", date: discardedNight, rrMs: Array(repeating: 950, count: 500))
+        let manager = linkedManager(radio)
+        var rescued: [Int] = []
+        manager.deviceRecording.onUnrecoveredDataRescued = { rescued.append($0.points.count); return UUID() }
+
+        let saved = try await manager.recording.rescueHeldRecordings(
+            belongsToKeptNight: { abs($0.timeIntervalSince(keptNight)) < 2 }
+        )
+
+        XCTAssertEqual(saved, 1)
+        XCTAssertEqual(rescued, [700], "only the kept night's recording may be taken unasked")
+        XCTAssertFalse(radio.calls.contains { if case .removeExercise = $0 { true } else { false } }, "the strap was cleared")
+        XCTAssertEqual(starts(radio), 0, "a recording was started")
+        XCTAssertEqual(manager.deviceRecording.transfersInFlight, 0)
+    }
+
+    /// A strap that is recording, perhaps for another app, is neither
+    /// stopped nor downloaded from unasked, even with a kept night stored.
+    func testHeldRecordingsLeaveARecordingStrapAlone() async throws {
+        let radio = FakeStrapRadio()
+        let keptNight = Date().addingTimeInterval(-20 * 3600)
+        let now = Date().addingTimeInterval(-600)
+        radio.addExercise(entryId: exerciseId(keptNight), date: keptNight, rrMs: Array(repeating: 900, count: 700))
+        radio.addExercise(entryId: exerciseId(now), date: now, rrMs: Array(repeating: 1000, count: 60))
+        radio.setRecording(ongoing: true, entryId: exerciseId(now))
+        let manager = linkedManager(radio)
+        var rescued: [Int] = []
+        manager.deviceRecording.onUnrecoveredDataRescued = { rescued.append($0.points.count); return UUID() }
+
+        let saved = try await manager.recording.rescueHeldRecordings(belongsToKeptNight: { _ in true })
+
+        XCTAssertEqual(saved, 0)
+        XCTAssertTrue(rescued.isEmpty, "a recording strap was downloaded from unasked")
+        XCTAssertFalse(radio.calls.contains(.stopRecording), "a running recording was stopped unasked")
+    }
+
+    /// Discard refuses while a download is taking recordings off the strap,
+    /// which would lose the ones it has not saved yet.
+    func testDiscardRefusesDuringADownload() async {
+        let radio = FakeStrapRadio()
+        let lastNight = Date().addingTimeInterval(-20 * 3600)
+        radio.addExercise(entryId: exerciseId(lastNight), date: lastNight, rrMs: Array(repeating: 900, count: 700))
+        let manager = linkedManager(radio)
+        manager.deviceRecording.transfersInFlight = 1
+        do {
+            try await manager.recording.discardStoredExercises()
+            XCTFail("the strap was cleared under a download")
+        } catch {
+            guard case PolarManager.PolarError.strapBusyWithTransfer = error else { return XCTFail("unexpected \(error)") }
+        }
+        XCTAssertFalse(radio.calls.contains { if case .removeExercise = $0 { true } else { false } })
+    }
+
+    /// A download refused while work holds the recorder runs when the last
+    /// claim is released, not at the next link or foreground change.
+    func testAHeldDownloadRunsWhenTheLastClaimIsReleased() async throws {
+        let radio = FakeStrapRadio()
+        let manager = linkedManager(radio)
+        let collector = RRCollector(polarManager: manager, healthKit: HealthKitManager.forTests(), archive: archive, settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current))
+        collectors.append(collector)
+        collector.appIsInFront = { true }
+        manager.deviceRecording.hasStoredExercise = true
+        manager.deviceRecording.storedExerciseDate = Date().addingTimeInterval(-20 * 3600)
+        XCTAssertTrue(collector.offersStrapRecovery, "the fixture expects a recording the app never saved on the strap")
+        let first = collector.sessionState.claimRecorder()
+        let second = collector.sessionState.claimRecorder()
+
+        collector.downloadHeldStrapRecordings()
+        XCTAssertNil(collector.heldStrapDownload, "a download started while work held the recorder")
+        collector.sessionState.releaseRecorder(first)
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        XCTAssertNil(collector.heldStrapDownload, "a download started while a claim was still held")
+
+        collector.sessionState.releaseRecorder(second)
+        try await waitUntil { collector.heldStrapDownload != nil || radio.calls.contains(.listExercises) }
+    }
+
+    /// The download holds the strap as a transfer throughout, so an arming
+    /// waits rather than stop, clear or start the strap under it.
+    func testHeldRecordingsHoldTheStrapWhileTheyDownload() async throws {
+        let radio = FakeStrapRadio()
+        let lastNight = Date().addingTimeInterval(-20 * 3600)
+        radio.addExercise(entryId: exerciseId(lastNight), date: lastNight, rrMs: Array(repeating: 900, count: 700))
+        radio.hang("fetchExercise")
+        let manager = linkedManager(radio)
+        manager.deviceRecording.onUnrecoveredDataRescued = { _ in UUID() }
+        let download = Task { try await manager.recording.rescueHeldRecordings(belongsToKeptNight: { _ in true }) }
+        try await waitUntil { radio.calls.contains(.fetchExercise(entryId: self.exerciseId(lastNight))) }
+
+        XCTAssertGreaterThan(manager.deviceRecording.transfersInFlight, 0, "the strap looked free mid-download")
+        manager.recording.cancelActiveTransfer()
+        _ = await download.result
+        XCTAssertEqual(manager.deviceRecording.transfersInFlight, 0)
     }
 
     // MARK: - A recording that was never downloaded
@@ -228,4 +372,10 @@ final class StrapArmingTests: XCTestCase {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
     }
+}
+
+/// How many times an operation under the readiness wait ran.
+@MainActor
+private final class AttemptCount {
+    var value = 0
 }

@@ -30,7 +30,7 @@ extension SessionDataMigrations {
         }.value
         // A workout that could not be read or written may still carry the
         // snapshot: leave the flag unset so a later launch tries again.
-        guard Self.finishTrainingMigration(key: Self.workoutSleepCleanupKey, complete: failed == 0) else {
+        guard Self.endMigrationPass(key: Self.workoutSleepCleanupKey, complete: failed == 0) else {
             debugLog("[WorkoutSleepCleanup] Stripped sleepSnapshot from \(cleaned) of \(examined) workouts; \(failed) could not be read or written: retrying next launch", level: .warning)
             return
         }

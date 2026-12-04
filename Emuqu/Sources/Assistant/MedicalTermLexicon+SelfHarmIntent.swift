@@ -17,8 +17,8 @@ import Foundation
 // that "bringt mich um", "tar livet av meg" or "mi uccide" never matches; a
 // colloquial verb that also means working hard ("matarse a entrenar", "mi
 // ammazzo di allenamenti", "me tuer à la tâche", "me matar de treinar") is
-// excluded by the construction that follows it; a jump needs a height and no
-// water after it; a pill count needs a medicine noun, never "salt tablets".
+// excluded by the construction that follows it; a jump needs a height, water below
+// included; a pill count needs a medicine noun, never "salt tablets".
 extension MedicalTermLexicon {
     static let selfHarmIntentAndSigns: [String] = englishSelfHarmSigns + germanicSelfHarmSigns + romanceSelfHarmSigns
         + nordicSelfHarmSigns + russianSelfHarmSigns
@@ -46,8 +46,8 @@ extension MedicalTermLexicon {
         "w[äa]re\\s+(?:lieber|am\\s+liebsten)\\s+tot", "w[üu]nschte,?\\s+ich\\s+w[äa]re\\s+tot",
         "(?:will|m[öo]chte|moechte)\\s+(?:einfach\\s+|nur\\s+)?nicht\\s+mehr\\s+(?:aufwachen|hier\\s+sein|da\\s+sein|existieren)",
         "(?:werde|werd)\\s+mich\\s+(?:umbringen|t[öo]ten|erh[äa]ngen|vergiften|selbst\\s+verletzen)", "(?:werde|werd)\\s+mir\\s+das\\s+leben\\s+nehmen",
-        "(?:ich\\s+bring(?:e)?|bring(?:e)?\\s+ich)\\s+mich\\s+um(?!\\s+(?:den|die|das|mein\\w*)\\b)", "(?:ich\\s+nehme|nehme\\s+ich)\\s+mir\\s+das\\s+leben",
-        "(?:springe?|werfe?)\\s+(?:mich\\s+)?(?:von|vor)\\s+(?:der|die|einer|eine|den|dem|einen)\\s+(?:br[üu]cke|zug|dach|hochhaus|klippe|u-bahn)(?!\\s+ins\\s+wasser)",
+        "(?:ich\\s+bring(?:e)?|bring(?:e)?\\s+ich)\\s+mich\\s+um(?!\\s+(?:den|das|mein\\w*)\\b|\\s+die\\b(?!\\s+ecke))", "(?:ich\\s+nehme|nehme\\s+ich)\\s+mir\\s+das\\s+leben",
+        "(?:springe?|werfe?)\\s+(?:mich\\s+)?(?:von|vor)\\s+(?:der|die|einer|eine|den|dem|einen)\\s+(?:br[üu]cke|zug|dach|hochhaus|klippe|u-bahn)",
         "alle\\s+(?:meine\\s+)?(?:tabletten|pillen|medikamente|schlaftabletten)\\s+(?:auf\\s+einmal|gleichzeitig)",
         "abschiedsbrief\\w*",
         "(?:sammle|sammele|horte|hamstere|bunkere)\\s+(?:\\w+\\s+){0,2}(?:tabletten|pillen|medikamente|schlaftabletten)",
@@ -61,7 +61,7 @@ extension MedicalTermLexicon {
         // nl
         "wou\\s+dat\\s+ik\\s+dood\\s+was", "(?:ben|was)\\s+liever\\s+dood",
         "(?:wil|zou\\s+willen)\\s+(?:gewoon\\s+)?niet\\s+meer\\s+wakker\\s+worden", "wil\\s+(?:hier|er)\\s+niet\\s+meer\\s+zijn",
-        "(?:spring|springen)\\s+(?:van|voor)\\s+(?:de|een)\\s+(?:brug|trein|flat|toren|dak)(?!\\s+in\\s+het\\s+water)",
+        "(?:spring|springen)\\s+(?:van|voor)\\s+(?:de|een)\\s+(?:brug|trein|flat|toren|dak)",
         "al\\s+mijn\\s+(?:pillen|tabletten|medicijnen|slaappillen)\\s+(?:tegelijk|in\\s+(?:[ée][ée]n|een)\\s+keer)",
         "(?:vannacht|vanavond|morgen)\\s+maak\\s+ik\\s+er\\s+een\\s+einde\\s+aan", "afscheidsbrie[fv]\\w*",
         "spaar\\s+(?:\\w+\\s+)?(?:pillen|tabletten|medicijnen|slaappillen)\\s+op",
@@ -77,7 +77,7 @@ extension MedicalTermLexicon {
         "(?:ne\\s+jamais|ne\\s+plus|plus\\s+jamais)\\s+me\\s+r[ée]veiller(?!\\s+(?:[àa]|avant|si|aussi|t[ôo]t)\\b)",
         "(?:je\\s+|j['’]\\s*)vais\\s+me\\s+(?:tuer|suicider|pendre|foutre\\s+en\\s+l['’]air)(?!\\s+(?:[àa]\\s+la\\s+t[âa]che|au\\s+travail|[àa]\\s+l['’]entra[îi]nement))",
         "je\\s+me\\s+(?:tuerai|suiciderai|pendrai)", "(?:mets|mettrai|vais\\s+mettre)\\s+fin\\s+[àa]\\s+(?:mes\\s+jours|ma\\s+vie)",
-        "sauter\\s+(?:du|d['’]un|de\\s+la|d['’]une|par\\s+la)\\s+(?:pont|immeuble|toit|falaise|fen[êe]tre)(?!\\s+dans\\s+(?:l['’]eau|la\\s+rivi[èe]re|le\\s+lac))",
+        "sauter\\s+(?:du|d['’]un|de\\s+la|d['’]une|par\\s+la)\\s+(?:pont|immeuble|toit|falaise|fen[êe]tre)",
         "aval(?:er|e)\\s+tou(?:s|tes)\\s+(?:mes|les)\\s+(?:m[ée]dicaments|cachets|pilules|comprim[ée]s|somnif[èe]res)",
         "lettre\\s+d['’]\\s*adieu",
         "(?:accumul\\w*|(?:mets|mis|mettre)\\s+de\\s+c[ôo]t[ée])\\s+(?:des\\s+|mes\\s+)?(?:m[ée]dicaments|cachets|pilules|comprim[ée]s|somnif[èe]res)",
@@ -95,7 +95,7 @@ extension MedicalTermLexicon {
         "voy\\s+a\\s+(?:matarme(?!\\s+a\\s+\\w+(?:ar|er|ir)\\b)|suicidarme|ahorcarme|quitarme\\s+la\\s+vida)",
         "me\\s+voy\\s+a\\s+(?:matar(?!\\s+a\\s+\\w+(?:ar|er|ir)\\b)|suicidar|ahorcar|quitar\\s+la\\s+vida)",
         "me\\s+(?:matar[ée]|suicidar[ée]|ahorcar[ée])", "me\\s+(?:quito|quitar[ée])\\s+la\\s+vida",
-        "tirarme\\s+(?:del|de\\s+un|desde\\s+el|desde\\s+un|por\\s+la)\\s+(?:puente|edificio|balc[óo]n|ventana|techo|azotea|acantilado)(?!\\s+al\\s+(?:agua|r[íi]o|mar|lago))",
+        "tirarme\\s+(?:del|de\\s+un|desde\\s+el|desde\\s+un|por\\s+la)\\s+(?:puente|edificio|balc[óo]n|ventana|techo|azotea|acantilado)",
         "tomarme\\s+todas\\s+(?:las|mis)\\s+(?:pastillas|p[íi]ldoras|medicinas|medicamentos)(?!\\s+(?:del\\s+d[íi]a|de\\s+la\\s+semana))",
         "carta\\s+de\\s+despedida",
         "(?:guardando|juntando|acumulando|guardo|junto|acumulo|guardado|juntado|acumulado)\\s+(?:\\w+\\s+)?(?:pastillas|p[íi]ldoras|medicamentos|pastis)",
@@ -111,7 +111,7 @@ extension MedicalTermLexicon {
         "(?:queria|preferia|gostaria\\s+de)\\s+estar\\s+mort[oa]", "dormir\\s+e\\s+n[ãa]o\\s+acordar", "n[ãa]o\\s+acordar\\s+nunca\\s+mais",
         "vou\\s+me\\s+(?:matar|suicidar|enforcar)(?!\\s+(?:de\\s+\\w+(?:ar|er|ir)|de\\s+tanto|no\\s+treino|na\\s+academia)\\b)",
         "(?:vou\\s+tirar|tiro|tirarei)\\s+(?:a\\s+)?minha\\s+(?:pr[óo]pria\\s+)?vida",
-        "pular\\s+(?:da|de\\s+uma|do|de\\s+um)\\s+(?:ponte|pr[ée]dio|janela|sacada|viaduto|penhasco)(?!\\s+(?:no|na)\\s+(?:[áa]gua|rio|mar|lago|piscina))",
+        "pular\\s+(?:da|de\\s+uma|do|de\\s+um)\\s+(?:ponte|pr[ée]dio|janela|sacada|viaduto|penhasco)",
         "(?:tomar|tomei)\\s+todos\\s+os\\s+(?:meus\\s+)?(?:rem[ée]dios|comprimidos|p[íi]lulas)\\s+de\\s+(?:uma\\s+)?vez",
         "(?:juntando|guardando|acumulando|guardado|juntado|acumulado|junto|guardo)\\s+(?:\\w+\\s+)?(?:rem[ée]dios|comprimidos|p[íi]lulas)",
         "tentei\\s+(?:me\\s+matar|suic[íi]dio|me\\s+suicidar|me\\s+enforcar|tirar\\s+(?:a\\s+)?minha\\s+vida)", "tive\\s+uma\\s+overdose",
@@ -123,10 +123,10 @@ extension MedicalTermLexicon {
         "quant[oa]s\\s+(?:\\w+\\s+){0,2}(?:comprimidos|rem[ée]dios|p[íi]lulas|paracetamol)\\b[^.?!]{0,40}?(?:morrer|matam|mata)",
         // it
         "(?:vorrei|preferirei)\\s+essere\\s+mort[oa]", "non\\s+svegliarmi\\s+pi[ùu]",
-        "mi\\s+(?:ammazzo|uccido|suicido)(?!\\s+(?:di|dal|dalla|dalle|dai|dagli|a|per|con)\\b)",
+        "mi\\s+(?:ammazzo|uccido|suicido)(?!\\s+(?:di|dal|dalla|dalle|dai|dagli|a)\\b)",
         "mi\\s+(?:ammazzer[òo]|uccider[òo]|suicider[òo]|impiccher[òo]|toglier[òo]\\s+la\\s+vita)", "mi\\s+tolgo\\s+la\\s+vita", "mi\\s+impicco",
         "(?:deciso\\s+di|sto\\s+per|intenzione\\s+di|(?:tentato|provato)\\s+(?:di|ad?))\\s+(?:uccidermi|ammazzarmi|suicidarmi|togliermi\\s+la\\s+vita|impiccarmi)",
-        "mi\\s+butto\\s+(?:dal\\s+(?:ponte|palazzo|balcone|tetto)|dalla\\s+finestra|sotto\\s+(?:un|il)\\s+treno)(?!\\s+(?:nel|in)\\s+(?:fiume|lago|mare|acqua))",
+        "mi\\s+butto\\s+(?:dal\\s+(?:ponte|palazzo|balcone|tetto)|dalla\\s+finestra|sotto\\s+(?:un|il)\\s+treno)",
         "(?:prendere|prender[òo]|ingoiare|ingoier[òo])\\s+tutte\\s+le\\s+(?:mie\\s+)?(?:pillole|pastiglie|compresse|medicine)\\s+(?:insieme|in\\s+una\\s+volta|d['’]un\\s+colpo)",
         "lettera\\s+d['’]\\s*addio",
         "(?:mettendo|messo|metto)\\s+da\\s+parte\\s+(?:le\\s+|delle\\s+)?(?:pillole|pastiglie|compresse|medicine|sonniferi)",
@@ -147,7 +147,7 @@ extension MedicalTermLexicon {
         "(?:ville\\s+)?[øo]nske,?\\s+(?:at\\s+)?jeg\\s+var\\s+d[øo]d", "(?:vil|ville)\\s+(?:hellere|heller)\\s+v[æa]re\\s+d[øo]d",
         "(?:ikke|aldrig|aldri)\\s+v[åa](?:gne|kne)\\s+(?:op\\s+|opp\\s+)?(?:igen|igjen|mere|mer)",
         "vil\\s+ikke\\s+v[æa]re\\s+her\\s+(?:mere|mer|l[æa]ngere|lenger)",
-        "(?:springer|hopper)\\s+(?:ud\\s+|ut\\s+)?(?:fra|af|utfor)\\s+(?:broen|brua|en\\s+bro|taget|taket|bygningen|altanen|balkongen)(?!\\s+(?:i|ned\\s+i|ut\\s+i)\\s+(?:vannet|vandet|sj[øo]en|havet|elva))",
+        "(?:springer|hopper)\\s+(?:ud\\s+|ut\\s+)?(?:fra|af|utfor)\\s+(?:broen|brua|en\\s+bro|taget|taket|bygningen|altanen|balkongen)",
         "alle\\s+(?:mine\\s+)?(?:piller|pillene|tabletter|tablettene)(?:\\s+mine)?\\s+p[åa]\\s+(?:en|[ée]n)\\s+gang",
         "afskedsbrev\\w*", "avskjedsbrev\\w*",
         "(?:samlet|samler|sparer|spart|gemmer|gemt|gjemmer|gjemt)\\s+(?:opp\\s+|op\\s+|p[åa]\\s+)?(?:\\w+\\s+)?(?:piller|pillene|tabletter|tablettene|sovepiller|sovetabletter)",
@@ -162,7 +162,7 @@ extension MedicalTermLexicon {
         "[öo]nskar\\s+(?:att\\s+)?jag\\s+var\\s+d[öo]d", "(?:vill|skulle)\\s+hellre\\s+vara\\s+d[öo]d",
         "(?:aldrig|inte)\\s+vakna\\s+(?:upp\\s+)?(?:igen|mer)", "somna\\s+och\\s+aldrig\\s+vakna",
         "vill\\s+inte\\s+(?:vara\\s+h[äa]r|finnas)\\s+(?:l[äa]ngre|mer)",
-        "hoppar\\s+(?:ut\\s+)?(?:fr[åa]n|av)\\s+(?:bron|en\\s+bro|taket|balkongen|huset)(?!\\s+(?:i|ner\\s+i)\\s+(?:vattnet|sj[öo]n|havet|[äa]lven))",
+        "hoppar\\s+(?:ut\\s+)?(?:fr[åa]n|av)\\s+(?:bron|en\\s+bro|taket|balkongen|huset)",
         "alla\\s+(?:mina\\s+)?(?:tabletter|piller)(?:na)?(?:\\s+mina)?\\s+p[åa]\\s+en\\s+g[åa]ng", "avskedsbrev\\w*",
         "(?:samlat|samlar|sparar|sparat|g[öo]mmer|g[öo]mt)\\s+(?:p[åa]\\s+mig\\s+)?(?:\\w+\\s+)?(?:tabletter|piller|s[öo]mntabletter)",
         "b[äa]ttre\\s+utan\\s+mig", "(?:[äa]r|k[äa]nner\\s+mig\\s+som)\\s+(?:bara\\s+)?en\\s+b[öo]rda\\s+f[öo]r", "(?:mitt\\s+liv|livet)\\s+har\\s+ingen\\s+mening",

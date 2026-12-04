@@ -38,7 +38,7 @@ struct RecordingStateStore {
     /// their own. A workout's marker found here was written after this
     /// recording's (a workout started once a night was saved, while its card
     /// waits for Accept) and is that live or interrupted workout's, so it is
-    /// kept: clearing it lost the workout's crash recovery.
+    /// kept: clearing it would lose the workout's crash recovery.
     func clear() {
         guard PersistedRecordingState.load()?.sessionType != .workout else {
             debugLog("[RRCollector] Persisted recording state is a workout's, leaving it")

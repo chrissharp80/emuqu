@@ -51,7 +51,7 @@ extension TrainingLoadNamespace {
             availability: { self.historicalAvailability() },
             resolve: {
                 let cal = Calendar.current
-                guard let cutoff = cal.date(byAdding: .day, value: -7, to: AppClock.now) else {
+                guard let cutoff = cal.date(byAdding: .day, value: -7, to: services.now) else {
                     return .missing(reason: .internalError)
                 }
                 let samples = services.trainingMetricsCache.samplesSince(cutoff)
@@ -77,7 +77,7 @@ extension TrainingLoadNamespace {
     /// A cold cache (no daily samples in the 28 days) is no data, not four
     /// weeks of zero load.
     private func resolveTrainingLoadWeeklyLast4Weeks() -> FactValue {
-        let now = AppClock.now
+        let now = services.now
         guard let start = Calendar.current.date(byAdding: .day, value: -28, to: now) else {
             return .missing(reason: .internalError)
         }
@@ -179,7 +179,7 @@ extension TrainingLoadNamespace {
     /// too, and decoding a years-deep archive there stalls the recorder.
     nonisolated private func racePredictions(for sport: Sport) -> [Double: RaceTimePrediction.Prediction] {
         let workouts = archive.store.entries.filter { $0.sessionType == .workout }
-        let cutoff = AppClock.now.addingTimeInterval(-RaceTimePrediction.recentWindowDays * 86_400)
+        let cutoff = services.now.addingTimeInterval(-RaceTimePrediction.recentWindowDays * 86_400)
         let recent = loadSessions(workouts.filter { $0.date >= cutoff })
         let fromRecent = RaceTimePrediction.predictWithBasis(from: recent, sport: sport)
         guard fromRecent.isEmpty else { return fromRecent }

@@ -108,3 +108,69 @@ extension RRDataImporterTests {
         XCTAssertEqual(try RRDataImporter().parseJSON(json).0, [812, 830])
     }
 }
+
+extension RRDataImporterTests {
+    // MARK: - What the import log says about left-out rows
+
+    /// A count of left-out rows names the format, the counts and the reason,
+    /// and nothing from the rows themselves; none left out logs nothing.
+    func testTheSkipLineIsCountsOnly() {
+        XCTAssertNil(ImportErrorLog.skippedLine(0, of: 9, in: "CSV", "rows with no storable RR"))
+        XCTAssertEqual(
+            ImportErrorLog.skippedLine(2, of: 9, in: "CSV", "rows with no storable RR"),
+            "[Import] CSV: skipped 2 of 9 rows with no storable RR"
+        )
+    }
+
+    /// The lines the shared logger filed from `start` on, once its
+    /// main-queue hop has run.
+    @MainActor
+    private func linesLogged(since start: Date) async -> [String] {
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        return AppDependencies.current.app.debugLogger.entries.filter { $0.timestamp >= start }.map(\.message)
+    }
+
+    /// Rows the CSV, text, JSON and multi-session readers leave out are
+    /// counted in the log.
+    @MainActor
+    func testEveryReaderCountsTheRowsItLeavesOut() async throws {
+        let start = Date()
+        _ = try RRDataImporter().parseCSV("rr_ms\n812\nJane\n0\n830")
+        _ = try RRDataImporter().parsePlainText("800 Jane 750\n0 810")
+        _ = try RRDataImporter().parseJSON("[800, 0, 750, 99999]")
+        let export = ["session_date,timestamp_ms,rr_ms"] + (0 ..< 70).map { "2026-01-25_0443,\($0 * 800),800" } + ["2026-01-25_0443,0", "x,1,Jane"]
+        _ = try RRDataImporter().parseFlowHRVMultiSession(export.joined(separator: "\n"), fileName: "e.csv")
+        let lines = await linesLogged(since: start)
+        for expected in [
+            "CSV: skipped 2 of 4 rows", "text: skipped 2 of 5 values", "JSON array: skipped 2 of 4 values",
+            "Emuqu RR export: skipped 2 of 72 rows"
+        ] {
+            XCTAssertTrue(lines.contains { $0.contains(expected) }, "\(expected) not in \(lines)")
+        }
+    }
+
+    /// The multi-session reader's log never quotes a session date: it is the
+    /// file's own text.
+    @MainActor
+    func testTheMultiSessionLogNeverQuotesASessionDate() async throws {
+        let start = Date()
+        let rows = (0 ..< 70).map { "Jane Doe,\($0 * 800),800,overnight" } + (0 ..< 70).map { "Jane Run,\($0 * 800),800,workout" }
+        let export = (["session_date,timestamp_ms,rr_ms,session_type"] + rows).joined(separator: "\n")
+        XCTAssertThrowsError(try RRDataImporter().parseFlowHRVMultiSession(export, fileName: "e.csv"))
+        let lines = await linesLogged(since: start)
+        XCTAssertFalse(lines.isEmpty, "the reader logged nothing")
+        XCTAssertFalse(lines.contains { $0.contains("Jane") }, "\(lines)")
+    }
+
+    /// A timestamp column with an unreadable time is set aside for the
+    /// running sum, and the log says how many beat times it could not read.
+    @MainActor
+    func testADroppedTimelineIsCountedInTheLog() async throws {
+        let start = Date()
+        let csv = "timestamp_ms,rr_ms\n0,800\nJane,810\n1610,820\n2430,830"
+        XCTAssertNil(RRDataImporter().statedTimeline(in: csv, rrIntervals: [800, 810, 820, 830]))
+        let lines = await linesLogged(since: start)
+        XCTAssertTrue(lines.contains { $0.contains("timestamp_ms column: skipped 1 of 4 beat times") }, "\(lines)")
+        XCTAssertFalse(lines.contains { $0.contains("Jane") }, "\(lines)")
+    }
+}

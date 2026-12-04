@@ -11,7 +11,18 @@ import SwiftUI
 /// does not.
 @MainActor
 struct ThresholdCards {
-    let session: HRVSession
+    /// The session, kept on the heap: held inline it is several kilobytes,
+    /// copied into every Debug frame that builds one of these, and a screen
+    /// that builds several at once can run out the main-thread stack
+    /// (`ViewSizeTests`).
+    private let sessionBox: HeapValue<HRVSession>
     /// The user's max HR and body weight the cards compute with.
     let settings: UserSettingsBridge
+
+    init(session: HRVSession, settings: UserSettingsBridge) {
+        sessionBox = HeapValue(session)
+        self.settings = settings
+    }
+
+    var session: HRVSession { sessionBox.value }
 }

@@ -44,6 +44,14 @@ final class SessionState {
     /// UI gate — true when the user must review the session before accept.
     var needsAcceptance: Bool = false
 
+    /// True while the night's morning feeling is being asked, or has been
+    /// answered and is not yet stored on the night (`RecordView.morningFeeling`).
+    /// The background save of a night under review waits while it is set,
+    /// so the night is not accepted without the answer; the night is
+    /// already saved for review, and the question is asked again after a
+    /// relaunch.
+    var morningFeelingPending: Bool = false
+
     /// Baseline-deviation summary for the current session, if computed.
     var baselineDeviation: BaselineTracker.BaselineDeviation?
 
@@ -124,19 +132,14 @@ extension SessionState {
     /// pause. Each publishes into `currentSession` and the phase, or clears
     /// them, when it resumes, so a recording started meanwhile would be the
     /// one it overwrote. While a claim is held no recording starts
-    /// (`blocksStart`); several callers may hold one each.
+    /// (`blocksStart`); several callers may hold one each. Every caller
+    /// releases its claim in a `defer` on the scope that took it, so a claim
+    /// lasts exactly as long as its work.
     struct RecorderClaim: Equatable {
         fileprivate let number: Int
         /// When the caller took the claim.
         let claimedAt: Date
     }
-
-    /// How old a claim must be before a start may take it as left behind.
-    /// Every step under a claim is bounded (the strap budgets, the Health
-    /// timeouts, the analysis); half an hour also covers work the system
-    /// suspended briefly in the background, as for a night's ending
-    /// (`StreamingLifecycle.staleEndingClaimAge`).
-    static let staleRecorderClaimAge: TimeInterval = 30 * 60
 
     /// Takes a claim for the caller, which releases it when its work is done.
     func claimRecorder(now: Date = Date()) -> RecorderClaim {
@@ -151,21 +154,34 @@ extension SessionState {
         recorderClaims.removeAll { $0 == claim }
     }
 
-    /// Whether a claim younger than `staleRecorderClaimAge` is held, so a
-    /// recording must not start. An older one belongs to a caller that never
-    /// returned and no longer blocks; that caller still checks
+    /// Whether a claim younger than `RecorderClaimConstants.longestExpectedHold`
+    /// is held, so a recording must not start. An older one is stuck work or
+    /// a caller that never released it: it stops blocking, so a leak cannot
+    /// keep the user from recording, and every start reports it as an error
+    /// (`refuseStartWhileClaimed`). Its caller still checks
     /// `recorderTaken(since:)` before it writes.
     func blocksStart(now: Date = Date()) -> Bool {
-        recorderClaims.contains { now.timeIntervalSince($0.claimedAt) < Self.staleRecorderClaimAge }
+        recorderClaims.contains { now.timeIntervalSince($0.claimedAt) < RecorderClaimConstants.longestExpectedHold }
+    }
+
+    /// The claims held longer than `RecorderClaimConstants.longestExpectedHold`
+    /// at `now`. Every step under a claim is bounded, so one of these is work
+    /// that is stuck, or a caller that never released it.
+    func overdueClaims(now: Date = Date()) -> [RecorderClaim] {
+        recorderClaims.filter { now.timeIntervalSince($0.claimedAt) >= RecorderClaimConstants.longestExpectedHold }
     }
 
     /// No recording starts while work that resumes into the session state
     /// holds the recorder (`blocksStart`): a stop's analysis, a review's
     /// acceptance, a discard or a crash recovery would publish over the new
     /// recording, or clear it. Throws `alreadyRecording`; `what` names the
-    /// start in the log.
-    func refuseStartWhileClaimed(starting what: String) throws {
-        guard blocksStart() else { return }
+    /// start in the log. A claim held past its expected bound is logged as an
+    /// error with its age, so a stuck claim shows in the exported log.
+    func refuseStartWhileClaimed(starting what: String, now: Date = Date()) throws {
+        for claim in overdueClaims(now: now) {
+            debugLog("[RRCollector] Recorder claim #\(claim.number) held \(Int(now.timeIntervalSince(claim.claimedAt))) s, past the longest expected hold; its work is stuck or never released it", level: .error)
+        }
+        guard blocksStart(now: now) else { return }
         debugLog("[RRCollector] Not starting \(what): an earlier session's work still holds the recorder", level: .warning)
         throw RRCollector.CollectorError.alreadyRecording
     }

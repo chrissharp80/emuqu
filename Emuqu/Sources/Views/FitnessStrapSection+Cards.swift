@@ -288,8 +288,9 @@ extension FitnessStrapSection {
 
     /// Active (un-paused) time over distance, as the summary hero computes it.
     private func heroPaceString(session: HRVSession, meta: WorkoutMetadata?) -> String? {
-        guard let d = meta?.distanceMeters, d > 100,
-              let dur = WorkoutActiveTime.seconds(metadata: meta, wallClock: session.duration), dur > 10 else { return nil }
+        guard let d = meta?.distanceMeters, d > WorkoutFigureMinimums.paceMeters,
+              let dur = WorkoutActiveTime.seconds(metadata: meta, wallClock: session.duration),
+              dur > WorkoutFigureMinimums.paceSeconds else { return nil }
         return units.formatPace(elapsedSec: Int(dur), distanceMeters: d)
     }
 
@@ -453,11 +454,10 @@ extension FitnessStrapSection {
         return heroBadge(icon: "flame.fill", label: label, color: trimpColor)
     }
 
-    /// Where a session counts as hard. The badge shows the load on the TSS
-    /// scale (100 = one hour at threshold) whatever its source, and 150
-    /// starts Coggan's "medium" band, where some fatigue is still there the
-    /// next day.
-    static let hardSessionLoad: Double = 150
+    /// Where a session counts as hard: the start of the hard band every
+    /// load label uses (`TrainingLoadBands`). The badge shows the load on the
+    /// TSS scale (100 = one hour at threshold) whatever its source.
+    static let hardSessionLoad = TrainingLoadBands.hardFrom
 
     func heroBadge(icon: String, label: String, color: Color) -> some View {
         HStack(spacing: 5) {

@@ -32,7 +32,7 @@ extension SessionDataMigrations {
         // A night that could not be read or written may still be wrong:
         // leave the flag unset so a later launch tries again. Nights already
         // corrected read as correct and are skipped.
-        guard Self.finishTrainingMigration(key: Self.timeInBedRepairKey, complete: failed == 0) else {
+        guard Self.endMigrationPass(key: Self.timeInBedRepairKey, complete: failed == 0) else {
             debugLog("[TimeInBedRepair] Corrected time in bed on \(repaired) nights; \(failed) could not be read or written: retrying next launch", level: .warning)
             return
         }

@@ -48,13 +48,6 @@ struct CloudUploadStopped: Error {}
 extension CloudKitSyncManager {
     // MARK: - Push (Upload Pending)
 
-    // Sessions pushed between two saves of the sync state. A sync keeps
-    // pushing batch after batch while each one moves at least one session
-    // into iCloud (`drain`), so a backlog goes up in one sync. A batch that
-    // moves nothing (iCloud unreachable, every save failing) ends the push for this sync:
-    // a failing backlog costs one batch per sync, not a pass over all of it.
-    static let pushBatchLimit = 25
-
     /// Exponential-backoff ceiling: a session is never skipped for more than
     /// this many cycles in a row.
     nonisolated static let maxBackoffCycles = 32
@@ -101,7 +94,7 @@ extension CloudKitSyncManager {
         let eligible = pendingPushIds()
         Self.pushCycleCounter &+= 1
         await Self.drain(
-            eligible, batchSize: Self.pushBatchLimit,
+            eligible, batchSize: CloudSyncConstants.pushBatchLimit,
             push: { await self.pushBatch($0) },
             outstanding: { self.outstandingUploadIds }
         )

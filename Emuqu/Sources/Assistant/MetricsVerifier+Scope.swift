@@ -4,8 +4,8 @@ import Foundation
 // the reply around it. A bullet under "Night before (Nov 25)", a table cell in
 // a "Yesterday" column, or the second line of a sentence wrapped across two
 // lines is about what that structure names. Foundation's sentence rules end a
-// sentence at every line break, so a check that read only the sentence took
-// such a claim for today's value and rewrote it.
+// sentence at every line break, so a check that read only the sentence would
+// take such a claim for today's value and rewrite it.
 extension MetricsVerifier {
     /// What one line of a reply is, as far as the scope of a claim goes.
     enum ScopeLineKind: Equatable {
@@ -168,4 +168,91 @@ extension MetricsVerifier {
         let masked: Set<Character> = ["*", "_", "`", "|"]
         return String(text.map { masked.contains($0) ? " " : $0 })
     }
+}
+
+// MARK: - Markers that place a claim
+
+// The clause, time, referent and target patterns the claim checks read
+// (`MetricsVerifier.swift`).
+extension MetricsVerifier {
+    /// Punctuation and words that open a new clause after a claim:
+    /// "Recovery 72, down from 76", "RMSSD 48 ms vs 41 ms yesterday".
+    static let clauseSeparators =
+        #"[,;(—–]|\s-\s|\b(?:vs\.?|versus|compared|but|while|whereas|from)\b"#
+
+    /// Another time than now: "3 days ago", "yesterday", "last week", and a
+    /// day named by date or weekday, as in a list of past nights ("Nov 24:
+    /// recovery 55", "11/24 recovery 55", "Monday: recovery 61"), or a span
+    /// ("this week", "over the past 7 days"). A number placed on another day
+    /// is not checked: leaving one unchecked is harmless, while correcting a
+    /// past value to today's writes a false history.
+    /// Each part is a complete pattern so the compile check that reads this
+    /// file's raw literals can compile every one of them.
+    static let earlierTimeMarkers = "\\b(?:" + [
+        #"ago|yesterday|last\s+(?:week|month|year|time)|previous(?:ly)?|earlier|before"#,
+        #"(?:this|past|each|every|per)\s+(?:week|month|year|day|night)s?|over\s+the\s+(?:last|past)"#,
+        "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?",
+        #"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?"#,
+        #"\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*"#,
+        #"\d{1,4}[/-]\d{1,2}(?:[/-]\d{2,4})?|(?:on\s+)?the\s+\d{1,2}(?:st|nd|rd|th)"#
+    ].joined(separator: "|") + ")\\b"
+
+    /// "Last night" is another time for a live or training-load value.
+    static let lastNightMarker = #"\blast\s+night\b"#
+
+    /// Another reading than the night's overnight: a nap, a quick or live
+    /// reading, a breathing session, a workout. "During the night" is still
+    /// the night, so "during" counts only before one of those. "Right now"
+    /// and "at the moment" name a reading taken now, not last night's.
+    static let notTheOvernightMarkers = "\\b(?:" + [
+        #"nap(?:s|ped|ping)?|quick\s+(?:reading|check|measurement|test|session)s?|spot[-\s]?checks?|live|real[-\s]?time|right\s+now|at\s+the\s+moment"#,
+        #"this\s+reading|breath(?:e|ing)\s+(?:session|exercise)s?|watch\s+breathe|workouts?|exercis(?:e|ing)|mid[-\s]?(?:run|ride|workout|session)"#,
+        #"during\s+(?:your|the|this|that|a)\s+(?:nap|workout|run|ride|session|reading|exercise)"#,
+        #"(?:your|the|this|that|today['’]s)\s+(?:run|ride|swim|walk|hike|session|intervals?|reps?)"#
+    ].joined(separator: "|") + ")\\b"
+
+    /// Another state than the live workout: asleep, at rest, a nap, the
+    /// night.
+    static let notTheWorkoutMarkers =
+        #"\b(?:overnight|asleep|sleep(?:ing)?|nap(?:s|ped|ping)?|at\s+rest|resting|while\s+(?:lying|sitting)|in\s+bed|this\s+morning)\b"#
+
+    /// A value someone else stated: the user ("you said 38", "you told me
+    /// your TSB is -8") or another device ("your Garmin shows 52"). The
+    /// prompt treats a value the user states as theirs, so rewriting it to
+    /// the app's would contradict them.
+    static let reportedElsewhereMarkers = "\\b(?:" + [
+        #"you\s+(?:said|say|told|tell|mentioned|reported|noted|wrote|gave|saw|see|are\s+seeing)|you['’](?:re|ve)\s+(?:seeing|said|told|mentioned|reported)"#,
+        #"according\s+to\s+(?:you|your)|what\s+you\s+(?:told|said|gave|reported)|your\s+(?:own\s+)?(?:number|figure|reading)\s+of"#,
+        #"(?:your|the)\s+(?:watch|garmin|whoop|oura|polar\s+flow|elite\s?hrv|kubios|apple\s+watch|other\s+app|ring)\s+(?:says|said|shows|showed|reads|read|gave|reports|reported)"#
+    ].joined(separator: "|") + ")\\b"
+
+    /// A summary, target, hypothetical, plan, negation or comparison rather
+    /// than the value now: "average", "keep it", "if", "higher than",
+    /// "tonight you'll want 8 hours of sleep", "you didn't get 8 hours".
+    static let targetMarkers = "\\b(?:" + [
+        #"average|avg|mean|baseline|typical(?:ly)?|usual(?:ly)?|normally|target|goal|aim|keep|stay"#,
+        #"peak|max(?:imum)?|min(?:imum)?|lowest|highest|best|worst|trend|would|could|if|should|threshold"#,
+        #"under|below|above|over|between|range|higher|lower|than"#,
+        #"will|tonight|tomorrow|next|plan(?:ned)?|try|want|expect(?:ed)?|predict(?:ed)?|project(?:ed)?|not|never|without"#
+    ].joined(separator: "|") + ")\\b" + #"|[’']ll\b|n[’']t\b"#
+
+    /// A target, a summary, a condition or a time ahead, named by a heading,
+    /// a label, a lead-in or a table header: "## Targets", "| Metric |
+    /// Average |", "Tomorrow:", "If you take two easy days, you'll be at:".
+    static let sectionTargetMarkers = "\\b(?:" + [
+        #"averages?|avg|mean|baselines?|typical|usual|normal|targets?|goals?|thresholds?|ranges?|zones?"#,
+        #"peak|max(?:imum)?|min(?:imum)?|lowest|highest|best|worst|trends?"#,
+        #"tomorrow|tonight|next|projected|projections?|predicted|predictions?|expect(?:s|ed)?|forecasts?"#,
+        #"if|unless|will|would|could|should"#
+    ].joined(separator: "|") + ")\\b" + #"|[’']ll\b|[’']d\b"#
+
+    /// Now, as a reply places a claim: "today", "now", "this morning".
+    static let nowMarkers =
+        #"\b(?:now|currently|current|today(?:['’]s)?|this\s+morning|at\s+the\s+moment|as\s+of\s+today)\b"#
+
+    /// Now for an overnight value: the night just measured ("last night",
+    /// "this morning", "today"). "Right now" is a reading taken now, which
+    /// the overnight value is not.
+    static let overnightNowMarkers =
+        #"\b(?:last\s+night|today(?:['’]s)?|this\s+morning|overnight)\b"#
 }

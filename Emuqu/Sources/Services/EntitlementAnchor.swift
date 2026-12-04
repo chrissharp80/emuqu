@@ -178,22 +178,16 @@ enum EntitlementAnchor {
         )
     }
 
-    /// How far the merged high-water mark may run ahead of the latest time
-    /// this install can vouch for. Two honest devices' clocks differ by
-    /// seconds; a day covers that with room to spare and bounds what one
-    /// device's wrong clock can take from the trial on every other.
-    static let maxHighWaterLead: TimeInterval = 86_400
-
     /// The mark this install goes by: its own observations (`own`, its wall
     /// clock included) in full, and the merged mark of every tier (`merged`)
-    /// only up to `maxHighWaterLead` past the latest moment it can vouch
+    /// only up to `EntitlementConstants.maxHighWaterLead` past the latest moment it can vouch
     /// for: `own`, a trial start, or a time the App Store signed
-    /// (`provenFloor`). One device's clock set weeks ahead raised the synced
-    /// mark for good, and every other device then read the trial as over;
-    /// held to the bound, it costs them at most a day. Winding this
-    /// install's clock back still holds the trial at its own furthest point.
+    /// (`provenFloor`). A device whose clock is set weeks ahead raises the
+    /// synced mark by at most that bound, so it costs every other device at
+    /// most a day of the trial. Winding this install's clock back still
+    /// holds the trial at its own furthest point.
     static func boundedHighWaterMark(own: Date, merged: Date, proven: Date?) -> Date {
-        let ceiling = max(own, proven ?? own).addingTimeInterval(maxHighWaterLead)
+        let ceiling = max(own, proven ?? own).addingTimeInterval(EntitlementConstants.maxHighWaterLead)
         return max(own, min(merged, ceiling))
     }
 
@@ -633,11 +627,9 @@ enum TrialPolicy {
     /// store release.
     static let durationDays = 30
 
-    private static let secondsPerDay: TimeInterval = 86_400
-
     /// Total trial length as an interval.
     static var duration: TimeInterval {
-        Double(durationDays) * secondsPerDay
+        Double(durationDays) * UnitConstants.secondsPerDay
     }
 
     /// Whole days left in the trial, rounded UP so a user 29.2 days in is
@@ -648,7 +640,7 @@ enum TrialPolicy {
         let elapsed = max(0, now.timeIntervalSince(start))
         let remaining = duration - elapsed
         guard remaining > 0 else { return 0 }
-        return Int(ceil(remaining / secondsPerDay))
+        return Int(ceil(remaining / UnitConstants.secondsPerDay))
     }
 
     /// Whether the trial is currently running.

@@ -292,7 +292,7 @@ extension ThresholdCards {
     /// useful for hill walks / trail runs. gain ÷ duration-hours. Units render
     /// as m/h or ft/h per preference.
     private func vamRow(meta: WorkoutMetadata?, duration: Double) -> DerivedRow? {
-        guard let gain = meta?.elevationGainMeters, gain > 10, duration > 60 else { return nil }
+        guard let gain = meta?.elevationGainMeters, gain > WorkoutFigureMinimums.climbMeters, duration > WorkoutFigureMinimums.rateSeconds else { return nil }
         let vam = gain / (duration / 3600.0)
         let display: String
         switch unitsPref.resolved {
@@ -323,7 +323,8 @@ extension ThresholdCards {
     /// stop does not slow it.
     private func netClimbAdjustedPaceRow(samples: [WorkoutSample], meta: WorkoutMetadata?, duration: Double) -> DerivedRow? {
         let pacedSamples = samples.filter { ($0.paceSecPerKm ?? 0) > 0 }
-        guard pacedSamples.count >= 30, duration > 300, let dist = meta?.distanceMeters, dist > 500 else { return nil }
+        guard pacedSamples.count >= WorkoutFigureMinimums.gradeAdjustedPacedSamples, duration > WorkoutFigureMinimums.gradeAdjustedSeconds,
+              let dist = meta?.distanceMeters, dist > WorkoutFigureMinimums.gradeAdjustedMeters else { return nil }
         let moving = min(duration, Double(movingSeconds(samples: samples)))
         guard moving > 0 else { return nil }
         let adjusted = gradeAdjustedSecondsPerMetre(distanceMetres: dist, duration: moving, meta: meta)
@@ -338,7 +339,7 @@ extension ThresholdCards {
     /// Active energy (`WorkoutEnergy`, the figure written to Apple Health)
     /// per hour of the workout.
     private func calorieRateRow(samples: [WorkoutSample], duration: Double) -> DerivedRow? {
-        guard duration > 60,
+        guard duration > WorkoutFigureMinimums.rateSeconds,
               let kcal = WorkoutEnergy.activeKilocalories(samples: samples, bodyWeightKg: settings.weightKg) else { return nil }
         let kcalPerHour = kcal / (duration / 3_600.0)
         return .init(
@@ -353,7 +354,7 @@ extension ThresholdCards {
     /// each sample's interval, so standing still (no cadence) adds none.
     /// Meaningful only for foot-based sports with a cadence signal.
     private func strideLengthRow(samples: [WorkoutSample], meta: WorkoutMetadata?, duration: Double) -> DerivedRow? {
-        guard let dist = meta?.distanceMeters, dist > 100, duration > 60 else { return nil }
+        guard let dist = meta?.distanceMeters, dist > WorkoutFigureMinimums.paceMeters, duration > WorkoutFigureMinimums.rateSeconds else { return nil }
         let totalSteps = stepCount(samples: samples)
         guard totalSteps > 0 else { return nil }
         let metresPerStep = dist / totalSteps
@@ -669,7 +670,8 @@ private func derivedMetricSublabel(_ sub: String?) -> some View {
 /// `dt` then normalised against duration — sample-count normalisation
 /// drifts when samples arrive at irregular intervals.
 private func movingTimeRow(samples: [WorkoutSample], duration: Double) -> ThresholdCards.DerivedRow? {
-    guard samples.count >= 10, duration > 10, samples.contains(where: hasMovementSignal) else { return nil }
+    guard samples.count >= WorkoutFigureMinimums.movingTimeSamples, duration > WorkoutFigureMinimums.paceSeconds,
+          samples.contains(where: hasMovementSignal) else { return nil }
     let movingSec = movingSeconds(samples: samples)
     let pct = Int(min(100, max(0, Double(movingSec) / duration * 100.0)).rounded())
     return .init(

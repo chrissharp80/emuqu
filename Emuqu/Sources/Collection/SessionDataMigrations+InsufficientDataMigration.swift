@@ -19,7 +19,7 @@ extension SessionDataMigrations {
     /// Matched sessions are flipped to `.insufficient` and rescored against
     /// the baseline, then re-archived. Runs once per install, again on later
     /// launches while a night could not be read or written
-    /// (`finishTrainingMigration`).
+    /// (`endMigrationPass`).
     /// A night with no earlier nights to form its baseline is left as it is.
     func runInsufficientDataMigrationIfNeeded() async {
         let defaults = UserDefaults.standard
@@ -40,7 +40,7 @@ extension SessionDataMigrations {
             case .unchanged: break
             }
         }
-        let finished = Self.finishTrainingMigration(key: Self.insufficientDataMigrationKey, complete: tally.missed == 0)
+        let finished = Self.endMigrationPass(key: Self.insufficientDataMigrationKey, complete: tally.missed == 0)
         debugLog("[InsufficientDataMigration] \(finished ? "Complete" : "Pass done, runs again"). Rescored \(tally.rescored) of \(tally.candidates) candidate sessions (\(tally.missed) unread or unwritten).")
     }
 

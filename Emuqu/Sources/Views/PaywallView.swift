@@ -358,19 +358,22 @@ struct PaywallView: View {
 
     /// Apple's standard licence, which governs the subscription; the in-app
     /// "Terms of Use" sheet holds the health disclaimer.
+    @ViewBuilder
     private var eulaLink: some View {
-        Link(String(localized: "Terms of Use (EULA)", bundle: LanguageManager.appBundle), destination: Self.standardEULA)
-            .font(.caption2)
-            .foregroundColor(AppTheme.textTertiary)
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("paywall.eula")
+        if let standardEULA = Self.standardEULA {
+            Link(String(localized: "Terms of Use (EULA)", bundle: LanguageManager.appBundle), destination: standardEULA)
+                .font(.caption2)
+                .foregroundColor(AppTheme.textTertiary)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("paywall.eula")
+        }
     }
 
     /// Apple's Licensed Application End User License Agreement.
-    private static let standardEULA = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+    static let standardEULA = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")
 
     /// Why someone with nothing letting them in is here again: their
-    /// subscription ended, or the free trial an earlier build started ran out.
+    /// subscription ended, or their free trial ran out.
     @ViewBuilder
     private var trialEndedNote: some View {
         if !storeKit.hasActiveAccess, storeKit.hasSubscriptionHistory {

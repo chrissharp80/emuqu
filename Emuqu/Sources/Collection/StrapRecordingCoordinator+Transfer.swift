@@ -59,11 +59,15 @@ extension StrapRecordingCoordinator {
         }
     }
 
-    /// The unattended form: nil instead of an error, with the reason logged.
-    /// A Verity Sense is only asked while its offline recording runs
+    /// The quiet form: nil instead of an error, with the reason logged, and
+    /// no progress on the Record screen. `budget` is `unattended` for the
+    /// flows nobody watches, `userWaits` for a button waiting on its own
+    /// spinner. A Verity Sense is only asked while its offline recording runs
     /// (`quickFetchDecision`); an H10 keeps its file either way and is always
     /// asked.
-    func fetchRecordingIfAvailable(recordedSince: Date?) async -> StrapRecording? {
+    func fetchRecordingIfAvailable(
+        recordedSince: Date?, budget: StrapRecordingPolicy.TransferBudget = .unattended
+    ) async -> StrapRecording? {
         let decision = StrapRecordingPolicy.quickFetchDecision(
             hasAPI: strapAPI != nil, hasDeviceId: linkState.connectedDeviceId != nil,
             isRecordingOnDevice: device.isRecordingOnDevice, deviceType: linkState.connectedDeviceType
@@ -73,7 +77,7 @@ extension StrapRecordingCoordinator {
             return nil
         }
         do {
-            return try await fetchRecording(recordedSince: recordedSince, budget: .unattended)
+            return try await fetchRecording(recordedSince: recordedSince, budget: budget)
         } catch {
             reportUnattendedFailure(error)
             return nil

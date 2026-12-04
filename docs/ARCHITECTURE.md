@@ -126,7 +126,7 @@ never be applied after the reconnect that followed it.
 
 **Auto-finalize**: Triggers when the strap's battery drops to 5% or lower while paused (`bindBatteryAndReconnect`). A disconnect while paused does not end the night: it stays paused until the user taps Done or the battery rule fires.
 
-**Resume after a crash**: the H10 keeps recording when the app is killed. The relaunch's Resume rebuilds the night from the phone's backup as a paused night; resuming arms the strap, whose start sequence first downloads the recording it kept to a rescue backup under an id of its own, listed in `StrapRescueLedger`. The night is then saved without the stretch between the crash and the resume. Once its review ends (`MorningSessionPipeline.onReviewEnded`), and at each launch, `SessionRecoveryCoordinator.mergeStrandedFullerBackups` places each listed rescue of the last seven days (`SessionRecoveryService.rescueMergeWindow`) in the finished overnight it began during (`ArchiveStore.lockedMergeTarget` as a copy of the same recording, and `StrapRecordingPolicy.recording(startedAt:belongsToSessionStartedAt:)`), adds the beats that night lacks from it (`SessionRecoveryService.rescueFill`: the night is the base, so no beat is added twice; the rescue fills the night's gaps and extends it past its last beat, as a stranded backup does, adds nothing before its first beat, and adds no beat that ends after that night's overnight window on the sleep schedule, `SessionRecoveryService.rescueBound(of:)`: a strap left recording through the morning holds daytime beats no night takes), analyses and scores it as a recovery is, and keeps the rescue under the night (`SessionArchive.updateIfChanged(_:keepingRecording:)`), so Lost Sessions no longer offers it. That happens only when the night then holds every beat of the rescue (`SessionRecoveryService.holdsRescue`); otherwise nothing is merged and the rescue stays in Lost Sessions with its backup unarchived. The write keeps the night's sleep and vitals snapshots as stored at that moment, and the reanalysis it asks for carries the score the night held before the write (`NightBeatsEdit.ScoreBeforeEdit`), so the score-change notice counts from it. A night that is recording, paused, being ended or under review is left alone (`nightsNotToMergeInto`). See [ADR 009](adr/009-accepted-sessions-are-frozen.md).
+**Resume after a crash**: the H10 keeps recording when the app is killed. The relaunch's Resume rebuilds the night from the phone's backup as a paused night; resuming arms the strap, whose start sequence first downloads the recording it kept to a rescue backup under an id of its own, listed in `IdLedger.strapRescues`. The night is then saved without the stretch between the crash and the resume. Once its review ends (`MorningSessionPipeline.onReviewEnded`), and at each launch, `SessionRecoveryCoordinator.mergeStrandedFullerBackups` places each listed rescue of the last seven days (`SessionRecoveryService.rescueMergeWindow`) in the finished overnight it began during (`ArchiveStore.lockedMergeTarget` as a copy of the same recording, and `StrapRecordingPolicy.recording(startedAt:belongsToSessionStartedAt:)`), adds the beats that night lacks from it (`SessionRecoveryService.rescueFill`: the night is the base, so no beat is added twice; the rescue fills the night's gaps and extends it past its last beat, as a stranded backup does, adds nothing before its first beat, and adds no beat that ends after that night's overnight window on the sleep schedule, `SessionRecoveryService.rescueBound(of:)`: a strap left recording through the morning holds daytime beats no night takes), analyses and scores it as a recovery is, and keeps the rescue under the night (`SessionArchive.updateIfChanged(_:keepingRecording:)`), so Lost Sessions no longer offers it. That happens only when the night then holds every beat of the rescue (`SessionRecoveryService.holdsRescue`); otherwise nothing is merged and the rescue stays in Lost Sessions with its backup unarchived. The write keeps the night's sleep and vitals snapshots as stored at that moment, and the reanalysis it asks for carries the score the night held before the write (`NightBeatsEdit.ScoreBeforeEdit`), so the score-change notice counts from it. A night that is recording, paused, being ended or under review is left alone (`nightsNotToMergeInto`). See [ADR 009](adr/009-accepted-sessions-are-frozen.md).
 
 ### Raw RR Backup Strategy
 
@@ -1436,7 +1436,7 @@ Post-summary and the epic α1 report live in
   event plays the alert haptic on the phone (`CoachAlertHaptic.playOnPhone`)
   and on the Watch; a `.spoken` event, or an urgent `.haptic` one, is then
   spoken. During an AI voice turn a routine line is not spoken but its haptic
-  still plays. Context now
+  still plays. Context
   carries `routeTopology` (full climbs queue + peak altitude + total
   ascent remaining + steepest grade ahead), `weather` (MET Norway
   current conditions), `activeThresholds` + `thresholdBreachSec`
@@ -1505,8 +1505,8 @@ Post-summary and the epic α1 report live in
   stroke count; power outside 1–1500 W is dropped). Adds `Sport.row` and rowing-specific
   metrics (`strokeCount`, `dragFactor`, `averageSplitSecPer500m`)
   to `WorkoutMetadata`.
-- **FootPodManager (FTMS extension)** — alongside the existing
-  Stryd RSC (`0x1814`) subscription, the manager now also subscribes
+- **FootPodManager (FTMS extension)** — alongside the
+  Stryd RSC (`0x1814`) subscription, the manager also subscribes
   to FTMS service (`0x1826`) and the Indoor Bike Data characteristic
   (`0x2AD2`). `parseIndoorBikeData()` walks the bit-flagged FTMS
   payload (instant cadence, power, total distance, resistance) so

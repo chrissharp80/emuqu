@@ -221,6 +221,34 @@ final class ViewSizeTests: XCTestCase {
         }
     }
 
+    /// The card builders a view's body builds on every access
+    /// (`summary.splitsCard`, `stats.elevationCard`): one copy each, held at
+    /// once by every getter on the path, in a Debug build. The workout
+    /// summary's builders held its session inline (8.6 KB for one of them) and
+    /// a getter reaching for them nine times ran out the iPhone's main-thread
+    /// stack. A session they need is kept on the heap (`HeapValue`,
+    /// `HeapBinding`).
+    private static let builderLimit = 2_048
+
+    private static let builders: [(name: String, size: Int)] = [
+        ("Alpha1ReportCards", MemoryLayout<Alpha1ReportCards>.size),
+        ("FitnessStrapSection", MemoryLayout<FitnessStrapSection>.size),
+        ("FitnessSummaryCards", MemoryLayout<FitnessSummaryCards>.size),
+        ("MorningDetailCards", MemoryLayout<MorningDetailCards>.size),
+        ("MorningReanalysisControls", MemoryLayout<MorningReanalysisControls>.size),
+        ("RecordPanels", MemoryLayout<RecordPanels>.size),
+        ("RecoveryScoreCharts", MemoryLayout<RecoveryScoreCharts>.size),
+        ("TagsAndNotesCard", MemoryLayout<TagsAndNotesCard>.size),
+        ("ThresholdCards", MemoryLayout<ThresholdCards>.size),
+        ("WorkoutStatsCards", MemoryLayout<WorkoutStatsCards>.size)
+    ]
+
+    func testEveryCardBuilderStaysSmall() {
+        for row in Self.builders {
+            XCTAssertLessThanOrEqual(row.size, Self.builderLimit, "\(row.name) is \(row.size) bytes")
+        }
+    }
+
     func testEveryViewIsMeasured() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let sources = root.appending(path: "Emuqu/Sources")

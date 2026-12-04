@@ -362,11 +362,11 @@ extension TrendsV2View {
     /// neutral); the numeric percent is carried on the cell (`deltaPercent`)
     /// so we never re-parse the localized label — a `.contains("+")` /
     /// `split("%")` parse breaks the moment the string is translated. Below
-    /// ±5% reads as neutral (within noise). The status colours' text shades,
+    /// ±`TrendBands.neutralDeltaPercent` reads as neutral (within noise). The status colours' text shades,
     /// which clear 4.5:1 as words on the cards.
     @MainActor func deltaColor(pct: Double?, higherIsBetter: Bool?) -> Color {
         guard let direction = higherIsBetter, let pct else { return AppTheme.textSecondary }
-        if abs(pct) < 5 { return AppTheme.textSecondary }
+        if abs(pct) < TrendBands.neutralDeltaPercent { return AppTheme.textSecondary }
         let goodDirection = direction ? pct > 0 : pct < 0
         return goodDirection ? AppTheme.wongOptimalText : AppTheme.wongCautionText
     }

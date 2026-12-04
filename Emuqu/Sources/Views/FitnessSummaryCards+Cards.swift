@@ -235,9 +235,9 @@ extension FitnessSummaryCards {
 
     /// Today's pace from this session's metadata, against the weighted baseline.
     nonisolated private static func paceComparisonRow(session: HRVSession, baseline: RouteBaseline, unitsResolved: UnitsPreference) -> RouteHistorySummary.ComparisonRow? {
-        guard baseline.totalDistance > 100,
-              let todayDist = session.workoutMetadata?.distanceMeters, todayDist > 100,
-              let todayDur = session.activeWorkoutSeconds, todayDur > 60
+        guard baseline.totalDistance > WorkoutFigureMinimums.paceMeters,
+              let todayDist = session.workoutMetadata?.distanceMeters, todayDist > WorkoutFigureMinimums.paceMeters,
+              let todayDur = session.activeWorkoutSeconds, todayDur > WorkoutFigureMinimums.rateSeconds
         else { return nil }
         let todayPaceSecPerKm = todayDur * 1_000.0 / todayDist
         let priorPaceSecPerKm = baseline.totalDuration * 1_000.0 / baseline.totalDistance

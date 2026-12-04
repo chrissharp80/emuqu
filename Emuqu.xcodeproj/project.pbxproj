@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		UC385219000 /* MorningRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2739145000 /* MorningRouteTests.swift */; };
 		RF728756001 /* ViewSizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK855368000 /* ViewSizeTests.swift */; };
 		OB114329000 /* HeapState.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF391882000 /* HeapState.swift */; };
 		RF944396001 /* MetricsVerifier+TurnWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2645789000 /* MetricsVerifier+TurnWords.swift */; };
@@ -56,7 +57,6 @@
 		CK844337000 /* FloEvalSeeder.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC491318001 /* FloEvalSeeder.swift */; };
 		CK104913001 /* FloEvalDataset.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF839966000 /* FloEvalDataset.swift */; };
 		UC734615001 /* FloAnswerEvalRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC212519001 /* FloAnswerEvalRunner.swift */; };
-		A1580864000 /* AppClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB156423001 /* AppClock.swift */; };
 		OB251335000 /* ReplyNumberGroundingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1214151000 /* ReplyNumberGroundingTests.swift */; };
 		UC302384000 /* ReplyGroundingCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1545005001 /* ReplyGroundingCheck.swift */; };
 		A1384843000 /* AssistantToolRunner+ReplyChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB403163000 /* AssistantToolRunner+ReplyChecks.swift */; };
@@ -1392,6 +1392,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		P2739145000 /* MorningRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MorningRouteTests.swift"; sourceTree = "<group>"; };
 		CK855368000 /* ViewSizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewSizeTests.swift"; sourceTree = "<group>"; };
 		RF391882000 /* HeapState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HeapState.swift"; sourceTree = "<group>"; };
 		P2645789000 /* MetricsVerifier+TurnWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MetricsVerifier+TurnWords.swift"; sourceTree = "<group>"; };
@@ -1441,7 +1442,6 @@
 		UC491318001 /* FloEvalSeeder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloEvalSeeder.swift"; sourceTree = "<group>"; };
 		EF839966000 /* FloEvalDataset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloEvalDataset.swift"; sourceTree = "<group>"; };
 		UC212519001 /* FloAnswerEvalRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloAnswerEvalRunner.swift"; sourceTree = "<group>"; };
-		OB156423001 /* AppClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppClock.swift"; sourceTree = "<group>"; };
 		A1214151000 /* ReplyNumberGroundingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReplyNumberGroundingTests.swift"; sourceTree = "<group>"; };
 		A1545005001 /* ReplyGroundingCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReplyGroundingCheck.swift"; sourceTree = "<group>"; };
 		OB403163000 /* AssistantToolRunner+ReplyChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AssistantToolRunner+ReplyChecks.swift"; sourceTree = "<group>"; };
@@ -2955,7 +2955,8 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
-															CK855368000 /* ViewSizeTests.swift */,
+																			P2739145000 /* MorningRouteTests.swift */,
+CK855368000 /* ViewSizeTests.swift */,
 UC911340000 /* ConfirmationCallSiteTests.swift */,
 CK824844000 /* RawBackupRetentionTests.swift */,
 											A1365677001 /* ConfirmationTargetTests.swift */,
@@ -4103,7 +4104,6 @@ UC891094000 /* PasteboardWriter.swift */,
 			isa = PBXGroup;
 			children = (
 																								RF391882000 /* HeapState.swift */,
-OB156423001 /* AppClock.swift */,
 RF642143001 /* SamplingHolders.swift */,
 P2754528001 /* AppDependenciesEnvironment.swift */,
 CK626775001 /* LocalizedDateFormat.swift */,
@@ -4599,7 +4599,6 @@ UC318546001 /* CompactToolRouter+AnalyzeData.swift in Sources */,
 UC999215001 /* AnalyzeDataReport.swift in Sources */,
 A1194465001 /* AnalyzeDataSource.swift in Sources */,
 CK411784001 /* AnalyzeDataMath.swift in Sources */,
-																																																																																																																																																																																																																																																																A1580864000 /* AppClock.swift in Sources */,
 UC302384000 /* ReplyGroundingCheck.swift in Sources */,
 A1384843000 /* AssistantToolRunner+ReplyChecks.swift in Sources */,
 OB155650000 /* ReplyNumberGrounding+Extraction.swift in Sources */,
@@ -5503,7 +5502,8 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-															RF728756001 /* ViewSizeTests.swift in Sources */,
+																			UC385219000 /* MorningRouteTests.swift in Sources */,
+RF728756001 /* ViewSizeTests.swift in Sources */,
 EF861609001 /* ConfirmationCallSiteTests.swift in Sources */,
 OB269226001 /* RawBackupRetentionTests.swift in Sources */,
 											OB768885001 /* ConfirmationTargetTests.swift in Sources */,
@@ -6084,6 +6084,8 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 		A0000001006 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				"ENABLE_DEBUG_DYLIB[sdk=iphonesimulator*]" = NO;
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -Wl,-stack_size,0xFC000";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Emuqu/Emuqu.entitlements;
@@ -6115,6 +6117,8 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 		A0000001007 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				"ENABLE_DEBUG_DYLIB[sdk=iphonesimulator*]" = NO;
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(inherited) -Wl,-stack_size,0xFC000";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Emuqu/Emuqu.entitlements;

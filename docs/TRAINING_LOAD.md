@@ -94,6 +94,13 @@ they are read: in `effectiveLoad` for ATL/CTL, and in
 for every row, calendar total, AI fact and share line. Every tier is then
 labelled "LOAD".
 
+A night's training snapshot recorded on the TRIMP scale (one saved before
+snapshots carried `loadScale`) stores no anchors of its own, so its ATL, CTL,
+TSB and yesterday's load are converted at the anchors in force when they are
+read (`TrainingContext+LoadScale.swift`). Those figures move if the user
+changes max HR, resting HR or LTHR; a snapshot stamped `.tss` does not. Its
+frozen recovery score is unaffected either way.
+
 What stays approximate: a Health workout's TRIMP comes from its average HR,
 which reads lower than the strap's beat-by-beat integration of the same
 session (the exponential is convex), and a legacy `luciaTRIMP` stored as
@@ -112,14 +119,14 @@ an hour at threshold gives at the default anchors (resting 60, max 180, LTHR
 |---|---|---|
 | `Readiness.ctlThreshold` | 2.1 TSS/day | the "meaningful fitness base" boundary below which the ACWR advice is not given, 3.2 on the TRIMP scale ÷ 1.52 |
 | `Readiness.capacityRatioCTLFloor` | 100/7 ≈ 14.3 TSS/day | the smallest CTL the readiness capacity ratio divides by: one hour at threshold a week. Readiness is continuous and non-decreasing in CTL for a given load; at the floor a same-day workout costs about 0.57 points per TSS, the rate of a strain model of 0.5 points per TSS of ATL plus the undamped load |
-| `Training.strainThreshold` | 1600 (unchanged) | Foster's moderate band is 2500 session-RPE units (RPE × min; Foster 1998) for monotony of about 1.5–2.5; at 420 AU per 100 TSS (an hour at threshold, RPE 7) that is near 600, but this app caps monotony at 10, so 600 would warn on a week of seven 20-TSS walks (strain 1400). 1600 is what the strap's TSS loads have been held to |
+| `Training.strainThreshold` | 1600 (unchanged) | Foster's moderate band is 2500 session-RPE units (RPE × min; Foster 1998) for monotony of about 1.5–2.5; at 420 AU per 100 TSS (an hour at threshold, RPE 7) that is near 600, but this app caps monotony at 10, so 600 would warn on a week of seven 20-TSS walks (strain 1400). 1600 is the threshold the strap's TSS loads are checked against |
 | `interpretCTL` bands (Deep Dive PDF) | 20 / 40 / 70 / 100 | TrainingPeaks / Coggan PMC ranges for CTL in TSS/day |
-| `acwrFullConfidenceCTL` 50, `modelTrustDivisor` 40, `freshnessGainMultiplier` 1.5 | unchanged | no TRIMP-scale derivation; applied to the strap's hrTSS since hrTSS shipped, so they already act on TSS |
+| `acwrFullConfidenceCTL` 50, `modelTrustDivisor` 40, `freshnessGainMultiplier` 1.5 | unchanged | no TRIMP-scale derivation; they act on the strap's hrTSS, which is on the TSS scale |
 
 Ratios (ACWR bands, capacity-ratio breakpoints, Foster monotony) do not depend
 on the scale. TSB, ramp-rate and daily-load bands (TSB ±5/10/25, ramp 8
-TSS/day/week, daily load 50/150/300) were written as TSS conventions and now
-apply to every workout. The daily-load bands grade the Deep Dive report's
+TSS/day/week, daily load 50/150/300) are TSS conventions and apply to every
+workout. The daily-load bands grade the Deep Dive report's
 "Yesterday's load" row, which shows the snapshot's prior-day load on the TSS
 scale (`TrainingContext.yesterdayLoad`) and is labelled load, not TRIMP. A
 figure is labelled TRIMP only where it is a Banister TRIMP as computed

@@ -435,11 +435,13 @@ enum WorkoutAnalysisSnapshotBuilder {
         return parts.joined(separator: " ")
     }
 
-    /// The app calls this number "load" everywhere else, so the sentence does too.
-    private static func loadSentence(_ value: Double) -> String {
+    /// The app calls this number "load" everywhere else, so the sentence does
+    /// too. Graded by the daily-load bands (`TrainingLoadBands`); the hard
+    /// and very hard bands both read as heavy.
+    static func loadSentence(_ value: Double) -> String {
         let load = Int(value.rounded())
-        if value >= 150 { return String(localized: "Training load \(load) — heavy session.", bundle: LanguageManager.appBundle) }
-        if value >= 80 { return String(localized: "Training load \(load) — moderate session.", bundle: LanguageManager.appBundle) }
+        if value >= TrainingLoadBands.hardFrom { return String(localized: "Training load \(load) — heavy session.", bundle: LanguageManager.appBundle) }
+        if value >= TrainingLoadBands.moderateFrom { return String(localized: "Training load \(load) — moderate session.", bundle: LanguageManager.appBundle) }
         return String(localized: "Training load \(load) — light session.", bundle: LanguageManager.appBundle)
     }
 
@@ -474,4 +476,14 @@ enum WorkoutAnalysisSnapshotBuilder {
         }
         return String(localized: "Pa:Hr decoupling \(value) — notable efficiency loss.", bundle: LanguageManager.appBundle)
     }
+}
+
+/// The load bands on the TSS scale (100 = one hour at threshold) that
+/// docs/TRAINING_LOAD.md documents: under 50 light, 50 to 150 moderate, 150
+/// to 300 hard, 300 and over very hard. The workout summary's load sentence
+/// and the Deep Dive report's "Yesterday's load" row both grade by them.
+enum TrainingLoadBands {
+    static let moderateFrom: Double = 50
+    static let hardFrom: Double = 150
+    static let veryHardFrom: Double = 300
 }

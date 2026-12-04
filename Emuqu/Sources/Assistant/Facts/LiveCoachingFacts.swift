@@ -410,20 +410,12 @@ extension WorkoutLiveCoachingNamespace {
         reason: "routes to a place the app holds (the Get Me Back pin, the saved home) or the nearest service of that kind, which nothing the model read can name; the user ends the directions with one tap. While directions are engaged it asks first, since routing replaces them"
     )
 
-    /// What each operation may change, and whether the user confirms it first.
-    static let directionsRouteToWrites: ActionWritePolicy = .byOperation(selector: "destination", [
-        "address": .confirmed,
-        "origin": fixedPlace,
-        "start": fixedPlace,
-        "where i started": fixedPlace,
-        "trailhead": fixedPlace,
-        "home": fixedPlace,
-        "parking": fixedPlace,
-        "park": fixedPlace,
-        "help": fixedPlace,
-        "police": fixedPlace,
-        "fire": fixedPlace
-    ])
+    /// What each destination key may change, and whether the user confirms
+    /// it first: every key `routeToPlaces` lists, a typed address confirmed.
+    static let directionsRouteToWrites: ActionWritePolicy = .byOperation(
+        selector: "destination",
+        routeToPlaces.mapValues { $0 == .address ? ActionWrite.confirmed : fixedPlace }
+    )
 
     /// Ends the engaged directions once the user has confirmed: mid-run they
     /// may be the way back.

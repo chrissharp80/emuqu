@@ -51,6 +51,13 @@ struct StrapRecordingGuards {
     /// A recording still running on the strap that no session owns: none is
     /// live and none is on record to stop it (a crashed night or workout has
     /// its own recovery). Left by a crash, or started on the strap itself.
+    /// Whether the archive keeps a night or nap that was running at `start`,
+    /// the test `isStrapRecordingSaved` uses: a strap recording that began
+    /// then has a night to be merged into.
+    func keepsNight(runningAt start: Date) -> Bool {
+        archiveHoldsSession(runningAt: start, slackMinutes: 30, in: archive)
+    }
+
     var holdsOrphanedRecording: Bool {
         strapRecording.isRecordingOnDevice
             && recordingStore.load() == nil

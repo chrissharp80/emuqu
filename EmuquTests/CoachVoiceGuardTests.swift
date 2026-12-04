@@ -844,8 +844,8 @@ extension CoachVoiceGuardTests {
 extension CoachVoiceGuardTests {
     /// A coach's offer ("du könntest heute locker laufen"), a past participle
     /// ("you may have gone out too fast"), the swim metric, the app's own
-    /// Troubleshooting and beat-cleaning copy, a recovery day, fuelling advice
-    /// and the app's own score copy reach the user unchanged.
+    /// Troubleshooting and beat-cleaning copy, a recovery day and fuelling
+    /// advice reach the user unchanged.
     func testCoachingThatSharesRegulatedWordsIsNotDeflected() {
         for sentence in Self.coachingLookalikes {
             XCTAssertFalse(CoachVoiceGuard.scrub(sentence).didIntercept, "coaching was deflected: \(sentence)")
@@ -881,6 +881,8 @@ extension CoachVoiceGuardTests {
         "Você pode ter um dia de descanso amanhã.", "Potresti avere bisogno di un giorno di riposo.",
         "La sessione potrebbe avere più intervalli.", "Potresti avere una giornata tranquilla.", "Du kan have en hviledag i morgen.", "Du kan ha en lätt dag imorgon.",
         "У вас может быть лёгкий день.",
+        "Emuqu isn't FDA-cleared — it's not just a US thing.", "Esto podría tener que ver con el estrés.", "Tu HRV puede tener variaciones normales.", "Podrías tener en cuenta el descanso.",
+        "Você poderia ter corrido mais devagar.", "Potresti avere fatto troppo ieri.",
         "You might have gone out too fast in the first mile.", "You could have held the pace longer.",
         "You had a stroke rate of 34 in the second set.",
         "診断ログをエクスポートするには設定を開いてください。", "导出诊断日志的方法。", "진단 로그를 내보내려면 설정으로 가세요.",
@@ -889,10 +891,9 @@ extension CoachVoiceGuardTests {
         "Send a diagnostic from Settings.", "Skicka en diagnos från Inställningar.",
         "Herzklopfen am Berg ist normal.", "Un battement irrégulier ou mal détecté fait baisser α1.",
         "Hay demasiados latidos irregulares cerca.", "Un battito irregolare o rilevato male abbassa α1.",
-        "这是中风险训练。", "Plane echte Erholung ein.", "Plan echt herstel in.", "Make tomorrow a true recovery day.",
+        "这是中风险训练。", "Make tomorrow a true recovery day.",
         "Eat carbs early so you avoid low blood sugar late in the race.", "Keep taking gels, preventing low blood sugar.",
-        "Pisteet 90 tarkoittavat, että olet selvästi OMAN normaalisi yläpuolella.",
-        "Плюс следы, которые вы явно сохранили кнопкой.", "Damit die Muskeln heilen können.",
+        "Damit die Muskeln heilen können.",
         "Draag de borstband volgens het voorschrift van de fabrikant.",
         "The prescribed pace for this session is 5:10/km.", "Today's training prescription is 5x1k.",
         "You could have a rest day tomorrow.", "You might have time for an easy jog.",
@@ -906,6 +907,15 @@ extension CoachVoiceGuardTests {
         "C'est un diagnostic médical.", "This is true recovery.", "That is low blood sugar.",
         "Olet selvästi palautunut.", "Вы явно перетренированы.", "Das kann deine Krankheit heilen.",
         "Your doctor may prescribe medication.", "Dit is alleen op voorschrift verkrijgbaar.", "У вас признаки тахикардии.",
-        "You may have a viral infection.", "Your doctor prescribed medication."
+        "You may have a viral infection.", "Your doctor prescribed medication.",
+        "Emuqu is not only FDA-cleared but also CE-marked.", "Emuqu isn't just FDA-cleared.", "Emuqu ist nicht nur CE-zertifiziert.",
+        "Emuqu n'est pas seulement approuvé par la FDA.",
+        "Podrías tener anemia.", "Você pode ter anemia.", "Potresti avere anemia.",
+        "Potresti avere la menopausa precoce.", "Potresti avere un intervallo QT lungo.", "You might have developed an infection.",
+        // The app's own catalogue text in these words is exempt by catalogue key
+        // in the copy linter; the model saying them is scrubbed.
+        "Plane echte Erholung ein.", "Plan echt herstel in.",
+        "Pisteet 90 tarkoittavat, että olet selvästi OMAN normaalisi yläpuolella.",
+        "Плюс следы, которые вы явно сохранили кнопкой."
     ]
 }

@@ -318,14 +318,17 @@ struct VitalsDetailV2View: View {
     /// overnight reading it is when that reading has one, since it wins the
     /// merge. Without one the figure is the passed-in snapshot's, which
     /// session acceptance sets to the strap mean when the session had one:
-    /// it counts as strap when it equals the mean HR of a session carrying
-    /// that same snapshot.
+    /// it counts as strap when the snapshot's own rule
+    /// (`RecoveryVitals.restingHeartRateIsStrapSleepHR`) says it is the mean
+    /// HR of a session carrying that same snapshot.
     private var rhrIsStrapDerived: Bool {
         if let latest = latestOvernight {
             return (latest.analysisResult?.timeDomain.meanHR ?? 0) > 0
         }
-        guard let snapshot = vitals, let rhr = snapshot.restingHeartRate else { return false }
-        return recentSessions.contains { $0.vitalsSnapshot == snapshot && $0.analysisResult?.timeDomain.meanHR == rhr }
+        guard let snapshot = vitals, snapshot.restingHeartRate != nil else { return false }
+        return recentSessions.contains {
+            $0.vitalsSnapshot == snapshot && snapshot.restingHeartRateIsStrapSleepHR($0.analysisResult?.timeDomain.meanHR)
+        }
     }
 
     private var respRateValue: String {

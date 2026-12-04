@@ -23,7 +23,8 @@ extension VitalsHealthQueries {
             oxygenSaturationMin: spo2Min,
             wristTemperature: temp,
             wristTemperatureBaseline: tempBaseline,
-            restingHeartRate: rhr
+            restingHeartRate: rhr,
+            restingHeartRateSource: .appleResting
         )
     }
 

@@ -301,10 +301,10 @@ final class HRRCaptureService {
     /// HR from raw rr_ms swings 40-140 from the same heart rate, but the
     /// median of the last ~8 beats reads like a real HR. Nil when the newest
     /// beat is stale (`freshTailBeats`), so a stalled stream is not stored as
-    /// the HR at +60/+120 s, and outside 20-250 bpm.
+    /// the HR at +60/+120 s, and outside the heart rates a person can have
+    /// (`WatchPayloadBounds.heartRateRange`).
     private func currentHRFromBuffer() -> Int? {
-        guard let bpm = freshTailBeats()?.medianHeartRateBPM, bpm > 20, bpm < 250 else { return nil }
-        return bpm
+        WatchPayloadBounds.plausibleHeartRate(freshTailBeats()?.medianHeartRateBPM)
     }
 
     /// A newest beat older than this at the read is a stalled stream.

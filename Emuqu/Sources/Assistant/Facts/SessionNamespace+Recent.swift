@@ -79,7 +79,7 @@ extension SessionNamespace {
     /// The overnights whose midpoint falls in the period (the day rule
     /// `session.by_date` files them by), in `session.by_ordinal` order.
     private func recentOvernights(_ period: String) -> FactValue {
-        guard let interval = PeriodParser.interval(for: period) else { return PeriodParser.unknownPeriod(period) }
+        guard let interval = PeriodParser.interval(for: period, now: now()) else { return PeriodParser.unknownPeriod(period) }
         let all = overnightEntries()
         let calendar = Calendar.current
         let perDay = Dictionary(grouping: all) { Self.day(of: $0, calendar: calendar) }.mapValues(\.count)

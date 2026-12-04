@@ -73,6 +73,11 @@ final class StrapRecordingState {
     /// backup's id once it is on disk, nil when it is not.
     var onUnrecoveredDataRescued: ((StrapRecording) -> UUID?)?
 
+    /// Called once a new link has read whether the strap is recording and
+    /// what it stores (`StrapLinkCoordinator`). RRCollector downloads then
+    /// what the strap holds that the app lacks, when no session uses it.
+    @ObservationIgnored var onStrapContentsRead: (() -> Void)?
+
     /// Whether a stored strap recording that began at `start` may be cleared.
     func isRecordingSaved(startedAt start: Date) -> Bool {
         savedRecordingCheck?(start) ?? downloadLedger.wasSaved(recordingStartedAt: start)

@@ -18,6 +18,8 @@ final class ClaimReferentTests: XCTestCase {
             "Your quick reading this afternoon: RMSSD 30 ms.",
             "Live RMSSD is 25 ms.",
             "RMSSD right now 25 ms.",
+            "Your RMSSD right now is 31 ms.",
+            "At the moment your RMSSD is 31 ms.",
             "During your workout, RMSSD 12 ms.",
             "In the breathing session your RMSSD reads 70 ms.",
             "You said your RMSSD is 38 ms.",
@@ -30,7 +32,7 @@ final class ClaimReferentTests: XCTestCase {
     }
 
     func testTheOvernightRMSSDIsStillChecked() {
-        let overnightClaims = ["Your RMSSD is 30 ms today.", "Last night: RMSSD 30 ms.", "RMSSD 30 ms during the night."]
+        let overnightClaims = ["Your RMSSD is 30 ms today.", "Last night: RMSSD 30 ms.", "RMSSD 30 ms during the night.", "This morning your RMSSD is 30 ms."]
         for text in overnightClaims {
             XCTAssertEqual(MetricsVerifier.rmssdClaims(in: text, rmssd: rmssd).first?.actual, "48 ms", "Missed: \(text)")
         }
@@ -59,6 +61,16 @@ final class ClaimReferentTests: XCTestCase {
             )
         }
         XCTAssertEqual(MetricsVerifier.trainingLoadClaims(in: "TSB is -8.", tsb: -20, atl: 40, ctl: 42, acwr: nil).map(\.metric), ["TSB"])
+    }
+
+    /// Training load is the day's value: the words that move a live or an
+    /// overnight reading elsewhere ("this morning", "asleep") do not move it.
+    func testTheDaysLoadIsCheckedWhateverPartOfTheDayIsNamed() {
+        for text in ["Your TSB is -30 this morning.", "TSB -30 while you were asleep.", "CTL 60 after your nap."] {
+            XCTAssertFalse(
+                MetricsVerifier.trainingLoadClaims(in: text, tsb: -20, atl: 40, ctl: 42, acwr: nil).isEmpty, "Missed the day's load: \(text)"
+            )
+        }
     }
 
     func testANapsSleepIsNotLastNight() {

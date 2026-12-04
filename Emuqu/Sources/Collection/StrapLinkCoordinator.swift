@@ -212,7 +212,7 @@ final class StrapLinkCoordinator {
 
     /// With a connect the user started still pending: a drop of the pending
     /// strap that is not a lost pairing keeps connecting (a turned-down pairing
-    /// up to `PolarReconnectPolicy.pairingRejectionLimit` times), and a drop of
+    /// up to `StrapLinkConstants.pairingRejectionLimit` times), and a drop of
     /// any other strap (the one the user moved away from) is not this
     /// connect's. True when handled here.
     private func dropBeforeTheLink(deviceId: String, loss: StrapLinkLoss, wasLinked: Bool) -> Bool {
@@ -227,7 +227,7 @@ final class StrapLinkCoordinator {
     private func retriesRejectedPairing(_ loss: StrapLinkLoss) -> Bool {
         guard case .pairingRejected = loss else { return false }
         runtime.consecutivePairingRejections += 1
-        return runtime.consecutivePairingRejections < PolarReconnectPolicy.pairingRejectionLimit
+        return runtime.consecutivePairingRejections < StrapLinkConstants.pairingRejectionLimit
     }
 
     /// Out of range, or the strap still waking: the SDK retries the connect,
@@ -300,7 +300,7 @@ final class StrapLinkCoordinator {
     /// The strap turned down a pairing negotiation. The saved strap is kept and
     /// a new connection attempt made, as Polar's SDK asks for `retryPairing`;
     /// the user is not told to forget it. After
-    /// `PolarReconnectPolicy.pairingRejectionLimit` rejections in a row the
+    /// `StrapLinkConstants.pairingRejectionLimit` rejections in a row the
     /// attempts stop, a session waiting on the strap is told, and the user is
     /// asked to connect again with the strap on and close.
     private func pairingRejected(deviceId: String, reason: String, wasStreaming: Bool) {
@@ -441,6 +441,8 @@ final class StrapLinkCoordinator {
         )
         guard state.readiness.generation == generation else { return }
         await recording.checkForStoredExercises(deviceId: deviceId)
+        guard state.readiness.generation == generation else { return }
+        recording.device.onStrapContentsRead?()
     }
 
     // MARK: - Feed health

@@ -766,20 +766,20 @@ enum DataPurgeService {
     /// writing while the purge runs, and neither the sweep's count nor the
     /// logger's own removal says whether that re-created log is gone. This
     /// synchronous removal of whatever is left at the logger's path
-    /// (`AppConfig.sharedContainerURL()`) is what the "Debug log" line
-    /// reports.
+    /// (`DebugLogger.logFileLocation`, and the older top-level one) is what
+    /// the "Debug log" line reports.
     private static func purgeDebugLog(_ logger: @MainActor () -> DebugLogger, errors: inout [String]) -> Bool {
         logger().clear()
         let fm = FileManager.default
-        let path = AppConfig.sharedContainerURL().appendingPathComponent("debug_log.txt")
-        guard fm.fileExists(atPath: path.path) else { return true }
-        do {
-            try fm.removeItem(at: path)
-            return true
-        } catch {
-            errors.append(String(localized: "Debug log: \(error.localizedDescription)", bundle: LanguageManager.appBundle))
-            return false
+        for path in [DebugLogger.logFileLocation, DebugLogger.legacyLogFileLocation] where fm.fileExists(atPath: path.path) {
+            do {
+                try fm.removeItem(at: path)
+            } catch {
+                errors.append(String(localized: "Debug log: \(error.localizedDescription)", bundle: LanguageManager.appBundle))
+                return false
+            }
         }
+        return true
     }
 
     /// Crash logs (current + previous boot).

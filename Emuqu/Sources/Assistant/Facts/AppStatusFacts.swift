@@ -1,10 +1,9 @@
-import CoreLocation
 import Foundation
 
-// App state the user can see on its screens and the coach could not: iCloud
-// sync's status (Settings → Data), the weather where the user is outside a
-// workout (the workout tick fetched it only while recording), and whether a
-// recording is waiting on the Polar strap (the Record tab's Recover Data).
+// App state the user can see on its screens: iCloud sync's status (Settings →
+// Data), the weather the app holds from its last outdoor-workout lookup, and
+// whether a recording is waiting on the Polar strap (the Record tab's Recover
+// Data).
 struct AppStatusNamespace: FactNamespaceResolver {
     let namespace = "app"
     let services: FactServices
@@ -42,31 +41,30 @@ struct AppStatusNamespace: FactNamespaceResolver {
     }
 
     private var weatherNowEntry: FactEntry {
-        .fixedAsync(
+        .fixed(
             key: "app.weather.now",
             description: """
-            The weather where the user is now, outside a workout too: temperature_c, wind_kmh, wind_direction_degrees, humidity_percent, conditions, observed_at (MET Norway, \
-            the forecast the workout screen uses). Use for 'is it too hot to run now', 'should I wait for the rain'; with get_training_load 'heat_acclimation' for hot-day advice.
+            The weather the app looked up during the latest outdoor workout, within the last 3 hours: temperature_c, wind_kmh, wind_direction_degrees, humidity_percent, \
+            conditions, observed_at (MET Norway, the forecast the workout screen uses). The app sends the user's location to MET Norway only during outdoor workouts, \
+            so outside one this holds no newer weather; say when it was observed. Use for 'is it too hot to run now', 'should I wait for the rain'; \
+            with get_training_load 'heat_acclimation' for hot-day advice.
             """,
             valueType: "Record"
-        ) { await weatherNow() }
+        ) { weatherNow() }
     }
 
+    /// The weather the app already holds (`WeatherService.current`). The
+    /// user agreed to their location reaching MET Norway for weather during
+    /// outdoor workouts (the privacy policy and the AI consent sheet say so),
+    /// not for a question to the coach, so this never starts a lookup.
     @MainActor
-    private func weatherNow() async -> FactValue {
-        guard let here = services.ambientLocationService.cachedLocation(maxAgeSec: 1_800) else {
-            return .missing(reason: .notRecorded, detail: "the app has no recent location to look the weather up for")
+    private func weatherNow() -> FactValue {
+        guard let now = services.weatherService.current else {
+            return .missing(
+                reason: .notRecorded,
+                detail: "the app looks the weather up only during an outdoor workout, and holds none from the last 3 hours"
+            )
         }
-        let weather = services.weatherService
-        weather.refreshIfNeeded(for: here)
-        for _ in 0 ..< 24 where weather.current == nil {
-            do {
-                try await Task.sleep(nanoseconds: 250_000_000)
-            } catch {
-                break
-            }
-        }
-        guard let now = weather.current else { return .missing(reason: .notYetComputed, detail: "the weather didn't come back within 6 s; try again") }
         return .record([
             "temperature_c": .double(now.temperatureC), "wind_kmh": .double(now.windKMH), "wind_direction_degrees": .double(now.windDirectionDegrees),
             "humidity_percent": .double(now.humidityPercent), "conditions": .string(now.conditions), "observed_at": .date(now.observedAt)

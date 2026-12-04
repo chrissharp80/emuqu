@@ -1,3 +1,5 @@
+import Foundation
+
 /// The services fact code reads, and nothing else.
 ///
 /// The factory hands one of these to every namespace that needs a service,
@@ -10,6 +12,10 @@ struct FactServices: Sendable {
     private let container: AppDependencies
 
     init(_ container: AppDependencies) { self.container = container }
+
+    /// The moment the user's history is read as of: the period a question
+    /// names, the days since a reading and the time a tool result states.
+    var now: Date { container.app.now }
 
     var activeRouteSession: ActiveRouteSession { container.location.activeRouteSession }
     var ambientLocationService: AmbientLocationService { container.location.ambientLocationService }

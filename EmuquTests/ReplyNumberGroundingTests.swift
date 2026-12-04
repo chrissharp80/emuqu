@@ -89,6 +89,15 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertEqual(ungrounded("Most adults, like you, have an RMSSD of 20 to 50 ms.", []), [])
     }
 
+    /// Advice exempts only what it advises: the numbers after "recommend" or
+    /// "aim for". A number before it in the same clause is the user's.
+    func testAdviceExemptsOnlyTheNumbersItAdvises() {
+        XCTAssertEqual(ungrounded("With RMSSD at 25 ms I recommend an easy day.", []), ["25"])
+        XCTAssertEqual(ungrounded("RMSSD 25 ms, aim for an early night.", []), ["25"])
+        XCTAssertEqual(ungrounded("Aim for 8 hours tonight.", []), [])
+        XCTAssertEqual(ungrounded("Get the recommended 150 minutes of easy running a week.", []), [])
+    }
+
     func testAPureNormIsStillExempt() {
         let norm = "Adults typically have an RMSSD of 20 to 50 ms."
         XCTAssertEqual(ungrounded(norm, []), [])
@@ -268,7 +277,7 @@ final class ReplyNumberGroundingTests: XCTestCase {
         let reply = ChatTurn(role: .assistant, text: "", providerID: .openai)
         viewModel.turns = [question, reply]
         let sent = SentMessages()
-        let registry = FactResolverRegistry()
+        let registry = FactResolverRegistry { Date() }
         registry.register(NightlyHeartRateNamespace())
         try await viewModel.tools.runToolUseLoop(
             provider: SequencedRoundsProvider(rounds: rounds, sent: sent), model: AppleFoundationProvider.model,
@@ -319,7 +328,7 @@ final class ReplyNumberGroundingTests: XCTestCase {
             seen.texts.append(viewModel.turns.last?.text ?? "")
             seen.saved.append(viewModel.store.load().last?.text ?? "")
         }
-        let registry = FactResolverRegistry()
+        let registry = FactResolverRegistry { Date() }
         registry.register(NightlyHeartRateNamespace())
         try await viewModel.tools.runToolUseLoop(
             provider: provider, model: AppleFoundationProvider.model,

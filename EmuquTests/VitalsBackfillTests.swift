@@ -92,7 +92,7 @@ final class VitalsBackfillTests: XCTestCase {
     ) -> VitalsBackfillCoordinator {
         VitalsBackfillCoordinator(
             archive: archive, healthKit: healthKit, healthObservation: HealthObservation(),
-            isAwaitingReview: { awaitingReview.contains($0) }, acceptedNightDelay: .zero
+            isAwaitingReview: { awaitingReview.contains($0) }
         )
     }
 
@@ -218,8 +218,28 @@ final class VitalsBackfillTests: XCTestCase {
         XCTAssertEqual(try archive.retrieve(reviewing.id)?.vitalsSnapshot, partial)
     }
 
-    /// An accepted night is filled after the delay acceptance asks for.
-    func testAnAcceptedNightIsFilledAfterItsDelay() async throws {
+    /// The resting HR's source goes with the resting HR the merge keeps: the
+    /// stored one's when the snapshot held one, the fresh one's when it
+    /// filled the gap.
+    func testTheMergeKeepsTheRestingHeartRatesSourceWithItsValue() {
+        var fresh = health
+        fresh.restingHeartRateSource = .appleResting
+        var stored = partial
+        stored.restingHeartRateSource = .strapSleep
+        XCTAssertEqual(RecoveryVitalsBackfill.merge(fresh: fresh, into: night(endedDaysAgo: 1, vitals: stored)).restingHeartRateSource, .strapSleep)
+
+        let noRestingHR = RecoveryVitals(
+            respiratoryRate: 14, respiratoryRateBaseline: nil, oxygenSaturation: nil, oxygenSaturationMin: nil,
+            wristTemperature: nil, wristTemperatureBaseline: nil, restingHeartRate: nil
+        )
+        let filled = RecoveryVitalsBackfill.merge(fresh: fresh, into: night(endedDaysAgo: 1, vitals: noRestingHR))
+        XCTAssertEqual(filled.restingHeartRate, 65)
+        XCTAssertEqual(filled.restingHeartRateSource, .appleResting, "the filled resting HR lost its source")
+    }
+
+    /// An accepted night is filled from what Health holds at acceptance,
+    /// with no wait before the read.
+    func testAnAcceptedNightIsFilledAtAcceptance() async throws {
         let archive = SessionArchive(directory: directory)
         let saved = night(endedDaysAgo: 0.1, vitals: partial)
         try archived(saved, in: archive)

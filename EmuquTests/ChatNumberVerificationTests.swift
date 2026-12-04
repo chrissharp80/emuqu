@@ -69,12 +69,12 @@ final class ChatNumberVerificationTests: XCTestCase {
         }
         XCTAssertEqual(result.saved, "Your HR is 162 bpm, nice and steady. Hold it there.")
         XCTAssertTrue(result.shown.allSatisfy { result.saved.hasPrefix($0) }, "Shown text changed after display")
-        XCTAssertTrue(MetricsVerifier.consumePendingCorrectionsBlock()?.contains("HR=150 bpm") == true)
+        XCTAssertTrue(MetricsVerifier.pendingCorrectionsBlock()?.contains("HR=150 bpm") == true)
     }
 
     func testRewoundTextReportsNoCorrection() async throws {
         _ = try await streamed(["Your HR is 150 bpm.", " Let me check."], rewind: true)
-        XCTAssertNil(MetricsVerifier.consumePendingCorrectionsBlock())
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock())
     }
 
     /// Voice and chat read the live values from one source, the broker the

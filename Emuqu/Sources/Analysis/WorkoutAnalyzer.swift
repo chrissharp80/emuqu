@@ -48,9 +48,9 @@ import Foundation
 //     TrainingPeaks's actual proprietary formula isn't published; this
 //     HRSS derivation (Fellrnr; intervals.icu uses an equivalent method)
 //     reaches the same definitional endpoint using Banister on the
-//     reference-hour baseline. Cleaner than `duration × IF² × 100`
-//     (which was my first implementation — definitionally correct only
-//     for mid-range intensities, and breaks down at the tails).
+//     reference-hour baseline. Cleaner than `duration × IF² × 100`,
+//     which is definitionally correct only for mid-range intensities and
+//     breaks down at the tails.
 //   • Requires HRmax and HRrest; returns nil rather than guess if either is
 //     missing. LTHR is OPTIONAL and falls back to 0.88 × HRmax (see below).
 //     `WorkoutAnalyzerMathTests` pins this behaviour.
@@ -61,7 +61,7 @@ import Foundation
 //     heuristics ("do not use 220-age... as likely wrong as right").
 //   • Heuristic fallback: 0.88 × HRmax (midpoint of Friel's 85-90 %
 //     band for fit endurance athletes).
-//   • NEW: Rogers & Gronwald 2021 showed DFA α1 crossing 0.75 during
+//   • Rogers & Gronwald 2021 showed DFA α1 crossing 0.75 during
 //     exercise corresponds to VT1 within ~2 bpm on average (ICC 0.96 for
 //     HR in 15 men; individual limits about ±10 bpm, weaker in later
 //     cohorts — see the LiveDFAAnalyzer header). The post-summary
@@ -361,7 +361,7 @@ enum WorkoutAnalyzer {
               let restHR = userRestingHR, restHR > 0,
               maxHR > restHR
         else { return nil }
-        let lthr = (userLTHR.map { $0 > 0 ? Double($0) : nil } ?? nil) ?? Double(maxHR) * 0.88
+        let lthr = (userLTHR.map { $0 > 0 ? Double($0) : nil } ?? nil) ?? Double(maxHR) * TrainingLoadSeries.HeartRateAnchors.estimatedLTHRFractionOfMaxHR
         return hrTSS(fromTRIMP: sessionTRIMP, lthr: lthr, maxHR: Double(maxHR), restHR: Double(restHR), sex: sex)
     }
 

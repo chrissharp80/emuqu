@@ -22,7 +22,77 @@ extension RRCollector {
         }
         morning.onReviewEnded = { [weak self] in
             _ = self?.recovery.scheduleStrandedMerge()
+            self?.downloadHeldStrapRecordings()
         }
+        polarManager.deviceRecording.onStrapContentsRead = { [weak self] in
+            self?.downloadHeldStrapRecordings()
+        }
+        // A download refused because work held the recorder (a review's
+        // acceptance still holds it when the review ends) runs when the last
+        // claim is released.
+        ObservationLoop.observe(self, read: { $0.sessionState.recorderClaims.isEmpty }, onChange: { collector, isFree in
+            if isFree { collector.downloadHeldStrapRecordings() }
+        })
+    }
+
+    /// Downloads, unasked, the strap's stored recordings of nights the user
+    /// kept that the app lacks, as soon as nothing stands in the way: the app
+    /// open, the strap connected and not recording, and no session using it
+    /// (`offersStrapRecovery`, `strapRecordingOwner`). That is when the strap
+    /// answers in seconds; a morning's download, sent on the night's link as
+    /// the app goes to the background, often gets no answer. Each recording
+    /// goes to the rescue backup (`StrapRecordingCoordinator.rescueHeldRecordings`)
+    /// and is merged into its night, adding the beats that night lacks
+    /// (`SessionRecoveryCoordinator.scheduleStrandedMerge`). A recording
+    /// still running, one of another app, or one of a discarded night is left
+    /// for the Recover card. One at a time; run when a link has read the
+    /// strap's contents, when the app comes to the front, when a review ends
+    /// and when the last claim on the recorder is released. A failure leaves
+    /// the recording on the strap for the next of those. A strap the app
+    /// went to the background during is let go when the download ends.
+    func downloadHeldStrapRecordings() {
+        guard heldStrapDownload == nil, mayDownloadHeldStrapRecordings else { return }
+        debugLog("[RRCollector] The strap holds a recording the app lacks — downloading it while the strap is connected and free")
+        heldStrapDownload = Task { [weak self] in
+            guard let self else { return }
+            defer { heldStrapDownload = nil }
+            defer { releaseStrapIfInBackground() }
+            await downloadHeldStrapRecordingsNow()
+        }
+    }
+
+    /// Lets the strap go when the app is no longer in front.
+    private func releaseStrapIfInBackground() {
+        if !appIsInFront() { polarManager.releaseStrapAfterBackgroundTransfer() }
+    }
+
+    /// One download of the kept nights' recordings the strap holds, then the
+    /// merge of what was saved into those nights.
+    private func downloadHeldStrapRecordingsNow() async {
+        do {
+            let saved = try await polarManager.recording.rescueHeldRecordings(
+                belongsToKeptNight: { [strapGuards] start in strapGuards.keepsNight(runningAt: start) }
+            )
+            debugLog("[RRCollector] Downloaded \(saved) recording(s) the strap held — merging them into their nights")
+            if saved > 0 { _ = recovery.scheduleStrandedMerge() }
+        } catch {
+            debugLog("[RRCollector] The strap's recording did not download (\(error)); it stays on the strap for the next try")
+        }
+    }
+
+    /// `StrapRecordingPolicy.mayDownloadHeldRecordings`, read from the app now.
+    private var mayDownloadHeldStrapRecordings: Bool {
+        let link = polarManager.linkState
+        let device = polarManager.deviceRecording
+        return StrapRecordingPolicy.mayDownloadHeldRecordings(.init(
+            appInFront: appIsInFront(),
+            h10Connected: link.connectionState == .connected && link.connectedDeviceType == .h10,
+            transfersInFlight: device.transfersInFlight,
+            recordingState: device.recordingState,
+            strapRecording: device.isRecordingOnDevice,
+            recorderHeld: sessionState.blocksStart(),
+            holdsRecordingNoSessionOwns: offersStrapRecovery
+        ))
     }
 
     /// RawRRBackup is not thread-safe, so this stays on the main actor; the
@@ -34,7 +104,7 @@ extension RRCollector {
     /// the strap's start sequence keeps the strap's copy instead of clearing it.
     ///
     /// No session holds the recording, so it goes under an id of its own. A
-    /// recording the strap dated is listed as a rescue (`StrapRescueLedger`):
+    /// recording the strap dated is listed as a rescue (`IdLedger.strapRescues`):
     /// one that began during a night the archive keeps is merged into that
     /// night once the night is finished (`SessionRecoveryCoordinator.mergeStrandedFullerBackups`).
     private func backUpRescuedRecording(_ recording: StrapRecording) -> UUID? {
@@ -46,7 +116,7 @@ extension RRCollector {
                 points: recording.points, sessionId: rescueId, deviceId: polarManager.linkState.connectedDeviceId,
                 captureDate: start
             )
-            if start != nil { StrapRescueLedger.note(rescueId) }
+            if start != nil { IdLedger.strapRescues.note(rescueId) }
             debugLog("[RRCollector] Rescued \(recording.points.count) points to RawRRBackup (recoverable via Lost Sessions)")
             return rescueId
         } catch {
@@ -100,24 +170,20 @@ extension RRCollector {
     /// up to a minute of beats would go with it. Observers on `.main` make
     /// `assumeIsolated` sound.
     func setupLifecycleObservers() {
-        let center = NotificationCenter.default
-        notificationObservers.add(center.addObserver(
-            forName: UIApplication.willResignActiveNotification,
-            object: nil, queue: .main
+        observe(UIApplication.willResignActiveNotification) { $0.emergencyBackupFlush() }
+        observe(UIApplication.didEnterBackgroundNotification) { $0.emergencyBackupFlush() }
+        observe(UIApplication.willTerminateNotification) { $0.emergencyBackupFlush(force: true) }
+        observe(UIApplication.didBecomeActiveNotification) { $0.downloadHeldStrapRecordings() }
+    }
+
+    /// Runs `action` on this collector, inline on the main queue, each time
+    /// `name` is posted, for as long as the collector lives.
+    private func observe(_ name: Notification.Name, _ action: @escaping @MainActor @Sendable (RRCollector) -> Void) {
+        notificationObservers.add(NotificationCenter.default.addObserver(
+            forName: name, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.emergencyBackupFlush() }
-        })
-        notificationObservers.add(center.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification,
-            object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.emergencyBackupFlush() }
-        })
-        notificationObservers.add(center.addObserver(
-            forName: UIApplication.willTerminateNotification,
-            object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.emergencyBackupFlush(force: true) }
+            guard let self else { return }
+            MainActor.assumeIsolated { action(self) }
         })
     }
 }

@@ -77,9 +77,6 @@ final class BaselineArchiveSync {
     /// unreliable or no longer an overnight, is stale in the baseline.
     static func storedReadingDiffers(held: Double, entry: SessionArchiveEntry) -> Bool {
         guard entry.sessionType == .overnight, entry.isReliableForHRVAggregates, let archived = entry.meanRMSSD else { return true }
-        return abs(archived - held) > rmssdTolerance
+        return abs(archived - held) > BaselineSyncConstants.rmssdTolerance
     }
-
-    /// Below this (ms) two RMSSD values are the same reading stored twice.
-    static let rmssdTolerance = 0.001
 }

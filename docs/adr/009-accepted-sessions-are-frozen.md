@@ -52,7 +52,7 @@ when the merge added at least one non-nil field.
   `SessionRecoveryCoordinator.mergeStrandedFullerBackups` when a review ends
   (`MorningSessionPipeline.onReviewEnded`), at launch and on the Lost Sessions
   scan, with no user action. A strap recording the app set aside under an id
-  of its own (`StrapRescueLedger`: the strap's start sequence downloads the
+  of its own (`IdLedger.strapRescues`: the strap's start sequence downloads the
   recording it kept through an app crash before arming again) that began
   during a finished overnight adds the beats that night lacks (`rescueFill`):
   it fills the night's gaps and extends the night past its last beat, never
