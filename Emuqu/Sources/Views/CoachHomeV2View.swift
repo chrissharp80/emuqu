@@ -255,7 +255,7 @@ struct CoachHomeV2View: View {
     /// night's longest reliable, analysed overnight), so a split night shows
     /// the same score in both places. That night can be days old, so the chip
     /// names when it was recorded instead of "today". Like the dashboard ring,
-    /// it shows no score until the baseline is in
+    /// it shows the score from the first night in the baseline
     /// (`ScoreAppearancePolicy.showsScore`).
     private static func recoveryChip(_ nights: [HRVSession], baselineNights: Int) -> RecoveryChipData? {
         guard ScoreAppearancePolicy.showsScore(baselineNights: baselineNights),

@@ -625,9 +625,10 @@ enum EntitlementAnchor {
 enum TrialPolicy {
     /// Length of the free trial, in days.
     ///
-    /// Thirty, because the app's headline score needs 14 nights to appear and
-    /// 28 for full confidence: a shorter trial ends before the user has seen
-    /// the thing they would be paying for. No cohort to migrate — the 7 this
+    /// Thirty, because the app's headline score, shown from the first night,
+    /// settles on a personal baseline over 14 nights and reaches full
+    /// confidence at 28: a shorter trial ends before the user has seen the
+    /// thing they would be paying for. No cohort to migrate — the 7 this
     /// replaces never reached a paying user, as the paywall was off until the
     /// store release.
     static let durationDays = 30

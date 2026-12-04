@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		RF728756001 /* ViewSizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK855368000 /* ViewSizeTests.swift */; };
+		OB114329000 /* HeapState.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF391882000 /* HeapState.swift */; };
 		RF944396001 /* MetricsVerifier+TurnWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2645789000 /* MetricsVerifier+TurnWords.swift */; };
 		EF861609001 /* ConfirmationCallSiteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC911340000 /* ConfirmationCallSiteTests.swift */; };
 		OB269226001 /* RawBackupRetentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK824844000 /* RawBackupRetentionTests.swift */; };
@@ -1390,6 +1392,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		CK855368000 /* ViewSizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewSizeTests.swift"; sourceTree = "<group>"; };
+		RF391882000 /* HeapState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HeapState.swift"; sourceTree = "<group>"; };
 		P2645789000 /* MetricsVerifier+TurnWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MetricsVerifier+TurnWords.swift"; sourceTree = "<group>"; };
 		UC911340000 /* ConfirmationCallSiteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ConfirmationCallSiteTests.swift"; sourceTree = "<group>"; };
 		CK824844000 /* RawBackupRetentionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RawBackupRetentionTests.swift"; sourceTree = "<group>"; };
@@ -2951,7 +2955,8 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
-											UC911340000 /* ConfirmationCallSiteTests.swift */,
+															CK855368000 /* ViewSizeTests.swift */,
+UC911340000 /* ConfirmationCallSiteTests.swift */,
 CK824844000 /* RawBackupRetentionTests.swift */,
 											A1365677001 /* ConfirmationTargetTests.swift */,
 OB873884000 /* TurnReferentVerificationTests.swift */,
@@ -4097,7 +4102,8 @@ UC891094000 /* PasteboardWriter.swift */,
 		EF989B882F27AD02001E453C /* Utilities */ = {
 			isa = PBXGroup;
 			children = (
-																				OB156423001 /* AppClock.swift */,
+																								RF391882000 /* HeapState.swift */,
+OB156423001 /* AppClock.swift */,
 RF642143001 /* SamplingHolders.swift */,
 P2754528001 /* AppDependenciesEnvironment.swift */,
 CK626775001 /* LocalizedDateFormat.swift */,
@@ -4574,7 +4580,8 @@ UC487394001 /* PurgeGate.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																																												RF944396001 /* MetricsVerifier+TurnWords.swift in Sources */,
+																																																																																																																																																																																																																																																																																																OB114329000 /* HeapState.swift in Sources */,
+RF944396001 /* MetricsVerifier+TurnWords.swift in Sources */,
 RF174812000 /* RawBackupRetention.swift in Sources */,
 																																																																																																																																																																																																																																																																																																RF657145001 /* ImportErrorLog.swift in Sources */,
 CK728482001 /* ReplyNumberGrounding+Units.swift in Sources */,
@@ -5496,7 +5503,8 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-											EF861609001 /* ConfirmationCallSiteTests.swift in Sources */,
+															RF728756001 /* ViewSizeTests.swift in Sources */,
+EF861609001 /* ConfirmationCallSiteTests.swift in Sources */,
 OB269226001 /* RawBackupRetentionTests.swift in Sources */,
 											OB768885001 /* ConfirmationTargetTests.swift in Sources */,
 CK197937001 /* TurnReferentVerificationTests.swift in Sources */,

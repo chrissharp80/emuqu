@@ -342,19 +342,25 @@ enum DashboardSessionPolicy {
 
 /// The one rule for when the recovery score appears, counted in nights in the
 /// personal baseline (`BaselineTracker.daysCollected`, at most one a night).
-/// Help, Flo's knowledge base, onboarding and the dashboard all state it:
+/// Help, onboarding, the manual and the dashboard all state it:
 ///
-/// - Nights 1-3: the morning report scores the night on general HRV
-///   thresholds; a night is scored against the nights before it, and fewer
-///   than `RecoveryBaselineStats.minimumDays` (3) give no personal baseline.
+/// - From night 1: every screen shows the score and its verdict, with the
+///   `ConfidencePip` beside it saying how far the baseline has come.
+/// - Nights 1-3: the night is scored on general HRV thresholds; a night is
+///   scored against the nights before it, and fewer than
+///   `RecoveryBaselineStats.minimumDays` (3) give no personal baseline, so
+///   no sentence about "your usual range" is shown (`subverdict`).
 /// - From night 4: the score compares the night with the user's own baseline,
 ///   cautiously through the first week.
-/// - From night 14: the Dashboard and the score detail show the score and
-///   its verdict; before that they show "Building your baseline".
+/// - From night 14: the baseline is provisional ("Provisional baseline").
 /// - From night 28: the baseline counts as mature ("Full algorithm").
 enum ScoreAppearancePolicy {
-    /// Night the Dashboard and score detail first show the score.
-    static let scoreShownNights = 14
+    /// Night the score first appears.
+    static let scoreShownNights = 1
+    /// First night scored against the user's own baseline.
+    static let personalBaselineNights = BaselineTracker.RecoveryBaselineStats.minimumDays + 1
+    /// Night the baseline counts as provisional rather than building.
+    static let provisionalBaselineNights = 14
     /// Night the baseline counts as mature.
     static let fullBaselineNights = 28
 
@@ -368,8 +374,23 @@ enum ScoreAppearancePolicy {
     }
 
     static func stage(baselineNights: Int) -> Stage {
-        if baselineNights < scoreShownNights { return .building }
+        if baselineNights < provisionalBaselineNights { return .building }
         if baselineNights < fullBaselineNights { return .provisional }
         return .full
+    }
+
+    /// The line under the verdict word. The verdict's own line compares the
+    /// night with "your usual range", which does not exist before
+    /// `personalBaselineNights`; until then the line says the night was
+    /// scored on general ranges. `nil` nights (a caller that cannot know)
+    /// keep the verdict's line.
+    static func subverdict(_ verdict: ScoreVerdict, baselineNights: Int?) -> String {
+        if let baselineNights, baselineNights < personalBaselineNights {
+            return String(
+                localized: "Scored on general HRV ranges until Emuqu has learned your baseline.",
+                bundle: LanguageManager.appBundle
+            )
+        }
+        return verdict.localizedSubverdict
     }
 }

@@ -660,7 +660,7 @@ extension HelpContent {
                     .text("""
                         New subscribers get the first month free. You agree to the subscription when the free month starts, \
                         and the App Store charges the monthly price when it ends unless you cancel at least 24 hours before. \
-                        A month is long enough to build the 14 nights the Dashboard waits for before it shows your recovery score. \
+                        Your recovery score shows from the first night, and a month is long enough for the baseline behind it to settle. \
                         If you started the earlier 30-day free trial, it runs to its end and never charges you.
                         """),
                     .heading("Cancelling"),
@@ -703,7 +703,7 @@ extension HelpContent {
                     ]),
                     .text("""
                         Tap the ring to open this morning's Recovery Report. Touch and hold the ring to share a recovery card, re-analyze, or copy the data. \
-                        Until your 14th night the ring shows your baseline progress instead of a score.
+                        From the first night the ring shows your score; until your 14th night a small marker beside the verdict shows how far your baseline has come.
                         """),
                     .heading("Today's Loop"),
                     .text("The card under the ring says in one sentence what today's score means. When a workout or the time of day has moved your readiness since the morning, it says that instead, and tapping it opens the readiness breakdown."),

@@ -340,6 +340,7 @@ extension RecordView {
             QuickResultsCard(
                 session: session,
                 result: result,
+                baselineNights: collector.baselineTracker.daysCollected,
                 onViewReport: { presentQuickReport(session: session, result: result) },
                 onDone: clearFinishedQuickReading
             )

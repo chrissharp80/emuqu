@@ -29,7 +29,7 @@ struct AssistantChatView: View {
     /// The system's URL opener. The chat overrides `openURL` for its content
     /// to filter model-written links; the report email is the app's own.
     @Environment(\.openURL) private var systemOpenURL
-    @State private var citationSession: HRVSession?
+    @HeapState private var citationSession: HRVSession?
     var voice: VoiceConversationController { dependencies.assistant.voiceConversationController }
     // Keyboard perf: `draft`, `inputFocused`, `speech`,
     // `voiceErrorMessage`, and the inbox observation live inside
@@ -83,7 +83,8 @@ struct AssistantChatView: View {
     var body: some View {
         let _ = dependencies.app.keyboardPerfSignpost.event("AssistantChatView.body")
         NavigationStack {
-            withChatSheets(withChatChrome(chatStack))
+            // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
+            withChatSheets(withChatChrome(AnyView(chatStack)))
                 .onAppear { onChatAppear() }
         }
     }

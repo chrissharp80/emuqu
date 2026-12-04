@@ -28,7 +28,8 @@ struct PaywallView: View {
     }
 
     var body: some View {
-        withPaywallChrome(paywallStack)
+        // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
+        withPaywallChrome(AnyView(paywallStack))
     }
 
     /// The buttons and the subscription terms stay pinned under the scrolling

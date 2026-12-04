@@ -58,12 +58,13 @@ struct TroubleshootingPage: View {
 
     @ViewBuilder
     private var diagnosticsSections: some View {
-        developerSections
-        problemsSection
-        quarantinedUploadsSection
-        recentProblemsSection
-        crashReportSection
-        actionSections
+        // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
+        AnyView(developerSections)
+        AnyView(problemsSection)
+        AnyView(quarantinedUploadsSection)
+        AnyView(recentProblemsSection)
+        AnyView(crashReportSection)
+        AnyView(actionSections)
     }
 
     /// Engineering read-outs (keyboard capture, cache and telemetry counters,

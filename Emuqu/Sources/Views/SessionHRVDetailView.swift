@@ -32,19 +32,20 @@ struct SessionHRVDetailView: View {
     }
 
     private var detailSections: some View {
+        // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
         VStack(spacing: 20) {
-            summarySections
-            chartSections
+            AnyView(summarySections)
+            AnyView(chartSections)
         }
     }
 
     @ViewBuilder
     private var summarySections: some View {
         // HRV Hero
-        hrvHeroSection
+        AnyView(hrvHeroSection)
 
         // Heart Rate Stats
-        hrStatsRow
+        AnyView(hrStatsRow)
 
         // Peak Capacity
         if let peak = result.peakCapacity {
@@ -53,30 +54,30 @@ struct SessionHRVDetailView: View {
 
         // Heart Rate Chart (non-overnight)
         if session.sessionType != .overnight {
-            heartRateChartSection
+            AnyView(heartRateChartSection)
         }
 
         // Trend Comparison: overnight only, like the readings it compares to
         if session.sessionType == .overnight, !recentSessions.isEmpty {
-            trendSection
+            AnyView(trendSection)
         }
     }
 
     @ViewBuilder
     private var chartSections: some View {
         // Tachogram
-        tachogramSection
+        AnyView(tachogramSection)
 
         // Poincaré Plot
-        poincarePlotSection
+        AnyView(poincarePlotSection)
 
         // Frequency Analysis
         if result.frequencyDomain != nil {
-            frequencySection
+            AnyView(frequencySection)
         }
 
         // All Metrics
-        metricsGridSection
+        AnyView(metricsGridSection)
     }
 
     // MARK: - HRV Hero

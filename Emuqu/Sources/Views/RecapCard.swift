@@ -11,7 +11,7 @@ import SwiftUI
 /// the primary growth vector.
 ///
 /// Two variants:
-///   • `.recovery(score, verdict, date)`   — recovery score reveal
+///   • `.recovery(score, verdict, date, baselineNights)` — recovery score reveal
 ///   • `.workout(distance, duration, pace, verdict, summary, date, routeMap)` — post-workout
 ///
 /// Laid out on a 360×640 pt canvas; `renderImage()` draws it with
@@ -29,7 +29,9 @@ struct RecapCard: View {
     // pixel canvas, not to the reader's preferences.
 
     enum Variant {
-        case recovery(score: Int, verdict: ScoreVerdict, date: Date)
+        /// `baselineNights` picks the line under the verdict
+        /// (`ScoreAppearancePolicy.subverdict`); nil keeps the verdict's own.
+        case recovery(score: Int, verdict: ScoreVerdict, date: Date, baselineNights: Int? = nil)
         case workout(
             distance: String,
             duration: String,
@@ -60,8 +62,8 @@ struct RecapCard: View {
     @ViewBuilder
     private var cardContent: some View {
         switch variant {
-        case let .recovery(score, verdict, date):
-            recoveryCard(score: score, verdict: verdict, date: date)
+        case let .recovery(score, verdict, date, baselineNights):
+            recoveryCard(score: score, verdict: verdict, date: date, baselineNights: baselineNights)
         case let .workout(distance, duration, pace, verdict, summary, date, routeMap):
             workoutCard(
                 distance: distance,
@@ -106,7 +108,7 @@ struct RecapCard: View {
 
     // MARK: - Recovery variant
 
-    private func recoveryCard(score: Int, verdict: ScoreVerdict, date: Date) -> some View {
+    private func recoveryCard(score: Int, verdict: ScoreVerdict, date: Date, baselineNights: Int?) -> some View {
         ZStack {
             LinearGradient(
                 colors: [
@@ -116,7 +118,7 @@ struct RecapCard: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            recoveryCardStack(score: score, verdict: verdict, date: date)
+            recoveryCardStack(score: score, verdict: verdict, date: date, baselineNights: baselineNights)
         }
     }
 
@@ -126,7 +128,7 @@ struct RecapCard: View {
     /// `@State`-animated by design (the live dashboard wants the reveal); a
     /// static screenshot needs the final state immediately. Inline a
     /// non-animated equivalent here instead of fighting ScoreRing's lifecycle.
-    private func recoveryCardStack(score: Int, verdict: ScoreVerdict, date: Date) -> some View {
+    private func recoveryCardStack(score: Int, verdict: ScoreVerdict, date: Date, baselineNights: Int?) -> some View {
         VStack(spacing: 28) {
             Spacer()
             Text(verbatim: "EMUQU")
@@ -135,7 +137,7 @@ struct RecapCard: View {
                 .foregroundStyle(.white.opacity(0.65))
             staticScoreRing(score: score, verdict: verdict)
                 .frame(width: 280, height: 280)
-            recoveryVerdictText(verdict)
+            recoveryVerdictText(verdict, baselineNights: baselineNights)
             Spacer()
             Text(verbatim: dateFormatted(date))
                 .font(.system(size: 13))
@@ -144,12 +146,12 @@ struct RecapCard: View {
         }
     }
 
-    private func recoveryVerdictText(_ verdict: ScoreVerdict) -> some View {
+    private func recoveryVerdictText(_ verdict: ScoreVerdict, baselineNights: Int?) -> some View {
         VStack(spacing: 20) {
             Text(verbatim: verdict.localizedWord)
                 .font(.system(size: 38, weight: .semibold))
                 .foregroundStyle(.white)
-            Text(verbatim: verdict.localizedSubverdict)
+            Text(verbatim: ScoreAppearancePolicy.subverdict(verdict, baselineNights: baselineNights))
                 .font(.system(size: 18))
                 .foregroundStyle(.white.opacity(0.75))
                 .multilineTextAlignment(.center)

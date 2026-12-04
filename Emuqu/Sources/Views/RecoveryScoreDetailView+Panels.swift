@@ -367,10 +367,10 @@ extension RecoveryScoreDetailView {
     var buildingBaselineBlock: some View {
         VStack(spacing: 16) {
             ScoreRing(
-                state: .buildingBaseline(day: totalSessionCount, target: ScoreAppearancePolicy.scoreShownNights), size: .card
+                state: .buildingBaseline(day: totalSessionCount, target: ScoreAppearancePolicy.provisionalBaselineNights), size: .card
             )
                 .frame(width: 140, height: 140)
-            Text(String(localized: "Building your baseline (Day \(totalSessionCount) of \(ScoreAppearancePolicy.scoreShownNights))", bundle: LanguageManager.appBundle))
+            Text(String(localized: "Building your baseline (Day \(totalSessionCount) of \(ScoreAppearancePolicy.provisionalBaselineNights))", bundle: LanguageManager.appBundle))
                 .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(AppTheme.textPrimary)
             Text(String(localized: "Today's reading is saved. Verdict appears once we have enough history.", bundle: LanguageManager.appBundle))
@@ -407,7 +407,7 @@ extension RecoveryScoreDetailView {
         guard !isBuildingBaseline else { return }
         let score = ScoreVerdict.safeDisplayScore(compositeScore)
         let date = session.startDate
-        let card = RecapCard(variant: .recovery(score: score, verdict: verdict, date: date))
+        let card = RecapCard(variant: .recovery(score: score, verdict: verdict, date: date, baselineNights: totalSessionCount))
         guard let image = card.renderImage(), let presenter = topmostPresenter() else { return }
         presentShareSheet(activityItem: recapActivityItem(image: image, score: score, date: date), from: presenter)
     }

@@ -10,7 +10,7 @@ struct ImportDataView: View {
     @State var importResult: RRDataImporter.ImportResult?
     @State var eliteHRVResult: RRDataImporter.EliteHRVSummaryResult?
     @State var flowHRVResult: RRDataImporter.FlowHRVMultiSessionResult?
-    @State var importedSession: HRVSession?
+    @HeapState var importedSession: HRVSession?
     @State var isImporting = false
     @State var isAnalyzing = false
     @State var isSavingBatch = false

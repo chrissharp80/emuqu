@@ -102,8 +102,8 @@ struct FitnessTabView: View {
     /// True when `dailyActivity` holds the phone pedometer's days because
     /// HealthKit returned no steps for the week (reads denied or unavailable).
     @State var dailyActivityFromPedometer = false
-    @State var lastCompletedSession: HRVSession?
-    @State var selectedHistorySession: HRVSession?
+    @HeapState var lastCompletedSession: HRVSession?
+    @HeapState var selectedHistorySession: HRVSession?
     // Get Me Back state. Disclaimer modal fires on first
     // engage of the session; sheet routes to `GetMeBackView`. Persisted
     // "user has seen the disclaimer" lives in UserDefaults so we don't
@@ -119,7 +119,7 @@ struct FitnessTabView: View {
     /// refreshed on tab appear + archive-change notifications so the
     /// hero picks up "Re-smooth elevation" / "Re-analyze α1" rewrites
     /// without the user having to close and reopen the tab.
-    @State var latestWorkoutSession: HRVSession?
+    @HeapState var latestWorkoutSession: HRVSession?
     /// `latestWorkoutSession`'s GPS route, decoded off the main actor with it.
     @State var latestWorkoutRoute: [CLLocation] = []
     @State var latestWorkoutLoadFailed = false
@@ -142,7 +142,8 @@ struct FitnessTabView: View {
 
     @ViewBuilder
     var body: some View {
-        withWorkoutSummarySheet(recorderGatedBody)
+        // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
+        withWorkoutSummarySheet(AnyView(recorderGatedBody))
             .alert(String(localized: "Can't start workout", bundle: LanguageManager.appBundle), isPresented: startErrorBinding) {
                 Button(String(localized: "OK", bundle: LanguageManager.appBundle), role: .cancel) { startError = nil }
             } message: {
@@ -163,9 +164,9 @@ struct FitnessTabView: View {
     @ViewBuilder
     private var recorderGatedBody: some View {
         if let recorder = recorderBox.recorder {
-            stateBody(for: recorder)
+            AnyView(stateBody(for: recorder))
         } else {
-            defaultStateBody
+            AnyView(defaultStateBody)
                 .onAppear { bindRecorderOffTabSwap() }
         }
     }

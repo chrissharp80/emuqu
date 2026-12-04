@@ -669,7 +669,7 @@ private struct DaySummarySheet: View {
     @State private var sessions: [HRVSession]
     let onDelete: (HRVSession) async -> Bool
 
-    @State private var pendingDelete: HRVSession?
+    @HeapState private var pendingDelete: HRVSession?
     @State private var deleteFailed = false
 
     @Environment(\.dismiss) private var dismiss
