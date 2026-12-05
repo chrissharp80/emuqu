@@ -130,7 +130,7 @@ extension WorkoutPDFPhysiologyPages {
     /// none of which fell in the 1- or 2-minute windows.
     func drawHRRBlock(at y: inout CGFloat, contentW: CGFloat) {
         let bundle = LanguageManager.appBundle
-        guard let hrr = report.session.workoutMetadata?.hrrSamples else { return }
+        guard let hrr = report.hrrReadings else { return }
         let rows = hrrRows(hrr, bundle: bundle)
         guard hrr.isEmpty || !rows.isEmpty else { return }
         renderer.drawSectionHeading(String(localized: "HEART-RATE RECOVERY (HRR)", bundle: bundle), at: &y)
@@ -158,13 +158,18 @@ extension WorkoutPDFPhysiologyPages {
         // Apple's computed one-minute value carries only the drop; the stop
         // and +60 s rates stored with it are derived, so they are not shown.
         if let one = hrr.bestAtOneMinute, one.provenance == .healthKitComputed {
-            hrrRows.append((String(localized: "1-min HR drop", bundle: bundle), "\(one.drop) bpm"))
+            let drop = one.measuredFrom == .peak
+                ? String(localized: "\(one.shownDrop) bpm from peak", bundle: bundle) : "\(one.drop) bpm"
+            hrrRows.append((String(localized: "1-min HR drop", bundle: bundle), drop))
+        } else if let one = hrr.bestAtOneMinute, one.measuredFrom == .peak {
+            hrrRows.append((String(localized: "1-min HR drop", bundle: bundle), String(localized: "\(one.shownDrop) bpm (from \(one.referenceHR) bpm peak)", bundle: bundle)))
+            hrrRows.append((String(localized: "1-min absolute HR", bundle: bundle), String(localized: "\(one.hr) bpm, source: \(renderer.provenanceLabel(one.provenance))", bundle: bundle)))
         } else if let one = hrr.bestAtOneMinute {
             hrrRows.append((String(localized: "1-min HR drop", bundle: bundle), String(localized: "\(one.drop) bpm (from \(one.peakHR) bpm at stop)", bundle: bundle)))
             hrrRows.append((String(localized: "1-min absolute HR", bundle: bundle), String(localized: "\(one.hr) bpm, source: \(renderer.provenanceLabel(one.provenance))", bundle: bundle)))
         }
         if let two = hrr.bestAtTwoMinutes {
-            hrrRows.append((String(localized: "2-min HR drop", bundle: bundle), "\(two.drop) bpm"))
+            hrrRows.append((String(localized: "2-min HR drop", bundle: bundle), "\(two.shownDrop) bpm"))
             hrrRows.append((String(localized: "2-min absolute HR", bundle: bundle), String(localized: "\(two.hr) bpm, source: \(renderer.provenanceLabel(two.provenance))", bundle: bundle)))
         }
         return hrrRows
@@ -172,10 +177,13 @@ extension WorkoutPDFPhysiologyPages {
 
     /// The 1-minute drop read against the conventional benchmarks. A zero or
     /// negative drop is a failed capture, not a slow recovery, and is not
-    /// classified (as on the "What this means" page).
+    /// classified (as on the "What this means" page). A drop measured from
+    /// the workout's peak is not classified either: the benchmarks were set
+    /// on the heart rate at Stop (register `hrr-from-session-peak`).
     func drawHRRClassification(_ hrr: [HRRSample], at y: inout CGFloat, contentW: CGFloat) {
         let bundle = LanguageManager.appBundle
-        guard let one = hrr.bestAtOneMinute, one.drop > 0 else { return }
+        if hrr.measuredFrom == .peak { return drawHRRFromPeakNote(at: &y, contentW: contentW) }
+        guard let one = hrr.gradedAtOneMinute, one.drop > 0 else { return }
         let clinical = one.drop >= 18 ? String(localized: "18 bpm or more: above the figure often quoted for trained endurance athletes.", bundle: bundle)
             : one.drop >= 12 ? String(localized: "12–17 bpm: at or above the 12 bpm convention from clinical exercise testing (Cole 1999).", bundle: bundle)
             : one.drop >= 8 ? String(localized: "8–11 bpm: below the 12 bpm convention. One session says little; compare across sessions.", bundle: bundle)
@@ -191,6 +199,19 @@ extension WorkoutPDFPhysiologyPages {
         y += 4
         drawHRRProvenance(at: &y, contentW: contentW)
         drawHRRVerdictArrow(one, at: &y)
+    }
+
+    /// Why a drop measured from the peak carries no classification.
+    func drawHRRFromPeakNote(at y: inout CGFloat, contentW: CGFloat) {
+        y = renderer.drawWrappedText(
+            String(localized: "Measured from the workout's peak heart rate, as set in Settings. The 12 bpm convention (Cole 1999) is measured from the heart rate when exercise stops, so it is not applied here.", bundle: LanguageManager.appBundle),
+            at: CGPoint(x: report.config.margin, y: y),
+            width: contentW,
+            font: report.config.bodyFont,
+            color: report.config.textSecondary,
+            lineHeight: 13
+        )
+        y += 4
     }
 
     /// Where the 12 bpm line comes from — and what it was measured for.

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		OB782104000 /* HRRSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC660114000 /* HRRSample.swift */; };
 		UC385219000 /* MorningRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2739145000 /* MorningRouteTests.swift */; };
 		RF728756001 /* ViewSizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK855368000 /* ViewSizeTests.swift */; };
 		OB114329000 /* HeapState.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF391882000 /* HeapState.swift */; };
@@ -91,6 +92,8 @@
 		RF533535001 /* RecordFieldDiscoverabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF537046000 /* RecordFieldDiscoverabilityTests.swift */; };
 		CK765764000 /* RecordFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2672792000 /* RecordFields.swift */; };
 		A1343654001 /* WatchHeartRateProvenanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2474034001 /* WatchHeartRateProvenanceTests.swift */; };
+		A0227899189 /* WorkoutSaveStrapWaitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P4669028561 /* WorkoutSaveStrapWaitTests.swift */; };
+		A1428733981 /* HRRBaselineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P7295763961 /* HRRBaselineTests.swift */; };
 		RF209407001 /* WorkoutBackupCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB420658001 /* WorkoutBackupCoverageTests.swift */; };
 		A1156904001 /* WorkoutSampleHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK469293000 /* WorkoutSampleHistory.swift */; };
 		P2306773001 /* PendingScoreChangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB600180000 /* PendingScoreChangeTests.swift */; };
@@ -1392,6 +1395,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		UC660114000 /* HRRSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HRRSample.swift"; sourceTree = "<group>"; };
 		P2739145000 /* MorningRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MorningRouteTests.swift"; sourceTree = "<group>"; };
 		CK855368000 /* ViewSizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewSizeTests.swift"; sourceTree = "<group>"; };
 		RF391882000 /* HeapState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HeapState.swift"; sourceTree = "<group>"; };
@@ -1476,6 +1480,8 @@
 		RF537046000 /* RecordFieldDiscoverabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordFieldDiscoverabilityTests.swift"; sourceTree = "<group>"; };
 		P2672792000 /* RecordFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordFields.swift"; sourceTree = "<group>"; };
 		P2474034001 /* WatchHeartRateProvenanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WatchHeartRateProvenanceTests.swift"; sourceTree = "<group>"; };
+		P4669028561 /* WorkoutSaveStrapWaitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutSaveStrapWaitTests.swift"; sourceTree = "<group>"; };
+		P7295763961 /* HRRBaselineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HRRBaselineTests.swift"; sourceTree = "<group>"; };
 		OB420658001 /* WorkoutBackupCoverageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutBackupCoverageTests.swift"; sourceTree = "<group>"; };
 		CK469293000 /* WorkoutSampleHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkoutSampleHistory.swift"; sourceTree = "<group>"; };
 		OB600180000 /* PendingScoreChangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PendingScoreChangeTests.swift"; sourceTree = "<group>"; };
@@ -2995,6 +3001,8 @@ OB367031000 /* NightRecordReachTests.swift */,
 EF627646001 /* BlindRefusalPolicyTests.swift */,
 RF537046000 /* RecordFieldDiscoverabilityTests.swift */,
 P2474034001 /* WatchHeartRateProvenanceTests.swift */,
+P4669028561 /* WorkoutSaveStrapWaitTests.swift */,
+P7295763961 /* HRRBaselineTests.swift */,
 																																																																																																								OB420658001 /* WorkoutBackupCoverageTests.swift */,
 OB600180000 /* PendingScoreChangeTests.swift */,
 RF262039001 /* SafetyPhrasingMatrix+Disclaimer.swift */,
@@ -3389,7 +3397,8 @@ OB140542000 /* WorkoutMovingTimeTests.swift */,
 		A0000000007 /* Models */ = {
 			isa = PBXGroup;
 			children = (
-																												UC975965001 /* HRRSample+Targets.swift */,
+																																UC660114000 /* HRRSample.swift */,
+UC975965001 /* HRRSample+Targets.swift */,
 A1851250001 /* TrainingContext+LoadScale.swift */,
 EF821838001 /* SessionLinks.swift */,
 EF351319001 /* BeatTimeline.swift */,
@@ -4580,7 +4589,8 @@ UC487394001 /* PurgeGate.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																																																OB114329000 /* HeapState.swift in Sources */,
+																																																																																																																																																																																																																																																																																																				OB782104000 /* HRRSample.swift in Sources */,
+OB114329000 /* HeapState.swift in Sources */,
 RF944396001 /* MetricsVerifier+TurnWords.swift in Sources */,
 RF174812000 /* RawBackupRetention.swift in Sources */,
 																																																																																																																																																																																																																																																																																																RF657145001 /* ImportErrorLog.swift in Sources */,
@@ -5542,6 +5552,8 @@ CK318002000 /* NightRecordReachTests.swift in Sources */,
 RF581317001 /* BlindRefusalPolicyTests.swift in Sources */,
 RF533535001 /* RecordFieldDiscoverabilityTests.swift in Sources */,
 A1343654001 /* WatchHeartRateProvenanceTests.swift in Sources */,
+A0227899189 /* WorkoutSaveStrapWaitTests.swift in Sources */,
+A1428733981 /* HRRBaselineTests.swift in Sources */,
 																																																																																																								RF209407001 /* WorkoutBackupCoverageTests.swift in Sources */,
 P2306773001 /* PendingScoreChangeTests.swift in Sources */,
 RF614124001 /* SafetyPhrasingMatrix+Disclaimer.swift in Sources */,

@@ -152,7 +152,7 @@ enum SettingsSearchIndex {
         SettingsSearchEntry(
             title: String(localized: "Training", bundle: LanguageManager.appBundle),
             subtitle: String(localized: "Goal, training-load integration, training break", bundle: LanguageManager.appBundle),
-            aliases: ["trimp", "ctl", "atl", "tsb", "load", "training break", "vacation", "goal", "maintain", "build", "peak"],
+            aliases: ["trimp", "ctl", "atl", "tsb", "load", "training break", "vacation", "goal", "maintain", "build", "peak", "hrr", "heart rate recovery", "peak heart rate"],
             systemImage: "figure.run"
         ) { AnyView(TrainingSettingsPage()) }
     }

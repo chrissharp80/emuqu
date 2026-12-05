@@ -1,4 +1,5 @@
 @testable import Emuqu
+import MapKit
 import SwiftUI
 import UIKit
 import XCTest
@@ -97,7 +98,11 @@ extension SnapshotTesting {
         let previousKey = window.windowScene?.keyWindow
         defer {
             window.isHidden = true
-            window.rootViewController = nil
+            if holdsMap(window) {
+                keptMapWindows.append(window)
+            } else {
+                window.rootViewController = nil
+            }
             previousKey?.makeKey()
             installed.end()
             isolated.discard()
@@ -108,6 +113,21 @@ extension SnapshotTesting {
         window.makeKeyAndVisible()
         guard let image = settle(window) else { return nil }
         return rgba(image)
+    }
+
+    /// Windows whose screen drew a map, kept hidden for the rest of the test
+    /// run. MapKit tears a released map down on the main queue after the
+    /// render returns, while the next test runs, and under Thread Sanitizer
+    /// that teardown crashes inside VectorKit (`VKSharedResources dealloc`),
+    /// taking the test host down during whichever test is running. A map kept
+    /// alive is never torn down mid-suite.
+    @MainActor private static var keptMapWindows: [UIWindow] = []
+
+    /// Whether a map view is anywhere in `view`'s hierarchy.
+    @MainActor
+    static func holdsMap(_ view: UIView) -> Bool {
+        if view is MKMapView { return true }
+        return view.subviews.contains { holdsMap($0) }
     }
 
     /// A container over empty stores of the render's own (settings on
@@ -554,13 +574,32 @@ extension XCTestCase {
         line: UInt = #line
     ) {
         pinEnglishLanguage()
-        guard let shot = SnapshotTesting.render(view, size: size) else {
-            XCTFail("render check '\(name)': view failed to render", file: file, line: line)
-            return
-        }
+        guard let shot = renderWithinStack(view, size: size, check: "render check '\(name)'", file: file, line: line) else { return }
         if let refusal = SnapshotTesting.refusal(of: shot.pixels, width: shot.width, size: size) {
             XCTFail("render check '\(name)': \(refusal)", file: file, line: line)
         }
+    }
+
+    /// Renders `view` and fails when drawing it used half or more of an
+    /// iPhone's main-thread stack. The app links with that 1,008 KB stack on
+    /// the simulator too (`-stack_size` in the project), so a screen past it
+    /// crashes here; past half of it fails here first, with its size.
+    @MainActor
+    func renderWithinStack(
+        _ view: some View, size: CGSize, check: String, file: StaticString, line: UInt
+    ) -> (pixels: [UInt8], width: Int, height: Int)? {
+        var rendered: (pixels: [UInt8], width: Int, height: Int)?
+        let stack = StackHighWater.bytesUsed { rendered = SnapshotTesting.render(view, size: size) }
+        guard let shot = rendered else {
+            XCTFail("\(check): view failed to render", file: file, line: line)
+            return nil
+        }
+        guard let stack else { return shot }
+        XCTContext.runActivity(named: "\(check) used \(stack / 1_024) KB of stack") { _ in }
+        if stack >= StackHighWater.screenBudget {
+            XCTFail("\(check): drawing it used \(stack / 1_024) KB of stack, over the \(StackHighWater.screenBudget / 1_024) KB a screen may use on an iPhone", file: file, line: line)
+        }
+        return shot
     }
 
     /// Assert a view renders the same as its committed reference.
@@ -579,19 +618,7 @@ extension XCTestCase {
         // Copy comes from `LanguageManager.appBundle`, which the SwiftUI
         // environment does not reach; references hold the English copy.
         pinEnglishLanguage()
-        var rendered: (pixels: [UInt8], width: Int, height: Int)?
-        let stack = StackHighWater.bytesUsed { rendered = SnapshotTesting.render(view, size: size) }
-        guard let shot = rendered else {
-            XCTFail("snapshot '\(name)': view failed to render", file: file, line: line)
-            return
-        }
-        // The app links with an iPhone's 1,008 KB main-thread stack on the
-        // simulator too (`-stack_size` in the project), so a screen past it
-        // crashes here; past half of it fails here first, with its size.
-        if let stack { XCTContext.runActivity(named: "snapshot '\(name)' used \(stack / 1_024) KB of stack") { _ in } }
-        if let stack, stack >= StackHighWater.screenBudget {
-            XCTFail("snapshot '\(name)': drawing it used \(stack / 1_024) KB of stack, over the \(StackHighWater.screenBudget / 1_024) KB a screen may use on an iPhone", file: file, line: line)
-        }
+        guard let shot = renderWithinStack(view, size: size, check: "snapshot '\(name)'", file: file, line: line) else { return }
         if let refusal = SnapshotTesting.refusal(of: shot.pixels, width: shot.width, size: size) {
             XCTFail("snapshot '\(name)': \(refusal)", file: file, line: line)
             return

@@ -102,29 +102,61 @@ extension WorkoutRecorder {
         return max(inner, trailing, 0)
     }
 
+    /// What the strap's own recording adds to the save, and whether it is
+    /// still to be stopped once the workout is saved.
+    struct StrapAtStop {
+        /// The beats the workout is saved with.
+        let points: [RRPoint]
+        /// True when this workout armed the strap's recording and the stream
+        /// held every beat, so the save did not wait on the strap: the
+        /// recording is stopped after the summary shows
+        /// (`StrapRecordingCoordinator.stopRecordingAfterSave`).
+        let stopAfterSave: Bool
+    }
+
     /// Fetch the H10's internal recording (if any) and merge with the
-    /// BLE-streamed beats. Returns the streaming buffer untouched when
-    /// no internal recording exists or the merge can't produce more
-    /// data than streaming alone.
+    /// BLE-streamed beats, when the stream lacks beats the recording holds
+    /// (`shouldFetchDeviceRecording`). The decision reads the stream alone, so a
+    /// stream that holds every beat is saved without a word to the strap:
+    /// its recording is stopped after the save (`stopAfterSave`), and a strap
+    /// that does not answer cannot hold the summary back. Returns the
+    /// streaming buffer untouched when no internal recording exists or the
+    /// merge can't produce more data than streaming alone.
     ///
-    /// A strap whose link dropped before the stop is reconnected first
-    /// (bounded), the same as the overnight morning: without it the strap
-    /// would be neither stopped nor downloaded and would keep recording
-    /// off-body. The recording counts from the moment it was armed, which can
-    /// be well into the workout (arming waits for the link, and may first
-    /// clear an old recording); its own start places it on the workout's clock
-    /// before the window bound and the merge, as crash recovery places it.
-    /// Unshifted, every strap beat would sit that many seconds early and the
-    /// merge's 50 ms duplicate check would keep both copies of the same beat.
-    func mergeWorkoutRRWithDeviceFetch(
+    /// For a download, a strap whose link dropped before the stop is
+    /// reconnected first (bounded), the same as the overnight morning:
+    /// without it the strap would be neither stopped nor downloaded and would
+    /// keep recording off-body. The recording counts from the moment it was
+    /// armed, which can be well into the workout (arming waits for the link,
+    /// and may first clear an old recording); its own start places it on the
+    /// workout's clock before the window bound and the merge, as crash
+    /// recovery places it. Unshifted, every strap beat would sit that many
+    /// seconds early and the merge's 50 ms duplicate check would keep both
+    /// copies of the same beat.
+    func strapRecordingAtStop(
+        session: HRVSession?,
+        streamingPoints: [RRPoint],
+        startDate: Date,
+        stopDate: Date
+    ) async -> StrapAtStop {
+        guard strapRecordsThisWorkout() else { return StrapAtStop(points: streamingPoints, stopAfterSave: false) }
+        guard shouldFetchDeviceRecording(streamingPoints: streamingPoints, startDate: startDate, stopDate: stopDate) else {
+            return StrapAtStop(points: streamingPoints, stopAfterSave: true)
+        }
+        guard await strapIsBackForTransfer() else { return StrapAtStop(points: streamingPoints, stopAfterSave: false) }
+        let points = await mergeWorkoutRRWithDeviceFetch(
+            session: session, streamingPoints: streamingPoints, startDate: startDate, stopDate: stopDate
+        )
+        return StrapAtStop(points: points, stopAfterSave: false)
+    }
+
+    /// The download and merge for a stream that lacks beats.
+    private func mergeWorkoutRRWithDeviceFetch(
         session: HRVSession?,
         streamingPoints: [RRPoint],
         startDate: Date,
         stopDate: Date
     ) async -> [RRPoint] {
-        guard await strapHoldsThisWorkout(),
-              await shouldFetchDeviceRecording(streamingPoints: streamingPoints, startDate: startDate, stopDate: stopDate)
-        else { return streamingPoints }
         debugLog("[Recorder.finalize] fetching H10 internal RR for workout merge…")
         guard let recording = await core.strapRecorder.fetchRecordingIfAvailable(recordedSince: startDate),
               !recording.points.isEmpty
@@ -143,11 +175,17 @@ extension WorkoutRecorder {
         )
     }
 
-    /// A strap workout whose backup was armed: the strap is brought back if
-    /// the link dropped, so it can be stopped or downloaded at all.
-    private func strapHoldsThisWorkout() async -> Bool {
+    /// A strap workout whose backup was armed, or whose strap says it is
+    /// recording.
+    private func strapRecordsThisWorkout() -> Bool {
+        lifecycle.activeHRSource == .strap
+            && (lifecycle.deviceBackupArmedAt != nil || core.strapRecorder.device.isRecordingOnDevice)
+    }
+
+    /// The strap is brought back if the link dropped, so it can be
+    /// downloaded at all.
+    private func strapIsBackForTransfer() async -> Bool {
         let recorder = core.strapRecorder
-        guard lifecycle.activeHRSource == .strap, lifecycle.deviceBackupArmedAt != nil || recorder.device.isRecordingOnDevice else { return false }
         recorder.beginTransfer()
         guard await recorder.reconnectForTransfer() else {
             debugLogExternal("The strap didn't come back after the workout, so its own recording couldn't be stopped or read — using the live stream. The strap keeps recording until it is next connected, when the Record screen offers to recover it.", cause: .strap)
@@ -158,20 +196,21 @@ extension WorkoutRecorder {
 
     /// Density gate is pure — see `deviceFetchDecision` for the
     /// rationale (skip the slow H10 download when streaming
-    /// already captured ≥95% of expected beats). This shell measures
-    /// the window, sums the buffer, and logs the decision.
+    /// already captured ≥95% of expected beats and missed no stretch).
+    /// This shell measures the window, sums the buffer, and logs the
+    /// decision.
     ///
-    /// CRITICAL: skipping the DOWNLOAD must NOT skip the STOP. Otherwise
-    /// every high-density workout ends with the H10 internal recording
-    /// running off-body for hours (the user removed the strap; it keeps
-    /// recording, then blocks the next session as "strap used by another
-    /// session"). Stopping is
-    /// a fast BLE op, decoupled from the download we're rightly skipping.
+    /// Skipping the DOWNLOAD does not skip the STOP: a skipped download
+    /// returns `stopAfterSave`, and the recording is stopped once the
+    /// workout is saved. Otherwise every high-density workout would end with
+    /// the H10 internal recording running off-body for hours (the user
+    /// removed the strap; it keeps recording, then blocks the next session as
+    /// "strap used by another session").
     private func shouldFetchDeviceRecording(
         streamingPoints: [RRPoint],
         startDate: Date,
         stopDate: Date
-    ) async -> Bool {
+    ) -> Bool {
         let elapsedSec = stopDate.timeIntervalSince(startDate)
         switch Self.deviceFetchDecision(
             streamingPointCount: streamingPoints.count,
@@ -180,8 +219,7 @@ extension WorkoutRecorder {
             longestGapMs: Self.longestUnreceivedMs(streamingPoints, elapsedMs: Int64(elapsedSec * 1000))
         ) {
         case let .skipFetch(density, expectedBeats):
-            debugLog("[Recorder.finalize] skipping H10 fetch — streaming density \(String(format: "%.0f%%", density * 100)) (\(streamingPoints.count) beats / \(Int(expectedBeats)) expected) — saves ~30-60s of BLE wait")
-            await core.strapRecorder.stopDeviceRecordingIfNeeded(streamHoldsIt: true)
+            debugLog("[Recorder.finalize] skipping H10 fetch — streaming density \(String(format: "%.0f%%", density * 100)) (\(streamingPoints.count) beats / \(Int(expectedBeats)) expected); the strap's recording is stopped after the save")
             return false
         case let .fetchForGap(longestGapMs):
             debugLog("[Recorder.finalize] streaming dense enough but missed \(longestGapMs / 1000)s in one gap — pulling H10 internal recording to fill it")

@@ -22,7 +22,7 @@
     "lowBloodOxygenPenalty": "The localized text of the SpO2 penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score; the penalty itself is spo2-flat-penalty.",
     "missingSleepPenalty": "The localized text of the missing-sleep penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score."
   },
-  "scoring_version": "v3.16.dec2026",
+  "scoring_version": "v3.17.dec2026",
   "entries": [
     {
       "id": "hrv-time-domain-arithmetic",
@@ -241,9 +241,27 @@
         "workout HRR label",
         "PDF report classification"
       ],
-      "evidence": "Cole 1999 (NEJM, n=2428): one-minute recovery <=12 bpm carried relative risk of death 4.0 — but after symptom-limited maximal testing, against a mortality endpoint. Applied here to self-paced sessions.",
-      "tests": [],
+      "evidence": "Cole 1999 (NEJM, n=2428): one-minute recovery <=12 bpm carried relative risk of death 4.0 — but after symptom-limited maximal testing, against a mortality endpoint. Applied here to self-paced sessions, and only to recovery measured from the heart rate at Stop, the reference it was set on.",
+      "tests": [
+        "EmuquTests/HRRBaselineTests.swift"
+      ],
       "allowed_language": "Conventional threshold, with its original context stated."
+    },
+    {
+      "id": "hrr-from-session-peak",
+      "status": "awaiting-validation",
+      "affects": [
+        "workout HRR card",
+        "PDF report HRR rows",
+        "daily report HRR row",
+        "7-day mean HRR tile",
+        "Flo HRR facts"
+      ],
+      "evidence": "An option in Settings: recovery measured from the workout's highest per-second heart rate instead of the heart rate at Stop. In the maximal tests behind the published cut-offs (Cole 1999, Shetler 2001) the peak and the end of exercise are the same moment; no study sets a cut-off for a session peak reached minutes before Stop, where the easing-off before Stop adds to the drop. Readings from it are shown ungraded and compared only with other readings from the peak.",
+      "tests": [
+        "EmuquTests/HRRBaselineTests.swift"
+      ],
+      "allowed_language": "A drop from the workout's peak heart rate. Never graded against the 12 bpm convention or called normal, strong or low."
     },
     {
       "id": "training-load-ladder",

@@ -1419,11 +1419,20 @@ Post-summary and the epic α1 report live in
   retroactive repair. Fails loudly rather than silently falling back
   to GPS-noise math.
 - **HRRCaptureService** — three-tier fallback: strap, Watch HR samples,
-  HealthKit-computed HRR. Runs in a detached task after stop(). Each drop
-  is measured from the HR at Stop (`WorkoutRecorder.heartRateAtStop`):
+  HealthKit-computed HRR. Starts in a detached task at Stop, before the
+  save, and is written to the saved workout once both are done
+  (`WorkoutRecorder.startHRRCapture`, `launchHRRRearchive`). Each reading is
+  captured and filtered against the HR at Stop
+  (`WorkoutRecorder.heartRateAtStop`):
   the live reading, else the last sampled one, only while a source sent
   a reading within `stopHRMaxAgeSec` (10 s) of Stop; otherwise the stop
-  HR is 0 and the capture is skipped. Strap
+  HR is 0 and the capture is skipped. Each sample keeps its drop from the
+  HR at Stop (`drop`, `peakHR`, what every build reads) and the workout's
+  highest per-second HR (`sessionPeakHR`; `HRRReference`,
+  `[HRRSample].measured(from:)`). Which one is shown is read at display time
+  from `UserSettings.hrrFromPeak` (`WorkoutMetadata.hrrReadings(shownFrom:)`,
+  `shownDrop`); a sample stored before the peak was kept reads from Stop.
+  Only readings shown from Stop are graded (`gradedAtOneMinute`). Strap
   streaming is kept alive through the 120 s capture window, then
   closed, so Tier 1 has strap data to work with.
 - **LiveWorkoutBroker** — thread-safe snapshot publisher feeding the

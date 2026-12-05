@@ -32,7 +32,8 @@ extension CoachReportGenerator {
         pastWorkouts: [HRVSession],
         units: UnitsPreference,
         userMaxHR: Int,
-        userRestingHR _: Int
+        userRestingHR _: Int,
+        hrrBaseline: HRRBaseline
     ) -> String {
         guard let meta = session.workoutMetadata else {
             return String(localized: "Coach Report", bundle: LanguageManager.appBundle) + "\n\n"
@@ -43,7 +44,7 @@ extension CoachReportGenerator {
             openingVerdict(session: session, meta: meta, userMaxHR: userMaxHR),
             physiologyParagraph(meta: meta, userMaxHR: userMaxHR),
             historyComparison(session: session, meta: meta, pastWorkouts: pastWorkouts, units: units, userMaxHR: userMaxHR),
-            recoveryParagraph(meta: meta),
+            recoveryParagraph(meta: meta, hrrBaseline: hrrBaseline),
             tomorrowParagraph(session: session, meta: meta)
         ]
         return paragraphs.compactMap { $0 }.joined(separator: "\n\n")
@@ -397,11 +398,12 @@ extension CoachReportGenerator {
         return ComparisonDeltas(paceDelta: paceDelta, hrDelta: hrDelta, todayPace: todayPace, todayAvgHR: todayAvgHR)
     }
 
-    static func recoveryParagraph(meta: WorkoutMetadata) -> String? {
-        guard let hrr = meta.hrrSamples,
+    static func recoveryParagraph(meta: WorkoutMetadata, hrrBaseline: HRRBaseline) -> String? {
+        guard let hrr = meta.hrrReadings(shownFrom: hrrBaseline),
               let one = hrr.bestAtOneMinute
         else { return nil }
-        let (drop, peak, after) = (one.drop, one.peakHR, one.hr)
+        if one.measuredFrom == .peak { return peakRecoveryParagraph(hrr, one: one) }
+        let (drop, peak, after) = (one.shownDrop, one.referenceHR, one.hr)
         // Apple's one-minute value is measured from its own end-of-workout
         // reference, so the stop-rate pair this capture never measured is not
         // quoted with it.
@@ -413,6 +415,20 @@ extension CoachReportGenerator {
             String(localized: "**Recovery:** Your heart rate dropped \(drop) bpm in the first minute after you stopped (\(peak) → \(after)).", bundle: LanguageManager.appBundle)
         }
         return measured + " " + hrrRecoverySentence(oneMinuteDrop: drop)
+    }
+
+    /// A drop measured from the workout's peak names its reference and is not
+    /// read against the bands, which were set on the heart rate at Stop
+    /// (register `hrr-from-session-peak`). Apple's one-minute value is quoted
+    /// without the +60 s rate the app derived for it.
+    private static func peakRecoveryParagraph(_ hrr: [HRRSample], one: HRRSample) -> String {
+        let (drop, peak, after) = (one.shownDrop, one.referenceHR, one.hr)
+        if one.provenance == .healthKitComputed {
+            return String(localized: "**Recovery:** Measured from your peak heart rate of \(peak) bpm with Apple Health's one-minute value, your heart rate fell \(drop) bpm in the first minute.", bundle: LanguageManager.appBundle)
+        }
+        return hrr.bestAtTwoMinutes.map {
+            String(localized: "**Recovery:** Measured from your peak heart rate of \(peak) bpm, your heart rate was \(after) bpm one minute after you stopped, \(drop) bpm lower, and \($0.shownDrop) bpm lower by two minutes.", bundle: LanguageManager.appBundle)
+        } ?? String(localized: "**Recovery:** Measured from your peak heart rate of \(peak) bpm, your heart rate was \(after) bpm one minute after you stopped, \(drop) bpm lower.", bundle: LanguageManager.appBundle)
     }
 
     /// How to read a one-minute heart-rate-recovery drop. The 25 / 18 / 12 bpm

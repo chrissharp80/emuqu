@@ -357,10 +357,10 @@ struct WorkoutNamespace: FactNamespaceResolver {
         .parameterized(
             pattern: "workout.hrr_1min_drop.by_date($date)",
             paramExample: "2026-04-21",
-            description: "1-minute heart rate recovery drop (bpm) for a workout on a given date. Best-of-provenance (strap > Watch > HealthKit). \(Self.selectorSentence)",
+            description: "1-minute heart rate recovery drop (bpm) for a workout on a given date. Best-of-provenance (strap > Watch > HealthKit). Measured from the heart rate at Stop and returned as a number; with user.settings.hrr_from_peak on, a workout that kept its peak returns {drop_bpm, measured_from: peak, peak_hr_bpm, graded_against_12_bpm: false} instead. \(Self.selectorSentence)",
             availability: { self.workoutAvailability() },
             resolve: { param, _ in
-                self.withWorkout(param) { .from(Self.oneMinuteDrop($0.workoutMetadata?.hrrSamples), detail: "no 1-min HRR sample captured") }
+                self.withWorkout(param) { Self.oneMinuteDrop(self.shownHRR($0.workoutMetadata)) }
             }
         )
     }
@@ -369,10 +369,10 @@ struct WorkoutNamespace: FactNamespaceResolver {
         .parameterized(
             pattern: "workout.hrr_2min_drop.by_date($date)",
             paramExample: "2026-04-21",
-            description: "2-minute heart rate recovery drop (bpm) for a workout on a given date. \(Self.selectorSentence)",
+            description: "2-minute heart rate recovery drop (bpm) for a workout on a given date, measured from the same reference as its 1-minute drop. \(Self.selectorSentence)",
             availability: { self.workoutAvailability() },
             resolve: { param, _ in
-                self.withWorkout(param) { .from(Self.twoMinuteDrop($0.workoutMetadata?.hrrSamples), detail: "no 2-min HRR sample captured") }
+                self.withWorkout(param) { Self.twoMinuteDrop(self.shownHRR($0.workoutMetadata)) }
             }
         )
     }
@@ -449,8 +449,32 @@ struct WorkoutNamespace: FactNamespaceResolver {
         )
     }
 
-    private static func oneMinuteDrop(_ samples: [HRRSample]?) -> Int? { samples?.bestAtOneMinute?.drop }
-    private static func twoMinuteDrop(_ samples: [HRRSample]?) -> Int? { samples?.bestAtTwoMinutes?.drop }
+    /// The workout's readings shown from the reference Settings has now.
+    private func shownHRR(_ meta: WorkoutMetadata?) -> [HRRSample]? {
+        meta?.hrrReadings(shownFrom: services.settingsManager.settingsSnapshot.hrrBaseline)
+    }
+
+    private static func oneMinuteDrop(_ samples: [HRRSample]?) -> FactValue {
+        dropValue(samples?.bestAtOneMinute, detail: "no 1-min HRR sample captured")
+    }
+
+    private static func twoMinuteDrop(_ samples: [HRRSample]?) -> FactValue {
+        dropValue(samples?.bestAtTwoMinutes, detail: "no 2-min HRR sample captured")
+    }
+
+    /// The drop in bpm. A drop shown from the workout's peak comes as a
+    /// record that says so, so it is never read against the 12 bpm
+    /// convention, which is measured from the heart rate at Stop.
+    private static func dropValue(_ sample: HRRSample?, detail: String) -> FactValue {
+        guard let sample else { return .missing(reason: .notRecorded, detail: detail) }
+        guard sample.measuredFrom == .peak else { return .integer(sample.drop) }
+        return .record([
+            "drop_bpm": .integer(sample.shownDrop),
+            "measured_from": .string(HRRBaseline.peak.rawValue),
+            "peak_hr_bpm": .integer(sample.referenceHR),
+            "graded_against_12_bpm": .boolean(false)
+        ])
+    }
 
     /// Why an FTP-based figure is absent: no power was recorded, or the
     /// workout's sport has no FTP (not set, or a sport without one).

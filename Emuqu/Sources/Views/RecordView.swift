@@ -161,20 +161,23 @@ struct RecordView: View {
     }
 
     private var recordStack: some View {
+        // Each section is held in an AnyView: thirteen sections nested in one
+        // VStack make a view type deep enough that resolving it takes a large
+        // share of an iPhone's main-thread stack in Debug builds.
         VStack(spacing: 20) {
-            sessionTypeSection
-            selectedSessionSection
-            preSessionTagSection
-            connectionSection
-            recoverableDataSection
-            workoutRecoverySection
-            activeSessionSection
-            morningProcessingSection
-            liveDataSection
-            verificationSectionIfPending
-            morningResultsPreviewSection
-            quickResultsSection
-            acceptanceSectionIfNeeded
+            AnyView(sessionTypeSection)
+            AnyView(selectedSessionSection)
+            AnyView(preSessionTagSection)
+            AnyView(connectionSection)
+            AnyView(recoverableDataSection)
+            AnyView(workoutRecoverySection)
+            AnyView(activeSessionSection)
+            AnyView(morningProcessingSection)
+            AnyView(liveDataSection)
+            AnyView(verificationSectionIfPending)
+            AnyView(morningResultsPreviewSection)
+            AnyView(quickResultsSection)
+            AnyView(acceptanceSectionIfNeeded)
         }
         .padding()
         .id("recordTop")

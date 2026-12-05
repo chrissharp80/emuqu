@@ -67,6 +67,8 @@ final class HolisticDailyReport: Sendable {
     /// The body weight the workout pages' calorie estimate uses.
     let userBodyWeightKg: Double
     let units: UnitsPreference
+    /// The reference Settings shows HRR drops from.
+    let hrrBaseline: HRRBaseline
     /// The user's temperature unit, for the score factor lines rebuilt from
     /// their stored numbers.
     let temperatureUnit: TemperatureUnit
@@ -100,6 +102,7 @@ final class HolisticDailyReport: Sendable {
         userLTHR: Int,
         userBodyWeightKg: Double,
         units: UnitsPreference,
+        hrrBaseline: HRRBaseline,
         sleepSchedule: SleepSchedule,
         temperatureUnit: TemperatureUnit = .regionDefault,
         liveLoadSnapshot: TrainingLoadRegistry.TrainingLoad? = nil, loadFTP: TrainingLoadPrecedence.FTPAnchors = .none,
@@ -113,7 +116,7 @@ final class HolisticDailyReport: Sendable {
         self.userRestingHR = userRestingHR
         self.userLTHR = userLTHR
         self.userBodyWeightKg = userBodyWeightKg
-        self.units = units
+        (self.units, self.hrrBaseline) = (units, hrrBaseline)
         self.temperatureUnit = temperatureUnit
         // Today's live load only belongs on today's report; a past day's
         // report keeps the load frozen with that day's sessions.
@@ -163,7 +166,8 @@ final class HolisticDailyReport: Sendable {
             userRestingHR: userRestingHR,
             userLTHR: userLTHR,
             userBodyWeightKg: userBodyWeightKg,
-            units: units
+            units: units,
+            hrrBaseline: hrrBaseline
         )
         do {
             try await workoutReport.generate(to: workoutTempURL)

@@ -58,7 +58,8 @@ final class CoachReportGeneratorTests: XCTestCase {
             pastWorkouts: [],
             units: .metric,
             userMaxHR: 185,
-            userRestingHR: 48
+            userRestingHR: 48,
+            hrrBaseline: .stop
         )
 
         XCTAssertFalse(summary.isEmpty)
@@ -77,7 +78,8 @@ final class CoachReportGeneratorTests: XCTestCase {
             pastWorkouts: [],
             units: .metric,
             userMaxHR: 185,
-            userRestingHR: 48
+            userRestingHR: 48,
+            hrrBaseline: .stop
         )
 
         XCTAssertTrue(summary.contains("nothing to report on"))
@@ -108,7 +110,8 @@ final class CoachReportGeneratorTests: XCTestCase {
             pastWorkouts: past,
             units: units,
             userMaxHR: 185,
-            userRestingHR: 48
+            userRestingHR: 48,
+            hrrBaseline: .stop
         )
     }
 

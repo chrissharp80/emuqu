@@ -99,7 +99,7 @@ final class WorkoutAccidentalStartTests: XCTestCase {
         let recorder = makeRecorder()
         let workout = startedWorkout(on: recorder, seconds: 2_400, samples: 8)
 
-        await recorder.stop()
+        await recorder.stopAndWaitForHRR()
 
         XCTAssertEqual(recorder.lifecycle.saveOutcome, .saved)
         XCTAssertTrue(collector.archive.store.exists(workout.id))
@@ -123,7 +123,7 @@ final class WorkoutAccidentalStartTests: XCTestCase {
         let recorder = makeRecorder()
         _ = startedWorkout(on: recorder, seconds: 2_400, samples: 8)
 
-        await recorder.stop()
+        await recorder.stopAndWaitForHRR()
 
         XCTAssertEqual(recorder.lifecycle.finishedSession?.workoutMetadata?.activeSeconds ?? 0, 2_400, accuracy: 3)
     }
@@ -134,7 +134,7 @@ final class WorkoutAccidentalStartTests: XCTestCase {
         let recorder = makeRecorder()
         let workout = startedWorkout(on: recorder, seconds: 10, samples: 5)
 
-        await recorder.stop()
+        await recorder.stopAndWaitForHRR()
 
         XCTAssertEqual(recorder.lifecycle.saveOutcome, .notArchived)
         XCTAssertFalse(collector.archive.store.exists(workout.id))
@@ -153,7 +153,7 @@ final class WorkoutAccidentalStartTests: XCTestCase {
     func testLeavingAnAccidentalStartUnsavedRetiresItsBackups() async {
         let recorder = makeRecorder()
         let workout = startedWorkout(on: recorder, seconds: 10, samples: 5)
-        await recorder.stop()
+        await recorder.stopAndWaitForHRR()
 
         recorder.acknowledgeFinished()
 

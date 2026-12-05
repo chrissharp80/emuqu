@@ -253,3 +253,200 @@ final class UncoveredScreenSnapshotTests: XCTestCase {
         return status
     }
 }
+
+// MARK: - Every other screen, within a phone's stack
+
+/// The screens no other test draws, each drawn whole at a tall size with
+/// realistic content, so the stack check in `assertRenders` measures every
+/// screen a user can open. A screen that overflows an iPhone's stack fails
+/// here instead of crashing on a phone. The three UIKit wrappers (mail
+/// composer, share sheet, PDF preview) are system controllers and draw no
+/// SwiftUI of their own.
+extension UncoveredScreenSnapshotTests {
+    private var tall: CGSize { CGSize(width: SnapshotTesting.defaultSize.width, height: 2_400) }
+
+    private func check(_ view: some View, _ name: String, line: UInt = #line) {
+        assertRenders(of: hosted(view), named: "stack-\(name)", size: tall, line: line)
+    }
+
+    // MARK: Settings and More
+
+    func testMoreMenuFitsThePhoneStack() { check(MoreMenuView(scrollToTopToken: UUID()), "more-menu") }
+    func testAboutFitsThePhoneStack() { check(AboutFlowView(), "about") }
+    func testAppearanceFitsThePhoneStack() { check(AppearancePage(), "appearance") }
+    func testLanguageFitsThePhoneStack() { check(LanguagePage(), "language") }
+    func testPerformanceSettingsFitsThePhoneStack() { check(PerformanceSettingsPage(), "performance-settings") }
+    func testMetricExplanationsFitsThePhoneStack() { check(MetricExplanationsView(), "metric-explanations") }
+    func testSampleDataFitsThePhoneStack() { check(SampleDataPage(), "sample-data") }
+    func testTermsOfUseFitsThePhoneStack() { check(TermsOfUseView(), "terms") }
+    func testTrialReminderFitsThePhoneStack() { check(TrialReminderView(), "trial-reminder") }
+    func testAvatarPickerFitsThePhoneStack() { check(AvatarPickerView(settingsManager: SettingsManager.shared), "avatar-picker") }
+
+    func testLongestLicenseFitsThePhoneStack() throws {
+        let longest = try XCTUnwrap(OpenSourceLicenseTexts.documents.max { $0.text.count < $1.text.count })
+        check(LicenseTextView(document: longest), "license")
+    }
+
+    // MARK: Help
+
+    func testFullestHelpCategoryFitsThePhoneStack() throws {
+        let categories = HelpContent.englishCategories(forAge: nil)
+        let fullest = try XCTUnwrap(categories.max { $0.articles.count < $1.articles.count })
+        check(HelpCategoryView(category: fullest), "help-category")
+    }
+
+    func testLongestHelpArticleFitsThePhoneStack() throws {
+        let articles = HelpContent.englishCategories(forAge: nil).flatMap(\.articles)
+        let longest = try XCTUnwrap(articles.max { $0.sections.count < $1.sections.count })
+        check(HelpArticleView(article: longest), "help-article")
+    }
+
+    // MARK: Onboarding
+
+    func testOnboardingWelcomeFitsThePhoneStack() { check(OnboardingWelcomePage(advance: {}), "onboarding-welcome") }
+    func testOnboardingValuePropFitsThePhoneStack() { check(OnboardingValuePropPage(advance: {}), "onboarding-value") }
+    func testOnboardingProfileFitsThePhoneStack() { check(OnboardingProfilePage(advance: {}), "onboarding-profile") }
+    func testOnboardingHealthFitsThePhoneStack() { check(OnboardingHealthPage(advance: {}), "onboarding-health") }
+    func testOnboardingBackupFitsThePhoneStack() { check(OnboardingBackupPage(advance: {}), "onboarding-backup") }
+
+    // MARK: Scores and readings
+
+    func testRecoveryScoreExplainerFitsThePhoneStack() { check(RecoveryScoreExplainerSheet(onDone: {}), "score-explainer") }
+    func testScoreArchitectureChangeFitsThePhoneStack() { check(ScoreArchitectureChangeSheet(isPresented: .constant(true)), "score-change") }
+    func testPreScorePromptFitsThePhoneStack() { check(PreScorePromptView(onComplete: { _, _ in }), "pre-score-prompt") }
+
+    func testReadinessExplainFitsThePhoneStack() {
+        let readiness = LiveReadiness(
+            score: 64, morningRecovery: 72, morningReadiness: 70, hoursSinceMorning: 6,
+            acuteFatigueLoad: 140, todayTrimp: 95, acuteChronicRatio: 1.3, adviceLoad: nil,
+            pulledDownByTodaysTraining: true, liftedByRecovery: false, todayPrimaryWorkout: nil
+        )
+        check(ReadinessExplainView(readiness: readiness, onViewMorningReport: {}), "readiness-explain")
+    }
+
+    func testDaySummaryFitsThePhoneStack() {
+        let sessions = [SnapshotFixtures.overnightSession(), SnapshotFixtures.workoutSession()]
+        check(DaySummarySheet(date: SnapshotFixtures.anchor, sessions: sessions, onDelete: { _ in true }), "day-summary")
+    }
+
+    func testCompareToHistoryFitsThePhoneStack() {
+        check(MetricCompareToHistorySheet(metricLabel: "RMSSD", archive: SnapshotFixtures.collector().archive), "compare-history")
+    }
+
+    func testTagPickerFitsThePhoneStack() {
+        check(TagPickerSheet(selectedTags: .constant(Set(ReadingTag.systemTags.prefix(3))), availableTags: ReadingTag.systemTags), "tag-picker")
+    }
+
+    func testSleepRangeFitsThePhoneStack() {
+        let range = PendingRange(start: SnapshotFixtures.anchor, end: SnapshotFixtures.anchor.addingTimeInterval(1_800))
+        check(SleepRangeSheet(purpose: .addSleep, range: range, canConfirm: { _ in true }, onConfirm: { _ in }, onCancel: {}), "sleep-range")
+    }
+
+    func testSplitSegmentFitsThePhoneStack() {
+        let start = SnapshotFixtures.anchor
+        let split = PendingSplit(segmentId: UUID(), segmentStart: start, segmentEnd: start.addingTimeInterval(7_200), atTime: start.addingTimeInterval(3_600))
+        check(SplitSegmentSheet(split: split, onConfirm: { _ in }, onCancel: {}), "split-segment")
+    }
+
+    func testCitationFitsThePhoneStack() { check(CitationQuickView(session: SnapshotFixtures.overnightSession()), "citation") }
+
+    // MARK: Workouts and sensors
+
+    func testGPXPreviewFitsThePhoneStack() {
+        let payload = GPXPreviewPayload(
+            url: FileManager.default.temporaryDirectory.appendingPathComponent("run.gpx"),
+            track: SnapshotFixtures.track(points: 240), session: SnapshotFixtures.workoutSession()
+        )
+        check(GPXPreviewSheet(payload: payload, onSend: {}), "gpx-preview")
+    }
+
+    func testHealthWorkoutImportFitsThePhoneStack() {
+        let health = AppDependencies.current.collection.healthKitManager
+        let importer = HealthWorkoutImporter(access: health.access, training: health.training, heartRate: health.heartRate)
+        check(HealthWorkoutImportSheet(importer: importer, archive: SnapshotFixtures.collector().archive, onImported: {}), "health-import")
+    }
+
+    func testBroadcasterDisclosureFitsThePhoneStack() {
+        check(BroadcasterDisclosureSheet(onAccept: {}, onDecline: {}), "broadcaster-disclosure")
+    }
+
+    func testDeviceInfoPanelFitsThePhoneStack() {
+        check(DeviceInfoPanelView(
+            deviceType: .h10, batteryLevel: 64, batteryLastChangedAt: SnapshotFixtures.anchor, specRecordingHours: 400,
+            firmwareVersion: "3.2.0", hasStoredExercise: true, storedExerciseDate: SnapshotFixtures.anchor,
+            lastConnectedTime: SnapshotFixtures.anchor
+        ), "device-info")
+    }
+
+    // MARK: Assistant
+
+    func testAssistantChatFitsThePhoneStack() { check(AssistantChatView(title: "Flo"), "assistant-chat") }
+    func testAssistantSettingsFitsThePhoneStack() { check(AIAssistantSettingsPage(), "assistant-settings") }
+    func testDisclaimerFitsThePhoneStack() { check(DisclaimerSheet(isPresented: .constant(true), onAccept: {}), "assistant-disclaimer") }
+    func testProviderConsentFitsThePhoneStack() { check(ProviderConsentSheet(provider: .anthropic, onAccept: {}, onDecline: {}), "provider-consent") }
+
+    func testAPIKeyEditorFitsThePhoneStack() throws {
+        let provider = try XCTUnwrap(AppDependencies.current.providers.providerRegistry.allProviders.first(where: \.requiresKey))
+        check(APIKeyEditorView(provider: provider, onChange: {}), "api-key-editor")
+    }
+
+    func testCoachModelPickerFitsThePhoneStack() {
+        check(CoachModelPickerSheet(registry: AppDependencies.current.providers.providerRegistry), "coach-model-picker")
+    }
+
+    func testCoachContextDetailFitsThePhoneStack() { check(CoachContextDetailSheet(kind: .recovery), "coach-context") }
+
+    func testCoachSuggestedPromptsFitsThePhoneStack() {
+        let categories = (1 ... 6).map { i in (category: "Category \(i)", prompts: (1 ... 6).map { "How did my recovery change over the last \($0 * i) days?" }) }
+        check(CoachSuggestedPromptsSheet(categories: categories, onPick: { _ in }), "coach-prompts")
+    }
+
+    func testPromptAuditFitsThePhoneStack() { check(LLMPromptAuditView(), "prompt-audit") }
+
+    func testPromptAuditDetailFitsThePhoneStack() {
+        let entry = LLMRequestAudit.Entry(
+            id: UUID(), provider: "Anthropic", model: "claude", sentAt: SnapshotFixtures.anchor,
+            systemPrompt: String(repeating: "You are Flo, the app's assistant. ", count: 200),
+            messagesJSON: String(repeating: "{\"role\":\"user\",\"content\":\"How did I sleep?\"},", count: 100),
+            toolsJSON: String(repeating: "{\"name\":\"get_sleep\"},", count: 60),
+            responseText: String(repeating: "You slept 7 hours with a steady heart rate. ", count: 80)
+        )
+        check(LLMPromptAuditDetailView(entry: entry), "prompt-audit-detail")
+    }
+
+    // MARK: Diagnostics
+
+    func testArchiveDiagnosticsFitsThePhoneStack() { check(ArchiveDiagnosticsView(), "archive-diagnostics") }
+    func testKeyboardCaptureFitsThePhoneStack() { check(KeyboardCaptureView(), "keyboard-capture") }
+
+    func testMetricKitHistoryFitsThePhoneStack() {
+        let payloads: [[String: Any]] = (0 ..< 30).map { i in
+            ["kind": i.isMultiple(of: 2) ? "crash" : "hang", "received_at": "2026-12-0\(i % 9 + 1)", "summary": "Payload \(i)",
+             "begin": "2026-12-01", "end": "2026-12-02"]
+        }
+        check(MetricKitHistoryView(payloads: payloads), "metrickit-history")
+    }
+
+    func testMemoryTraceFitsThePhoneStack() {
+        let trace: [[String: Any]] = (0 ..< 60).map { i in
+            ["kind": "memory", "received_at": "2026-12-04T0\(i % 9):00:00Z", "peak_memory_bytes": Double(300_000_000 + i * 1_000_000),
+             "exit_background": ["memory": i], "exit_foreground": ["watchdog": 1]]
+        }
+        check(MemoryTraceView(trace: trace), "memory-trace")
+    }
+
+    func testStorageAuditDetailFitsThePhoneStack() {
+        let rows = (0 ..< 40).map { i in
+            SessionStorageDiagnostic.SessionReport(
+                sessionId: UUID(), date: SnapshotFixtures.anchor.addingTimeInterval(Double(-i) * 86_400), sessionType: .overnight,
+                recoveryScore: 7.2, archiveFileSize: 1_200_000, archiveBeatCount: 28_000, backupBeatCount: 28_000,
+                status: .archivedFull, analysisSummary: "RMSSD 52.0, score 7.2"
+            )
+        }
+        let report = SessionStorageDiagnostic.Report(
+            totalSessions: 40, archivedFullCount: 40, backupOnlyCount: 0, bothPresentCount: 40, neitherCount: 0,
+            unreadableCount: 0, sessions: rows, archiveTotalBytes: 48_000_000, backupTotalBytes: 30_000_000, orphanedBackupIds: []
+        )
+        check(RRStorageAuditDetailView(report: report), "storage-audit")
+    }
+}

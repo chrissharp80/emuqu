@@ -20,6 +20,7 @@ struct TrainingSettingsPage: View {
         Form {
             goalSection
             trainingLoadSection
+            heartRateRecoverySection
             hideFitnessTabSection
         }
         .zenFormBackground()
@@ -195,6 +196,21 @@ struct TrainingSettingsPage: View {
     @ViewBuilder
     private var trainingLoadFooter: some View {
         Text("A training break hides load from your morning reading and tells Flo you're taking time off (sick, surgery, vacation). It doesn't change how load is calculated.", bundle: LanguageManager.appBundle)
+    }
+
+    /// Where a workout's heart-rate recovery is measured from
+    /// (`UserSettings.hrrFromPeak`). Read when a workout stops and stored
+    /// with it, so the footer says it changes workouts recorded from now on.
+    private var heartRateRecoverySection: some View {
+        Section {
+            Toggle(isOn: settingsBinding.hrrFromPeak) {
+                Text("Measure from peak heart rate", bundle: LanguageManager.appBundle)
+            }
+        } header: {
+            Text("Heart Rate Recovery", bundle: LanguageManager.appBundle)
+        } footer: {
+            Text("Off: drops are measured from your heart rate when you end the workout and graded against the 12 bpm guideline. On: from the workout's highest heart rate, shown without a grade. Applies to workouts recorded from now on.", bundle: LanguageManager.appBundle)
+        }
     }
 
     /// Hide-Fitness-tab lives here, not in a top-level "Tabs"

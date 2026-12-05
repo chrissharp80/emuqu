@@ -135,6 +135,7 @@ final class UserSettingsDecodeContractTests: XCTestCase {
         s.trialStartDate = Date(timeIntervalSince1970: 1_700_000_000)
         s.iCloudSyncEnabled = true
         s.heatTrackingEnabled = true
+        s.hrrFromPeak = true
         s.appearanceTheme = .dark
         s.colorTheme = .teal
         s.forceAIEnglish = true

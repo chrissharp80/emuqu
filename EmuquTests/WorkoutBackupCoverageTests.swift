@@ -87,7 +87,7 @@ final class WorkoutBackupCoverageTests: XCTestCase {
         recorder.capture.wristHROffsets = [30]
         recorder.capture.sampleHeadTrimmed = true
 
-        await recorder.stop()
+        await recorder.stopAndWaitForHRR()
 
         let saved = try XCTUnwrap(recorder.lifecycle.finishedSession?.workoutMetadata)
         XCTAssertEqual(saved.samples?.map(\.offsetSec), Array(0 ..< 40), "the rows dropped from memory are archived")

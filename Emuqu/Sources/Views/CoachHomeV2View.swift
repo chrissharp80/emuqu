@@ -369,7 +369,7 @@ struct CoachHomeV2View: View {
 
 // MARK: - Suggested Prompts Sheet (categorized)
 
-private struct CoachSuggestedPromptsSheet: View {
+struct CoachSuggestedPromptsSheet: View {
     let categories: [(category: String, prompts: [String])]
     let onPick: (String) -> Void
 
@@ -428,7 +428,7 @@ private struct CoachSuggestedPromptsSheet: View {
 
 // MARK: - Model Picker Sheet (semantic categories)
 
-private struct CoachModelPickerSheet: View {
+struct CoachModelPickerSheet: View {
     @Environment(\.dependencies) var dependencies
     var registry: ProviderRegistry
     private var settingsManager: SettingsManager { dependencies.app.settingsManager }
@@ -547,7 +547,7 @@ private struct CoachModelPickerSheet: View {
 
 // MARK: - Context Detail Sheet
 
-private struct CoachContextDetailSheet: View {
+struct CoachContextDetailSheet: View {
     let kind: CoachHomeV2View.ContextChipKind
 
     var body: some View {

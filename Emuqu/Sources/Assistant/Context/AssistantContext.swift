@@ -806,8 +806,9 @@ extension AssistantContext {
         if let ifVal = w.intensityFactor { bits.append("IF \(formatNum(ifVal, 2))") }
         if let cad = w.avgCadenceSpm { bits.append("cad \(cad)spm") }
         if let a1 = w.alpha1Mean { bits.append("α1 \(formatNum(a1, 2))") }
-        if let h1 = w.hrr1MinDrop { bits.append("HRR-1m -\(h1)bpm") }
-        if let h2 = w.hrr2MinDrop { bits.append("HRR-2m -\(h2)bpm") }
+        let fromPeak = w.hrrMeasuredFrom == .peak ? " from peak" : ""
+        if let h1 = w.hrr1MinDrop { bits.append("HRR-1m -\(h1)bpm\(fromPeak)") }
+        if let h2 = w.hrr2MinDrop { bits.append("HRR-2m -\(h2)bpm\(fromPeak)") }
         if let feel = w.workoutFeeling { bits.append("felt \(feel)/5") }
         return bits
     }

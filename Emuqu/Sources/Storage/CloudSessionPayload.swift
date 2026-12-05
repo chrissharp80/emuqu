@@ -33,7 +33,8 @@ import Foundation
 ///     composite stay);
 ///   • heart-rate-recovery samples computed from Apple Watch heart rate or
 ///     read from HealthKit, including a strap's recovery measured from a
-///     wrist heart rate at Stop (`[HRRSample].measuredFromWatchStop`);
+///     reference heart rate (at Stop, or the workout's peak) that was the
+///     wrist HR (`[HRRSample].measured(from:)`);
 ///   • Apple Watch heart rate, decided per value rather than per workout,
 ///     since a strap workout falls back to the Watch's wrist HR while the
 ///     strap is silent (`appleHealthHROffsets`): the heart rate on each

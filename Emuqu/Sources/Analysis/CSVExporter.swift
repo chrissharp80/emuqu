@@ -70,7 +70,7 @@ enum CSVExporter {
         return lines.joined(separator: "\n") + "\n\n"
     }
 
-    /// Eleven independent optionals, each emitted only when the session
+    /// Independent optionals, each emitted only when the session
     /// actually carries that field.
     private static func optionalFieldLines(
         session: HRVSession,
@@ -93,6 +93,8 @@ enum CSVExporter {
         add("HRSS", metadata?.hrTSS.map { String(format: "%.1f", $0) })
         add("Decoupling (%)", metadata?.decouplingPercent.map { String(format: "%.1f", $0) })
         add("HRR @ 1 min (bpm drop)", metadata?.hrrSamples?.bestAtOneMinute.map { "\($0.drop)" })
+        // Kept by workouts recorded since the peak was stored.
+        add("HRR @ 1 min from peak (bpm drop)", metadata?.hrrSamples?.bestAtOneMinute?.drop(from: .peak).map { "\($0)" })
         return lines
     }
 

@@ -465,12 +465,26 @@ struct TagsNamespace: FactNamespaceResolver {
 // HRR-aggregate queries over recent workouts. Reads archive-side
 // workouts (which snapshot their HealthKit-derived HRR samples at
 // acceptance time) so this is synchronous — no live HealthKit calls.
+//
+// Averages and trends compare like with like: every drop is measured from
+// the reference Settings has now (`UserSettings.hrrBaseline`), and a
+// workout that holds no drop from it (one recorded from Stop, asked from the
+// peak) is left out (`HRRSample.drop(from:)`).
 
 struct HRRNamespace: FactNamespaceResolver {
     let namespace = "hrr"
     let archive: SessionArchive
+    /// The settings, read on each resolve for the reference the drops are
+    /// measured from.
+    let settings: @Sendable () -> UserSettings
     /// The moment periods are read back from, read on each resolve.
     let now: @Sendable () -> Date
+
+    /// The reference every drop here is measured from.
+    private var baseline: HRRBaseline { settings().hrrBaseline }
+
+    /// The sentence each entry's description ends with.
+    private static let referenceSentence = "Each drop is measured from the reference set in Settings (user.settings.hrr_from_peak: the heart rate at Stop, or the workout's peak); workouts that hold no drop from it are left out."
 
     /// Sessions in period that carry HRR samples. Sorted newest first. Nil
     /// when `period` is not one `PeriodParser` reads.
@@ -499,10 +513,11 @@ struct HRRNamespace: FactNamespaceResolver {
         .parameterized(
             pattern: "hrr.recent_avg_1min($period)",
             paramExample: "last_30d",
-            description: "Average 1-minute HRR drop (bpm) across workouts with valid HRR captured in the period. Periods: last_7d / last_14d / last_30d / last_90d / all_time.",
+            description: "Average 1-minute HRR drop (bpm) across workouts with valid HRR captured in the period. Periods: last_7d / last_14d / last_30d / last_90d / all_time. \(Self.referenceSentence)",
             availability: { self.hrrAvailability() },
             resolve: { param, _ in
-                self.averageDrop(param, label: "1-min") { $0.workoutMetadata?.hrrSamples?.bestAtOneMinute?.drop }
+                let baseline = self.baseline
+                return self.averageDrop(param, label: "1-min") { $0.workoutMetadata?.hrrSamples?.bestAtOneMinute?.drop(from: baseline) }
             }
         )
     }
@@ -511,10 +526,11 @@ struct HRRNamespace: FactNamespaceResolver {
         .parameterized(
             pattern: "hrr.recent_avg_2min($period)",
             paramExample: "last_30d",
-            description: "Average 2-minute HRR drop (bpm) across workouts with valid HRR captured in the period.",
+            description: "Average 2-minute HRR drop (bpm) across workouts with valid HRR captured in the period. \(Self.referenceSentence)",
             availability: { self.hrrAvailability() },
             resolve: { param, _ in
-                self.averageDrop(param, label: "2-min") { $0.workoutMetadata?.hrrSamples?.bestAtTwoMinutes?.drop }
+                let baseline = self.baseline
+                return self.averageDrop(param, label: "2-min") { $0.workoutMetadata?.hrrSamples?.bestAtTwoMinutes?.drop(from: baseline) }
             }
         )
     }
@@ -540,21 +556,27 @@ struct HRRNamespace: FactNamespaceResolver {
             paramExample: "last_30d",
             description: """
             HRR trend over the period — splits the HRR-bearing workouts in the window, oldest first, into an earlier and a later half by count (not by time, so the halves can cover different spans) and returns \
-            {first_half_avg, second_half_avg, change_bpm, sample_size} for the 1-minute drop. Positive change_bpm = improving recovery.
+            {first_half_avg, second_half_avg, change_bpm, sample_size} for the 1-minute drop. Positive change_bpm = improving recovery. \(Self.referenceSentence)
             """,
             availability: { self.hrrAvailability() },
             resolve: { param, _ in self.resolveHrrTrendPeriod(param) }
         )
     }
 
-    private func resolveHrrTrendPeriod(_ param: String) -> FactValue {
-        guard let withHRR = self.sessionsWithHRR(param) else { return Self.unknownPeriod(param) }
-        let sessions = withHRR
+    /// Each workout's 1-minute drop from `baseline`, oldest first; a workout
+    /// that holds none from it is left out.
+    private static func oneMinuteDrops(_ sessions: [HRVSession], from baseline: HRRBaseline) -> [(date: Date, drop: Int)] {
+        sessions
             .compactMap { s -> (date: Date, drop: Int)? in
-                guard let d = s.workoutMetadata?.hrrSamples?.bestAtOneMinute?.drop else { return nil }
+                guard let d = s.workoutMetadata?.hrrSamples?.bestAtOneMinute?.drop(from: baseline) else { return nil }
                 return (s.startDate, d)
             }
             .sorted { $0.date < $1.date }
+    }
+
+    private func resolveHrrTrendPeriod(_ param: String) -> FactValue {
+        guard let withHRR = self.sessionsWithHRR(param) else { return Self.unknownPeriod(param) }
+        let sessions = Self.oneMinuteDrops(withHRR, from: baseline)
         guard sessions.count >= 2 else {
             return .missing(reason: .notYetComputed, detail: "fewer than 2 HRR-bearing workouts in period")
         }

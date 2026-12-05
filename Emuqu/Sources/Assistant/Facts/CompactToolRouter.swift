@@ -380,8 +380,8 @@ struct CompactToolRouter {
             // 11. get_user
             spec("get_user", """
                 User profile + settings. `field`: 'profile' (returns age, sex, max HR, RHR, LTHR, weight, FTP, VO2 max, etc.) or 'settings' (units, typical sleep, training break, comeback mode, training goal, \
-                peaking and intentional-overreach modes, which spoken alerts are on: coach alerts, check-ins, mile markers, turn alerts and recaps; reports, heat tracking, iCloud sync, voice) or one specific key like 'max_hr', 'resting_hr', 'lthr', \
-                'weight_kg', 'biological_sex', 'age', 'cycling_ftp', 'running_ftp', 'vo2_max', 'training_goal', 'turn_by_turn_alerts_enabled', 'heat_tracking_enabled'. Use the alert settings for 'why didn't you tell me about the turn'.
+                peaking and intentional-overreach modes, which spoken alerts are on: coach alerts, check-ins, mile markers, turn alerts and recaps; reports, heat tracking, heart-rate recovery measured from peak, iCloud sync, voice) or one specific key like 'max_hr', 'resting_hr', 'lthr', \
+                'weight_kg', 'biological_sex', 'age', 'cycling_ftp', 'running_ftp', 'vo2_max', 'training_goal', 'turn_by_turn_alerts_enabled', 'heat_tracking_enabled', 'hrr_from_peak'. Use the alert settings for 'why didn't you tell me about the turn'.
                 """, [
                 ("field", "'profile', 'settings', or a specific field name")
             ])

@@ -231,7 +231,7 @@ enum AppFactResolverFactory {
         registry.register(WorkoutLiveNamespace(services: services, archive: archive))
         registry.register(WorkoutLiveCoachingNamespace(services: services))
         registry.register(HRVLiveNamespace(services: services))
-        registry.register(HRRNamespace(archive: archive, now: now))
+        registry.register(HRRNamespace(archive: archive, settings: settings, now: now))
         registry.register(TagsNamespace(archive: archive, now: now))
         registry.register(StoredRecordNamespace(archive: archive, now: now))
     }

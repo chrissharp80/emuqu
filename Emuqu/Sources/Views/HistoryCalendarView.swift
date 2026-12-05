@@ -662,7 +662,7 @@ private struct DaySheetIdentity: Identifiable {
 }
 
 @MainActor
-private struct DaySummarySheet: View {
+struct DaySummarySheet: View {
     let date: Date
     /// Local, mutable copy so a delete removes the row immediately — the parent
     /// passes a value snapshot and only reloads on the next archive signal.

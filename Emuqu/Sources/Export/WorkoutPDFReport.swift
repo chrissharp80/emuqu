@@ -89,6 +89,11 @@ final class WorkoutPDFReport: Sendable {
     /// The body weight the calorie estimate uses.
     let userBodyWeightKg: Double
     let units: UnitsPreference
+    /// The reference Settings shows HRR drops from.
+    let hrrBaseline: HRRBaseline
+
+    /// The workout's HRR readings, shown from `hrrBaseline`.
+    var hrrReadings: [HRRSample]? { session.workoutMetadata?.hrrReadings(shownFrom: hrrBaseline) }
 
     init(
         session: HRVSession,
@@ -98,6 +103,7 @@ final class WorkoutPDFReport: Sendable {
         userLTHR: Int,
         userBodyWeightKg: Double,
         units: UnitsPreference,
+        hrrBaseline: HRRBaseline,
         config: Config = Config()
     ) {
         self.session = session
@@ -107,6 +113,7 @@ final class WorkoutPDFReport: Sendable {
         self.userLTHR = userLTHR
         self.userBodyWeightKg = userBodyWeightKg
         self.units = units
+        self.hrrBaseline = hrrBaseline
         self.config = config
     }
 
@@ -205,7 +212,7 @@ final class WorkoutPDFReport: Sendable {
         if let ef = meta?.efficiencyFactor {
             auto.append(String(localized: "Efficiency factor \(WorkoutPDFRenderer.efficiencyFactorText(ef)) (speed in m/min ÷ mean HR).", bundle: bundle))
         }
-        auto.append(contentsOf: hrrSentences(meta: meta, bundle: bundle))
+        auto.append(contentsOf: hrrSentences(hrrReadings, bundle: bundle))
         return auto
     }
 
@@ -254,7 +261,7 @@ final class WorkoutPDFReport: Sendable {
         }
         // A zero or negative drop is a capture problem, not a low recovery
         // (the "What this means" page gates on drop > 0 the same way).
-        if let one = meta?.hrrSamples?.bestAtOneMinute, one.drop > 0, one.drop < 8 {
+        if let one = hrrReadings?.gradedAtOneMinute, one.drop > 0, one.drop < 8 {
             flags.append(String(localized: "1-min HRR \(one.drop) bpm below the 8 bpm threshold. Persistent low HRR over multiple sessions may warrant review of recovery status or autonomic function.", bundle: bundle))
         }
         if userMaxHR > 0,
@@ -460,9 +467,14 @@ final class WorkoutPDFReport: Sendable {
 // none needs to be inside the type.
 
 /// The 1-minute drop, read against the trained-endurance benchmarks. A zero
-/// or negative drop is a failed capture and is not read at all.
-private func hrrSentences(meta: WorkoutMetadata?, bundle: Bundle) -> [String] {
-    guard let one = meta?.hrrSamples?.bestAtOneMinute, one.drop > 0 else { return [] }
+/// or negative drop is a failed capture and is not read at all. A drop
+/// measured from the workout's peak is stated without a grade: the
+/// benchmarks were set on the heart rate at Stop.
+private func hrrSentences(_ hrr: [HRRSample]?, bundle: Bundle) -> [String] {
+    guard let one = hrr?.bestAtOneMinute, one.drop > 0 else { return [] }
+    guard one.measuredFrom == .stop else {
+        return [String(localized: "1-minute HRR drop \(one.shownDrop) bpm, measured from the workout's peak heart rate, so not graded against the 12 bpm convention.", bundle: bundle)]
+    }
     var auto: [String] = []
     let interp: String = one.drop > 18 ? String(localized: "exceeds the > 18 bpm benchmark cited for trained endurance athletes", bundle: bundle)
         : one.drop >= 12 ? String(localized: "at or above the 12 bpm convention from clinical exercise testing", bundle: bundle)
