@@ -337,6 +337,15 @@ mutate "rescue_never_listed" "EmuquTests/StrapRescueMergeTests" \
     "Emuqu/Sources/Collection/RRCollector+Lifecycle.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/RRCollector+Lifecycle.swift');s=p.read_text();o='            if start != nil { IdLedger.strapRescues.note(rescueId) }';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 
+# A stored recording the strap refuses to hand over (PFTP 106) no longer holds
+# up the night's own recording; the unasked download gives way to an arming.
+mutate "refused_strap_file_blocks_arming" "EmuquTests/StrapArmingTests" \
+    "Emuqu/Sources/Collection/StrapRecordingCoordinator+Recording.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapRecordingCoordinator+Recording.swift');s=p.read_text();o='so the new recording starts over it.\", cause: .strap)\n                return nil';assert s.count(o)==1;p.write_text(s.replace(o,'so the new recording starts over it.\", cause: .strap)\n                throw PolarManager.PolarError.strapHoldsUndownloadedRecording'))"
+mutate "arming_waits_on_unasked_download" "EmuquTests/StrapArmingTests" \
+    "Emuqu/Sources/Collection/StrapRecordingCoordinator+Recording.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapRecordingCoordinator+Recording.swift');s=p.read_text();o='        await endUnaskedDownload()\n        try requireArmingAllowed(stillWanted)';assert s.count(o)==1;p.write_text(s.replace(o,'        try requireArmingAllowed(stillWanted)'))"
+
 # The breakdown's HRV claims and go-hard gate read the night's reading against
 # the baseline, not the HRV factor score its adjustments move.
 mutate "breakdown_reads_hrv_band_from_the_factor_score" "EmuquTests/ScoreBreakdownMessageTests" "Emuqu/Sources/Analysis/ScoreBreakdownCopy.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/ScoreBreakdownCopy.swift');s=p.read_text();o='guard let z = hrvFactor(of: breakdown)?.facts?.hrv?.z else { return nil }';assert s.count(o)==1;p.write_text(s.replace(o,'guard let z = hrvFactor(of: breakdown).map({ factor in (factor.score - 72) / 0.5 }) else { return nil }'))"

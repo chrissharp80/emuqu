@@ -427,13 +427,47 @@ extension StrapRecordingCoordinator {
         linkState.connectedDeviceType == .veritySense ? .offlineRecording : .h10Recording
     }
 
-    /// What a failed attempt means for the next one.
+    /// What a failed attempt means for the next one. Polar's file-transfer
+    /// answers that a retry cannot change count with the app's own: no such
+    /// file (PFTP 103) is a file not written yet, and not permitted (PFTP 106)
+    /// is a strap that will not hand the file over.
     static func classify(_ error: Error) -> StrapRecordingPolicy.DownloadFailure {
         switch error as? PolarManager.PolarError {
-        case .noRecordingSinceSessionStart?, .pairingLost?: .deterministic
-        case .noRecordingFound?: .nothingListed
-        default: .transient
+        case .noRecordingSinceSessionStart?, .pairingLost?: return .deterministic
+        case .noRecordingFound?: return .nothingListed
+        default: break
         }
+        switch strapFileAnswer(error) {
+        case .missing?: return .nothingListed
+        case .refused?: return .deterministic
+        case nil: return .transient
+        }
+    }
+
+    /// What a Polar file-transfer error says about the file asked for.
+    enum StrapFileAnswer { case missing, refused }
+
+    /// `.missing` for PFTP NO_SUCH_FILE_OR_DIRECTORY (103), `.refused` for
+    /// OPERATION_NOT_PERMITTED (106), nil for anything else.
+    nonisolated static func strapFileAnswer(_ error: Error) -> StrapFileAnswer? {
+        #if canImport(PolarBleSdk)
+            guard case let BlePsFtpException.responseError(errorCode: code) = error else { return nil }
+            switch Protocol_PbPFtpError(rawValue: code) {
+            case .noSuchFileOrDirectory?: return .missing
+            case .operationNotPermitted?: return .refused
+            default: return nil
+            }
+        #else
+            return nil
+        #endif
+    }
+
+    /// Whether a failed download of a stored recording means the strap will
+    /// not hand it over at all: the file is refused or not there, which no
+    /// later attempt changes, unlike a timeout or a dropped link.
+    nonisolated static func strapWillNotHandOver(_ error: Error) -> Bool {
+        if case PolarManager.PolarError.noRecordingFound = error { return true }
+        return strapFileAnswer(error) != nil
     }
 
     private func prepareNextAttempt(
