@@ -139,7 +139,10 @@ enum AppKnowledgeBase {
     - **hrTSS**: TrainingPeaks-style Training Stress Score from HR.
     - **Pa:Hr decoupling**: pace-to-HR drift between first/second half of workout. >5% = drift.
     - **Efficiency Factor (EF)**: normalized pace ÷ avg HR. Track over weeks to see fitness change.
-    - **HRR @ 1/2 min**: bpm drop in the 60/120 s after stopping. >12 = healthy autonomic reset.
+    - **HRR @ 1/2 min**: bpm drop in the 60/120 s after stopping, measured from the heart rate at Stop. >12 = healthy autonomic reset. \
+      Workouts recorded since the peak was stored keep both drops; with Settings → Training → Measure from peak heart rate on they are shown from \
+      the workout's highest heart rate ("from peak"), larger and not graded against 12 bpm. Older workouts stay measured from Stop. \
+      Compare a drop only with others measured the same way.
     - **METs**: mechanical energy expenditure in rest-multiples. Estimated from speed+sport band; \
       NOT estimated from HR alone (HR alone overclaims for caffeine / anxiety / digestion).
     - **Nocturnal dip**: % drop from waking HR to sleeping HR. 10–20% is healthy.

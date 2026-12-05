@@ -463,21 +463,39 @@ final class HRRCaptureService {
     }
 }
 
-// MARK: - Measured from the rate at Stop
+// MARK: - Measured from the workout's reference
+
+/// The heart rates a workout's recovery is measured from, fixed at Stop.
+struct HRRReference: Sendable, Equatable {
+    /// The heart rate at Stop (`WorkoutRecorder.heartRateAtStop`); the
+    /// capture filters every reading against it.
+    let stopHR: Int
+    /// The workout's highest per-second heart rate, or the rate at Stop when
+    /// that is higher.
+    let peakHR: Int
+    /// Whether a heart rate the readings keep (`stopHR` or `peakHR`) is the
+    /// Apple Watch's wrist HR.
+    let fromWatch: Bool
+}
 
 extension [HRRSample] {
-    /// The samples as measured from the heart rate at Stop. When that rate was
-    /// the Apple Watch's wrist HR (the strap silent at Stop), every drop is
-    /// measured from Apple Watch heart rate, so a strap sample is marked
-    /// `.watchSamples` like the Watch's own: it is not a strap-only reading,
-    /// and the iCloud copy leaves it out (`CloudSessionPayload`).
-    func measuredFromWatchStop(_ stopHRFromWatch: Bool) -> [HRRSample] {
-        guard stopHRFromWatch else { return self }
-        return map { sample in
-            guard sample.provenance == .strap else { return sample }
+    /// The captured samples with the workout's `reference`: each keeps its
+    /// drop from the rate at Stop and the workout's peak, so either can be
+    /// shown (`WorkoutMetadata.hrrReadings(shownFrom:)`). The capture's filters ran on the drop from
+    /// Stop (`withoutRises`, `enforceMonotonicDrop`), so a rise after Stop is
+    /// left out whichever reference is shown.
+    ///
+    /// When a rate the readings keep is the Apple Watch's wrist HR
+    /// (`reference.fromWatch`), every drop is measured from Apple Watch
+    /// heart rate, so a strap sample is marked `.watchSamples` like the
+    /// Watch's own: it is not a strap-only reading, and the iCloud copy
+    /// leaves it out (`CloudSessionPayload`).
+    func measured(from reference: HRRReference) -> [HRRSample] {
+        map { sample in
+            let provenance = reference.fromWatch && sample.provenance == .strap ? .watchSamples : sample.provenance
             return HRRSample(
                 offsetSec: sample.offsetSec, hr: sample.hr, drop: sample.drop, peakHR: sample.peakHR,
-                provenance: .watchSamples
+                provenance: provenance, sessionPeakHR: reference.peakHR
             )
         }
     }

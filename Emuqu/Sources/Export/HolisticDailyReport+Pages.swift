@@ -323,22 +323,25 @@ extension HolisticDailyReport {
 
     func workoutHRRRow(bundle: Bundle) -> GlanceRow? {
         let meta = workoutSession.workoutMetadata
-        guard let one = meta?.hrrSamples?.bestAtOneMinute else { return nil }
-        let interp: String
-        let color: UIColor
-        if one.drop >= 18 {
-            interp = String(localized: "Strong vagal recovery", bundle: bundle)
-            color = config.sage
-        } else if one.drop >= 12 {
-            // The register's `hrr-12bpm-band` asks for the cut-off's
-            // original context (Cole 1999, maximal testing) to be stated.
-            interp = String(localized: "At or above 12 bpm (cut-off from maximal testing)", bundle: bundle)
-            color = config.sage
-        } else {
-            interp = String(localized: "Below 12 bpm (cut-off from maximal testing)", bundle: bundle)
-            color = config.amber
+        guard let one = meta?.hrrReadings(shownFrom: hrrBaseline)?.bestAtOneMinute else { return nil }
+        let reading = hrrGlanceReading(one, bundle: bundle)
+        return GlanceRow(String(localized: "1-min HRR", bundle: bundle), "−\(one.shownDrop) bpm", reading.text, reading.color)
+    }
+
+    /// The band a one-minute drop reads in, and its colour.
+    private func hrrGlanceReading(_ one: HRRSample, bundle: Bundle) -> (text: String, color: UIColor) {
+        // The bands below were set on the heart rate at Stop (register
+        // `hrr-from-session-peak`).
+        if one.measuredFrom == .peak {
+            return (String(localized: "From peak heart rate, not graded", bundle: bundle), config.textSecondary)
         }
-        return GlanceRow(String(localized: "1-min HRR", bundle: bundle), "−\(one.drop) bpm", interp, color)
+        if one.drop >= 18 { return (String(localized: "Strong vagal recovery", bundle: bundle), config.sage) }
+        // The register's `hrr-12bpm-band` asks for the cut-off's original
+        // context (Cole 1999, maximal testing) to be stated.
+        if one.drop >= 12 {
+            return (String(localized: "At or above 12 bpm (cut-off from maximal testing)", bundle: bundle), config.sage)
+        }
+        return (String(localized: "Below 12 bpm (cut-off from maximal testing)", bundle: bundle), config.amber)
     }
 
     /// Delegates to the shared analysis so the PDF and the Dashboard

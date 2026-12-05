@@ -522,16 +522,16 @@ extension WorkoutStatsCards {
     }
 
     private func hrrCardBody(now: Date) -> some View {
-        let hrrSamples = session.workoutMetadata?.hrrSamples
+        let hrrSamples = hrrReadings
         let captureFinished = hrrSamples != nil || hrrNeverCaptured(at: now)
         return VStack(alignment: .leading, spacing: 10) {
             hrrCardHeader(
                 captureFinished: captureFinished,
                 captureFailed: captureFinished && (hrrSamples?.isEmpty ?? true),
-                oneMinDrop: hrrSamples?.bestAtOneMinute.map(stopReferencedDrop),
+                readingChip: hrrSamples.flatMap { hrrReadingChip($0) },
                 now: now
             )
-            stopHRReferenceRow
+            hrrReferenceRow
             hrrValueRow(hrrSamples, captureFinished: captureFinished)
             hrrNarrativeBlock(hrrSamples, captureFinished: captureFinished)
         }
@@ -545,7 +545,7 @@ extension WorkoutStatsCards {
     private func hrrCardHeader(
         captureFinished: Bool,
         captureFailed: Bool,
-        oneMinDrop: Int?,
+        readingChip: (text: String, color: Color)?,
         now: Date
     ) -> some View {
         HStack(spacing: 6) {
@@ -561,7 +561,7 @@ extension WorkoutStatsCards {
             hrrStatusChip(
                 captureFinished: captureFinished,
                 captureFailed: captureFailed,
-                oneMinDrop: oneMinDrop,
+                readingChip: readingChip,
                 now: now
             )
         }
@@ -583,29 +583,50 @@ extension WorkoutStatsCards {
     /// How far before the last sample a heart rate still counts as "at Stop".
     static let hrAtStopWindowSec = 15
 
-    /// The drop shown for one HRR reading, measured from HR at Stop as the
-    /// per-second samples hold it. The stored `drop` is measured from the
-    /// recorder's live HR at Stop (`HRRCaptureService`), which can differ by
-    /// a beat or two. Apple's own one-minute recovery value already uses the
-    /// end of the workout as its reference, so it's shown as stored; so is
-    /// any reading when the samples hold no HR at Stop.
+    /// The drop shown for one HRR reading. A reading measured from Stop is
+    /// shown from HR at Stop as the per-second samples hold it: the stored
+    /// `drop` is measured from the recorder's live HR at Stop
+    /// (`HRRCaptureService`), which can differ by a beat or two. Apple's own
+    /// one-minute recovery value already uses the end of the workout as its
+    /// reference, so it's shown as stored; so is any reading when the
+    /// samples hold no HR at Stop, and any reading measured from the peak.
     func stopReferencedDrop(_ sample: HRRSample) -> Int {
+        guard sample.measuredFrom == .stop else { return sample.shownDrop }
         guard sample.provenance != .healthKitComputed, let reference = hrAtStop else {
             return sample.drop
         }
         return reference - sample.hr
     }
 
-    /// HR at Stop, so the user can sanity-check the drop numbers against
-    /// their own sense of the effort.
+    /// Whether this workout's recovery is shown from its peak: Settings asks
+    /// for it and the workout kept its peak.
+    var hrrMeasuredFromPeak: Bool {
+        hrrReadings?.measuredFrom == .peak
+    }
+
+    /// The workout's HRR readings, shown from the reference Settings has now.
+    var hrrReadings: [HRRSample]? {
+        session.workoutMetadata?.hrrReadings(shownFrom: settingsManager.settings.hrrBaseline)
+    }
+
+    /// The heart rate the drops are measured from, so the user can
+    /// sanity-check the drop numbers against their own sense of the effort:
+    /// HR at Stop, or the peak the readings were measured from.
+    private var hrrReference: (label: String, bpm: Int)? {
+        if hrrMeasuredFromPeak, let peak = hrrReadings?.first?.referenceHR {
+            return (String(localized: "Peak HR:", bundle: LanguageManager.appBundle), peak)
+        }
+        return hrAtStop.map { (String(localized: "HR at stop:", bundle: LanguageManager.appBundle), $0) }
+    }
+
     @ViewBuilder
-    private var stopHRReferenceRow: some View {
-        if let reference = hrAtStop {
+    private var hrrReferenceRow: some View {
+        if let reference = hrrReference {
             HStack(spacing: 4) {
-                Text(String(localized: "HR at stop:", bundle: LanguageManager.appBundle))
+                Text(reference.label)
                     .font(.caption2)
                     .foregroundStyle(AppTheme.textTertiary)
-                Text(String(localized: "\(reference) bpm", bundle: LanguageManager.appBundle))
+                Text(String(localized: "\(reference.bpm) bpm", bundle: LanguageManager.appBundle))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(AppTheme.textSecondary)
             }
@@ -613,20 +634,23 @@ extension WorkoutStatsCards {
         }
     }
 
+    /// The 1- and 2-minute readings. Measured from Stop they are coloured by
+    /// the conventional bands (12 / 8 bpm at one minute, 22 / 16 at two);
+    /// measured from the peak no band applies (register
+    /// `hrr-from-session-peak`), so they are not coloured.
     private func hrrValueRow(_ hrrSamples: [HRRSample]?, captureFinished: Bool) -> some View {
-        HStack(alignment: .lastTextBaseline, spacing: 24) {
+        let graded = !hrrMeasuredFromPeak
+        return HStack(alignment: .lastTextBaseline, spacing: 24) {
             hrrValueBlock(
                 label: LocalizedDuration.minutes(1),
                 sample: hrrSamples?.bestAtOneMinute,
-                goodThreshold: 12,
-                okThreshold: 8,
+                bands: graded ? (good: 12, ok: 8) : nil,
                 captureFinished: captureFinished
             )
             hrrValueBlock(
                 label: LocalizedDuration.minutes(2),
                 sample: hrrSamples?.bestAtTwoMinutes,
-                goodThreshold: 22,
-                okThreshold: 16,
+                bands: graded ? (good: 22, ok: 16) : nil,
                 captureFinished: captureFinished
             )
         }
@@ -638,7 +662,9 @@ extension WorkoutStatsCards {
     /// the capture came back empty.
     @ViewBuilder
     private func hrrNarrativeBlock(_ hrrSamples: [HRRSample]?, captureFinished: Bool) -> some View {
-        if let drop = hrrSamples?.bestAtOneMinute.map(stopReferencedDrop) {
+        if hrrSamples?.bestAtOneMinute != nil, hrrMeasuredFromPeak {
+            hrrNarrativeText(Self.hrrFromPeakNarrative)
+        } else if let drop = hrrSamples?.bestAtOneMinute.map(stopReferencedDrop) {
             hrrNarrativeText(Self.hrrNarrative(drop: drop))
         } else if !captureFinished {
             hrrNarrativeText(String(localized: "Keep the strap on for about 2 minutes after Stop — your autonomic recovery rate is the HR drop at +1 min and +2 min. We'll fill this in automatically when the window closes.", bundle: LanguageManager.appBundle))
@@ -651,16 +677,28 @@ extension WorkoutStatsCards {
         }
     }
 
+    /// The chip for a one-minute reading: its quality label ("strong" /
+    /// "excellent") when measured from Stop, or "from peak", ungraded, when
+    /// measured from the peak. Nil with no one-minute reading.
+    func hrrReadingChip(_ samples: [HRRSample]) -> (text: String, color: Color)? {
+        guard let one = samples.bestAtOneMinute else { return nil }
+        guard one.measuredFrom == .stop else {
+            return (String(localized: "from peak", bundle: LanguageManager.appBundle), AppTheme.textSecondary)
+        }
+        let drop = stopReferencedDrop(one)
+        return (Self.hrrLabel(drop: drop), hrrColor(drop: drop, good: 12, ok: 8))
+    }
+
     /// Status chip at the top-right of the HRR card. Four states:
     /// `capturing MM:SS` (countdown at `now`, which the card's 1-Hz timeline
-    /// advances), `no signal` (capture failed), the quality label ("strong" /
-    /// "excellent"), or `not captured` when readings came back with none at
-    /// one minute.
+    /// advances), `no signal` (capture failed), the reading's chip
+    /// (`hrrReadingChip`), or `not captured` when readings came back with
+    /// none at one minute.
     @ViewBuilder
     func hrrStatusChip(
         captureFinished: Bool,
         captureFailed: Bool,
-        oneMinDrop: Int?,
+        readingChip: (text: String, color: Color)?,
         now: Date
     ) -> some View {
         if !captureFinished {
@@ -670,10 +708,10 @@ extension WorkoutStatsCards {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.orange)
                 .accessibilityLabel(Text(String(localized: "Heart rate recovery capture failed, no signal", bundle: LanguageManager.appBundle)))
-        } else if let drop = oneMinDrop {
-            Text(Self.hrrLabel(drop: drop))
+        } else if let chip = readingChip {
+            Text(chip.text)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(hrrColor(drop: drop, good: 12, ok: 8))
+                .foregroundStyle(chip.color)
         } else {
             Text(String(localized: "not captured", bundle: LanguageManager.appBundle))
                 .font(.caption.weight(.semibold))
@@ -719,16 +757,23 @@ extension WorkoutStatsCards {
         return String(localized: "Slower-than-expected HR recovery. Can reflect fatigue, dehydration, heat, or a hard recent training block. Watch for trends.", bundle: LanguageManager.appBundle)
     }
 
+    /// The reading of a workout measured from its peak. The bands above were
+    /// set on the heart rate at Stop, so none is applied (register
+    /// `hrr-from-session-peak`).
+    static var hrrFromPeakNarrative: String {
+        String(localized: "Measured from the highest heart rate of this workout, as set in Settings. The 12 bpm guideline is measured from the heart rate at Stop, so this drop is not graded against it. Compare it with your other workouts measured from peak.", bundle: LanguageManager.appBundle)
+    }
+
     /// One HRR reading — big "N bpm" value on top with provenance underneath.
-    /// Colour-codes against thresholds so glancing at the card conveys the
-    /// recovery quality without the user reading the number.
+    /// Colour-codes against `bands` so glancing at the card conveys the
+    /// recovery quality without the user reading the number; with no bands
+    /// (measured from the peak) the number is shown plain.
     /// With no reading, the placeholder says "not yet" while the capture is
     /// open and "not captured" once it has finished or failed.
     func hrrValueBlock(
         label: String,
         sample: HRRSample?,
-        goodThreshold: Int,
-        okThreshold: Int,
+        bands: (good: Int, ok: Int)?,
         captureFinished: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -736,20 +781,21 @@ extension WorkoutStatsCards {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(AppTheme.textTertiary)
             if let s = sample {
-                hrrReading(s, goodThreshold: goodThreshold, okThreshold: okThreshold)
+                hrrReading(s, bands: bands)
             } else {
                 hrrPlaceholder(captureFinished: captureFinished)
             }
         }
     }
 
-    private func hrrReading(_ s: HRRSample, goodThreshold: Int, okThreshold: Int) -> some View {
+    private func hrrReading(_ s: HRRSample, bands: (good: Int, ok: Int)?) -> some View {
         let drop = stopReferencedDrop(s)
+        let color = bands.map { hrrColor(drop: drop, good: $0.good, ok: $0.ok) } ?? AppTheme.textPrimary
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text("\(drop)")
                     .scaledFont(size: 32, weight: .semibold)
-                    .foregroundStyle(hrrColor(drop: drop, good: goodThreshold, ok: okThreshold))
+                    .foregroundStyle(color)
                 Text(String(localized: "bpm", bundle: LanguageManager.appBundle))
                     .font(.caption)
                     .foregroundStyle(AppTheme.textSecondary)

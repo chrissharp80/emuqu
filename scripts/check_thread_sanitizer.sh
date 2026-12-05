@@ -171,8 +171,13 @@ if (( status != 0 )); then
         # `|| true`: no marker line is a normal outcome here, and under
         # `set -e -o pipefail` grep's status 1 would end the script before the
         # log tail and with the wrong exit status.
-        grep -E "error:|Testing failed|crashed|Restarting after unexpected exit|The following build commands failed" "$log" \
+        # ": error:" is a compiler error; the app's own log lines say "query
+        # error:" and would fill the forty lines.
+        grep -E ": error:|Testing failed|crashed|Restarting after unexpected exit|The following build commands failed" "$log" \
             | head -40 >&2 || true
+        echo "--- the test running when the host went down, and the failing tests ---" >&2
+        awk '/Test [Cc]ase .* started/ { last = $0 } /Restarting after unexpected exit/ { print last }' "$log" >&2 || true
+        grep -A 20 "^Failing tests:" "$log" | sed '/^$/q' >&2 || true
         echo "--- last 40 lines of the xcodebuild log ---" >&2
         tail -40 "$log" >&2
     fi

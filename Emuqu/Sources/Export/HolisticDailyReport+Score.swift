@@ -183,10 +183,16 @@ extension HolisticDailyReport {
         // Cardiovascular trend / HRR (15%)
         var cvScore: Double = 5
         var cvNote = String(localized: "No HRR captured", bundle: bundle)
-        if let one = workoutSession.workoutMetadata?.hrrSamples?.bestAtOneMinute {
-            // 1-min HRR: 8 = floor, 30 = ceiling
-            cvScore = min(10, max(0, Double(one.drop - 8) / 22 * 10))
-            cvNote = String(localized: "Today's 1-min HRR: \(one.drop) bpm", bundle: bundle)
+        // 1-min HRR: 8 = floor, 30 = ceiling, a scale set on the drop from the
+        // heart rate at Stop. Every reading keeps that drop (`HRRSample.drop`),
+        // so the score reads the same measure whichever reference the summary
+        // shows.
+        if let one = workoutSession.workoutMetadata?.hrrReadings(shownFrom: hrrBaseline)?.bestAtOneMinute {
+            let drop = one.drop
+            cvScore = min(10, max(0, Double(drop - 8) / 22 * 10))
+            cvNote = one.measuredFrom == .stop
+                ? String(localized: "Today's 1-min HRR: \(drop) bpm", bundle: bundle)
+                : String(localized: "Today's 1-min HRR from Stop: \(drop) bpm", bundle: bundle)
         }
         return ScoreContribution(name: String(localized: "Cardiovascular response", bundle: bundle), score: cvScore, weight: 0.15, note: cvNote)
     }
@@ -230,7 +236,7 @@ extension HolisticDailyReport {
             out.append(String(localized: "Sleep was \(sleep.nightSleepMinutes / 60)h with \(Int(efficiency.rounded()))% efficiency — consolidated, restorative.", bundle: bundle))
         }
         out += helpingLoadPoints(bundle: bundle)
-        if let one = workoutSession.workoutMetadata?.hrrSamples?.bestAtOneMinute, one.drop >= 18 {
+        if let one = workoutSession.workoutMetadata?.hrrReadings(shownFrom: hrrBaseline)?.gradedAtOneMinute, one.drop >= 18 {
             out.append(String(localized: "HRR \(one.drop) bpm — vagal recovery on point.", bundle: bundle))
         }
         return out

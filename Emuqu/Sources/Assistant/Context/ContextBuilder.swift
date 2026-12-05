@@ -54,7 +54,7 @@ enum ContextBuilder {
             baselines: buildBaselineSnapshot(baseline: baseline, stats: baselineStats),
             trends7Day: trends7Day.map { buildTrendSnapshot(summary: $0, periodLabel: "7 Days") }, trends30Day: trends30Day.map { buildTrendSnapshot(summary: $0, periodLabel: "30 Days") },
             analysisSummary: summary,
-            recentWorkouts: buildWorkoutHistory(sessions: recentSessions, weightKg: services.settingsManager.settingsSnapshot.effectiveBodyWeightKg),
+            recentWorkouts: buildWorkoutHistory(sessions: recentSessions, settings: services.settingsManager.settingsSnapshot),
             liveWorkout: services.liveWorkoutBroker.currentSnapshot(), liveHRVSession: services.liveHRVBroker.currentSnapshot(),
             ambientLocation: buildAmbientLocationSnapshot(services.ambientLocationService), liveWorkoutSamples: liveWorkoutSamples(services.liveWorkoutBroker)
         )
@@ -346,21 +346,22 @@ extension ContextBuilder {
     /// Separate from `recent`, which is HRV-flavoured. Builds from the same
     /// sessions array so we don't re-query the archive.
     private static func buildWorkoutHistory(
-        sessions: [HRVSession], weightKg: Double
+        sessions: [HRVSession], settings: UserSettings
     ) -> [AssistantContext.WorkoutHistoryEntry] {
         sessions
             .filter { $0.sessionType == .workout }
             .sorted { $0.startDate > $1.startDate }
             .prefix(30)
-            .map { workoutHistoryEntry($0, weightKg: weightKg) }
+            .map { workoutHistoryEntry($0, settings: settings) }
     }
 
     /// One workout as a history entry. Duration, pace and calories use the
     /// active (un-paused) time, as the workout card does.
-    private static func workoutHistoryEntry(_ s: HRVSession, weightKg: Double) -> AssistantContext.WorkoutHistoryEntry {
+    private static func workoutHistoryEntry(_ s: HRVSession, settings: UserSettings) -> AssistantContext.WorkoutHistoryEntry {
         let meta = s.workoutMetadata
         let duration = WorkoutActiveTime.seconds(metadata: meta, wallClock: s.duration).map { Int($0) }
-        let derived = derivedSampleMetrics(samples: meta?.samples ?? [], weightKg: weightKg)
+        let derived = derivedSampleMetrics(samples: meta?.samples ?? [], weightKg: settings.effectiveBodyWeightKg)
+        let hrr = meta?.hrrReadings(shownFrom: settings.hrrBaseline)
         return AssistantContext.WorkoutHistoryEntry(
             date: s.startDate, sport: meta?.sport.rawValue ?? "unknown", durationSec: duration,
             distanceMeters: meta?.distanceMeters, elevationGainMeters: meta?.elevationGainMeters,
@@ -372,8 +373,9 @@ extension ContextBuilder {
             peakPowerWatts: meta?.peakPowerWatts, powerTSS: meta?.powerTSS,
             intensityFactor: meta?.intensityFactor,
             avgCadenceSpm: derived.avgCadenceSpm, alpha1Mean: derived.alpha1Mean,
-            hrr1MinDrop: meta?.hrrSamples?.bestAtOneMinute?.drop,
-            hrr2MinDrop: meta?.hrrSamples?.bestAtTwoMinutes?.drop,
+            hrr1MinDrop: hrr?.bestAtOneMinute?.shownDrop,
+            hrr2MinDrop: hrr?.bestAtTwoMinutes?.shownDrop,
+            hrrMeasuredFrom: hrr?.measuredFrom,
             workoutFeeling: meta?.workoutFeeling, workoutFeelingNote: meta?.workoutFeelingNote
         )
     }

@@ -361,6 +361,28 @@ extension StrapRecordingCoordinator {
         }
     }
 
+    /// `stopDeviceRecordingIfNeeded` for a workout already saved and on
+    /// screen, whose stream held every beat. Nothing waits on it, so a strap
+    /// that does not answer costs only its own deadline. It holds the strap
+    /// as a transfer does (`transfersInFlight`): an arming started meanwhile
+    /// waits for it (`requireArmingAllowed`) instead of racing its status
+    /// read, whose late answer could otherwise stop the new recording, and
+    /// the link is not released under it (`mayReleaseLink`). A link that
+    /// dropped since the stop is brought back first.
+    ///
+    /// `streamHoldsIt` is true only when the workout was saved: the stopped
+    /// recording then goes on the saved record. An unsaved workout leaves it
+    /// off, so the strap's copy stays recoverable.
+    func stopRecordingAfterSave(streamHoldsIt: Bool) async {
+        device.transfersInFlight += 1
+        defer { device.transfersInFlight -= 1 }
+        guard await reconnectForTransfer() else {
+            debugLogExternal("The strap didn't come back after the workout, so its own recording couldn't be stopped. It is asked again before the next recording starts.", cause: .strap)
+            return
+        }
+        await stopDeviceRecordingIfNeeded(streamHoldsIt: streamHoldsIt)
+    }
+
     // MARK: - The one download loop
 
     /// Quick retries while a just-stopped file finishes writing, then link

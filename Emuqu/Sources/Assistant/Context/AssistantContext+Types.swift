@@ -104,6 +104,9 @@ extension AssistantContext {
         // Lets the AI answer "is my recovery improving" across the strip.
         let hrr1MinDrop: Int?
         let hrr2MinDrop: Int?
+        /// The reference both drops are shown from: Settings' choice, for a
+        /// workout that kept its peak; nil reads as Stop.
+        var hrrMeasuredFrom: HRRBaseline?
         // Subjective workout feeling 1–5 + optional note.
         // Lets the AI cross-reference "felt easy / felt hard" with the
         // objective numbers across sessions.

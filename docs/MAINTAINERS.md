@@ -627,9 +627,14 @@ The spine of the product.
    `WatchConnectivityBridge.sendCoachAlertHaptic`, on the Watch
    (`WorkoutVoiceCoach.dispatch(event:)`); each spoken line claims the cue audio
    session through `CoachCueSpeech`.
-3. **Stop** — `stop()` ends an open pause at the stop time; `stopStreaming()` is
-   deferred until after a 120 s HRR capture
-   window (`HRRCaptureService`); `finalizeSession()` runs `WorkoutAnalyzer`
+3. **Stop** — `stop()` ends an open pause at the stop time and starts the
+   120 s HRR capture (`HRRCaptureService`) at once; `stopStreaming()` is
+   deferred until after it. The strap's own recording is downloaded before
+   the save only when the stream missed beats it holds
+   (`WorkoutRecorder.strapRecordingAtStop`); otherwise the workout is saved
+   from the stream and the recording is stopped after the summary shows
+   (`StrapRecordingCoordinator.stopRecordingAfterSave`, which holds the strap
+   so a new arming waits). `finalizeSession()` runs `WorkoutAnalyzer`
    (Banister TRIMP, hrTSS, power-TSS, splits, decoupling), the barometric
    elevation post-processor, and archives the workout (also auto-archiving its
    GPS track as a breadcrumb trail). Once archived, the workout is written to Apple

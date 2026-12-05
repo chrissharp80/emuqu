@@ -399,15 +399,15 @@ extension FitnessTabView {
     @MainActor
     private func applyCachedMeanHRR(workouts: [HRVSession], archive: SessionArchive) {
         let workoutById = Dictionary(workouts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var drops: [Int] = []
+        var readings: [HRRSample] = []
         for entry in archive.store.entries where entry.sessionType == .workout && withinDays(entry.date, 7) {
             let session = workoutById[entry.sessionId]
                 ?? archive.retrieveLightweightOrLog(entry.sessionId, caller: "fitness.summary.hrr")
-            if let drop = session?.workoutMetadata?.hrrSamples?.bestAtOneMinute?.drop {
-                drops.append(drop)
+            if let one = session?.workoutMetadata?.hrrSamples?.bestAtOneMinute {
+                readings.append(one)
             }
         }
-        meanHRR1m7d = drops.isEmpty ? nil : Double(drops.reduce(0, +)) / Double(drops.count)
+        meanHRR1m7d = HRRWeekMeans(oneMinuteReadings: readings)
     }
 
     /// HealthKit's daily totals, or the phone pedometer's days when HealthKit
@@ -509,4 +509,35 @@ private func mergedWorkoutWindows(_ workouts: [HRVSession], since dayStart: Date
 
 private func logFitnessLoadTiming(count: Int, startedAt: Date) {
     debugLog("[LaunchTiming] fitness load: \(count) workouts decrypted in \(Int(Date().timeIntervalSince(startedAt) * 1000))ms", level: .info)
+}
+
+/// The mean 1-minute HRR drop over the last 7 days, measured from Stop and
+/// from the peak, so the tile shows the reference Settings has now
+/// (`UserSettings.hrrBaseline`) without decrypting the week again. Each mean
+/// takes only the workouts that hold a drop from its reference
+/// (`HRRSample.drop(from:)`): every workout holds one from Stop, only those
+/// recorded since the peak was stored hold one from the peak.
+struct HRRWeekMeans: Equatable {
+    var fromStop: Double?
+    var fromPeak: Double?
+
+    init(fromStop: Double? = nil, fromPeak: Double? = nil) {
+        self.fromStop = fromStop
+        self.fromPeak = fromPeak
+    }
+
+    init(oneMinuteReadings readings: [HRRSample]) {
+        self.init(
+            fromStop: Self.mean(readings.compactMap { $0.drop(from: .stop) }),
+            fromPeak: Self.mean(readings.compactMap { $0.drop(from: .peak) })
+        )
+    }
+
+    func mean(from baseline: HRRBaseline) -> Double? {
+        baseline == .peak ? fromPeak : fromStop
+    }
+
+    private static func mean(_ drops: [Int]) -> Double? {
+        drops.isEmpty ? nil : Double(drops.reduce(0, +)) / Double(drops.count)
+    }
 }

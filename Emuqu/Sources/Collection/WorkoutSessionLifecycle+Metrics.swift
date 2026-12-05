@@ -297,6 +297,8 @@ extension WorkoutSessionLifecycle {
         let temperatureUnit: TemperatureUnit
         /// Assigns overnights to nights for the daily report's baseline.
         let sleepSchedule: SleepSchedule
+        /// The reference Settings shows HRR drops from.
+        let hrrBaseline: HRRBaseline
         let pdfURL: URL
         let todayOvernight: HRVSession?
         let recentOvernight: [HRVSession]
@@ -342,7 +344,7 @@ extension WorkoutSessionLifecycle {
             units: UnitsPreferenceStore.current.resolved, maxHR: settings.effectiveMaxHR,
             restingHR: settings.effectiveRestingHR, lthr: settings.effectiveLTHR,
             bodyWeightKg: settings.effectiveBodyWeightKg, temperatureUnit: settings.temperatureUnit, sleepSchedule: settings.sleepSchedule,
-            pdfURL: coachReportPDFURL(for: session),
+            hrrBaseline: settings.hrrBaseline, pdfURL: coachReportPDFURL(for: session),
             todayOvernight: todaysOvernight(in: recentOvernight, reportedNightCutoff: dayCutoff),
             recentOvernight: recentOvernight,
             pastWorkoutIds: archive.store.entries
@@ -445,7 +447,7 @@ extension WorkoutSessionLifecycle {
         }.value
         let body = CoachReportGenerator.renderConversationalSummary(
             session: inputs.session, pastWorkouts: pastWorkouts, units: inputs.units,
-            userMaxHR: inputs.maxHR, userRestingHR: inputs.restingHR
+            userMaxHR: inputs.maxHR, userRestingHR: inputs.restingHR, hrrBaseline: inputs.hrrBaseline
         )
         let attachment = await renderCoachReportPDF(inputs, liveLoadSnapshot: liveLoadSnapshot)
         await MainActor.run {
@@ -476,7 +478,7 @@ extension WorkoutSessionLifecycle {
                 try await WorkoutPDFReport(
                     session: inputs.session, track: track, userMaxHR: inputs.maxHR,
                     userRestingHR: inputs.restingHR, userLTHR: inputs.lthr,
-                    userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units
+                    userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units, hrrBaseline: inputs.hrrBaseline
                 ).generate(to: inputs.pdfURL)
                 debugLog("[CoachReport] generated standalone workout PDF (no overnight session for today)")
             }
@@ -496,7 +498,8 @@ extension WorkoutSessionLifecycle {
             workoutSession: inputs.session, workoutTrack: track,
             overnightSession: inputs.todayOvernight, recentOvernightSessions: inputs.recentOvernight,
             userMaxHR: inputs.maxHR, userRestingHR: inputs.restingHR, userLTHR: inputs.lthr,
-            userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units, sleepSchedule: inputs.sleepSchedule,
+            userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units, hrrBaseline: inputs.hrrBaseline,
+            sleepSchedule: inputs.sleepSchedule,
             temperatureUnit: inputs.temperatureUnit, liveLoadSnapshot: liveLoadSnapshot, loadFTP: inputs.loadFTP
         )
     }

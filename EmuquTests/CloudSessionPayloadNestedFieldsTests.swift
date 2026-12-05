@@ -78,7 +78,7 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         "LiveMarker": ["kind", "offsetSec", "note"],
         "WorkoutPauseSpan": ["atElapsed", "seconds"],
         "WorkoutSample": ["offsetSec", "distanceMeters", "paceSecPerKm", "cadenceStepsPerMin", "altitudeMeters", "alpha1", "mets", "powerWatts"],
-        "HRRSample": ["offsetSec", "hr", "drop", "peakHR", "provenance"],
+        "HRRSample": ["offsetSec", "hr", "drop", "peakHR", "provenance", "sessionPeakHR", "shownFrom"],
         "WorkoutAnalysisSnapshot": [
             "schemaVersion", "alpha1Mean", "alpha1Max", "alpha1Min", "secondsBelowAT1", "secondsBetweenAT1AT2", "secondsAboveAT2",
             "firstAT1CrossingOffsetSec", "dominantAlpha1BandRaw", "hrZoneSeconds", "dominantHRZone", "dominantHRZonePercent",

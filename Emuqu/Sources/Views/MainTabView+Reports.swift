@@ -19,7 +19,7 @@ extension MainTabView {
         let hr = ReportRenderer.Profile(
             maxHR: inputs.maxHR, restingHR: inputs.restingHR, lthr: inputs.lthr,
             bodyWeightKg: inputs.settings.effectiveBodyWeightKg, units: inputs.units,
-            sleepSchedule: inputs.sleepSchedule, temperatureUnit: inputs.temperatureUnit, loadFTP: .current(inputs.settings)
+            sleepSchedule: inputs.sleepSchedule, hrrBaseline: inputs.settings.hrrBaseline, temperatureUnit: inputs.temperatureUnit, loadFTP: .current(inputs.settings)
         )
         let recent = inputs.recentOvernight
         do {
@@ -154,6 +154,8 @@ enum ReportRenderer {
         let units: UnitsPreference
         /// Assigns overnights to nights for the daily report's baseline.
         let sleepSchedule: SleepSchedule
+        /// The reference Settings shows HRR drops from.
+        let hrrBaseline: HRRBaseline
         var temperatureUnit: TemperatureUnit = .regionDefault
         /// The FTPs the daily report reads a workout's power TSS at.
         var loadFTP: TrainingLoadPrecedence.FTPAnchors = .none
@@ -223,6 +225,7 @@ enum ReportRenderer {
             userLTHR: profile.lthr,
             userBodyWeightKg: profile.bodyWeightKg,
             units: profile.units,
+            hrrBaseline: profile.hrrBaseline,
             sleepSchedule: profile.sleepSchedule,
             temperatureUnit: profile.temperatureUnit,
             liveLoadSnapshot: load,
@@ -239,7 +242,8 @@ enum ReportRenderer {
             userRestingHR: profile.restingHR,
             userLTHR: profile.lthr,
             userBodyWeightKg: profile.bodyWeightKg,
-            units: profile.units
+            units: profile.units,
+            hrrBaseline: profile.hrrBaseline
         )
         try await report.generate(to: pdfURL)
     }

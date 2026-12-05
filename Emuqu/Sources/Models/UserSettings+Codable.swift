@@ -221,6 +221,7 @@ extension UserSettings {
         // False for everyone, existing users included: the card stays an opt-in
         // until the user taps the button that explains it.
         heatTrackingEnabled = Self.decoded(Bool.self, .heatTrackingEnabled, from: container, default: false)
+        hrrFromPeak = Self.decoded(Bool.self, .hrrFromPeak, from: container, default: false)
     }
 
     /// The coach report and periodic-coach settings, with the model's
@@ -374,6 +375,7 @@ extension UserSettings {
         try container.encodeIfPresent(trialStartDate, forKey: .trialStartDate)
         try container.encode(iCloudSyncEnabled, forKey: .iCloudSyncEnabled)
         try container.encode(heatTrackingEnabled, forKey: .heatTrackingEnabled)
+        try container.encode(hrrFromPeak, forKey: .hrrFromPeak)
     }
 
     /// HealthKit export selection, plus the performance / battery

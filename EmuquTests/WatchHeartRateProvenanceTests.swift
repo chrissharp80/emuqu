@@ -15,9 +15,11 @@ final class WatchHeartRateProvenanceTests: XCTestCase {
             HRRSample(offsetSec: 120, hr: 120, drop: 38, peakHR: 158, provenance: .watchSamples)
         ]
 
-        XCTAssertEqual(samples.measuredFromWatchStop(false), samples)
-        XCTAssertEqual(samples.measuredFromWatchStop(true).map(\.provenance), [.watchSamples, .watchSamples])
-        XCTAssertEqual(samples.measuredFromWatchStop(true).map(\.drop), [28, 38])
+        let strapStop = HRRReference(stopHR: 158, peakHR: 158, fromWatch: false)
+        XCTAssertEqual(samples.measured(from: strapStop).map(\.provenance), [.strap, .watchSamples])
+        let wristStop = HRRReference(stopHR: 158, peakHR: 158, fromWatch: true)
+        XCTAssertEqual(samples.measured(from: wristStop).map(\.provenance), [.watchSamples, .watchSamples])
+        XCTAssertEqual(samples.measured(from: wristStop).map(\.drop), [28, 38])
     }
 
     /// The live peak remembers whether the wrist HR set it.

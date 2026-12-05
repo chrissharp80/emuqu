@@ -157,7 +157,7 @@ final class WorkoutSaveRetryTests: XCTestCase {
         let counter = failWritesAndCountSteps(on: recorder)
         let workout = startedWorkout(on: recorder)
 
-        await recorder.stop()
+        await recorder.stopAndWaitForHRR()
 
         XCTAssertEqual(recorder.lifecycle.phase, .finished)
         XCTAssertEqual(recorder.lifecycle.saveOutcome, .notSavedYet)

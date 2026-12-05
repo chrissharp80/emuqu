@@ -355,14 +355,24 @@ extension SessionNamespace {
         ]
     }
 
-    /// Heart-rate recovery drops, with provenance on the 1-minute reading.
+    /// Heart-rate recovery drops measured from the heart rate at Stop, with
+    /// provenance on the 1-minute reading, and the same drops measured from
+    /// the workout's peak when the workout kept it (recorded since the peak
+    /// was stored). Which one the app shows is `user.settings.hrr_from_peak`.
     private static func hrrFields(_ hrr: [HRRSample]?) -> [String: FactValue] {
         var out: [String: FactValue] = [:]
         if let one = hrr?.bestAtOneMinute {
             out["hrr_1min_drop_bpm"] = .integer(one.drop)
             out["hrr_1min_source"] = .string(one.provenance.rawValue)
+            if let peak = one.sessionPeakHR {
+                out["hrr_1min_drop_from_peak_bpm"] = .integer(peak - one.hr)
+                out["hrr_peak_hr_bpm"] = .integer(peak)
+            }
         }
-        if let two = hrr?.bestAtTwoMinutes { out["hrr_2min_drop_bpm"] = .integer(two.drop) }
+        if let two = hrr?.bestAtTwoMinutes {
+            out["hrr_2min_drop_bpm"] = .integer(two.drop)
+            if let peak = two.sessionPeakHR { out["hrr_2min_drop_from_peak_bpm"] = .integer(peak - two.hr) }
+        }
         return out
     }
 

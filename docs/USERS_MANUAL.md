@@ -1229,7 +1229,10 @@ zone?" with real numbers instead of guesses.
 ### Post-workout summary
 
 The summary opens instantly when you tap Stop. HRR captures in the
-background for the next 120 s and fills in when ready.
+background for the next 120 s and fills in when ready. With an H10 whose
+live stream caught every beat, the summary does not wait on the strap: its
+own backup recording is stopped after the workout is saved. The summary
+waits for the strap only when the stream missed beats the strap holds.
 
 Cards shown (each appears only if its underlying data is present):
 
@@ -1237,7 +1240,15 @@ Cards shown (each appears only if its underlying data is present):
 - **Headline stats** — distance, duration, avg pace, top speed, elevation
   gain, HR avg/peak, cadence, power, METs, calories, training load (LOAD), HRSS.
 - **Heart Rate Recovery** — 1-min and 2-min drops from your heart rate at Stop, with
-  colour-coded thresholds. "No signal" appears when the capture window
+  colour-coded thresholds. Each workout keeps both drops: from the heart
+  rate at Stop and from its highest heart rate (the Peak HR above). With
+  **Settings → Training → Measure from peak heart rate** on, the drops are
+  shown from the peak; the card says "from peak" and shows the numbers
+  without a grade, since the 12 bpm guideline is measured from the heart
+  rate at Stop. Turning the setting off shows them from Stop again.
+  Workouts recorded before the peak was stored stay measured from Stop.
+  Averages (the 7-day Mean HRR@1m tile, Flo's HRR averages and trend)
+  compare only drops measured the same way. "No signal" appears when the capture window
   ran but the strap was off, and when no heart rate was coming in at Stop
   (nothing from the strap or Watch in the last 10 seconds): recovery is
   then not measured at all, rather than measured from an old reading.

@@ -37,7 +37,7 @@ struct FitnessStrapSection {
     @HeapBinding var selectedHistorySession: HRVSession?
     /// A tapped recent workout's file couldn't be read; the tab alerts.
     @Binding var recentWorkoutLoadFailed: Bool
-    @Binding var meanHRR1m7d: Double?
+    @Binding var meanHRR1m7d: HRRWeekMeans
 }
 
 // MARK: - Host accessor

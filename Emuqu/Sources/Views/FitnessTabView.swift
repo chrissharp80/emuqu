@@ -98,7 +98,7 @@ struct FitnessTabView: View {
     /// Mean HRR@1m for the summary tile, computed off the render path in
     /// `loadWorkoutElevationTotals` so the grid body doesn't re-decrypt a
     /// week of workouts on every render.
-    @State var meanHRR1m7d: Double?
+    @State var meanHRR1m7d = HRRWeekMeans()
     /// True when `dailyActivity` holds the phone pedometer's days because
     /// HealthKit returned no steps for the week (reads denied or unavailable).
     @State var dailyActivityFromPedometer = false
@@ -348,8 +348,11 @@ struct FitnessTabView: View {
     /// surfaces follow.
     private var fitnessHomeScroll: some View {
         ScrollView {
+            // Held in AnyViews so the scroll content's view type stays
+            // shallow; resolving a deep one takes a large share of an
+            // iPhone's main-thread stack in Debug builds.
             VStack(alignment: .leading, spacing: 16) {
-                preflightSurface
+                AnyView(preflightSurface)
                 fitnessHomeCards
                 Spacer(minLength: 24)
             }
@@ -397,13 +400,13 @@ struct FitnessTabView: View {
         // card is about. Explaining it under the thing it explains is backwards.
         // One filter + sort of the archive per render, shared by all three.
         let entries = recentWorkoutEntries()
-        interruptedRecordingCard
-        heroCard(latest: entries.first)
-        trajectoryLinkCard
-        summaryTileGrid(entries: entries)
-        heatAcclimationCard
-        dailyActivitySurfaces
-        recentWorkoutsList(entries: entries)
+        AnyView(interruptedRecordingCard)
+        AnyView(heroCard(latest: entries.first))
+        AnyView(trajectoryLinkCard)
+        AnyView(summaryTileGrid(entries: entries))
+        AnyView(heatAcclimationCard)
+        AnyView(dailyActivitySurfaces)
+        AnyView(recentWorkoutsList(entries: entries))
     }
 
     /// Heat acclimatization — a rolling adaptation state that

@@ -11,9 +11,12 @@ import UIKit
 // call them.
 
 extension WorkoutPDFRenderer {
-    /// The best 1-minute HRR drop for the key-metrics grid, or "—".
+    /// The best 1-minute HRR drop for the key-metrics grid, or "—". A drop
+    /// measured from the workout's peak says so.
     func oneMinuteHRRString() -> String {
-        report.session.workoutMetadata?.hrrSamples?.bestAtOneMinute.map { "\($0.drop) bpm" } ?? "—"
+        guard let one = report.hrrReadings?.bestAtOneMinute else { return "—" }
+        guard one.measuredFrom == .peak else { return "\(one.drop) bpm" }
+        return String(localized: "\(one.shownDrop) bpm from peak", bundle: LanguageManager.appBundle)
     }
 
     // MARK: - Page: Splits + derived + HRR
@@ -121,24 +124,32 @@ extension WorkoutPDFRenderer {
     }
 
     private func drawHRRBlock(y: CGFloat, contentW: CGFloat, bundle: Bundle) -> CGFloat {
-        guard let hrr = report.session.workoutMetadata?.hrrSamples else { return y }
+        guard let hrr = report.hrrReadings else { return y }
         var y = y
         drawText(String(localized: "Heart Rate Recovery", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.sectionFont, color: report.config.textPrimary)
-        y += 18
+        y = drawHRRPeakNote(hrr, y: y + 18, bundle: bundle)
         if hrr.isEmpty {
             drawText(String(localized: "No HR signal captured in the 60-120 s post-stop window.", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textSecondary)
             y += 14
         } else {
             let one = hrr.bestAtOneMinute
             let two = hrr.bestAtTwoMinutes
-            let oneStr = one.map { String(localized: "\($0.drop) bpm (\($0.hr) bpm at +60s, \(provenanceLabel($0.provenance)))", bundle: bundle) } ?? String(localized: "not captured", bundle: bundle)
-            let twoStr = two.map { String(localized: "\($0.drop) bpm (\($0.hr) bpm at +120s, \(provenanceLabel($0.provenance)))", bundle: bundle) } ?? String(localized: "not captured", bundle: bundle)
+            let oneStr = one.map { String(localized: "\($0.shownDrop) bpm (\($0.hr) bpm at +60s, \(provenanceLabel($0.provenance)))", bundle: bundle) } ?? String(localized: "not captured", bundle: bundle)
+            let twoStr = two.map { String(localized: "\($0.shownDrop) bpm (\($0.hr) bpm at +120s, \(provenanceLabel($0.provenance)))", bundle: bundle) } ?? String(localized: "not captured", bundle: bundle)
             drawText(String(localized: "1 min drop: \(oneStr)", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textPrimary)
             y += 14
             drawText(String(localized: "2 min drop: \(twoStr)", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textPrimary)
             y += 20
         }
         return y
+    }
+
+    /// The peak a workout's drops are measured from, when they are; `y`
+    /// unchanged otherwise.
+    private func drawHRRPeakNote(_ hrr: [HRRSample], y: CGFloat, bundle: Bundle) -> CGFloat {
+        guard hrr.measuredFrom == .peak, let peak = hrr.first?.referenceHR else { return y }
+        drawText(String(localized: "Measured from the workout's peak heart rate (\(peak) bpm).", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textSecondary)
+        return y + 14
     }
 
     private func drawZoneDistribution(y: CGFloat, contentW: CGFloat, bundle: Bundle) -> CGFloat {
@@ -474,7 +485,8 @@ extension WorkoutPDFRenderer {
         let stats = alpha1Stats()
         let peakHR = report.session.workoutMetadata?.samples?.compactMap { $0.heartRate }.max()
         let pctMax = peakHR.map { report.userMaxHR > 0 ? Double($0) / Double(report.userMaxHR) : 0 } ?? 0
-        let hrr = report.session.workoutMetadata?.hrrSamples?.bestAtOneMinute?.drop ?? 0
+        // Graded only from Stop, the reference the 12 bpm convention was set on.
+        let hrr = report.hrrReadings?.gradedAtOneMinute?.drop ?? 0
         let durationMin = Int((report.session.activeWorkoutSeconds ?? 0) / 60)
         if let verdict = alphaVerdict(stats: stats, durationMin: durationMin, bundle: bundle) {
             return verdict
@@ -734,7 +746,7 @@ extension WorkoutPDFRenderer {
         let bundle = LanguageManager.appBundle
         let meta = report.session.workoutMetadata
         var out: [String] = []
-        if let line = hrrWorkingPoint(meta: meta, bundle: bundle) { out.append(line) }
+        if let line = hrrWorkingPoint(report.hrrReadings, bundle: bundle) { out.append(line) }
         if let line = alphaWorkingPoint(bundle: bundle) { out.append(line) }
         if let dec = meta?.decouplingPercent, dec <= WorkoutPDFReport.decouplingDriftPercent {
             out.append(String(localized: "Pa:Hr decoupling at \(String(format: "%+.1f%%", locale: LanguageManager.appLocale, dec)) — well coupled, fitness held the workload through the whole session.", bundle: bundle))
@@ -777,7 +789,7 @@ extension WorkoutPDFRenderer {
                 out.append(String(localized: "Pa:Hr decoupling \(String(format: "%+.1f%%", locale: LanguageManager.appLocale, dec)) is borderline — fitness mostly held but the second half cost more cardiac output than the first. Worth checking hydration on similar efforts.", bundle: bundle))
             }
         }
-        if let one = meta?.hrrSamples?.bestAtOneMinute, one.drop < 12, one.drop > 0 {
+        if let one = report.hrrReadings?.gradedAtOneMinute, one.drop < 12, one.drop > 0 {
             out.append(String(localized: "HRR drop only \(one.drop) bpm — sub-threshold for normal vagal reactivation. If you see this across multiple sessions, look at sleep, hydration, or accumulated fatigue.", bundle: bundle))
         }
         if report.userMaxHR > 0,
@@ -801,7 +813,7 @@ extension WorkoutPDFRenderer {
         }
         // Same gate as the "Watch" bullet: a zero or negative drop is a
         // capture problem, not a low recovery.
-        if let one = meta?.hrrSamples?.bestAtOneMinute, one.drop < 12, one.drop > 0 {
+        if let one = report.hrrReadings?.gradedAtOneMinute, one.drop < 12, one.drop > 0 {
             out.append(String(localized: "Low HRR worth a check — sleep, hydration, alcohol the night before? Pattern over 3+ sessions matters more than any single reading.", bundle: bundle))
         }
         return out
@@ -837,9 +849,10 @@ private func fillVerdictCard(_ rect: CGRect, colour: UIColor, tint: CGFloat) {
     UIBezierPath(rect: CGRect(x: rect.minX, y: rect.minY, width: 5, height: rect.height)).fill()
 }
 
-private func hrrWorkingPoint(meta: WorkoutMetadata?, bundle: Bundle) -> String? {
+/// Read against the bands only when measured from Stop (`gradedAtOneMinute`).
+private func hrrWorkingPoint(_ hrr: [HRRSample]?, bundle: Bundle) -> String? {
     var out: [String] = []
-    if let one = meta?.hrrSamples?.bestAtOneMinute {
+    if let one = hrr?.gradedAtOneMinute {
         if one.drop >= 25 {
             out.append(String(localized: "HRR drop of \(one.drop) bpm in the first minute — a fast recovery, typical of well-trained aerobic athletes.", bundle: bundle))
         } else if one.drop >= 18 {

@@ -365,7 +365,8 @@ extension FitnessSummaryCards {
             let report = WorkoutPDFReport(
                 session: snapshotSession, track: snapshotTrack,
                 userMaxHR: s.effectiveMaxHR, userRestingHR: s.effectiveRestingHR,
-                userLTHR: s.effectiveLTHR, userBodyWeightKg: s.effectiveBodyWeightKg, units: snapshotUnits
+                userLTHR: s.effectiveLTHR, userBodyWeightKg: s.effectiveBodyWeightKg, units: snapshotUnits,
+                hrrBaseline: s.hrrBaseline
             )
             do {
                 try await report.generate(to: url)

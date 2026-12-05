@@ -715,6 +715,212 @@
         }
       }
     },
+    "%lld bpm (from %lld bpm peak)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld نبضة/دقيقة (من ذروة %lld نبضة/دقيقة)"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (fra toppuls %lld bpm)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (von Spitzen-HF %lld bpm)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld bpm (from %2$lld bpm peak)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld lpm (desde el pico de %lld lpm)"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (huippusykkeestä %lld bpm)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (depuis le pic de %lld bpm)"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld slög/mín (frá hámarki %lld slaga/mín)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (dal picco di %lld bpm)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm（最高心拍 %lld bpm から）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (최고 심박 %lld bpm에서)"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (fra toppuls %lld bpm)"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (vanaf piek van %lld bpm)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (a partir do pico de %lld bpm)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld уд/мин (от пика %lld уд/мин)"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (från toppuls %lld bpm)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm（自峰值 %lld bpm）"
+          }
+        }
+      }
+    },
+    "%lld bpm from peak" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld نبضة/دقيقة من الذروة"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm fra toppuls"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm ab Spitze"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld lpm desde el pico"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm huipusta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm depuis le pic"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld slög/mín frá hámarki"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm dal picco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm（最高心拍から）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm (최고 심박 기준)"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm fra toppuls"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm vanaf piek"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm a partir do pico"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld уд/мин от пика"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld bpm från toppuls"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自峰值 %lld bpm"
+          }
+        }
+      }
+    },
     "%lld minutes in: %@ at %@, heart rate %lld." : {
       "localizations" : {
         "ar" : {
@@ -1344,6 +1550,324 @@
         }
       }
     },
+    "**Recovery:** Measured from your peak heart rate of %lld bpm with Apple Health's one-minute value, your heart rate fell %lld bpm in the first minute." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**التعافي:** قياسًا من ذروة نبضك البالغة %1$lld نبضة/دقيقة مع قيمة الدقيقة الواحدة من Apple Health، انخفض نبضك %2$lld نبضة/دقيقة في الدقيقة الأولى."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Restitution:** Målt fra din toppuls på %1$lld bpm med Apple Sundheds 1-minuts værdi faldt din puls %2$lld bpm i det første minut."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Erholung:** Gemessen von deiner Spitzen-HF von %1$lld bpm mit dem 1-Minuten-Wert von Apple Health fiel deine HF in der ersten Minute um %2$lld bpm."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "**Recovery:** Measured from your peak heart rate of %1$lld bpm with Apple Health's one-minute value, your heart rate fell %2$lld bpm in the first minute."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recuperación:** Medida desde tu FC pico de %1$lld lpm con el valor de un minuto de Apple Salud, tu frecuencia cardíaca bajó %2$lld lpm en el primer minuto."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Palautuminen:** Huippusykkeestäsi %1$lld bpm Apple Terveyden minuutin arvolla mitattuna sykkeesi laski %2$lld bpm ensimmäisen minuutin aikana."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Récupération :** Mesurée depuis ta FC max atteinte de %1$lld bpm avec la valeur à une minute d’Apple Santé, ta fréquence cardiaque a baissé de %2$lld bpm la première minute."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Endurheimt:** Mælt frá hámarkspúlsinum þínum, %1$lld slög/mín, með 1 mínútu gildi Apple Health lækkaði púlsinn um %2$lld slög/mín fyrstu mínútuna."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recupero:** Misurata dalla tua FC di picco di %1$lld bpm con il valore a un minuto di Apple Salute, la tua frequenza cardiaca è scesa di %2$lld bpm nel primo minuto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**回復:** 最高心拍 %1$lld bpm から、Apple ヘルスケアの1分間の値で測ると、最初の1分で心拍は %2$lld bpm 下がりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**회복:** 최고 심박 %1$lld bpm 기준, Apple 건강 앱의 1분 값으로 보면 첫 1분 동안 심박이 %2$lld bpm 내려갔습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Restitusjon:** Målt fra toppulsen din på %1$lld bpm med Apple Helses 1-minuttsverdi falt pulsen %2$lld bpm det første minuttet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Herstel:** Gemeten vanaf je piek-HS van %1$lld bpm met de waarde van één minuut uit Apple Gezondheid daalde je hartslag in de eerste minuut %2$lld bpm."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recuperação:** Medida a partir da sua FC de pico de %1$lld bpm com o valor de um minuto do app Saúde da Apple, sua frequência cardíaca caiu %2$lld bpm no primeiro minuto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Восстановление:** Если считать от вашего пикового пульса %1$lld уд/мин по минутному значению из Apple Здоровье, за первую минуту пульс снизился на %2$lld уд/мин."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Återhämtning:** Mätt från din toppuls på %1$lld bpm med Apple Hälsas 1-minutsvärde föll pulsen %2$lld bpm den första minuten."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**恢复：** 以你的峰值心率 %1$lld bpm 为基准，按Apple 健康 的 1 分钟数值，第一分钟心率下降了 %2$lld bpm。"
+          }
+        }
+      }
+    },
+    "**Recovery:** Measured from your peak heart rate of %lld bpm, your heart rate was %lld bpm one minute after you stopped, %lld bpm lower, and %lld bpm lower by two minutes." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**التعافي:** قياسًا من ذروة نبضك البالغة %1$lld نبضة/دقيقة، كان نبضك %2$lld نبضة/دقيقة بعد دقيقة من التوقف، أي أقل بـ %3$lld نبضة/دقيقة، وأقل بـ %4$lld نبضة/دقيقة بعد دقيقتين."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Restitution:** Målt fra din toppuls på %1$lld bpm var din puls %2$lld bpm et minut efter, du stoppede, %3$lld bpm lavere, og %4$lld bpm lavere efter to minutter."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Erholung:** Gemessen von deiner Spitzen-HF von %1$lld bpm lag deine HF eine Minute nach dem Stopp bei %2$lld bpm, %3$lld bpm niedriger, und nach zwei Minuten %4$lld bpm niedriger."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "**Recovery:** Measured from your peak heart rate of %1$lld bpm, your heart rate was %2$lld bpm one minute after you stopped, %3$lld bpm lower, and %4$lld bpm lower by two minutes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recuperación:** Medida desde tu FC pico de %1$lld lpm, tu frecuencia cardíaca era de %2$lld lpm un minuto después de parar, %3$lld lpm menos, y %4$lld lpm menos a los dos minutos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Palautuminen:** Huippusykkeestäsi %1$lld bpm mitattuna sykkeesi oli %2$lld bpm minuutti pysähtymisen jälkeen, %3$lld bpm alempi, ja kahden minuutin kohdalla %4$lld bpm alempi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Récupération :** Mesurée depuis ta FC max atteinte de %1$lld bpm, ta fréquence cardiaque était de %2$lld bpm une minute après l’arrêt, soit %3$lld bpm de moins, et %4$lld bpm de moins après deux minutes."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Endurheimt:** Mælt frá hámarkspúlsinum þínum, %1$lld slög/mín, var púlsinn %2$lld slög/mín mínútu eftir að þú stoppaðir, %3$lld slögum lægri, og %4$lld slögum lægri eftir tvær mínútur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recupero:** Misurata dalla tua FC di picco di %1$lld bpm, la tua frequenza cardiaca era %2$lld bpm un minuto dopo lo stop, %3$lld bpm in meno, e %4$lld bpm in meno dopo due minuti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**回復:** 最高心拍 %1$lld bpm から測ると、停止1分後の心拍は %2$lld bpm で %3$lld bpm 低く、2分後には %4$lld bpm 低くなりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**회복:** 최고 심박 %1$lld bpm 기준으로, 멈춘 지 1분 뒤 심박은 %2$lld bpm으로 %3$lld bpm 낮았고, 2분 뒤에는 %4$lld bpm 낮았습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Restitusjon:** Målt fra toppulsen din på %1$lld bpm var pulsen %2$lld bpm ett minutt etter at du stoppet, %3$lld bpm lavere, og %4$lld bpm lavere etter to minutter."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Herstel:** Gemeten vanaf je piek-HS van %1$lld bpm was je hartslag een minuut na het stoppen %2$lld bpm, %3$lld bpm lager, en na twee minuten %4$lld bpm lager."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recuperação:** Medida a partir da sua FC de pico de %1$lld bpm, sua frequência cardíaca estava em %2$lld bpm um minuto depois de parar, %3$lld bpm a menos, e %4$lld bpm a menos após dois minutos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Восстановление:** Если считать от вашего пикового пульса %1$lld уд/мин, через минуту после остановки пульс был %2$lld уд/мин, на %3$lld уд/мин ниже, а через две минуты — на %4$lld уд/мин ниже."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Återhämtning:** Mätt från din toppuls på %1$lld bpm var pulsen %2$lld bpm en minut efter att du stannade, %3$lld bpm lägre, och %4$lld bpm lägre efter två minuter."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**恢复：** 以你的峰值心率 %1$lld bpm 为基准，停止后 1 分钟心率为 %2$lld bpm，低了 %3$lld bpm；2 分钟时低了 %4$lld bpm。"
+          }
+        }
+      }
+    },
+    "**Recovery:** Measured from your peak heart rate of %lld bpm, your heart rate was %lld bpm one minute after you stopped, %lld bpm lower." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**التعافي:** قياسًا من ذروة نبضك البالغة %1$lld نبضة/دقيقة، كان نبضك %2$lld نبضة/دقيقة بعد دقيقة من التوقف، أي أقل بـ %3$lld نبضة/دقيقة."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Restitution:** Målt fra din toppuls på %1$lld bpm var din puls %2$lld bpm et minut efter, du stoppede, %3$lld bpm lavere."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Erholung:** Gemessen von deiner Spitzen-HF von %1$lld bpm lag deine HF eine Minute nach dem Stopp bei %2$lld bpm, %3$lld bpm niedriger."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "**Recovery:** Measured from your peak heart rate of %1$lld bpm, your heart rate was %2$lld bpm one minute after you stopped, %3$lld bpm lower."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recuperación:** Medida desde tu FC pico de %1$lld lpm, tu frecuencia cardíaca era de %2$lld lpm un minuto después de parar, %3$lld lpm menos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Palautuminen:** Huippusykkeestäsi %1$lld bpm mitattuna sykkeesi oli %2$lld bpm minuutti pysähtymisen jälkeen, %3$lld bpm alempi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Récupération :** Mesurée depuis ta FC max atteinte de %1$lld bpm, ta fréquence cardiaque était de %2$lld bpm une minute après l’arrêt, soit %3$lld bpm de moins."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Endurheimt:** Mælt frá hámarkspúlsinum þínum, %1$lld slög/mín, var púlsinn %2$lld slög/mín mínútu eftir að þú stoppaðir, %3$lld slögum lægri."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recupero:** Misurata dalla tua FC di picco di %1$lld bpm, la tua frequenza cardiaca era %2$lld bpm un minuto dopo lo stop, %3$lld bpm in meno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**回復:** 最高心拍 %1$lld bpm から測ると、停止1分後の心拍は %2$lld bpm で、%3$lld bpm 低くなりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**회복:** 최고 심박 %1$lld bpm 기준으로, 멈춘 지 1분 뒤 심박은 %2$lld bpm으로 %3$lld bpm 낮았습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Restitusjon:** Målt fra toppulsen din på %1$lld bpm var pulsen %2$lld bpm ett minutt etter at du stoppet, %3$lld bpm lavere."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Herstel:** Gemeten vanaf je piek-HS van %1$lld bpm was je hartslag een minuut na het stoppen %2$lld bpm, %3$lld bpm lager."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Recuperação:** Medida a partir da sua FC de pico de %1$lld bpm, sua frequência cardíaca estava em %2$lld bpm um minuto depois de parar, %3$lld bpm a menos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Восстановление:** Если считать от вашего пикового пульса %1$lld уд/мин, через минуту после остановки пульс был %2$lld уд/мин, на %3$lld уд/мин ниже."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Återhämtning:** Mätt från din toppuls på %1$lld bpm var pulsen %2$lld bpm en minut efter att du stannade, %3$lld bpm lägre."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**恢复：** 以你的峰值心率 %1$lld bpm 为基准，停止后 1 分钟心率为 %2$lld bpm，低了 %3$lld bpm。"
+          }
+        }
+      }
+    },
     "--" : {
       "shouldTranslate" : false
     },
@@ -1644,6 +2168,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "首月免费，之后每月 %@。除非你在当月结束前至少 24 小时在“设置”中取消，订阅将自动续订。在免费月内取消则不会扣费。"
+          }
+        }
+      }
+    },
+    "1-minute HRR drop %lld bpm, measured from the workout's peak heart rate, so not graded against the 12 bpm convention." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انخفاض تعافي النبض خلال دقيقة %lld نبضة/دقيقة، مُقاس من ذروة النبض في التمرين، لذلك لا يُقيَّم وفق عتبة 12 نبضة/دقيقة المتعارف عليها."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1-minuts HRR-fald på %lld bpm, målt fra træningens toppuls, så det vurderes ikke mod 12 bpm-konventionen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1-Minuten-HRR-Abfall von %lld bpm, gemessen ab der Spitzen-HF des Trainings, daher nicht an der 12-bpm-Konvention bewertet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descenso de HRR en 1 minuto de %lld lpm, medido desde la FC pico del entrenamiento, así que no se califica con la convención de 12 lpm."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 minuutin HRR-lasku %lld bpm, mitattu harjoituksen huippusykkeestä, joten sitä ei verrata 12 bpm:n käytännön rajaan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baisse de HRR sur 1 minute de %lld bpm, mesurée depuis la FC max atteinte pendant l’entraînement ; elle n’est donc pas évaluée selon la convention de 12 bpm."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HRR-lækkun á 1 mínútu %lld slög/mín, mæld frá hámarkspúlsi æfingarinnar, svo hún er ekki metin miðað við 12 slaga viðmiðið."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calo di HRR in 1 minuto di %lld bpm, misurato dalla FC di picco dell’allenamento, quindi non valutato con la convenzione dei 12 bpm."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1分間HRRの低下 %lld bpm。ワークアウトの最高心拍から測定したため、12 bpm の慣例的基準では評価しません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1분 HRR 감소 %lld bpm. 운동의 최고 심박에서 측정했으므로 12bpm 관례 기준으로 평가하지 않습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1-minutts HRR-fall på %lld bpm, målt fra øktens toppuls, så det vurderes ikke mot 12 bpm-konvensjonen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HRR-daling over 1 minuut van %lld bpm, gemeten vanaf de piek-HS van de training, dus niet beoordeeld volgens de 12 bpm-conventie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Queda de HRR em 1 minuto de %lld bpm, medida a partir da FC de pico do treino, por isso não é classificada pela convenção de 12 bpm."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Снижение HRR за 1 минуту — %lld уд/мин, измерено от пикового пульса тренировки, поэтому не оценивается по условному порогу 12 уд/мин."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HRR-fall på 1 minut %lld bpm, mätt från passets toppuls, så det bedöms inte mot 12 bpm-konventionen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 分钟心率恢复下降 %lld bpm，以本次训练的峰值心率为基准测量，因此不按 12 bpm 惯例阈值评级。"
           }
         }
       }
@@ -7375,6 +7999,206 @@
         }
       }
     },
+    "from peak" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من الذروة"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fra toppuls"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ab Spitze"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "desde el pico"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "huipusta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "depuis le pic"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "frá hámarki"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dal picco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高心拍から"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최고 심박 기준"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fra toppuls"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vanaf piek"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a partir do pico"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "от пика"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "från toppuls"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自峰值"
+          }
+        }
+      }
+    },
+    "From peak heart rate, not graded" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من ذروة النبض، دون تقييم"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fra toppuls, ikke vurderet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ab Spitzen-HF, nicht bewertet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desde la FC pico, sin calificar"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Huippusykkeestä, ei luokiteltu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Depuis la FC max atteinte, non évalué"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frá hámarkspúlsi, ekki metið"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dalla FC di picco, non valutato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高心拍から測定・評価なし"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최고 심박 기준, 등급 없음"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fra toppuls, ikke vurdert"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vanaf piek-HS, niet beoordeeld"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A partir da FC de pico, sem classificação"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "От пикового пульса, без оценки"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Från toppuls, inte bedömt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以峰值心率为基准，不评级"
+          }
+        }
+      }
+    },
     "Get directions to “%@”?" : {
       "localizations" : {
         "ar" : {
@@ -9784,6 +10608,106 @@
         }
       }
     },
+    "last 7 days, from peak" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آخر 7 أيام، من الذروة"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sidste 7 dage, fra toppuls"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "letzte 7 Tage, ab Spitze"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "últimos 7 días, desde el pico"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "viimeiset 7 päivää, huipusta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 derniers jours, depuis le pic"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "síðustu 7 dagar, frá hámarki"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ultimi 7 giorni, dal picco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直近7日・最高心拍から"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최근 7일, 최고 심박 기준"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "siste 7 dager, fra toppuls"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "laatste 7 dagen, vanaf piek"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "últimos 7 dias, a partir do pico"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "последние 7 дней, от пика"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "senaste 7 dagarna, från toppuls"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 7 天，自峰值"
+          }
+        }
+      }
+    },
     "Last time here, %@, you were at %@ and %lld." : {
       "localizations" : {
         "ar" : {
@@ -10284,6 +11208,406 @@
         }
       }
     },
+    "Measure from peak heart rate" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "القياس من ذروة النبض"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mål fra toppuls"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ab Spitzen-HF messen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medir desde la FC pico"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mittaa huippusykkeestä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesurer depuis la FC max atteinte"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mæla frá hámarkspúlsi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misura dalla FC di picco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高心拍から測定"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최고 심박에서 측정"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mål fra toppuls"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meten vanaf piek-HS"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medir a partir da FC de pico"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Измерять от пикового пульса"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mät från toppuls"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以峰值心率为基准测量"
+          }
+        }
+      }
+    },
+    "Measured from the highest heart rate of this workout, as set in Settings. The 12 bpm guideline is measured from the heart rate at Stop, so this drop is not graded against it. Compare it with your other workouts measured from peak." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مُقاس من أعلى نبض في هذا التمرين، كما هو محدد في الإعدادات. إرشاد 12 نبضة/دقيقة يُقاس من النبض عند التوقف، لذلك لا يُقيَّم هذا الانخفاض وفقه. قارنه بتمارينك الأخرى المقاسة من الذروة."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Målt fra denne træningens højeste puls, som valgt i Indstillinger. 12 bpm-retningslinjen måles fra pulsen ved stop, så dette fald vurderes ikke mod den. Sammenlign det med dine andre træninger målt fra toppuls."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemessen ab der höchsten HF dieses Trainings, wie in den Einstellungen gewählt. Die 12-bpm-Richtlinie wird ab der HF beim Stopp gemessen, daher wird dieser Abfall nicht daran bewertet. Vergleiche ihn mit deinen anderen ab der Spitze gemessenen Trainings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medido desde la frecuencia cardíaca más alta de este entrenamiento, según los Ajustes. La pauta de 12 lpm se mide desde la frecuencia cardíaca al parar, así que este descenso no se califica con ella. Compáralo con tus otros entrenamientos medidos desde el pico."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitattu tämän harjoituksen korkeimmasta sykkeestä Asetusten mukaisesti. 12 bpm:n ohjearvo mitataan sykkeestä pysähtyessä, joten tätä laskua ei verrata siihen. Vertaa sitä muihin huipusta mitattuihin harjoituksiisi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesurée depuis la fréquence cardiaque la plus haute de cet entraînement, comme choisi dans les Réglages. Le repère de 12 bpm se mesure depuis la fréquence cardiaque à l’arrêt ; cette baisse n’est donc pas évaluée selon lui. Compare-la à tes autres entraînements mesurés depuis le pic."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mælt frá hæsta púlsi þessarar æfingar, eins og valið er í Stillingum. 12 slaga leiðbeiningin er mæld frá púlsinum við stopp, svo þessi lækkun er ekki metin miðað við hana. Berðu hana saman við aðrar æfingar þínar sem mældar eru frá hámarki."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misurato dalla frequenza cardiaca più alta di questo allenamento, come impostato nelle Impostazioni. La soglia indicativa di 12 bpm si misura dalla frequenza cardiaca allo stop, quindi questo calo non viene valutato con essa. Confrontalo con gli altri allenamenti misurati dal picco."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定どおり、このワークアウトの最高心拍から測定しています。12 bpm の目安は停止時の心拍から測るため、この低下はそれでは評価しません。最高心拍から測定したほかのワークアウトと比べてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정에 따라 이 운동의 가장 높은 심박에서 측정했습니다. 12bpm 지침은 정지 시점의 심박에서 측정하므로 이 감소는 그 기준으로 평가하지 않습니다. 최고 심박 기준으로 측정한 다른 운동과 비교해 보세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Målt fra den høyeste pulsen i denne økten, slik det er valgt i Innstillinger. 12 bpm-retningslinjen måles fra pulsen ved stopp, så dette fallet vurderes ikke mot den. Sammenlign det med andre økter målt fra toppuls."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemeten vanaf de hoogste hartslag van deze training, zoals ingesteld in Instellingen. De richtlijn van 12 bpm wordt gemeten vanaf de hartslag bij het stoppen, dus deze daling wordt daar niet aan getoetst. Vergelijk ze met je andere trainingen die vanaf de piek zijn gemeten."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medida a partir da frequência cardíaca mais alta deste treino, conforme os Ajustes. A diretriz de 12 bpm é medida a partir da frequência cardíaca ao parar, por isso esta queda não é classificada por ela. Compare-a com seus outros treinos medidos a partir do pico."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Измерено от самого высокого пульса этой тренировки, как выбрано в настройках. Ориентир 12 уд/мин отсчитывается от пульса в момент остановки, поэтому это снижение по нему не оценивается. Сравнивайте его с другими тренировками, измеренными от пика."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mätt från passets högsta puls, enligt Inställningar. Riktlinjen 12 bpm mäts från pulsen vid stopp, så det här fallet bedöms inte mot den. Jämför det med dina andra pass mätta från toppuls."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按设置，以本次训练的最高心率为基准测量。12 bpm 指引以停止时的心率为基准，因此不按它评级这次下降。请与其他以峰值为基准测量的训练比较。"
+          }
+        }
+      }
+    },
+    "Measured from the workout's peak heart rate (%lld bpm)." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مُقاس من ذروة النبض في التمرين (%lld نبضة/دقيقة)."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Målt fra træningens toppuls (%lld bpm)."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemessen ab der Spitzen-HF des Trainings (%lld bpm)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medida desde la FC pico del entrenamiento (%lld lpm)."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitattu harjoituksen huippusykkeestä (%lld bpm)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesurée depuis la FC max atteinte pendant l’entraînement (%lld bpm)."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mælt frá hámarkspúlsi æfingarinnar (%lld slög/mín)."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misurata dalla FC di picco dell’allenamento (%lld bpm)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ワークアウトの最高心拍（%lld bpm）から測定。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "운동의 최고 심박(%lld bpm)에서 측정했습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Målt fra øktens toppuls (%lld bpm)."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemeten vanaf de piek-HS van de training (%lld bpm)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medida a partir da FC de pico do treino (%lld bpm)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Измерено от пикового пульса тренировки (%lld уд/мин)."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mätt från passets toppuls (%lld bpm)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以本次训练的峰值心率（%lld bpm）为基准测量。"
+          }
+        }
+      }
+    },
+    "Measured from the workout's peak heart rate, as set in Settings. The 12 bpm convention (Cole 1999) is measured from the heart rate when exercise stops, so it is not applied here." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مُقاس من ذروة النبض في التمرين، كما هو محدد في الإعدادات. عتبة 12 نبضة/دقيقة المتعارف عليها (Cole 1999) تُقاس من النبض عند توقف الجهد، لذلك لا تُطبَّق هنا."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Målt fra træningens toppuls, som valgt i Indstillinger. 12 bpm-konventionen (Cole 1999) måles fra pulsen, når anstrengelsen stopper, så den anvendes ikke her."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemessen ab der Spitzen-HF des Trainings, wie in den Einstellungen gewählt. Die 12-bpm-Konvention (Cole 1999) wird ab der HF beim Belastungsende gemessen und gilt hier daher nicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medida desde la FC pico del entrenamiento, según los Ajustes. La convención de 12 lpm (Cole 1999) se mide desde la frecuencia cardíaca al terminar el esfuerzo, así que aquí no se aplica."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitattu harjoituksen huippusykkeestä Asetusten mukaisesti. 12 bpm:n käytännön raja (Cole 1999) mitataan sykkeestä rasituksen päättyessä, joten sitä ei käytetä tässä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesurée depuis la FC max atteinte pendant l’entraînement, comme choisi dans les Réglages. La convention de 12 bpm (Cole 1999) se mesure depuis la fréquence cardiaque à l’arrêt de l’effort ; elle ne s’applique donc pas ici."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mælt frá hámarkspúlsi æfingarinnar, eins og valið er í Stillingum. 12 slaga viðmiðið (Cole 1999) er mælt frá púlsinum þegar áreynslu lýkur, svo því er ekki beitt hér."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Misurata dalla FC di picco dell’allenamento, come impostato nelle Impostazioni. La convenzione dei 12 bpm (Cole 1999) si misura dalla frequenza cardiaca al termine dello sforzo, quindi qui non si applica."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定どおり、ワークアウトの最高心拍から測定しています。12 bpm の慣例的基準（Cole 1999）は運動終了時の心拍から測るため、ここでは適用しません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "설정에 따라 운동의 최고 심박에서 측정했습니다. 12bpm 관례 기준(Cole 1999)은 운동을 멈춘 시점의 심박에서 측정하므로 여기에는 적용하지 않습니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Målt fra øktens toppuls, slik det er valgt i Innstillinger. 12 bpm-konvensjonen (Cole 1999) måles fra pulsen når belastningen stopper, så den brukes ikke her."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemeten vanaf de piek-HS van de training, zoals ingesteld in Instellingen. De 12 bpm-conventie (Cole 1999) wordt gemeten vanaf de hartslag bij het einde van de inspanning en geldt hier dus niet."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medida a partir da FC de pico do treino, conforme os Ajustes. A convenção de 12 bpm (Cole 1999) é medida a partir da frequência cardíaca ao fim do esforço, por isso não se aplica aqui."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Измерено от пикового пульса тренировки, как выбрано в настройках. Условный порог 12 уд/мин (Cole 1999) отсчитывается от пульса в момент окончания нагрузки, поэтому здесь он не применяется."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mätt från passets toppuls, enligt Inställningar. 12 bpm-konventionen (Cole 1999) mäts från pulsen när ansträngningen upphör, så den tillämpas inte här."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按设置，以本次训练的峰值心率为基准测量。12 bpm 惯例阈值（Cole 1999）以运动停止时的心率为基准，因此此处不适用。"
+          }
+        }
+      }
+    },
     "Monthly or lifetime. Restorable with your Apple ID." : {
       "localizations" : {
         "ar" : {
@@ -10581,6 +11905,206 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 后是下一段爬坡：%@，坡度约百分之 %lld。"
+          }
+        }
+      }
+    },
+    "none from peak in 7d" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا قياس من الذروة خلال 7 أيام"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ingen fra toppuls på 7 dage"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "keine ab Spitze in 7 Tagen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ninguna desde el pico en 7 días"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ei huipusta mitattuja 7 pv:ssä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aucune depuis le pic en 7 jours"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "engin frá hámarki á 7 dögum"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nessuna dal picco in 7 giorni"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7日間 最高心拍からの測定なし"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7일간 최고 심박 기준 기록 없음"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ingen fra toppuls på 7 dager"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "geen vanaf piek in 7 dagen"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nenhuma a partir do pico em 7 dias"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "нет замеров от пика за 7 дней"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "inga från toppuls på 7 dagar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 天内无以峰值为基准的记录"
+          }
+        }
+      }
+    },
+    "Off: drops are measured from your heart rate when you end the workout and graded against the 12 bpm guideline. On: from the workout's highest heart rate, shown without a grade. Applies to workouts recorded from now on." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند الإيقاف: يُقاس الانخفاض من نبضك لحظة إنهاء التمرين ويُقيَّم وفق إرشاد 12 نبضة/دقيقة. عند التشغيل: من أعلى نبض في التمرين، ويُعرض دون تقييم. ينطبق على التمارين المسجلة من الآن فصاعدًا."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fra: fald måles fra din puls, når du afslutter træningen, og vurderes mod 12 bpm-retningslinjen. Til: fra træningens højeste puls, vist uden vurdering. Gælder træninger optaget fra nu af."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus: Der Abfall wird ab deiner HF beim Beenden des Trainings gemessen und an der 12-bpm-Richtlinie bewertet. Ein: ab der höchsten HF des Trainings, ohne Bewertung angezeigt. Gilt für ab jetzt aufgezeichnete Trainings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado: los descensos se miden desde tu frecuencia cardíaca al terminar el entrenamiento y se califican con la pauta de 12 lpm. Activado: desde la frecuencia cardíaca más alta del entrenamiento, sin calificación. Se aplica a los entrenamientos registrados a partir de ahora."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pois: laskut mitataan sykkeestäsi harjoituksen lopettamishetkellä ja niitä verrataan 12 bpm:n ohjearvoon. Päällä: harjoituksen korkeimmasta sykkeestä, näytetään ilman luokitusta. Koskee tästä eteenpäin tallennettuja harjoituksia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé : les baisses se mesurent depuis ta fréquence cardiaque à la fin de l’entraînement et sont évaluées selon le repère de 12 bpm. Activé : depuis la fréquence cardiaque la plus haute de l’entraînement, sans évaluation. S’applique aux entraînements enregistrés à partir de maintenant."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slökkt: lækkun er mæld frá púlsinum þegar þú lýkur æfingunni og metin miðað við 12 slaga leiðbeininguna. Kveikt: frá hæsta púlsi æfingarinnar, sýnd án mats. Gildir um æfingar sem eru skráðar héðan í frá."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disattivato: i cali si misurano dalla frequenza cardiaca quando termini l’allenamento e sono valutati con la soglia indicativa di 12 bpm. Attivato: dalla frequenza cardiaca più alta dell’allenamento, senza valutazione. Vale per gli allenamenti registrati da ora in poi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフ：低下はワークアウトを終了したときの心拍から測り、12 bpm の目安で評価します。オン：ワークアウト中の最高心拍から測り、評価なしで表示します。今後記録するワークアウトに適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔: 감소를 운동을 끝낸 시점의 심박에서 측정하고 12bpm 지침으로 평가합니다. 켬: 운동 중 가장 높은 심박에서 측정하고 등급 없이 표시합니다. 지금부터 기록하는 운동에 적용됩니다."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Av: fall måles fra pulsen din når du avslutter økten, og vurderes mot 12 bpm-retningslinjen. På: fra øktens høyeste puls, vist uten vurdering. Gjelder økter som tas opp fra nå av."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uit: dalingen worden gemeten vanaf je hartslag wanneer je de training beëindigt en beoordeeld volgens de richtlijn van 12 bpm. Aan: vanaf de hoogste hartslag van de training, zonder beoordeling. Geldt voor trainingen die vanaf nu worden vastgelegd."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desativado: as quedas são medidas a partir da sua frequência cardíaca ao encerrar o treino e classificadas pela diretriz de 12 bpm. Ativado: a partir da frequência cardíaca mais alta do treino, sem classificação. Vale para os treinos registrados daqui em diante."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выкл.: снижение отсчитывается от пульса в момент завершения тренировки и оценивается по ориентиру 12 уд/мин. Вкл.: от самого высокого пульса за тренировку, без оценки. Действует для тренировок, записанных с этого момента."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Av: fall mäts från din puls när du avslutar passet och bedöms mot riktlinjen 12 bpm. På: från passets högsta puls, visas utan bedömning. Gäller pass som spelas in från och med nu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭：下降以你结束训练时的心率为起点测量，并按 12 bpm 指引评级。开启：以训练中的最高心率为起点，不评级显示。适用于从现在起记录的训练。"
           }
         }
       }
@@ -11281,6 +12805,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你最近 %lld 次经过这里，平均配速 %@，心率 %lld。"
+          }
+        }
+      }
+    },
+    "Peak HR:" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ذروة النبض:"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toppuls:"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spitzen-HF:"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FC pico:"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Huippusyke:"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FC max atteinte :"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hámarkspúls:"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FC di picco:"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高心拍："
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최고 심박:"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toppuls:"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Piek-HS:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FC de pico:"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пиковый пульс:"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toppuls:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "峰值心率："
           }
         }
       }
@@ -13991,6 +15615,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法在此设备上保存同步进度 — 正在重试"
+          }
+        }
+      }
+    },
+    "Today's 1-min HRR from Stop: %lld bpm" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعافي النبض بعد دقيقة اليوم من لحظة التوقف: %lld نبضة/دقيقة"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dagens 1-min HRR fra stop: %lld bpm"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heutige 1-Min-HRR ab Stopp: %lld bpm"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HRR de 1 min de hoy desde la parada: %lld lpm"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämän päivän 1 min HRR pysähtymisestä: %lld bpm"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HRR 1 min du jour depuis l’arrêt : %lld bpm"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 mín HRR í dag frá stoppi: %lld slög/mín"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HRR 1 min di oggi dallo stop: %lld bpm"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本日の1分間HRR（停止時から）: %lld bpm"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘의 1분 HRR(정지 시점 기준): %lld bpm"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dagens 1-min HRR fra stopp: %lld bpm"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HRR van 1 min vandaag vanaf het stoppen: %lld bpm"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HRR de 1 min de hoje a partir da parada: %lld bpm"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сегодняшний HRR за 1 мин от остановки: %lld уд/мин"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dagens 1-min HRR från stopp: %lld bpm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日 1 分钟心率恢复（自停止时）：%lld bpm"
           }
         }
       }

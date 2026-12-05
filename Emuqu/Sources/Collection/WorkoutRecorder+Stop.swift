@@ -16,12 +16,20 @@ extension WorkoutRecorder {
     ///
     /// Flow:
     ///   1. Stop the strap + location immediately.
-    ///   2. Build + archive the session with whatever we have.
-    ///   3. Show the summary (state = .finished).
-    ///   4. HRR capture runs in a DETACHED background task; when samples
-    ///      arrive it re-archives the session with hrrSamples populated,
-    ///      and the notifier bumps the archive version so the summary view
-    ///      can refresh if still open.
+    ///   2. HRR capture starts in a DETACHED background task, timed from the
+    ///      stop, so a save that waits on the strap cannot make it miss its
+    ///      +60 s reading.
+    ///   3. Build + archive the session with whatever we have. The strap's
+    ///      own recording is downloaded first only when the stream lacks
+    ///      beats it holds (`strapRecordingAtStop`); a complete stream is
+    ///      saved at once.
+    ///   4. Show the summary (state = .finished).
+    ///   5. When the HRR samples arrive they are written to the archived
+    ///      session, and the notifier bumps the archive version so the
+    ///      summary view can refresh if still open.
+    ///   6. A strap recording the save did not need is stopped
+    ///      (`StrapRecordingCoordinator.stopRecordingAfterSave`), with the summary
+    ///      already up.
     ///
     /// The finalize is entry-stamped. Combined
     /// with the per-step `[Recorder.stop] step=…` lines and the
@@ -66,14 +74,47 @@ extension WorkoutRecorder {
         let stopDate = Self.stopDate(requested: requestedStop, startedAt: lifecycle.sessionStartDate, now: finalizeStartedAt)
         let cut = settleStopTime(stopDate, now: finalizeStartedAt)
         let endHR = heartRateAtStop(stopDate: stopDate, now: finalizeStartedAt)
-        capture.collectedPoints = await gatherFinalRRPoints(stopDate: stopDate, cut: cut)
+        let hrrRun = startHRRCapture(stopDate: stopDate, endHR: endHR)
+        let strapAtStop = await gatherFinalRRPoints(stopDate: stopDate, cut: cut)
+        capture.collectedPoints = strapAtStop.points
         cancelStrapSubscriptionsAfterStop()
         let finished = await runFinalize(
             rrPoints: capture.collectedPoints, stopDate: stopDate, startedAt: finalizeStartedAt
         )
         await settleAfterFinalize(finished: finished.session, saveOutcome: finished.saveOutcome, startedAt: finalizeStartedAt)
-        launchHRRCaptureAndRearchive(stopDate: stopDate, endHR: endHR, finished: finished.session)
+        await finishAfterSave(hrrRun, finished: finished, stopStrap: strapAtStop.stopAfterSave)
+    }
+
+    /// The steps after the summary shows: the HRR write-back, the end of the
+    /// workout's log scope, and the stop of a strap recording the save did not
+    /// need, which goes on the saved record only when the workout saved.
+    private func finishAfterSave(
+        _ hrrRun: HRRCaptureRun, finished: (session: HRVSession, saveOutcome: WorkoutSaveOutcome), stopStrap: Bool
+    ) async {
+        launchHRRRearchive(hrrRun, finished: finished.session)
         lifecycle.endWorkoutCorrelation()
+        guard stopStrap else { return }
+        await core.strapRecorder.stopRecordingAfterSave(streamHoldsIt: finished.saveOutcome == .saved)
+    }
+
+    /// The heart rates this workout's recovery drops are measured from: the
+    /// rate at Stop, and the peak, the highest per-second heart rate (the
+    /// "Peak HR" the summary shows) or the rate at Stop when that is higher.
+    /// Both are kept with the readings; Settings chooses which one is shown
+    /// (`WorkoutMetadata.hrrReadings(shownFrom:)`). `fromWatch` is set when
+    /// either is the Watch's wrist HR (`wristOffsets`), which the iCloud copy
+    /// leaves out (`[HRRSample].measured(from:)`). A peak the strap read on
+    /// any row is the strap's.
+    nonisolated static func hrrReference(
+        stopHR: Int, stopFromWatch: Bool, samples: [WorkoutSample], wristOffsets: [Int]
+    ) -> HRRReference {
+        let sampledPeak = samples.compactMap(\.heartRate).max() ?? 0
+        guard sampledPeak > stopHR else {
+            return HRRReference(stopHR: stopHR, peakHR: stopHR, fromWatch: stopFromWatch)
+        }
+        let wrist = Set(wristOffsets)
+        let peakFromWatch = !samples.contains { $0.heartRate == sampledPeak && !wrist.contains($0.offsetSec) }
+        return HRRReference(stopHR: stopHR, peakHR: sampledPeak, fromWatch: stopFromWatch || peakFromWatch)
     }
 
     /// The reference heart-rate recovery is measured from: the rate when
@@ -165,10 +206,10 @@ extension WorkoutRecorder {
     ///
     /// For a stop dated earlier than it arrived (`cut`), the streamed beats
     /// after the stop are left out (`WorkoutAnalyzer.rrPoints(_:endingAt:sessionStart:)`).
-    private func gatherFinalRRPoints(stopDate: Date, cut: Bool) async -> [RRPoint] {
+    private func gatherFinalRRPoints(stopDate: Date, cut: Bool) async -> StrapAtStop {
         let startDate = lifecycle.sessionStartDate ?? stopDate
         let streamed = snapshotAndMergeRRBuffers()
-        return await mergeWorkoutRRWithDeviceFetch(
+        return await strapRecordingAtStop(
             session: lifecycle.currentSession,
             streamingPoints: cut ? WorkoutAnalyzer.rrPoints(streamed, endingAt: stopDate, sessionStart: startDate) : streamed,
             startDate: startDate,
@@ -177,7 +218,7 @@ extension WorkoutRecorder {
     }
 
     /// `hrrSamples` is empty here — it's populated asynchronously after the
-    /// archive by `launchHRRCaptureAndRearchive`.
+    /// archive by `launchHRRRearchive`.
     private func runFinalize(
         rrPoints: [RRPoint], stopDate: Date, startedAt: Date
     ) async -> (session: HRVSession, saveOutcome: WorkoutSaveOutcome) {
@@ -339,12 +380,26 @@ extension WorkoutRecorder {
         }
     }
 
-    /// stop() — builds the HRR capture service and launches the detached capture/re-archive task (body in `captureHRRAndRearchive`).
+    /// A heart-rate recovery capture started at Stop, and what its write-back
+    /// needs once the workout is saved.
+    struct HRRCaptureRun: Sendable {
+        let stopDate: Date
+        let reference: HRRReference
+        /// The capture, measured from the rate at Stop
+        /// (`HRRCaptureService.captureHRR`).
+        let samples: Task<[HRRSample], Never>
+        /// Nil when the workout's heart rate did not come from the strap;
+        /// otherwise released once the samples are in.
+        let strap: StrapAfterHRR?
+    }
+
+    /// stop() — builds the HRR capture service and starts the detached capture
+    /// at Stop, before the save; `launchHRRRearchive` writes what it captures
+    /// to the saved workout.
     ///
-    /// Background HRR capture. The sheet is already showing the summary
-    /// at this point; when samples arrive we re-archive so the numbers
-    /// appear on next view refresh. If the user dismisses the summary
-    /// before HRR completes, the data is still written to history.
+    /// The capture is timed from the stop, not from the save: a save that
+    /// waits on the strap's own recording would otherwise start the capture
+    /// past its +60 s target, and the reading would be lost.
     ///
     /// Captures at +60s AND +120s — the clinical HRR literature values
     /// BOTH markers (1-min drop is autonomic reactivation; 2-min drop
@@ -363,9 +418,15 @@ extension WorkoutRecorder {
     /// stream started since (the next workout, a quick reading) is another
     /// session's heart rate, not this one's recovery.
     ///
-    /// `endHR` is the rate at Stop and whether it was the Watch's wrist HR
-    /// (`[HRRSample].measuredFromWatchStop`).
-    func launchHRRCaptureAndRearchive(stopDate: Date, endHR: (hr: Int, fromWatch: Bool), finished: HRVSession) {
+    /// `endHR` is the rate at Stop and whether it was the Watch's wrist HR;
+    /// the reference the drops are shown from is fixed here
+    /// (`hrrReference(baseline:stopHR:stopFromWatch:samples:wristOffsets:)`,
+    /// `[HRRSample].measured(from:)`).
+    func startHRRCapture(stopDate: Date, endHR: (hr: Int, fromWatch: Bool)) -> HRRCaptureRun {
+        let reference = Self.hrrReference(
+            stopHR: endHR.hr, stopFromWatch: endHR.fromWatch,
+            samples: capture.workoutSamples, wristOffsets: capture.wristHROffsets
+        )
         let ownStreamStart = lifecycle.activeHRSource == .strap ? lifecycle.ownedStrapStreamStart : nil
         let captureService = HRRCaptureService(
             strapLink: core.strapLink, strapStream: core.strapStream,
@@ -374,19 +435,32 @@ extension WorkoutRecorder {
             heartRate: core.heartRate,
             captureWindowSec: 120
         )
-        let sessionId = finished.id
-        let archive = core.archive
         let strap = lifecycle.activeHRSource == .strap
             ? StrapAfterHRR(stream: core.strapStream, recording: core.strapRecording, discovery: core.strapDiscovery, streamStart: ownStreamStart) : nil
+        let samples = Task.detached(priority: .userInitiated) {
+            await captureService.captureHRR(stopDate: stopDate, stopHR: reference.stopHR)
+        }
+        return HRRCaptureRun(stopDate: stopDate, reference: reference, samples: samples, strap: strap)
+    }
+
+    /// stop() — once the workout is saved, waits for the capture started at
+    /// Stop and writes it back (body in `rearchiveCapturedHRR`). The sheet is
+    /// already showing the summary; when the samples arrive they are written
+    /// to the archive so the numbers appear on next view refresh. If the user
+    /// dismisses the summary before HRR completes, the data is still written
+    /// to history.
+    func launchHRRRearchive(_ run: HRRCaptureRun, finished: HRVSession) {
+        let sessionId = finished.id
+        let archive = core.archive
         Task.detached(priority: .userInitiated) {
-            await self.captureHRRAndRearchive(
-                captureService: captureService, stopDate: stopDate, endHR: endHR,
-                strap: strap, archive: archive, sessionId: sessionId
-            )
+            await self.rearchiveCapturedHRR(run, archive: archive, sessionId: sessionId)
         }
     }
 
-    /// stop() — body of the detached HRR-capture closure: capture samples, tear down the strap stream, re-archive with hrrSamples, fire the voice interjection + optional Coach Report.
+    /// stop() — body of the detached HRR write-back: wait for the capture,
+    /// measure it from the workout's reference, tear down the strap stream,
+    /// re-archive with hrrSamples, fire the voice interjection + optional
+    /// Coach Report.
     ///
     /// The write-back always happens, even when capture produced an empty
     /// array — that tells the UI "we tried and got nothing" instead of leaving
@@ -396,20 +470,15 @@ extension WorkoutRecorder {
     /// cannot take them (the update throws, or the session is not in the
     /// archive) the samples still reach the summary on screen
     /// (`showUnsavedHRR`), so the card never stays on "capturing…".
-    /// `strap` is nil when the workout's heart rate did not come from the
-    /// strap; otherwise it is released once the samples are in.
-    nonisolated private func captureHRRAndRearchive(
-        captureService: HRRCaptureService,
-        stopDate: Date,
-        endHR: (hr: Int, fromWatch: Bool),
-        strap: StrapAfterHRR?,
+    nonisolated private func rearchiveCapturedHRR(
+        _ run: HRRCaptureRun,
         archive: SessionArchive,
         sessionId: UUID
     ) async {
-        let captured = await captureService.captureHRR(stopDate: stopDate, stopHR: endHR.hr)
+        let captured = await run.samples.value
         let nextStart = await MainActor.run { self.startOfWorkout(after: sessionId) }
-        let samples = Self.hrrSamples(captured, stopDate: stopDate, before: nextStart).measuredFromWatchStop(endHR.fromWatch)
-        if let strap {
+        let samples = Self.hrrSamples(captured, stopDate: run.stopDate, before: nextStart).measured(from: run.reference)
+        if let strap = run.strap {
             await releaseStrapAfterHRR(strap)
         }
         guard let finalSession = Self.rearchiveLoggingFailure(samples, archive: archive, sessionId: sessionId) else {
@@ -582,18 +651,29 @@ extension WorkoutRecorder {
     /// no lookup.
     @MainActor
     private func speakHRRInterjection(samples: [HRRSample]) {
-        guard !samples.isEmpty, let one = samples.bestAtOneMinute else { return }
-        let twoClause = samples.bestAtTwoMinutes.map { " The 2-minute drop was \($0.drop) bpm." } ?? ""
-        conversation.speakAIResponse(
-            toPrompt: "The post-workout heart-rate recovery window " +
-                "just finished. The 1-minute HRR dropped \(one.drop) bpm " +
-                "(from \(one.peakHR) bpm when the workout ended, down to \(one.hr) bpm).\(twoClause) " +
-                "Speak ONE short, natural coaching sentence about the " +
-                "1-minute drop and what it suggests about today's " +
-                "autonomic recovery — a bigger drop means better " +
-                "recovery. Only compare to the user's typical HRR if you " +
-                "already know it; never invent a baseline. Don't recite " +
-                "the raw numbers like a robot."
-        )
+        let shown = samples.shown(from: settingsProvider().hrrBaseline)
+        guard let one = shown.bestAtOneMinute else { return }
+        conversation.speakAIResponse(toPrompt: Self.hrrInterjectionPrompt(samples: shown, one: one))
+    }
+
+    /// The prompt for the spoken HRR line. Apple's own one-minute value
+    /// carries no heart rate the app measured, so none is quoted with it. A
+    /// drop shown from the workout's peak is said as a drop from the peak and
+    /// never graded: no band was set on it (register `hrr-from-session-peak`).
+    nonisolated static func hrrInterjectionPrompt(samples: [HRRSample], one: HRRSample) -> String {
+        let twoClause = samples.bestAtTwoMinutes.map { " The 2-minute drop was \($0.shownDrop) bpm." } ?? ""
+        let fromPeak = one.measuredFrom == .peak
+        let reference = fromPeak
+            ? "from \(one.referenceHR) bpm, the highest heart rate of the workout, as the user chose in Settings"
+            : "from \(one.referenceHR) bpm when the workout ended"
+        let measured = one.provenance == .healthKitComputed
+            ? "(\(reference), as Apple Health computed it)" : "(\(reference), down to \(one.hr) bpm)"
+        let peakSay = "Speak ONE short, natural sentence saying how far the heart rate fell from the workout's peak in the first minute."
+        let peakLimit = "Don't call it strong, weak, normal, low or good, and don't compare it with the 12 bpm guideline, which is measured from the heart rate at Stop; compare it only with the user's other drops measured from peak if you already know them."
+        let peakAsk = "\(peakSay) \(peakLimit)"
+        let stopAsk = "Speak ONE short, natural coaching sentence about the 1-minute drop and what it suggests about today's autonomic recovery — a bigger drop means better recovery. Only compare to the user's typical HRR if you already know it; never invent a baseline."
+        let ask: String = fromPeak ? peakAsk : stopAsk
+        let opening = "The post-workout heart-rate recovery window just finished. The 1-minute HRR dropped \(one.shownDrop) bpm \(measured).\(twoClause)"
+        return "\(opening) \(ask) Don't recite the raw numbers like a robot."
     }
 }

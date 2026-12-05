@@ -8,7 +8,7 @@ import XCTest
 ///     arbitration (wrist fallback) and the strap notice shown to the user,
 ///     from `arbitrateHRSource` (WorkoutTicker+Tick.swift).
 ///   • `WorkoutRecorder.deviceFetchDecision` — the expected-beats density
-///     gate from `mergeWorkoutRRWithDeviceFetch` (WorkoutRecorder.swift).
+///     gate from `strapRecordingAtStop` (WorkoutRecorder+DeviceFetch.swift).
 ///
 /// No recorder instance, no BLE, no timers, no clocks — inputs in,
 /// decision out. The tick never acts on the strap link itself: getting a

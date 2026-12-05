@@ -30,6 +30,10 @@ extension UserProfileNamespace {
         .init(key: "daily_report_enabled", meaning: "whether a daily report is sent") { .boolean($0.dailyReportEnabled) },
         .init(key: "auto_coach_report_enabled", meaning: "whether a coach report is emailed after each workout") { .boolean($0.enableAutoCoachReport) },
         .init(key: "heat_tracking_enabled", meaning: "whether heat acclimation is tracked from hot workouts") { .boolean($0.heatTrackingEnabled) },
+        .init(
+            key: "hrr_from_peak",
+            meaning: "whether heart-rate recovery is shown from the workout's peak heart rate instead of the heart rate at Stop (workouts recorded before the peak was stored stay measured from Stop)"
+        ) { .boolean($0.hrrFromPeak) },
         .init(key: "icloud_sync_enabled", meaning: "whether the user's data syncs through iCloud") { .boolean($0.iCloudSyncEnabled) },
         .init(key: "watch_connectivity_enabled", meaning: "whether the Apple Watch app is connected to the phone app") { .boolean($0.enableWatchConnectivity) }
     ]

@@ -235,32 +235,6 @@ extension WorkoutMetadata {
     }
 }
 
-// MARK: - HRR Sample
-
-/// Heart-rate recovery sample captured in the minutes after a session ends.
-/// Tagged with provenance so UI and analysis can trust strap-derived values
-/// above Watch-derived or Apple-computed values when merging.
-struct HRRSample: Codable, Equatable {
-    enum Provenance: String, Codable {
-        case strap              // Computed from Polar RR stream
-        case watchSamples       // Computed from HealthKit HR samples (typically Apple Watch)
-        case healthKitComputed  // Read directly from HKQuantityTypeIdentifier.heartRateRecoveryOneMinute
-    }
-
-    /// Seconds after the user tapped Stop.
-    let offsetSec: Int
-    /// Heart rate at the sample point (bpm).
-    let hr: Int
-    /// Drop from `peakHR` to this sample (bpm). Negative if HR hasn't fallen.
-    let drop: Int
-    /// The reference `drop` is measured from: the heart rate when the
-    /// workout stopped (`WorkoutRecorder.heartRateAtStop`), not the
-    /// session's highest. Named for the peak of the exercise test the
-    /// measure comes from (Cole 1999), which is where that test ends.
-    let peakHR: Int
-    let provenance: Provenance
-}
-
 // MARK: - Workout Metadata
 
 /// All workout-specific data attached to an HRVSession whose sessionType is
@@ -978,23 +952,5 @@ enum PartialDataReason: String, Codable, Equatable {
         case .strapDisconnected: String(localized: "Estimated — strap dropout", bundle: b)
         case .userInterrupted: String(localized: "Saved as partial — interrupted", bundle: b)
         }
-    }
-}
-
-// MARK: - Convenience accessors on HRRSample collections
-
-extension [HRRSample] {
-    /// The canonical HRR@60s reading, preferring strap-derived over Watch over
-    /// HealthKit-computed when more than one provenance is present.
-    var bestAtOneMinute: HRRSample? { best(near: 60) }
-
-    /// Same idea for 2-minute mark.
-    var bestAtTwoMinutes: HRRSample? { best(near: 120) }
-
-    /// Within the tolerance the capture stores readings by.
-    private func best(near offset: Int) -> HRRSample? {
-        let within = filter { HRRSample.isReading(atOffset: $0.offsetSec, for: offset) }
-        let order: [HRRSample.Provenance] = [.strap, .watchSamples, .healthKitComputed]
-        return order.lazy.compactMap { prov in within.first { $0.provenance == prov } }.first
     }
 }

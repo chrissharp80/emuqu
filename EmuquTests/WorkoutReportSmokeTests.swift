@@ -140,7 +140,8 @@ final class WorkoutReportSmokeTests: XCTestCase {
             userRestingHR: 50,
             userLTHR: 168,
             userBodyWeightKg: AppDependencies.current.app.settingsManager.settingsSnapshot.effectiveBodyWeightKg,
-            units: units
+            units: units,
+            hrrBaseline: .stop
         )
     }
 
@@ -222,6 +223,7 @@ final class WorkoutReportSmokeTests: XCTestCase {
             userLTHR: 168,
             userBodyWeightKg: AppDependencies.current.app.settingsManager.settingsSnapshot.effectiveBodyWeightKg,
             units: .metric,
+            hrrBaseline: .stop,
             sleepSchedule: SleepSchedule(bedtimeHour: 22, bedtimeMinute: 0, sleepHours: 8.0)
         )
     }

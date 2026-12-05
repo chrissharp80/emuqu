@@ -545,13 +545,26 @@ extension FitnessStrapSection {
 
     /// Reads the value computed off the render path in
     /// `loadWorkoutElevationTotals`.
+    ///
+    /// The mean is measured from the reference Settings has now
+    /// (`HRRWeekMeans`); from the peak, the note says so.
     private var meanHRRTile: some View {
-        let meanHRR = meanHRR1m7d
+        let fromPeak = settings.hrrBaseline == .peak
+        let meanHRR = meanHRR1m7d.mean(from: settings.hrrBaseline)
         return summaryTile(
             title: String(localized: "Mean HRR@1m", bundle: LanguageManager.appBundle),
             value: meanHRR.map { String(localized: "\(Int($0.rounded())) bpm", bundle: LanguageManager.appBundle) } ?? "—",
-            note: meanHRR == nil ? String(localized: "no HRR captured 7d", bundle: LanguageManager.appBundle) : String(localized: "last 7 days", bundle: LanguageManager.appBundle)
+            note: Self.meanHRRNote(hasMean: meanHRR != nil, fromPeak: fromPeak)
         )
+    }
+
+    private static func meanHRRNote(hasMean: Bool, fromPeak: Bool) -> String {
+        switch (hasMean, fromPeak) {
+        case (true, false): String(localized: "last 7 days", bundle: LanguageManager.appBundle)
+        case (false, false): String(localized: "no HRR captured 7d", bundle: LanguageManager.appBundle)
+        case (true, true): String(localized: "last 7 days, from peak", bundle: LanguageManager.appBundle)
+        case (false, true): String(localized: "none from peak in 7d", bundle: LanguageManager.appBundle)
+        }
     }
 
     /// Sum of TRIMP across the last 7 days from the training-metrics cache.

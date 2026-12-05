@@ -59,6 +59,8 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         /// Calls that never answer, the way the SDK's continuations never
         /// fire on a stale link.
         var hanging: Set<String> = []
+        /// The calls held by `hanging`, answered by `release`.
+        var held: [String: [UnsafeContinuation<Void, Never>]] = [:]
         /// What a lookup by advertised name finds, and how many were made.
         var namedPeripheral: UUID?
         var peripheralLookups = 0
@@ -149,9 +151,27 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         withState { _ = $0.hanging.insert(call) }
     }
 
+    /// Let `call` answer again, and answer every one held so far: a test that
+    /// is done with a silent strap ends what it started instead of leaving it
+    /// waiting into the next test.
+    func release(_ call: String) {
+        let waiting = withState { state -> [UnsafeContinuation<Void, Never>] in
+            state.hanging.remove(call)
+            return state.held.removeValue(forKey: call) ?? []
+        }
+        waiting.forEach { $0.resume() }
+    }
+
     private func hangIfDue(_ call: String) async {
         guard withState({ $0.hanging.contains(call) }) else { return }
-        await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+        await withUnsafeContinuation { (continuation: UnsafeContinuation<Void, Never>) in
+            let held = withState { state -> Bool in
+                guard state.hanging.contains(call) else { return false }
+                state.held[call, default: []].append(continuation)
+                return true
+            }
+            if !held { continuation.resume() }
+        }
     }
 
     private func refusalIfDue(_ call: String) -> Error? {

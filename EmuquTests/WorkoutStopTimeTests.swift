@@ -56,6 +56,7 @@ final class WorkoutStopTimeTests: XCTestCase {
         XCTAssertEqual(metadata.samples?.last?.offsetSec, 1_200, "no sample after the tap")
         XCTAssertEqual(metadata.averagePowerWatts, 200, "no power reading after the tap")
         XCTAssertEqual(metadata.peakPowerWatts, 200)
+        await recorder.waitForHRRWriteBack()
     }
 
     /// The tap time is held between the workout's start and now: the Watch's

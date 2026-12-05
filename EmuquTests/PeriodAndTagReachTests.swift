@@ -279,7 +279,7 @@ final class PeriodAndTagReachTests: XCTestCase {
             return XCTFail("the settings bundle is a record")
         }
         XCTAssertEqual(strings([settings], "training_goal"), ["maintain"])
-        for key in ["turn_by_turn_alerts_enabled", "mile_marker_alerts_enabled", "coach_alerts_enabled", "heat_tracking_enabled", "intentional_overreach_active"] {
+        for key in ["turn_by_turn_alerts_enabled", "mile_marker_alerts_enabled", "coach_alerts_enabled", "heat_tracking_enabled", "hrr_from_peak", "intentional_overreach_active"] {
             guard case .boolean? = settings[key] else { return XCTFail("\(key) is in the settings bundle") }
         }
         let trend = await router.resolveTool(name: "get_training_load", argsJSON: #"{"which":"hrr_trend","period":"30d"}"#)

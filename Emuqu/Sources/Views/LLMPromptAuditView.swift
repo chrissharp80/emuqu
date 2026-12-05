@@ -117,7 +117,7 @@ struct LLMPromptAuditView: View {
     }
 }
 
-private struct LLMPromptAuditDetailView: View {
+struct LLMPromptAuditDetailView: View {
     let entry: LLMRequestAudit.Entry
     @State private var sectionExpanded: Set<String> = ["system"]
 

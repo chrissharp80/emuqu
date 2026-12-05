@@ -655,6 +655,15 @@ struct UserSettings: Codable, Equatable {
     /// nothing and asks for no permission.
     var heatTrackingEnabled: Bool = false
 
+    // MARK: - Heart-rate recovery
+
+    /// Show HRR from a workout's highest heart rate instead of the rate at
+    /// Stop (`HRRBaseline`). Both are stored; this picks the one shown. A
+    /// workout stored before the peak was kept stays on Stop.
+    var hrrFromPeak: Bool = false
+    /// The reference a workout stopped now is shown from.
+    var hrrBaseline: HRRBaseline { hrrFromPeak ? .peak : .stop }
+
     // MARK: - Appearance
 
     /// App appearance theme (light, dim, or dark background)
@@ -855,7 +864,7 @@ struct UserSettings: Codable, Equatable {
         case smartProviderRoutingEnabled
         case routingMode
         case hasCompletedOnboarding, trialStartDate, iCloudSyncEnabled
-        case heatTrackingEnabled
+        case heatTrackingEnabled, hrrFromPeak
         case hasAcknowledgedScoreArchitectureChange
         case hasRunScoreHistoryRecompute
         case hasFixedTempAsymmetry
