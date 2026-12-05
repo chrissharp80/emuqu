@@ -53,12 +53,14 @@ extension RRCollector {
     func downloadHeldStrapRecordings() {
         guard heldStrapDownload == nil, mayDownloadHeldStrapRecordings else { return }
         debugLog("[RRCollector] The strap holds a recording the app lacks — downloading it while the strap is connected and free")
-        heldStrapDownload = Task { [weak self] in
+        let download = Task { [weak self] in
             guard let self else { return }
-            defer { heldStrapDownload = nil }
+            defer { heldStrapDownload = nil; polarManager.deviceRecording.unaskedDownload = nil }
             defer { releaseStrapIfInBackground() }
             await downloadHeldStrapRecordingsNow()
         }
+        heldStrapDownload = download
+        polarManager.deviceRecording.unaskedDownload = download
     }
 
     /// Lets the strap go when the app is no longer in front.
@@ -73,8 +75,14 @@ extension RRCollector {
             let saved = try await polarManager.recording.rescueHeldRecordings(
                 belongsToKeptNight: { [strapGuards] start in strapGuards.keepsNight(runningAt: start) }
             )
+            guard saved > 0 else {
+                debugLog("[RRCollector] The strap holds no recording of a kept night the app lacks; nothing downloaded")
+                return
+            }
             debugLog("[RRCollector] Downloaded \(saved) recording(s) the strap held — merging them into their nights")
-            if saved > 0 { _ = recovery.scheduleStrandedMerge() }
+            _ = recovery.scheduleStrandedMerge()
+        } catch where Task.isCancelled {
+            debugLog("[RRCollector] The unasked download ended: the strap was needed. What it did not save stays on the strap")
         } catch {
             debugLog("[RRCollector] The strap's recording did not download (\(error)); it stays on the strap for the next try")
         }

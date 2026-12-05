@@ -354,6 +354,100 @@ final class StrapArmingTests: XCTestCase {
         XCTAssertEqual(starts(radio), 0)
     }
 
+    // MARK: - A recording the strap will not hand over
+
+    /// From a field log: an H10 answered every download of a stored exercise
+    /// with PFTP OPERATION_NOT_PERMITTED (106), which was retried for minutes
+    /// at a time as a transient failure. No such file (103) means the file is
+    /// not there; a timeout (108) can still clear up.
+    func testTheStrapsFileAnswersAreClassifiedForWhatARetryCanChange() {
+        XCTAssertEqual(StrapRecordingCoordinator.classify(BlePsFtpException.responseError(errorCode: 106)), .deterministic)
+        XCTAssertEqual(StrapRecordingCoordinator.classify(BlePsFtpException.responseError(errorCode: 103)), .nothingListed)
+        XCTAssertEqual(StrapRecordingCoordinator.classify(BlePsFtpException.responseError(errorCode: 108)), .transient)
+        XCTAssertTrue(StrapRecordingCoordinator.strapWillNotHandOver(BlePsFtpException.responseError(errorCode: 106)))
+        XCTAssertTrue(StrapRecordingCoordinator.strapWillNotHandOver(PolarManager.PolarError.noRecordingFound))
+        XCTAssertFalse(StrapRecordingCoordinator.strapWillNotHandOver(PolarErrors.deviceError(description: "transfer failed")))
+    }
+
+    /// The same night: the arming waited 50 minutes on that file, so the
+    /// strap's own recording started late. A file the strap refuses is asked
+    /// for once, and the night's recording starts over it.
+    func testARecordingTheStrapRefusesDoesNotHoldUpTheNightsRecording() async throws {
+        let radio = FakeStrapRadio()
+        let morning = Date().addingTimeInterval(-11 * 3600)
+        let id = exerciseId(morning)
+        radio.addExercise(entryId: id, date: morning, rrMs: Array(repeating: 900, count: 700))
+        radio.refuse("fetchExercise", times: 1_000, with: BlePsFtpException.responseError(errorCode: 106))
+        let manager = linkedManager(radio)
+
+        try await manager.recording.startFreshRecording()
+
+        XCTAssertEqual(starts(radio), 1, "the night's recording did not start")
+        XCTAssertEqual(radio.calls.filter { $0 == .fetchExercise(entryId: id) }.count, 1, "a refused file was asked for again")
+        XCTAssertTrue(manager.deviceRecording.refusedExerciseIds.contains(id))
+    }
+
+    /// The unasked download leaves a refused recording on the strap, does not
+    /// fail over it, and does not ask for it again this run.
+    func testTheUnaskedDownloadAsksForARefusedRecordingOnce() async throws {
+        let radio = FakeStrapRadio()
+        let lastNight = Date().addingTimeInterval(-20 * 3600)
+        let id = exerciseId(lastNight)
+        radio.addExercise(entryId: id, date: lastNight, rrMs: Array(repeating: 900, count: 700))
+        radio.refuse("fetchExercise", times: 1_000, with: BlePsFtpException.responseError(errorCode: 106))
+        let manager = linkedManager(radio)
+        manager.deviceRecording.onUnrecoveredDataRescued = { _ in UUID() }
+
+        let first = try await manager.recording.rescueHeldRecordings(belongsToKeptNight: { _ in true })
+        let second = try await manager.recording.rescueHeldRecordings(belongsToKeptNight: { _ in true })
+
+        XCTAssertEqual(first + second, 0)
+        XCTAssertEqual(radio.calls.filter { $0 == .fetchExercise(entryId: id) }.count, 1, "a refused file was asked for again")
+    }
+
+    /// Same night: Discard was refused and the arming waited because the
+    /// unasked download held the strap. Both end it instead.
+    func testAnArmingEndsTheUnaskedDownloadInsteadOfWaitingOnIt() async throws {
+        let radio = FakeStrapRadio()
+        let (manager, download) = try await managerMidUnaskedDownload(radio)
+
+        let arming = Task { try await manager.recording.startFreshRecording() }
+        try await waitUntil { download.isCancelled }
+        await download.value
+        radio.release("fetchExercise")
+        try await arming.value
+
+        XCTAssertEqual(starts(radio), 1, "the arming waited on the unasked download")
+    }
+
+    func testDiscardEndsTheUnaskedDownloadInsteadOfRefusing() async throws {
+        let radio = FakeStrapRadio()
+        let (manager, download) = try await managerMidUnaskedDownload(radio)
+
+        let discard = Task { try await manager.recording.discardStoredExercises() }
+        try await waitUntil { download.isCancelled }
+        await download.value
+        radio.release("fetchExercise")
+        try await discard.value
+
+        XCTAssertTrue(radio.calls.contains { if case .removeExercise = $0 { true } else { false } }, "Discard did not clear the strap")
+    }
+
+    /// A strap whose unasked download is stuck mid-transfer, registered the
+    /// way RRCollector registers it.
+    private func managerMidUnaskedDownload(_ radio: FakeStrapRadio) async throws -> (PolarManager, Task<Void, Never>) {
+        let lastNight = Date().addingTimeInterval(-20 * 3600)
+        radio.addExercise(entryId: exerciseId(lastNight), date: lastNight, rrMs: Array(repeating: 900, count: 700))
+        radio.hang("fetchExercise")
+        let manager = linkedManager(radio)
+        manager.deviceRecording.onUnrecoveredDataRescued = { _ in UUID() }
+        let recording = manager.recording
+        let download = Task { _ = try? await recording.rescueHeldRecordings(belongsToKeptNight: { _ in true }) }
+        manager.deviceRecording.unaskedDownload = download
+        try await waitUntil { radio.calls.contains(.fetchExercise(entryId: self.exerciseId(lastNight))) }
+        return (manager, download)
+    }
+
     // MARK: - Helpers
 
     private func assertWithdrawn(_ start: () async throws -> Void) async {

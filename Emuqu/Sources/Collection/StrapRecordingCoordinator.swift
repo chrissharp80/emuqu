@@ -65,6 +65,16 @@ final class StrapRecordingState {
     @ObservationIgnored var savedRecordingCheck: ((Date) -> Bool)?
     /// The strap recordings already downloaded; see `StrapDownloadLedger`.
     @ObservationIgnored var downloadLedger = StrapDownloadLedger()
+    /// Stored H10 exercises the strap would not hand over this run
+    /// (`StrapRecordingCoordinator.strapWillNotHandOver`). The unasked
+    /// download skips them, and an arming starts over them rather than
+    /// waiting all night on a file no attempt will read.
+    @ObservationIgnored var refusedExerciseIds: Set<String> = []
+    /// The download of held recordings nobody asked for
+    /// (`RRCollector.downloadHeldStrapRecordings`), while it runs. An arming
+    /// and the user's Discard end it rather than wait on it
+    /// (`StrapRecordingCoordinator.endUnaskedDownload`).
+    @ObservationIgnored var unaskedDownload: Task<Void, Never>?
 
     /// Called when a recording left on the strap is downloaded so the strap
     /// can be cleared or reused, or when a download turns out not to belong
