@@ -37,8 +37,8 @@ and [white paper 05](docs/whitepapers/05-blind-audit-convergence-method.md).
 
 What that produced:
 
-- **A shipped app.** On the App Store after a beta of 27 TestFlight builds,
-  44 external testers and 6,200 tester sessions, on devices from the
+- **A shipped app.** On the App Store after a beta of 41 TestFlight builds,
+  67 external testers and 7,800+ tester sessions, on devices from the
   iPhone 12 to the iPhone 17 Pro Max.
 - **Signal processing checked against references.** Time-domain HRV is
   checked against PhysioNet recordings; DFA alpha-1 follows Peng 1995 and
@@ -145,7 +145,7 @@ The repository is set up so that a regression cannot land quietly.
 - **The gates are tested.** One script plants a violation for each gate and
   proves it goes red. Another proves each is wired into CI and that no pull
   request can skip it.
-- **Tests.** Over 4,000 unit tests and over 100 UI tests, including snapshot tests for
+- **Tests.** Over 5,300 unit tests and over 100 UI tests, including snapshot tests for
   the score views, characterization tests for the collector's observable
   surface, and negative tests for the gates. Coverage floors are measured and
   ratcheted, and are never restated in prose, so they cannot drift.
