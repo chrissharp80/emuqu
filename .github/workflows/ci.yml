@@ -515,11 +515,10 @@ jobs:
     if: inputs.scope != 'gates'
     runs-on: macos-26
     # A liveness ceiling: the repository is public, so standard runners bill
-    # nothing. On today's runners a full-scope run's tests step takes roughly
-    # 125-130 min (run 44743762268 was cut off at 108 min with three of the 19
-    # UI suites never started; each Settings sub-page test alone takes ~80 s).
-    # 180 leaves room for the retry the script allows itself.
-    timeout-minutes: 180
+    # nothing. A full-scope run's tests step takes roughly 170-178 min (each
+    # Settings sub-page test alone takes ~80 s), and the script may repeat the
+    # run once after a simulator failure. GitHub ends any job at 360.
+    timeout-minutes: 350
     env:
       TEST_SCOPE: ${{ (inputs.scope == 'full' || github.event_name == 'schedule') && 'full' || 'unit' }}
       # MIN_COVERAGE is deliberately NOT set here. The floors live in

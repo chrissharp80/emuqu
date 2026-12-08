@@ -139,8 +139,14 @@ check() {
     fi
 
     # The gate must be green before we break anything, or the test proves nothing.
-    if ! eval "$gate" >/dev/null 2>&1; then
-        printf "  \033[33mSKIP\033[0m  %-34s gate is already red; fix that first\n" "$name"
+    # Its last lines are printed when it is red: a gate that is red only now
+    # and then leaves no other trace.
+    local output code
+    output="$(eval "$gate" 2>&1)"
+    code=$?
+    if (( code != 0 )); then
+        printf "  \033[33mSKIP\033[0m  %-34s gate is already red (exit %d); fix that first\n" "$name" "$code"
+        tail -n 15 <<<"$output" | sed 's/^/        /'
         SKIP=$((SKIP + 1))
         return
     fi
@@ -153,7 +159,6 @@ check() {
         return
     fi
 
-    local output code
     output="$(eval "$gate" 2>&1)"
     code=$?
     restore_all

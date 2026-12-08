@@ -156,9 +156,13 @@ if MERGE_BASE="$(measured_from)"; then
         exit 2
     fi
     # The base's own sources, so they can be hashed under this gate's scheme.
+    # Through a file, not a pipe: macOS tar exits at the end marker, and when
+    # git is still writing the padding after it, git dies of SIGPIPE and
+    # pipefail reports a complete extraction as a failure.
     BASE_TREE="$(mktemp -d)"
     trap 'rm -rf "$BASE_TREE"' EXIT
-    if ! git archive "$MERGE_BASE" Emuqu/Sources | tar -x -C "$BASE_TREE"; then
+    if ! git archive --output="$BASE_TREE/sources.tar" "$MERGE_BASE" Emuqu/Sources \
+        || ! tar -xf "$BASE_TREE/sources.tar" -C "$BASE_TREE"; then
         echo "check_scoring_governance: cannot read the sources at $MERGE_BASE" >&2
         exit 2
     fi

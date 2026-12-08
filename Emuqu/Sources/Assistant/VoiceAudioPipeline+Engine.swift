@@ -104,13 +104,12 @@ extension VoiceAudioPipeline {
     /// store — a use-after-free / torn read (corrupt RMS → broken
     /// VAD/barge-in). Deep-copy synchronously, on this thread, now.
     ///
-    /// `@Sendable` keeps the block off the main actor this type lives on. The
-    /// copy is handed over once and not touched here again, hence
-    /// `nonisolated(unsafe)`.
+    /// Keep it returned from here as a plain function type: written inline at
+    /// the `FRSafeInstallTap` call it would take this type's main-actor
+    /// isolation, which Swift 6 asserts on entry — a crash on the first buffer.
     private func makeMicTapBlock() -> (AVAudioPCMBuffer, AVAudioTime) -> Void {
-        { @Sendable [weak controller] buffer, _ in
-            guard let copy = Self.deepCopyPCMBuffer(buffer) else { return }
-            nonisolated(unsafe) let bufferCopy = copy
+        { [weak controller] buffer, _ in
+            guard let bufferCopy = Self.deepCopyPCMBuffer(buffer) else { return }
             Task { @MainActor [weak controller] in controller?.audio.consumeMicBuffer(bufferCopy) }
         }
     }

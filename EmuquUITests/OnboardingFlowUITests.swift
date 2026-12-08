@@ -175,6 +175,15 @@ final class OnboardingFlowUITests: XCTestCase {
         // require it to terminate at the tab bar. Neither control opens a
         // system prompt — the Apple Health and Bluetooth CTAs are deliberately
         // left without identifiers, so this walk cannot touch them.
+        //
+        // Wait for onboarding first: the tab bar is already there between the
+        // disclaimer closing and onboarding opening, so for that moment the
+        // flow looks finished.
+        XCTAssertTrue(
+            app.buttons.matching(identifier: UITestID.onboardingAdvance).firstMatch
+                .waitForExistence(timeout: UITestTiming.s(15)),
+            "Onboarding must open after the disclaimer"
+        )
         var sawSkipAffordance = false
         var reachedApp = false
         for _ in 0 ..< 12 {
