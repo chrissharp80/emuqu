@@ -7,6 +7,41 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		P2944924001 /* AnalyzeDataClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1291090001 /* AnalyzeDataClock.swift */; };
+		P2795971001 /* HelpPassageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2726625000 /* HelpPassageTests.swift */; };
+		P2192825000 /* HelpPassage.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF283589000 /* HelpPassage.swift */; };
+		RF176891001 /* RecordConversationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF947306000 /* RecordConversationTests.swift */; };
+		OB644014000 /* RecordConversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF398454001 /* RecordConversation.swift */; };
+		EF171165001 /* RecordInsights.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK810741000 /* RecordInsights.swift */; };
+		OB258726001 /* RecordTimeWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF547085001 /* RecordTimeWords.swift */; };
+		P2929997000 /* RecordQuestionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1739862001 /* RecordQuestionTests.swift */; };
+		RF851422001 /* RecordTimesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF120144001 /* RecordTimesTests.swift */; };
+		RF784112000 /* RecordWording.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK969481001 /* RecordWording.swift */; };
+		RF784231000 /* RecordStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK969531001 /* RecordStatus.swift */; };
+		RF784221000 /* RecordWorkoutDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK969521001 /* RecordWorkoutDetails.swift */; };
+		RF784211000 /* RecordNightDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK969511001 /* RecordNightDetails.swift */; };
+		RF784201000 /* RecordWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK969501001 /* RecordWords.swift */; };
+		RF784241000 /* RecordSeries.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK969541001 /* RecordSeries.swift */; };
+		P2606872000 /* RecordAnswerer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1857562000 /* RecordAnswerer.swift */; };
+		EF205402000 /* RecordQuestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF574118001 /* RecordQuestion.swift */; };
+		A1161279001 /* RecordTimes.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK511092001 /* RecordTimes.swift */; };
+		CK478673000 /* SpokenRequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1727307000 /* SpokenRequestTests.swift */; };
+		UC280888000 /* UnmadeChangeClaim.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2242661000 /* UnmadeChangeClaim.swift */; };
+		UC517293000 /* AssistantViewModel+SpokenRequests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF559934000 /* AssistantViewModel+SpokenRequests.swift */; };
+		CK412537000 /* SpokenList.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC900518000 /* SpokenList.swift */; };
+		OB828826001 /* SpokenRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB246264001 /* SpokenRequest.swift */; };
+		A1605132000 /* DeterministicIntent+LiveNumbers.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC148957001 /* DeterministicIntent+LiveNumbers.swift */; };
+		CK601237001 /* QuestionSubjectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1674279001 /* QuestionSubjectTests.swift */; };
+		UC171739000 /* QuestionSubjectModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF986753001 /* QuestionSubjectModel.swift */; };
+		RF508499001 /* QuestionSubjectTokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB752862001 /* QuestionSubjectTokenizer.swift */; };
+		EF990117001 /* QuestionSubject.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1127953001 /* QuestionSubject.swift */; };
+		RF809137000 /* AppleModelFailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2570365000 /* AppleModelFailureTests.swift */; };
+		UC400711001 /* AppleModelFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK129637001 /* AppleModelFailure.swift */; };
+		RF520863001 /* EmuquApp+TrainingLoad.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK410744000 /* EmuquApp+TrainingLoad.swift */; };
+		CK267299001 /* HeroGauge.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2884013001 /* HeroGauge.swift */; };
+		CK409323001 /* SessionEffortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC929542001 /* SessionEffortTests.swift */; };
+		CK904483000 /* SessionEffort.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK833783000 /* SessionEffort.swift */; };
+		P2381619000 /* ArchivedWorkoutChanges.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK377046000 /* ArchivedWorkoutChanges.swift */; };
 		OB782104000 /* HRRSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC660114000 /* HRRSample.swift */; };
 		UC385219000 /* MorningRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2739145000 /* MorningRouteTests.swift */; };
 		RF728756001 /* ViewSizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK855368000 /* ViewSizeTests.swift */; };
@@ -394,6 +429,9 @@
 		9FD5BA220111517C30C44E8F /* DeepSeekProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5686344E1FBD71C70A424A2 /* DeepSeekProvider.swift */; };
 		A1000001001 /* EmuquApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000001000 /* EmuquApp.swift */; };
 		A1000003001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000003000 /* Assets.xcassets */; };
+		QSM00001001 /* QuestionSorter.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = QSM00001000 /* QuestionSorter.mlpackage */; };
+		QSM00002001 /* QuestionSubjectVocabulary.json in Resources */ = {isa = PBXBuildFile; fileRef = QSM00002000 /* QuestionSubjectVocabulary.json */; };
+		QSM00003001 /* QuestionTimes.js in Resources */ = {isa = PBXBuildFile; fileRef = QSM00003000 /* QuestionTimes.js */; };
 		A1000004001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A1000004000 /* PrivacyInfo.xcprivacy */; };
 		A1100002001 /* ArtifactDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1100002000 /* ArtifactDetection.swift */; };
 		A1100003001 /* FrequencyDomainAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1100003000 /* FrequencyDomainAnalysis.swift */; };
@@ -1395,6 +1433,41 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1291090001 /* AnalyzeDataClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalyzeDataClock.swift"; sourceTree = "<group>"; };
+		P2726625000 /* HelpPassageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HelpPassageTests.swift"; sourceTree = "<group>"; };
+		RF283589000 /* HelpPassage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HelpPassage.swift"; sourceTree = "<group>"; };
+		EF947306000 /* RecordConversationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordConversationTests.swift"; sourceTree = "<group>"; };
+		RF398454001 /* RecordConversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordConversation.swift"; sourceTree = "<group>"; };
+		CK810741000 /* RecordInsights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordInsights.swift"; sourceTree = "<group>"; };
+		EF547085001 /* RecordTimeWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordTimeWords.swift"; sourceTree = "<group>"; };
+		A1739862001 /* RecordQuestionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordQuestionTests.swift"; sourceTree = "<group>"; };
+		RF120144001 /* RecordTimesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordTimesTests.swift"; sourceTree = "<group>"; };
+		CK969481001 /* RecordWording.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordWording.swift"; sourceTree = "<group>"; };
+		CK969531001 /* RecordStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordStatus.swift"; sourceTree = "<group>"; };
+		CK969521001 /* RecordWorkoutDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordWorkoutDetails.swift"; sourceTree = "<group>"; };
+		CK969511001 /* RecordNightDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordNightDetails.swift"; sourceTree = "<group>"; };
+		CK969501001 /* RecordWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordWords.swift"; sourceTree = "<group>"; };
+		CK969541001 /* RecordSeries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordSeries.swift"; sourceTree = "<group>"; };
+		A1857562000 /* RecordAnswerer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordAnswerer.swift"; sourceTree = "<group>"; };
+		EF574118001 /* RecordQuestion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordQuestion.swift"; sourceTree = "<group>"; };
+		CK511092001 /* RecordTimes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordTimes.swift"; sourceTree = "<group>"; };
+		A1727307000 /* SpokenRequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpokenRequestTests.swift"; sourceTree = "<group>"; };
+		P2242661000 /* UnmadeChangeClaim.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UnmadeChangeClaim.swift"; sourceTree = "<group>"; };
+		EF559934000 /* AssistantViewModel+SpokenRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AssistantViewModel+SpokenRequests.swift"; sourceTree = "<group>"; };
+		UC900518000 /* SpokenList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpokenList.swift"; sourceTree = "<group>"; };
+		OB246264001 /* SpokenRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpokenRequest.swift"; sourceTree = "<group>"; };
+		UC148957001 /* DeterministicIntent+LiveNumbers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DeterministicIntent+LiveNumbers.swift"; sourceTree = "<group>"; };
+		A1674279001 /* QuestionSubjectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuestionSubjectTests.swift"; sourceTree = "<group>"; };
+		EF986753001 /* QuestionSubjectModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuestionSubjectModel.swift"; sourceTree = "<group>"; };
+		OB752862001 /* QuestionSubjectTokenizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuestionSubjectTokenizer.swift"; sourceTree = "<group>"; };
+		A1127953001 /* QuestionSubject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuestionSubject.swift"; sourceTree = "<group>"; };
+		P2570365000 /* AppleModelFailureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleModelFailureTests.swift"; sourceTree = "<group>"; };
+		CK129637001 /* AppleModelFailure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleModelFailure.swift"; sourceTree = "<group>"; };
+		CK410744000 /* EmuquApp+TrainingLoad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EmuquApp+TrainingLoad.swift"; sourceTree = "<group>"; };
+		P2884013001 /* HeroGauge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HeroGauge.swift"; sourceTree = "<group>"; };
+		UC929542001 /* SessionEffortTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionEffortTests.swift"; sourceTree = "<group>"; };
+		CK833783000 /* SessionEffort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionEffort.swift"; sourceTree = "<group>"; };
+		CK377046000 /* ArchivedWorkoutChanges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ArchivedWorkoutChanges.swift"; sourceTree = "<group>"; };
 		UC660114000 /* HRRSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HRRSample.swift"; sourceTree = "<group>"; };
 		P2739145000 /* MorningRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MorningRouteTests.swift"; sourceTree = "<group>"; };
 		CK855368000 /* ViewSizeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewSizeTests.swift"; sourceTree = "<group>"; };
@@ -1780,6 +1853,9 @@
 		A0803AD8310A67EE0FA2A2AF /* AIAssistantSettingsPage.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AIAssistantSettingsPage.swift; sourceTree = "<group>"; };
 		A1000001000 /* EmuquApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmuquApp.swift; sourceTree = "<group>"; };
 		A1000003000 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		QSM00001000 /* QuestionSorter.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = QuestionSorter.mlpackage; sourceTree = "<group>"; };
+		QSM00002000 /* QuestionSubjectVocabulary.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = QuestionSubjectVocabulary.json; sourceTree = "<group>"; };
+		QSM00003000 /* QuestionTimes.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = QuestionTimes.js; sourceTree = "<group>"; };
 		A1000004000 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A1100002000 /* ArtifactDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtifactDetection.swift; sourceTree = "<group>"; };
 		A1100003000 /* FrequencyDomainAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrequencyDomainAnalysis.swift; sourceTree = "<group>"; };
@@ -2833,7 +2909,8 @@
 		48DB7E0E425B909D34498A58 /* Providers */ = {
 			isa = PBXGroup;
 			children = (
-												CK373487001 /* SSELines.swift */,
+																CK129637001 /* AppleModelFailure.swift */,
+CK373487001 /* SSELines.swift */,
 RF283278001 /* ProviderStream.swift */,
 				P2276580000 /* AssistantSystemPrompt.swift */,
 				SPT00TEXT000 /* AssistantSystemPrompt+Text.swift */,
@@ -2856,7 +2933,9 @@ RF283278001 /* ProviderStream.swift */,
 		574E3BB50346906A1F36D911 /* ViewModel */ = {
 			isa = PBXGroup;
 			children = (
-																A1545005001 /* ReplyGroundingCheck.swift */,
+																								P2242661000 /* UnmadeChangeClaim.swift */,
+EF559934000 /* AssistantViewModel+SpokenRequests.swift */,
+A1545005001 /* ReplyGroundingCheck.swift */,
 OB403163000 /* AssistantToolRunner+ReplyChecks.swift */,
 OB778561001 /* BlindRefusalPolicy.swift */,
 P2282940001 /* AssistantTurnRouter+Routing.swift */,
@@ -2947,6 +3026,9 @@ OB194889000 /* CoachCueSpeech.swift */,
 				EFDD029C2F115C6200038D57 /* Info.plist */,
 				EFDD029A2F115C6200038D55 /* Emuqu.entitlements */,
 				A1000004000 /* PrivacyInfo.xcprivacy */,
+				QSM00001000 /* QuestionSorter.mlpackage */,
+				QSM00002000 /* QuestionSubjectVocabulary.json */,
+				QSM00003000 /* QuestionTimes.js */,
 				LOC00001000 /* Localizable.xcstrings */,
 				IPS00001000 /* InfoPlist.xcstrings */,
 				HLP00001000 /* Help.xcstrings */,
@@ -2961,7 +3043,15 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
-																			P2739145000 /* MorningRouteTests.swift */,
+P2726625000 /* HelpPassageTests.swift */,
+EF947306000 /* RecordConversationTests.swift */,
+A1739862001 /* RecordQuestionTests.swift */,
+RF120144001 /* RecordTimesTests.swift */,
+A1727307000 /* SpokenRequestTests.swift */,
+A1674279001 /* QuestionSubjectTests.swift */,
+P2570365000 /* AppleModelFailureTests.swift */,
+UC929542001 /* SessionEffortTests.swift */,
+P2739145000 /* MorningRouteTests.swift */,
 CK855368000 /* ViewSizeTests.swift */,
 UC911340000 /* ConfirmationCallSiteTests.swift */,
 CK824844000 /* RawBackupRetentionTests.swift */,
@@ -3444,7 +3534,9 @@ UC409478001 /* TolerantDecoding.swift */,
 		A0000000008 /* Analysis */ = {
 			isa = PBXGroup;
 			children = (
-																				EF160878000 /* WorkoutEnergy.swift */,
+																												CK833783000 /* SessionEffort.swift */,
+CK377046000 /* ArchivedWorkoutChanges.swift */,
+EF160878000 /* WorkoutEnergy.swift */,
 UC453584001 /* TrackSegments.swift */,
 EF618740001 /* BaselineTracker+OldNightWindow.swift */,
 P2101209000 /* OvernightPeakHRV.swift */,
@@ -3810,7 +3902,8 @@ EF273603000 /* RawRRBackup+Reconciliation.swift */,
 		A0000000011 /* Export */ = {
 			isa = PBXGroup;
 			children = (
-												UC329394000 /* HistoryExportGate.swift */,
+																P2884013001 /* HeroGauge.swift */,
+UC329394000 /* HistoryExportGate.swift */,
 UC590536000 /* PDFMirroredTextDrawing.swift */,
 CK256290001 /* ExportFile.swift */,
 				P4361000123 /* PDFReportGenerator+Parts.swift */,
@@ -4151,7 +4244,27 @@ CK626775001 /* LocalizedDateFormat.swift */,
 		FAC00000999 /* Facts */ = {
 			isa = PBXGroup;
 			children = (
-																																																																												UC179649001 /* VitalsNamespace+Completion.swift */,
+																																																																																																																																								A1291090001 /* AnalyzeDataClock.swift */,
+RF283589000 /* HelpPassage.swift */,
+RF398454001 /* RecordConversation.swift */,
+CK810741000 /* RecordInsights.swift */,
+EF547085001 /* RecordTimeWords.swift */,
+CK969481001 /* RecordWording.swift */,
+CK969531001 /* RecordStatus.swift */,
+CK969521001 /* RecordWorkoutDetails.swift */,
+CK969511001 /* RecordNightDetails.swift */,
+CK969501001 /* RecordWords.swift */,
+CK969541001 /* RecordSeries.swift */,
+A1857562000 /* RecordAnswerer.swift */,
+EF574118001 /* RecordQuestion.swift */,
+CK511092001 /* RecordTimes.swift */,
+UC900518000 /* SpokenList.swift */,
+OB246264001 /* SpokenRequest.swift */,
+UC148957001 /* DeterministicIntent+LiveNumbers.swift */,
+EF986753001 /* QuestionSubjectModel.swift */,
+OB752862001 /* QuestionSubjectTokenizer.swift */,
+A1127953001 /* QuestionSubject.swift */,
+UC179649001 /* VitalsNamespace+Completion.swift */,
 P2838107001 /* FactTextArguments.swift */,
 P2418941001 /* ActionWritePolicy.swift */,
 P2790612001 /* CompactToolRouter+AnalyzeData.swift */,
@@ -4279,7 +4392,8 @@ A1491602000 /* AssistantConfirmationFacts.swift */,
 		P2000000002 /* Services */ = {
 			isa = PBXGroup;
 			children = (
-																				CK365498000 /* SessionRecoveryService+StrapRescue.swift */,
+																								CK410744000 /* EmuquApp+TrainingLoad.swift */,
+CK365498000 /* SessionRecoveryService+StrapRescue.swift */,
 OB461177000 /* WorkoutRecoveryService+Streams.swift */,
 EF889960000 /* WorkoutRecoveryService+Timeline.swift */,
 P2502898000 /* ReanalysisService+Baseline.swift */,
@@ -4500,8 +4614,8 @@ UC487394001 /* PurgeGate.swift */,
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 2660;
-				LastUpgradeCheck = 2660;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
 				TargetAttributes = {
 					A0000001000 = {
 						CreatedOnToolsVersion = 15.0;
@@ -4571,6 +4685,8 @@ UC487394001 /* PurgeGate.swift */,
 				HLP00001001 /* Help.xcstrings in Resources */,
 				A1000003001 /* Assets.xcassets in Resources */,
 				A1000004001 /* PrivacyInfo.xcprivacy in Resources */,
+				QSM00002001 /* QuestionSubjectVocabulary.json in Resources */,
+				QSM00003001 /* QuestionTimes.js in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4589,7 +4705,34 @@ UC487394001 /* PurgeGate.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																																																				OB782104000 /* HRRSample.swift in Sources */,
+																																																																																																																																																																																																																																																																																																																																																																																												P2944924001 /* AnalyzeDataClock.swift in Sources */,
+P2192825000 /* HelpPassage.swift in Sources */,
+OB644014000 /* RecordConversation.swift in Sources */,
+EF171165001 /* RecordInsights.swift in Sources */,
+OB258726001 /* RecordTimeWords.swift in Sources */,
+RF784112000 /* RecordWording.swift in Sources */,
+RF784231000 /* RecordStatus.swift in Sources */,
+RF784221000 /* RecordWorkoutDetails.swift in Sources */,
+RF784211000 /* RecordNightDetails.swift in Sources */,
+RF784201000 /* RecordWords.swift in Sources */,
+RF784241000 /* RecordSeries.swift in Sources */,
+P2606872000 /* RecordAnswerer.swift in Sources */,
+EF205402000 /* RecordQuestion.swift in Sources */,
+A1161279001 /* RecordTimes.swift in Sources */,
+UC280888000 /* UnmadeChangeClaim.swift in Sources */,
+UC517293000 /* AssistantViewModel+SpokenRequests.swift in Sources */,
+CK412537000 /* SpokenList.swift in Sources */,
+OB828826001 /* SpokenRequest.swift in Sources */,
+A1605132000 /* DeterministicIntent+LiveNumbers.swift in Sources */,
+UC171739000 /* QuestionSubjectModel.swift in Sources */,
+RF508499001 /* QuestionSubjectTokenizer.swift in Sources */,
+EF990117001 /* QuestionSubject.swift in Sources */,
+UC400711001 /* AppleModelFailure.swift in Sources */,
+RF520863001 /* EmuquApp+TrainingLoad.swift in Sources */,
+CK267299001 /* HeroGauge.swift in Sources */,
+CK904483000 /* SessionEffort.swift in Sources */,
+P2381619000 /* ArchivedWorkoutChanges.swift in Sources */,
+OB782104000 /* HRRSample.swift in Sources */,
 OB114329000 /* HeapState.swift in Sources */,
 RF944396001 /* MetricsVerifier+TurnWords.swift in Sources */,
 RF174812000 /* RawBackupRetention.swift in Sources */,
@@ -5139,6 +5282,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 				CK714944001 /* MorningResultsCards.swift in Sources */,
 				MFP00001001 /* MorningFeelingPrompt.swift in Sources */,
 				A1652139000 /* MorningResultsCharts.swift in Sources */,
+				QSM00001001 /* QuestionSorter.mlpackage in Sources */,
 				A1000001001 /* EmuquApp.swift in Sources */,
 				DBA74A41BD6F06D9DFF65D7E /* RRModels.swift in Sources */,
 				A1100002001 /* ArtifactDetection.swift in Sources */,
@@ -5512,7 +5656,15 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																			UC385219000 /* MorningRouteTests.swift in Sources */,
+P2795971001 /* HelpPassageTests.swift in Sources */,
+RF176891001 /* RecordConversationTests.swift in Sources */,
+P2929997000 /* RecordQuestionTests.swift in Sources */,
+RF851422001 /* RecordTimesTests.swift in Sources */,
+CK478673000 /* SpokenRequestTests.swift in Sources */,
+CK601237001 /* QuestionSubjectTests.swift in Sources */,
+RF809137000 /* AppleModelFailureTests.swift in Sources */,
+CK409323001 /* SessionEffortTests.swift in Sources */,
+UC385219000 /* MorningRouteTests.swift in Sources */,
 RF728756001 /* ViewSizeTests.swift in Sources */,
 EF861609001 /* ConfirmationCallSiteTests.swift in Sources */,
 OB269226001 /* RawBackupRetentionTests.swift in Sources */,
@@ -6030,6 +6182,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				COREML_CODEGEN_LANGUAGE = None;
 				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
 			};
 			name = Debug;
@@ -6089,6 +6242,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				COREML_CODEGEN_LANGUAGE = None;
 				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
 			};
 			name = Release;

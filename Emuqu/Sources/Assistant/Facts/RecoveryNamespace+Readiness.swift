@@ -14,7 +14,7 @@ extension RecoveryNamespace {
             Readiness right now (0–100), the number in the Dashboard's hero ring: this morning's recovery score moved by today's training and the fatigue still clearing. \
             Use it for 'how ready am I now', 'should I train this evening', 'did my run knock my readiness down'. Fields: score, morning_recovery (the frozen score it started from), \
             morning_readiness, change_since_morning, pulled_down_by_todays_training, lifted_by_recovery, hours_since_morning, today_trimp, acute_fatigue_load, \
-            acute_chronic_ratio, today_primary_workout (type, duration_minutes, intensity), morning_date. The recovery score itself stays this morning's; say which one you mean.
+            acute_chronic_ratio, today_primary_workout (type, duration_minutes, load_level: light, moderate, heavy or very heavy — the workout's load, not how hard it felt), morning_date. The recovery score itself stays this morning's; say which one you mean.
             """,
             valueType: "Record",
             availability: { OvernightArchive.availability(self.archive) },
@@ -24,11 +24,9 @@ extension RecoveryNamespace {
 
     private func readinessLiveRecord(now: Date) -> FactValue {
         guard let session = OvernightArchive.latest(archive, scoredOnly: true),
-              let score01 = session.recoveryScore ?? session.readinessScore else {
+              let live = LiveReadiness.forReading(session, metrics: trainingMetrics(), now: now) else {
             return .missing(reason: .notRecorded, detail: "no scored overnight reading yet")
         }
-        let metrics = trainingMetrics()
-        let live = LiveReadiness.compute(recoveryScore: score01 * 10, morningSession: session, liveMetrics: metrics, now: now)
         return .record(Self.readinessFields(live, session: session))
     }
 
@@ -45,7 +43,7 @@ extension RecoveryNamespace {
         if let ratio = live.acuteChronicRatio { fields["acute_chronic_ratio"] = .double((ratio * 100).rounded() / 100) }
         if let workout = live.todayPrimaryWorkout {
             fields["today_primary_workout"] = .record([
-                "type": .string(workout.typeLabel), "duration_minutes": .integer(workout.durationMinutes), "intensity": .string(workout.intensityWord)
+                "type": .string(workout.typeLabel), "duration_minutes": .integer(workout.durationMinutes), "load_level": .string(workout.loadLevel.rawValue)
             ])
         }
         return fields

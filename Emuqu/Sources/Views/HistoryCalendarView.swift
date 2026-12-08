@@ -430,14 +430,12 @@ struct HistoryCalendarView: View {
 
     private func cellBackground(for load: Double, inMonth: Bool) -> Color {
         if !inMonth { return AppTheme.sectionTint.opacity(0.15) }
-        // Load tiers calibrated against the TSS scale (100 = 1 hr at
-        // threshold). Easy/moderate/hard/very-hard.
-        switch load {
-        case 0:        return AppTheme.sectionTint.opacity(0.3)
-        case ..<25:    return AppTheme.primary.opacity(0.12)
-        case 25..<55:  return AppTheme.primary.opacity(0.28)
-        case 55..<90:  return AppTheme.warning.opacity(0.35)
-        default:       return AppTheme.alert.opacity(0.40)
+        guard load > 0 else { return AppTheme.sectionTint.opacity(0.3) }
+        switch TrainingLoadBands.level(of: load) {
+        case .light: return AppTheme.primary.opacity(0.12)
+        case .moderate: return AppTheme.primary.opacity(0.28)
+        case .heavy: return AppTheme.warning.opacity(0.35)
+        case .veryHeavy: return AppTheme.alert.opacity(0.40)
         }
     }
 

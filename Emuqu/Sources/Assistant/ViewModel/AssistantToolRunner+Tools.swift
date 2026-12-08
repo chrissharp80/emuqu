@@ -158,6 +158,8 @@ extension AssistantToolRunner {
         var budgetExhausted = false
         /// Set once the turn has been re-asked after a refusal made without a lookup.
         var reaskedBlindRefusal = false
+        /// Set once the turn has been re-asked after claiming a change no tool made.
+        var reaskedUnmadeChange = false
         /// Set once the turn has been re-asked for numbers its data doesn't hold.
         var reaskedUngrounded = false
         /// What the provider's server-side tools returned (`AIStreamEvent.serverToolResult`): it grounds numbers as a tool result does.
@@ -222,6 +224,7 @@ extension AssistantToolRunner {
     /// text-only round's are, cutting rather than re-asking, before its held
     /// text is shown and voice may speak it. Ends the loop.
     private func closeBudgetPass(_ round: RoundContext, state: inout ToolLoopState, buffer: StreamTextBuffer) async -> Bool {
+        _ = unmadeChangeNudge(round, state: &state, buffer: buffer, mayReask: false)
         _ = await ungroundedNumbersNudge(round, state: &state, buffer: buffer, mayReask: false)
         buffer.advanceSpeakableCursorToCurrentEnd()
         return true
@@ -976,6 +979,7 @@ extension AssistantToolRunner {
         let ctx = await owner.contextSource.currentContext()
         let includesLocation = provider.id == .apple || ctx.liveWorkout != nil
         owner.mark(ctx.sensitivity(ofRenderIncludingAmbientLocation: includesLocation), onTurn: turnID)
+        if provider.id == .apple, supportsTools { owner.services.appleToolDispatcher.analysis = ctx }
         return ctx.compactRender(includeAmbientLocation: includesLocation)
     }
 

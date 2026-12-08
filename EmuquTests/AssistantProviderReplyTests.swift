@@ -277,3 +277,17 @@ final class SentRequestAuditTests: XCTestCase {
         XCTAssertTrue(sent.contains("\n"), "pretty-printed for reading")
     }
 }
+
+/// A model named as its provider is ("Apple Intelligence") is shown once in
+/// the Flo badge and the chat footer, not as "Apple Intelligence · Apple
+/// Intelligence".
+final class ProviderModelNameTests: XCTestCase {
+    func testAModelNamedAsItsProviderIsNotRepeated() {
+        XCTAssertNil(ProviderID.apple.distinctModelName(AppleFoundationProvider.model.displayName))
+        XCTAssertNil(ProviderID.anthropic.distinctModelName(""))
+        XCTAssertEqual(ProviderID.anthropic.distinctModelName("Sonnet 4.6"), "Sonnet 4.6")
+        for provider in ProviderID.allCases {
+            XCTAssertNil(provider.distinctModelName(provider.displayName), "\(provider)")
+        }
+    }
+}

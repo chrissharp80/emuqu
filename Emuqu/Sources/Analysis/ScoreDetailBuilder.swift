@@ -280,10 +280,12 @@ enum ScoreDetailBuilder {
         return DescribedDetail(text: facts.line, facts: ScoreFactorFacts(sleep: facts))
     }
 
-    /// The sentence for a sleep sub-score, by band.
-    static func sleepSentence(score: Double, _ detail: SleepDetailInputs) -> String {
-        if score >= 85 { return lockedInSleepDetail(detail) }
-        if score >= 65 { return decentSleepDetail(detail) }
+    /// The sentence for a sleep sub-score, on the bands of the word its ring
+    /// shows (`ScoreVerdict`).
+    static func sleepSentence(score rawScore: Double, _ detail: SleepDetailInputs) -> String {
+        let score = rawScore.rounded()
+        if score >= 90 { return lockedInSleepDetail(detail) }
+        if score >= 60 { return decentSleepDetail(detail) }
         if score >= 45 { return mediocreSleepDetail(detail) }
         return poorSleepDetail(detail)
     }

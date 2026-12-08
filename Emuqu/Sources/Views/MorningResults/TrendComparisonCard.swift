@@ -73,7 +73,7 @@ struct TrendComparisonCard: View {
             metric: String(localized: "HRV (RMSSD)", bundle: LanguageManager.appBundle),
             current: result.timeDomain.rmssd,
             average: stats.avgRMSSD,
-            baseline: stats.baselineRMSSD,
+            baseline: nil,
             unit: String(localized: "ms", bundle: LanguageManager.appBundle),
             higherIsBetter: true,
             hrvBand: hrvBand
@@ -93,7 +93,7 @@ struct TrendComparisonCard: View {
             metric: String(localized: "Resting HR", bundle: LanguageManager.appBundle),
             current: result.timeDomain.meanHR,
             average: stats.avgHR,
-            baseline: stats.baselineHR,
+            baseline: nil,
             unit: String(localized: "bpm", bundle: LanguageManager.appBundle),
             higherIsBetter: false
         )
@@ -119,7 +119,7 @@ struct TrendComparisonCard: View {
         // Readiness trend
         if let currentReadiness = result.ansMetrics?.readinessScore, let avgReadiness = stats.avgReadiness {
             TrendComparisonRow(
-                metric: String(localized: "Readiness", bundle: LanguageManager.appBundle),
+                metric: String(localized: "HRV readiness", bundle: LanguageManager.appBundle),
                 current: currentReadiness,
                 average: avgReadiness,
                 baseline: nil,
@@ -205,8 +205,7 @@ struct TrendComparisonCard: View {
     // no second/third number for the same metric. Fall back to the
     // overnight arithmetic mean only before the tracker baseline exists.
 
-    // "Baseline" = the same geometric/HR baseline, so the rows' "vs average"
-    // and "vs baseline" resolve to ONE number, and the insight states it once.
+    // The rows compare against that one reference once; the insight names it.
     // Stress has no tracker baseline → omit rather than invent one.
     private func trendAverages(_ validSessions: [HRVSession]) -> TrendAverages {
         let rmssdValues = validSessions.compactMap(\.rmssd)

@@ -232,12 +232,12 @@ extension FitnessPostSummaryView {
         }
     }
 
-    /// The "how you did" narrative: the stored snapshot's, one field read
-    /// with no sample iteration, which is what keeps summary reloads fast.
-    /// Sessions saved before snapshots existed show the same builder's text
-    /// until the backfill lands (`displayedAnalysis`).
+    /// The "how you did" narrative, from the snapshot's stored band times with
+    /// no sample iteration, which is what keeps summary reloads fast.
     func generateSessionAnalysis() -> String {
-        displayedAnalysis?.howYouDidNarrative ?? ""
+        guard let analysis = displayedAnalysis else { return "" }
+        let load = session.workoutMetadata?.preferredTrainingLoad(ftp: loadAnchors, heartRate: WorkoutLoadRestingHR.anchors)?.value
+        return WorkoutAnalysisSnapshotBuilder.howYouDid(session, snapshot: analysis, load: load)
     }
 
     /// The analysis the summary shows: the stored snapshot, or — for a
@@ -254,7 +254,7 @@ extension FitnessPostSummaryView {
 
     /// Builds the inputs for the WorkoutHeroCard from the session and
     /// delegates rendering to the dedicated card component. Keeps data
-    /// shaping in one place and the card pure. The dominant α1 band and the
+    /// shaping in one place and the card pure. The effort and the
     /// narrative are the analysis snapshot's fields, not re-derived from the
     /// samples on each render. Duration and pace are the active (un-paused)
     /// figures (`WorkoutStatsCards.activeDurationDisplay` / `avgPaceDisplay`),
@@ -267,7 +267,6 @@ extension FitnessPostSummaryView {
         let durationLabel = stats.activeDurationDisplay ?? "—"
         let paceLabel = stats.avgPaceDisplay
         let analysis = displayedAnalysis
-        let dominantBand = analysis?.dominantAlpha1BandRaw.flatMap { LiveDFAAnalyzer.Band(rawValue: $0) }
         let coords: [CLLocationCoordinate2D] = track.map(\.coordinate)
         return WorkoutHeroCard(
             sport: sport,
@@ -275,7 +274,7 @@ extension FitnessPostSummaryView {
             durationLabel: durationLabel,
             paceLabel: paceLabel,
             endDate: session.endDate,
-            dominantAlpha1Band: dominantBand,
+            effortBand: analysis?.effort?.band,
             narrative: analysis?.heroNarrative ?? "",
             routeCoordinates: coords,
             routeSegmentStarts: session.workoutMetadata?.gpsSegmentStarts(count: coords.count) ?? []

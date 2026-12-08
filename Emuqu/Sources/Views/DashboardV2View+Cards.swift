@@ -468,7 +468,7 @@ extension DashboardV2View {
         // body's narrative is no longer "what your night gave you."
         if let contextual = liveReadiness?.loopCardText { return contextual }
         guard let v = verdict else { return "" }
-        return ScoreAppearancePolicy.subverdict(v, baselineNights: baselineNights)
+        return ScoreAppearancePolicy.subverdict(v, baselineNights: baselineNights, pushAllowed: hardDayAllowed)
     }
 
     // MARK: - Feedback chip

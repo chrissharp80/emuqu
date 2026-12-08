@@ -68,21 +68,31 @@ final class DailyLoopAnalysisTests: XCTestCase {
         XCTAssertEqual(a.workoutIntensity, .hard, "α1 < 0.50 is hard even when peak HR looks moderate")
     }
 
+    /// With α1, the session is what the workout summary's chip shows
+    /// (`SessionEffort`): a mostly easy run with a short hard finish is easy, whatever its peak heart rate.
+    func testMostlyEasyAlpha1IsEasyDespiteAHighPeak() {
+        let a = makeAnalysis(
+            workout: makeWorkout(alphas: [0.95, 0.90, 0.92, 0.88, 0.91, 0.60, 0.62], peakHR: 180),
+            userMaxHR: 200
+        )
+        XCTAssertEqual(a.workoutIntensity, .easy, "the chip says easy, so the loop does too")
+    }
+
     /// ≥ 85% of max HR is hard on the HR axis alone.
     func testPeakAt85PercentMaxIsHard() {
         let a = makeAnalysis(workout: makeWorkout(alphas: [], peakHR: 170), userMaxHR: 200)
         XCTAssertEqual(a.workoutIntensity, .hard)
     }
 
-    /// The 0.70–0.85 %max band is moderate.
-    func testPeakInSeventyToEightyFiveBandIsModerate() {
+    /// The 0.75–0.85 %max band is moderate.
+    func testPeakInSeventyFiveToEightyFiveBandIsModerate() {
         let a = makeAnalysis(workout: makeWorkout(alphas: [], peakHR: 150), userMaxHR: 200)
         XCTAssertEqual(a.workoutIntensity, .moderate)
     }
 
-    /// Below 70% max with no α1 evidence falls through to easy.
+    /// Below 75% max with no α1 evidence falls through to easy.
     func testLowPeakWithoutAlphaIsEasy() {
-        let a = makeAnalysis(workout: makeWorkout(alphas: [], peakHR: 110), userMaxHR: 200)
+        let a = makeAnalysis(workout: makeWorkout(alphas: [], peakHR: 144), userMaxHR: 200)
         XCTAssertEqual(a.workoutIntensity, .easy)
     }
 

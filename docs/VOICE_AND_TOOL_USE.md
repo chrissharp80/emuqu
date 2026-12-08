@@ -211,6 +211,8 @@ Patterns covered: `recovery_score_today`, `resting_hr_today`,
 needing a tool call, or in the speculation/medical/web band falls
 through to the LLM. Precision comes from keeping the patterns narrow
 (first match wins; no confidence gate).
+A spoken alert or list request (`SpokenRequest`) is read just before it, and
+asks for the user's yes as a tool call would.
 [`DeterministicIntentTests`](../EmuquTests/DeterministicIntentTests.swift)
 checks it with example-based assertions, not a labeled-precision gate.
 
@@ -402,7 +404,7 @@ GetMeBackView UI:
 **Score-architecture facts** — let the AI answer
 questions about the v3.oct2026 score change without inferring from
 indirect signals. Live-evaluated, no caching:
-- `score.algorithm.version` — `"v3.19.dec2026"`. Carries the description
+- `score.algorithm.version` — `"v3.20.dec2026"`. Carries the description
   of what changed and the citation behind it (Impellizzeri 2020/2021)
   so the AI has full context when the user asks.
 - `score.history.recomputed_under_v2` — Bool. False when an upgrading

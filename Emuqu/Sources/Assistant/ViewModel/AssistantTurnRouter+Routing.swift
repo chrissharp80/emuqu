@@ -593,6 +593,7 @@ extension AssistantTurnRouter {
     private func onDeviceRender(markingTurn turnID: UUID) async -> String {
         let context = await owner.contextSource.currentContext()
         owner.mark(context.sensitivity(ofRenderIncludingAmbientLocation: true), onTurn: turnID)
+        owner.services.appleToolDispatcher.analysis = context
         return context.compactRender(includeAmbientLocation: true)
     }
 

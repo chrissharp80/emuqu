@@ -261,6 +261,7 @@ struct LoadTrajectoryView: View {
             atlLine(sample)
             ctlLine(sample)
         }
+        .modifier(DateAxisRoom())
         .chartYAxis { AxisMarks(position: .leading) }
         .accessibilityChartDescriptor(
             AudioGraphDescriptor.line(

@@ -561,15 +561,43 @@ extension DashboardSessionPolicyTests {
         XCTAssertEqual(ScoreAppearancePolicy.personalBaselineNights, 4)
         for verdict in ScoreVerdict.allCases {
             for nights in 0 ..< ScoreAppearancePolicy.personalBaselineNights {
-                let line = ScoreAppearancePolicy.subverdict(verdict, baselineNights: nights)
-                XCTAssertNotEqual(line, verdict.localizedSubverdict, "\(verdict) on night \(nights)")
+                let line = ScoreAppearancePolicy.subverdict(verdict, baselineNights: nights, pushAllowed: true)
+                XCTAssertNotEqual(line, verdict.localizedSubverdict(pushAllowed: true), "\(verdict) on night \(nights)")
                 XCTAssertFalse(line.localizedCaseInsensitiveContains("usual range"), "\(verdict) on night \(nights): \(line)")
             }
             XCTAssertEqual(
-                ScoreAppearancePolicy.subverdict(verdict, baselineNights: ScoreAppearancePolicy.personalBaselineNights),
-                verdict.localizedSubverdict
+                ScoreAppearancePolicy.subverdict(verdict, baselineNights: ScoreAppearancePolicy.personalBaselineNights, pushAllowed: true),
+                verdict.localizedSubverdict(pushAllowed: true)
             )
-            XCTAssertEqual(ScoreAppearancePolicy.subverdict(verdict, baselineNights: nil), verdict.localizedSubverdict)
+            XCTAssertEqual(ScoreAppearancePolicy.subverdict(verdict, baselineNights: nil, pushAllowed: true), verdict.localizedSubverdict(pushAllowed: true))
+        }
+    }
+
+    /// The line under the verdict places the score, not HRV, against the
+    /// usual range, and names it: an 83 carried by sleep and vitals with HRV
+    /// in its band must not read as "above your usual range" beside the
+    /// score detail's "Within your usual range" for HRV.
+    @MainActor
+    func testTheVerdictLineNamesTheScore() {
+        pinEnglishLanguage()
+        let lines = ScoreVerdict.allCases.map { $0.localizedSubverdict(pushAllowed: true) }
+        XCTAssertEqual(Set(lines).count, lines.count)
+        for line in lines {
+            XCTAssertNotNil(line.range(of: "^Score (well above|above|in|below|well below|far below) your (usual|normal) range\\.", options: .regularExpression), line)
+        }
+    }
+
+    /// An Excellent score offers a hard day only when the advice gate allows
+    /// one; held back, its line offers normal training.
+    func testTheExcellentLineOffersAHardDayOnlyWhenThePushIsAllowed() {
+        let full = ScoreAppearancePolicy.personalBaselineNights
+        let allowed = ScoreAppearancePolicy.subverdict(.excellent, baselineNights: full, pushAllowed: true)
+        let held = ScoreAppearancePolicy.subverdict(.excellent, baselineNights: full, pushAllowed: false)
+        XCTAssertEqual(allowed, ScoreVerdict.excellent.localizedSubverdict(pushAllowed: true))
+        XCTAssertNotEqual(held, allowed)
+        XCTAssertEqual(held, ScoreVerdict.excellent.localizedSubverdict(pushAllowed: false))
+        for verdict in ScoreVerdict.allCases where verdict != .excellent {
+            XCTAssertEqual(verdict.localizedSubverdict(pushAllowed: false), verdict.localizedSubverdict(pushAllowed: true), "\(verdict)")
         }
     }
 }

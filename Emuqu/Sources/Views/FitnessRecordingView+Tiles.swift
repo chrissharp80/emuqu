@@ -206,7 +206,7 @@ extension FitnessRecordingView {
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(AppTheme.textSecondary)
             Text(alpha1Label)
-                .scaledFont(size: 30, weight: .bold)
+                .scaledFont(size: 40, weight: .bold)
                 .monospacedDigit()
             if let caption = alpha1Caption {
                 Text(caption)

@@ -407,7 +407,7 @@ extension RecoveryScoreDetailView {
         guard !isBuildingBaseline else { return }
         let score = ScoreVerdict.safeDisplayScore(compositeScore)
         let date = session.startDate
-        let card = RecapCard(variant: .recovery(score: score, verdict: verdict, date: date, baselineNights: totalSessionCount))
+        let card = RecapCard(variant: .recovery(score: score, verdict: verdict, date: date, baselineNights: totalSessionCount, pushAllowed: hardDayAllowed))
         guard let image = card.renderImage(), let presenter = topmostPresenter() else { return }
         presentShareSheet(activityItem: recapActivityItem(image: image, score: score, date: date), from: presenter)
     }

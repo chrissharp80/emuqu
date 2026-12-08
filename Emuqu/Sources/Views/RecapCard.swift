@@ -11,7 +11,7 @@ import SwiftUI
 /// the primary growth vector.
 ///
 /// Two variants:
-///   • `.recovery(score, verdict, date, baselineNights)` — recovery score reveal
+///   • `.recovery(score, verdict, date, baselineNights, pushAllowed)` — recovery score reveal
 ///   • `.workout(distance, duration, pace, verdict, summary, date, routeMap)` — post-workout
 ///
 /// Laid out on a 360×640 pt canvas; `renderImage()` draws it with
@@ -31,7 +31,8 @@ struct RecapCard: View {
     enum Variant {
         /// `baselineNights` picks the line under the verdict
         /// (`ScoreAppearancePolicy.subverdict`); nil keeps the verdict's own.
-        case recovery(score: Int, verdict: ScoreVerdict, date: Date, baselineNights: Int? = nil)
+        /// `pushAllowed` is `TrainingAdviceGate.allowsHardDay`.
+        case recovery(score: Int, verdict: ScoreVerdict, date: Date, baselineNights: Int? = nil, pushAllowed: Bool)
         case workout(
             distance: String,
             duration: String,
@@ -62,8 +63,9 @@ struct RecapCard: View {
     @ViewBuilder
     private var cardContent: some View {
         switch variant {
-        case let .recovery(score, verdict, date, baselineNights):
-            recoveryCard(score: score, verdict: verdict, date: date, baselineNights: baselineNights)
+        case let .recovery(score, verdict, date, baselineNights, pushAllowed):
+            let line = ScoreAppearancePolicy.subverdict(verdict, baselineNights: baselineNights, pushAllowed: pushAllowed)
+            recoveryCard(score: score, verdict: verdict, date: date, line: line)
         case let .workout(distance, duration, pace, verdict, summary, date, routeMap):
             workoutCard(
                 distance: distance,
@@ -93,22 +95,17 @@ struct RecapCard: View {
                 .trim(from: 0, to: fraction)
                 .stroke(verdict.color, style: StrokeStyle(lineWidth: 14, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            VStack(spacing: 2) {
-                Text(verbatim: "\(score)")
-                    .font(.system(size: 96, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.white)
-                Text(verbatim: verdict.localizedWord)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(verdict.color)
-                    .textCase(.uppercase)
-                    .tracking(1.5)
-            }
+            // The number only: the verdict word is written once, under the
+            // ring (`recoveryVerdictText`), as on the Dashboard.
+            Text(verbatim: "\(score)")
+                .font(.system(size: 96, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
         }
     }
 
     // MARK: - Recovery variant
 
-    private func recoveryCard(score: Int, verdict: ScoreVerdict, date: Date, baselineNights: Int?) -> some View {
+    private func recoveryCard(score: Int, verdict: ScoreVerdict, date: Date, line: String) -> some View {
         ZStack {
             LinearGradient(
                 colors: [
@@ -118,7 +115,7 @@ struct RecapCard: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            recoveryCardStack(score: score, verdict: verdict, date: date, baselineNights: baselineNights)
+            recoveryCardStack(score: score, verdict: verdict, date: date, line: line)
         }
     }
 
@@ -128,7 +125,7 @@ struct RecapCard: View {
     /// `@State`-animated by design (the live dashboard wants the reveal); a
     /// static screenshot needs the final state immediately. Inline a
     /// non-animated equivalent here instead of fighting ScoreRing's lifecycle.
-    private func recoveryCardStack(score: Int, verdict: ScoreVerdict, date: Date, baselineNights: Int?) -> some View {
+    private func recoveryCardStack(score: Int, verdict: ScoreVerdict, date: Date, line: String) -> some View {
         VStack(spacing: 28) {
             Spacer()
             Text(verbatim: "EMUQU")
@@ -137,7 +134,7 @@ struct RecapCard: View {
                 .foregroundStyle(.white.opacity(0.65))
             staticScoreRing(score: score, verdict: verdict)
                 .frame(width: 280, height: 280)
-            recoveryVerdictText(verdict, baselineNights: baselineNights)
+            recoveryVerdictText(verdict, line: line)
             Spacer()
             Text(verbatim: dateFormatted(date))
                 .font(.system(size: 13))
@@ -146,12 +143,12 @@ struct RecapCard: View {
         }
     }
 
-    private func recoveryVerdictText(_ verdict: ScoreVerdict, baselineNights: Int?) -> some View {
+    private func recoveryVerdictText(_ verdict: ScoreVerdict, line: String) -> some View {
         VStack(spacing: 20) {
             Text(verbatim: verdict.localizedWord)
                 .font(.system(size: 38, weight: .semibold))
                 .foregroundStyle(.white)
-            Text(verbatim: ScoreAppearancePolicy.subverdict(verdict, baselineNights: baselineNights))
+            Text(verbatim: line)
                 .font(.system(size: 18))
                 .foregroundStyle(.white.opacity(0.75))
                 .multilineTextAlignment(.center)

@@ -443,6 +443,7 @@ final class AssistantViewModel: ToolRunnerHost, TurnRouterHost {
             errorMessage = Self.unavailableMessage(for: registry.activeProvider.id, in: registry)
             return .rejectedNoProvider
         }
+        if !isStreaming, servedSpokenRequest(trimmed, fromVoice: fromVoice) { return .dispatched }
         if fromVoice, !isStreaming, servedDeterministically(trimmed) { return .dispatched }
         let activeProvider = registry.activeProvider.id
         if services.providerConsentTracker.requiresConsent(activeProvider) {
@@ -524,7 +525,8 @@ final class AssistantViewModel: ToolRunnerHost, TurnRouterHost {
             now: Date(),
             archive: services.sessionArchive,
             userSettings: services.settingsManager.settings,
-            liveWorkout: services.liveWorkoutBroker.currentSnapshot()
+            liveWorkout: services.liveWorkoutBroker.currentSnapshot(),
+            liveSamples: services.liveWorkoutBroker.currentSamples()
         )
         guard let answer = DeterministicIntent.tryMatch(trimmed, in: context) else { return false }
         appendExchange(user: trimmed, assistant: answer)
@@ -535,7 +537,7 @@ final class AssistantViewModel: ToolRunnerHost, TurnRouterHost {
     /// Append a complete user/assistant pair and persist it. Used by the two
     /// paths that answer without a provider call. `localOnly` marks both halves
     /// as never eligible to leave the device — see `ChatTurn.localOnly`.
-    private func appendExchange(user: String, assistant: String, localOnly: Bool = false) {
+    func appendExchange(user: String, assistant: String, localOnly: Bool = false) {
         turns.append(ChatTurn(role: .user, text: user, localOnly: localOnly))
         turns.append(ChatTurn(role: .assistant, text: assistant, subsystem: .coach, localOnly: localOnly))
         store.save(turns)
@@ -619,6 +621,10 @@ final class AssistantViewModel: ToolRunnerHost, TurnRouterHost {
     /// One-shot voice flag consumed by the next `dispatch()`. Set by
     /// VoiceConversationController before its send(); cleared inside dispatch.
     var nextSendIsVoice = false
+
+    /// The spoken request whose question the app just asked, with that
+    /// question; the next message answers it or drops it.
+    var heldSpokenRequest: (request: SpokenRequest, question: String)?
 
     /// Last observed catalog schema hash. Used by
     /// `checkCatalogHashStability` to log warnings when the cacheable
@@ -714,6 +720,7 @@ final class AssistantViewModel: ToolRunnerHost, TurnRouterHost {
         turns = []
         errorMessage = nil
         pendingConsentRequest = nil
+        heldSpokenRequest = nil
         priorSummary = nil
         summarizedThroughTurnID = nil
         speakableTextCursor = [:]

@@ -320,9 +320,22 @@ final class LiveReadinessTests: XCTestCase {
     func testWorkoutDescriptorPhraseShape() {
         // Sanity-check the canonical phrase shape — used directly in copy.
         let descriptor = WorkoutDescriptor(
-            typeLabel: "ride", durationMinutes: 60, intensityWord: "moderate", trimp: 70
+            typeLabel: "ride", durationMinutes: 60, loadLevel: .moderate, trimp: 70
         )
-        XCTAssertEqual(descriptor.phrase, "moderate 60-min ride")
+        XCTAssertEqual(descriptor.phrase, "60-min ride (moderate load)")
+    }
+
+    /// The descriptor names the workout's load band, never an intensity: a
+    /// 55-load run is a moderate load whatever its α1 chip says.
+    func testWorkoutDescriptorNamesTheLoadBand() throws {
+        let now = noonToday
+        let run = makeWorkout(hoursAgo: 2, durationMinutes: 40, avgHR: 150, now: now, type: .running)
+        let descriptor = try XCTUnwrap(WorkoutDescriptor.todayPrimary(from: [run], now: now))
+        XCTAssertTrue(descriptor.phrase.hasPrefix("40-min run ("), descriptor.phrase)
+        XCTAssertEqual(TrainingLoadBands.level(of: 49), .light)
+        XCTAssertEqual(TrainingLoadBands.level(of: 55), .moderate)
+        XCTAssertEqual(TrainingLoadBands.level(of: 150), .heavy)
+        XCTAssertEqual(TrainingLoadBands.level(of: 300), .veryHeavy)
     }
 
     func testWorkoutDescriptorReturnsNilOnRestDay() {

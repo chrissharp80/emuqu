@@ -66,7 +66,11 @@ extension RecoveryScoreCharts {
 
     @ViewBuilder
     private func hrvChartContent(_ series: [RMSSDPoint]) -> some View {
-        hrvChartCanvas(series, selected: nearestPoint(to: hrvHoverDate, in: series, at: \.time))
+        VStack(alignment: .trailing, spacing: 4) {
+            // Above the plot: on the rule itself the trace ran through it.
+            if analysisWindowDateRange != nil { hrvHeadlineLabel }
+            hrvChartCanvas(series, selected: nearestPoint(to: hrvHoverDate, in: series, at: \.time))
+        }
         hrvPickWindowSlot
     }
 
@@ -121,28 +125,12 @@ extension RecoveryScoreCharts {
         RuleMark(y: .value("Headline RMSSD", result.timeDomain.rmssd))
             .foregroundStyle(AppTheme.wongOptimal.opacity(0.55))
             .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            // The rule spans the whole plot, so a trailing annotation would
-            // start past the plot's right edge; fitting it to the chart keeps
-            // the label inside at every width and text size.
-            .annotation(
-                position: .topTrailing,
-                alignment: .trailing,
-                overflowResolution: AnnotationOverflowResolution(x: .fit(to: .chart), y: .fit(to: .chart))
-            ) {
-                hrvHeadlineAnnotation
-            }
     }
 
-    private var hrvHeadlineAnnotation: some View {
+    private var hrvHeadlineLabel: some View {
         Text(String(localized: "Window: \(Int(result.timeDomain.rmssd.rounded())) ms", bundle: LanguageManager.appBundle))
             .scaledFont(size: 10, weight: .semibold, monospacedDigit: true)
             .foregroundStyle(AppTheme.wongOptimalText)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(AppTheme.cardBackground.opacity(0.9))
-            )
     }
 
     // Live preview window — drawn while the user drags the
@@ -592,6 +580,16 @@ struct OvernightTimeAxis: ViewModifier {
                 }
             }
             .chartXScale(domain: domain, range: .plotDimension(startPadding: edgeInset, endPadding: edgeInset))
+    }
+}
+
+/// Room after a multi-day chart's last reading for the date label that starts
+/// there, which Swift Charts otherwise cuts to "D…".
+struct DateAxisRoom: ViewModifier {
+    @ScaledMetric(relativeTo: .caption2) private var labelWidth: CGFloat = 40
+
+    func body(content: Content) -> some View {
+        content.chartXScale(range: .plotDimension(startPadding: 0, endPadding: labelWidth))
     }
 }
 

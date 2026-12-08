@@ -339,6 +339,7 @@ Lines spoken in `.triggerSpeaking` (coach alerts, mile markers, route lines, AI-
 
 **File:** `MetricsVerifier.swift`
 
+- `UnmadeChangeClaim` (English) checks a reply to a yes, or to a request about something the app keeps (a list, note, alert, contact, memory), that says something was saved, changed or set when no tool did it this turn. A cloud model is re-asked once; otherwise, and on Apple, the reply is replaced with one that says nothing was saved. Voice waits for this check before speaking such a sentence.
 - `verify(_:against: WorkoutAIContext?)` checks live-workout numbers (HR, power, α1, HR drift) in spoken text against the recorder's context; `applyHallucinationGuard` replaces wrong values back to front. Chat checks the same claims against the live broker snapshot (`verify(_:againstLive:)`, nothing while no workout records).
 - `verifyReply(_:after:against:)` checks training-load and overnight numbers, normalizing spelled-out numbers and digits in other scripts (Arabic-Indic, fullwidth: `DigitFolding`) first, and returns corrected text. Chat runs both checks on the turn's text at the end of each round (`verifyAppStateNumbers`, §3.4); voice runs them on each chunk before TTS, the live-workout check first.
 - A claim is checked only when what places it says it is the value now. That is its clause and the structure around it (`MetricsVerifier+Scope.swift`): the heading or bold label over it, the lead-in its list or table hangs from, the items it is nested under, its table column's header and row label, and the line before when a sentence wraps. Markdown emphasis and table pipes are masked before matching, so "**TSB:** -5" and "| TSB | -5 |" are claims too, and "85/100" names the score's scale rather than a range. A streamed piece is checked with the reply already shown before it (`verifyReply(_:after:against:)`; voice keeps the spoken reply in `SpokenTextChunker.verifiedReply`), and only the new piece is corrected.
@@ -408,6 +409,10 @@ Voice only. A hand-written list of narrow regex patterns (recovery score, restin
 
 The "today" patterns answer from the recording the dashboard headlines (`DashboardSessionPolicy.latestOvernightComplete`: the latest wake day's longest reliable overnight), when that night woke today; the prompt's `recovery_score_today` and the model's context anchor (`AssistantContextSource.anchorSessions`) pick the same recording, so on a night split by a strap restart all three name the same half.
 
+The workout's own numbers (`DeterministicIntent+LiveNumbers.swift`: pace, average pace, speed, distance, time, last mile or kilometre, cadence, climb, zone) follow one rule: the utterance names the number and every other word is a filler that changes nothing. Any other word sends it to the model.
+
+`SpokenRequest` reads two kinds of change the user asks for out loud in English: an alert for the workout being recorded, and a line on one of their lists (`SpokenList`, the open notes of `AssistantArtifactStore` that the models write too). `AssistantViewModel.servedSpokenRequest` takes them through `AssistantActionConfirmations` as a tool call goes: the app's question is shown and spoken, and the user's yes runs the same request again. On 126 such questions and requests written without sight of the code, the app took 93; of 90 others written to resemble them, none.
+
 There is no production counter for how often this path fires; each hit only writes a debug log line.
 
 ---
@@ -419,6 +424,27 @@ There is no production counter for how often this path fires; each hit only writ
 Adapts `[ToolSpec]` to FoundationModels `Tool` conformers that call back into the registry. Reached through `AppDependencies.current.providers.appleToolDispatcher`. `assembleContextAndTools` calls `setRegistry(factRegistry)` for Apple turns, and `runDispatchedTurn` calls `setRegistry(nil)` afterwards; an Apple fallback (`runFallbackLoop`) sets and clears it around its own run, so the dispatcher doesn't keep the registry alive past the turn (which would get in the way of `DataPurgeService`).
 
 Apple never runs `web_search` (the query would go to Tavily, which only the cloud consent sheet discloses). `publishAppleDispatcher` arms the turn for escalation when `TurnRouter.webSearchEscalation` has a target (§8.3); `setRegistry` disarms it, so an Apple fallback never escalates. On an armed turn with no mutating tool run, the `web_search` call throws `AppleWebSearchEscalation`. Foundation Models ends the generation with a `LanguageModelSession.ToolCallError` carrying it, and `AppleFoundationProvider` reports it as `AIProviderError.needsWebSearch`, which is not `isFallbackable` and goes to `escalateForWebSearch` instead of the failure chain. `AppleReplyGate` orders Apple's reply text against the escalation: the first of the two wins, so a turn whose text was shown keeps answering on Apple (the call gets the refusal note), and an escalated turn shows no more Apple text and runs no further tool calls. Otherwise the call gets the refusal note.
+
+### 16.1 Which tools fit
+
+Apple's window holds a few of the tool descriptions. `fittingTools` ranks them by the words of the question (BM25, `ToolRetriever.ranked`) and keeps what fits the attempt's budget. `QuestionSubjectModel` (`QuestionSorter.mlpackage`, about 32 MB, on the phone) then checks one thing: when it is at least 90% sure which of the user's data an English question is about, and the tool for that data was left out, that tool is moved in. Otherwise the word ranking stands. It answers nothing, removes no tool from the catalog, has no opinion until it has loaded or on other languages, is not asked while a workout is live ("what's my pace" then means this workout, and it only knows finished ones), and no cloud provider's request passes through it.
+
+On 921 English messages written by authors who saw neither the app nor the training text, the right tool was among those Apple got for 290 of 518 questions by words alone and for 452 with the model; the tools changed for 3 of the 403 other messages.
+
+### 16.2 Questions about the user's records
+
+When Apple has the turn, the app is in English and no workout is live, `AppleToolDispatcher.recordReply` (`RecordConversation`) answers messages about the user's own records without the model. The suggestion chips are matched by their prompt. For anything else the bundled sorter reads what is asked (`RecordSorting`) and Microsoft's Recognizers-Text, run in JavaScriptCore (`QuestionTimes.js`), reads the days (`RecordTimeWords`, `RecordTimes`; a night is filed under the morning it ended). `RecordAnswerer` reads the catalog through `RecordSeries`. What counts is the same as for `analyze_data`: only overnights are nights, last night's sleep and vitals are read live until it is accepted, and treadmill and trail runs are runs (`Sport.sportsItCovers`). The sums are `analyze_data`'s. `RecordNightDetails` and `RecordWorkoutDetails` answer from one night's curve, naps, splits and zones, and `RecordStatus` answers about now: the strap, steps, streak, profile and race predictions. `RecordInsights` gives the app's own judgement: the stored score breakdown for "why", the recovery card's advice (held back by `TrainingAdviceGate`) for "should I train", the usual range, the load verdict.
+
+- A message split between two readings gets "Did you mean … or …?" with a button for each (`ChatTurn.suggestions`, which no provider is sent). Only an unsure measure asks back: an unsure sum is read as the plain value, and an unsure sport as any. A number also offers the past 7 and 30 days.
+- "And yesterday?", "the night before?" and "and my resting heart rate?" follow the last question for five minutes, in the same chat and until another model answers. Two questions in one message are answered one after the other.
+- A message about the records is never passed on when it can't be answered; the reply says what wasn't clear. A model asked without the records makes an answer up.
+- Apple's model may reword a one-sentence number, shown only when it states the same numbers in the same order, the same days and no meaning-bearing word the answer lacks (`RecordWording`). The checks on a model's claims skip these replies.
+
+- Any other English question is tried against the Help Center (`HelpPassage`): Apple's model answers from the nearest articles (two, or four in iOS 27's larger window) and nothing else. The answer is shown only when every number in it is in the articles; a question they don't cover goes on to the model as before.
+
+On 600 spoken-style messages, 200 of them written to mislead, from an author who saw neither the app nor the training text, 560 were read right. 449 are about the user's own data: 421 of those were read right, 8 got two choices with the right one in, and 13 were answered wrong.
+
+A read tool's bare argument (`CompactToolRouter.normalizedArgs`) that is a date or a period fills the lookup by that date or period, so `2026-01-05` sent to `get_recovery` is that night's score.
 
 ---
 

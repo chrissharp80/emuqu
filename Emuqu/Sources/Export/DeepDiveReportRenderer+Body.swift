@@ -477,8 +477,8 @@ func yesterdayLoadRow(training: TrainingContext, bundle: Bundle) -> DeepDiveRepo
             (
                 load < TrainingLoadBands.hardFrom ? String(localized: "Moderate load — normal recovery expected within 24h", bundle: bundle) :
                     (
-                        load < TrainingLoadBands.veryHardFrom ? String(localized: "Hard session — may take 24–48h for full HRV recovery", bundle: bundle) :
-                            String(localized: "Very hard — expect 36–72h for complete parasympathetic rebound", bundle: bundle)
+                        load < TrainingLoadBands.veryHardFrom ? String(localized: "Heavy load — may take 24–48h for full HRV recovery", bundle: bundle) :
+                            String(localized: "Very heavy load — expect 36–72h for complete parasympathetic rebound", bundle: bundle)
                     )
             )
     )

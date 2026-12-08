@@ -266,12 +266,14 @@ refactor-spec and large-file gates.
 - `security.yml` runs on every pull request, every push to `main`, weekly and
   on demand. It submits `sbom.spdx.json` to the dependency graph (GitHub reads
   no Package.resolved inside an Xcode project, so without it the Swift
-  packages get no alerts), runs CodeQL over the Swift, and on a pull request
+  packages get no alerts), and on a pull request
   reviews the dependency changes between its base and head. A manual review
   of two refs still fails unless every pinned package is in the graph.
 
 ## What this posture does *not* claim
 
+- **No static security analysis of the Swift.** CodeQL cannot trace an Xcode 27
+  build (github/codeql#22742).
 - **The UI target does not run on every pull request.** A pull request gets the
   macOS build, the unit suite with every coverage floor and Thread
   Sanitizer; the UI flows run at scope `full`, every night on `main`, on demand

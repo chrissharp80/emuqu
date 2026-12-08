@@ -174,6 +174,12 @@ final class FloDiscoverabilityTests: XCTestCase {
         )
         XCTAssertEqual(FactResolverRegistry.stringArgs(fromJSON: CompactToolRouter.normalizedArgs(#""trend""#, tool: "get_recovery")), ["which": "trend"])
         XCTAssertEqual(CompactToolRouter.normalizedArgs(#"{"which":"trend"}"#, tool: "get_recovery"), #"{"which":"trend"}"#)
+        let byDate = FactResolverRegistry.stringArgs(fromJSON: CompactToolRouter.normalizedArgs("2026-01-05", tool: "get_recovery"))
+        XCTAssertEqual(byDate, ["which": "by_date", "date": "2026-01-05"])
+        let byPeriod = FactResolverRegistry.stringArgs(fromJSON: CompactToolRouter.normalizedArgs("last_7d", tool: "get_sleep"))
+        XCTAssertEqual(byPeriod, ["which": "recent", "period": "last_7d"])
+        let option = FactResolverRegistry.stringArgs(fromJSON: CompactToolRouter.normalizedArgs("this_week", tool: "get_training_load"))
+        XCTAssertEqual(option, ["which": "this_week"], "a value the tool names itself stays its option")
         XCTAssertEqual(CompactToolRouter.normalizedArgs("hello", tool: "assistant_memory_add"), "hello", "actions are left alone")
     }
 

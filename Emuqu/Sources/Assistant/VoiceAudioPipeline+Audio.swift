@@ -559,6 +559,7 @@ extension VoiceAudioPipeline {
         else { return false }
         debugLog("[VoiceConv] dispatched a complete (non-streamed) turn — speaking it directly so voice doesn't wedge in .speaking")
         speakCompletedTurn(last.text)
+        speakConfirmationQuestion(under: turns.count - 1)
         return true
     }
 
@@ -851,8 +852,15 @@ extension VoiceAudioPipeline {
     /// unasked, so its request lapses too.
     @MainActor
     func speakConfirmationQuestionIfShown() {
+        guard let idx = controller.activeAssistantIndex else { return }
+        speakConfirmationQuestion(under: idx)
+    }
+
+    /// `speakConfirmationQuestionIfShown` for the turn at `idx`.
+    @MainActor
+    private func speakConfirmationQuestion(under idx: Int) {
         let turns = controller.assistantViewModel.turns
-        guard let idx = controller.activeAssistantIndex, turns.indices.contains(idx),
+        guard turns.indices.contains(idx),
               turns[idx].role == .assistant, let question = turns[idx].confirmationPrompt,
               let line = controller.speakVerbatim(question, voice: WorkoutVoiceCoach.appLanguageVoice())
         else { return }

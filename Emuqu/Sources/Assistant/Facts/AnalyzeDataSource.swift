@@ -5,7 +5,7 @@ import Foundation
 /// it reads the same records get_hrv, get_sleep, get_vitals, get_recovery and
 /// list_workouts return, so its numbers agree with theirs.
 enum AnalyzeDataSource: String, CaseIterable, Sendable {
-    case hrv, sleep, vitals, recovery, workout
+    case hrv, sleep, vitals, recovery, workout, nap
 
     /// The source whose records carry `metric`, searched in this order.
     static func analyzeDataSource(forMetric metric: String) -> AnalyzeDataSource? {
@@ -26,12 +26,13 @@ enum AnalyzeDataSource: String, CaseIterable, Sendable {
         case .vitals: RecordFields.vitals
         case .recovery: RecordFields.recovery
         case .workout: SessionNamespace.workoutRecordFields
+        case .nap: [StoredRecordNamespace.napLengthField]
         }
     }
 
     /// Overnight sources file each reading under the local day its midpoint
-    /// falls in; workouts under the day they started.
-    var analyzeDataIsOvernight: Bool { self != .workout }
+    /// falls in; workouts under the day they started. A nap has a value each.
+    var analyzeDataIsOvernight: Bool { ![.workout, .nap].contains(self) }
 
     /// The per-period lookup: one record per reading in `period`.
     func analyzeDataPeriodKey(_ period: String, sport: String?) -> String {
@@ -41,6 +42,7 @@ enum AnalyzeDataSource: String, CaseIterable, Sendable {
         case .vitals: "vitals.recent(\(period))"
         case .recovery: "recovery.score.recent(\(period))"
         case .workout: "workout.list(\(([period] + [sport].compactMap { $0 }).joined(separator: ",")))"
+        case .nap: "stored.in_period(\(period),\(SessionType.nap.rawValue))"
         }
     }
 
@@ -53,11 +55,13 @@ enum AnalyzeDataSource: String, CaseIterable, Sendable {
         case .vitals: "vitals.by_date(\(day))"
         case .recovery: "recovery.score.by_date(\(day))"
         case .workout: "workout.by_date(\(([day] + [sport].compactMap { $0 }).joined(separator: ",")))"
+        case .nap: "stored.by_date(\(day),\(SessionType.nap.rawValue))"
         }
     }
 
     /// Unit by the field's own suffix, the naming every record follows.
     static func analyzeDataUnit(forMetric metric: String) -> String? {
+        if AnalyzeDataClock.analyzeClockMetrics.contains(metric) { return "24-hour clock time; difference, change, stdev and slopes in minutes (positive is later)" }
         if metric == "score" { return "points (0-100)" }
         if metric.hasPrefix("respiratory_rate") { return "breaths per minute" }
         return analyzeDataUnitSuffixes.first { metric.hasSuffix($0.suffix) }?.unit

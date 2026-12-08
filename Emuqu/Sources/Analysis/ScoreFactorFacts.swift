@@ -176,8 +176,11 @@ struct ScoreFactorFacts: Codable, Equatable, Sendable {
             case .alphaBalanced: String(localized: "DFA α1 in the app's reference range (+5)", bundle: NarrativeLanguage.bundle)
             case .alphaStrained: String(localized: "DFA α1 above the app's reference range (−5)", bundle: NarrativeLanguage.bundle)
             case .alphaReduced: String(localized: "DFA α1 below the app's reference range (−3)", bundle: NarrativeLanguage.bundle)
-            case .variabilityFlat: String(localized: "day-to-day HRV unusually flat (−5)", bundle: NarrativeLanguage.bundle)
-            case .variabilityErratic: String(localized: "day-to-day HRV erratic (−3)", bundle: NarrativeLanguage.bundle)
+            // The coefficient of variation of the 7 nights before this one, not
+            // tonight's reading: a night well under the baseline can still
+            // carry a flat-week deduction, and the phrase says which week.
+            case .variabilityFlat: String(localized: "HRV unusually flat over the previous 7 nights (−5)", bundle: NarrativeLanguage.bundle)
+            case .variabilityErratic: String(localized: "HRV erratic over the previous 7 nights (−3)", bundle: NarrativeLanguage.bundle)
             }
         }
 

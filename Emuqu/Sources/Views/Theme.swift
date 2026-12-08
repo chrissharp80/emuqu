@@ -377,7 +377,13 @@ enum AppTheme {
     /// the score falls in, so the colour and the word share one set of
     /// thresholds and one clamping (a non-finite score reads "Moderate").
     @MainActor static func readinessColor(_ score: Double) -> Color {
-        switch ReadinessScoring.readinessLabel(for: score) {
+        readinessColor(label: ReadinessScoring.readinessLabel(for: score))
+    }
+
+    /// The colour of a readiness band, for a word the advice gate may have
+    /// held below the score's own band.
+    @MainActor static func readinessColor(label: String) -> Color {
+        switch label {
         case ReadinessScoring.Band.ready: sage
         case ReadinessScoring.Band.moderate: softGold
         case ReadinessScoring.Band.fatigued: terracotta

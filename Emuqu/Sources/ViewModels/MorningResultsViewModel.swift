@@ -69,17 +69,19 @@ final class MorningResultsViewModel {
         !Calendar.current.isDateInToday(sessionReferenceDate)
     }
 
-    /// The live training load for today's session. A past night's advice is
-    /// read against the load frozen with it, as the score detail and the PDF
-    /// read it, not against today's.
+    /// The live training load when advice about this session goes by it
+    /// (`TrainingLoad.applies(to:)`); nil for a past night, whose advice is
+    /// read against the load frozen with it.
     var adviceLiveLoad: TrainingLoadRegistry.TrainingLoad? {
-        isHistoricalSession ? nil : TrainingLoadRegistry.live(from: services.trainingMetricsCache)
+        guard let live = TrainingLoadRegistry.live(from: services.trainingMetricsCache, reading: displaySession),
+              live.applies(to: displaySession) else { return nil }
+        return live
     }
 
     /// The shared advice gate's read of the load the morning steps use, so the
     /// recovery card's message and the steps under it never disagree.
-    var adviceLoadLevel: TrainingAdviceGate.LoadLevel {
-        TrainingAdviceGate.level(
+    var adviceAssessment: TrainingAdviceGate.Assessment {
+        TrainingAdviceGate.assess(
             .preferring(live: adviceLiveLoad, frozen: displaySession.trainingSnapshot ?? displayResult.trainingContext)
         )
     }
@@ -343,13 +345,18 @@ final class MorningResultsViewModel {
         if let memo = summaryMemo, memo.key == key { return memo.summary }
         let summary = summaryGenerator(readiness: readiness).generate()
         summaryMemo = (key, summary)
-        // Share with the Assistant so it can reference any session the user has
-        // ever opened in MorningResultsView (today, history reviews, etc.).
-        services.analysisSummaryCache.set(
-            summary, forSessionId: displaySession.id,
-            fingerprint: AnalysisSummaryCache.fingerprint(for: displaySession)
-        )
+        shareSummary(summary)
         return summary
+    }
+
+    /// Shares a summary written without the live load with the citation sheet, which reads it
+    /// back by the session alone. One written against the live load is not
+    /// shared: training later in the day would leave it saying "Go hard".
+    private func shareSummary(_ summary: AnalysisSummaryGenerator.AnalysisSummary) {
+        guard adviceLiveLoad == nil else { return }
+        services.analysisSummaryCache.set(
+            summary, forSessionId: displaySession.id, fingerprint: AnalysisSummaryCache.fingerprint(for: displaySession)
+        )
     }
 
     /// Hash of everything `summaryGenerator` reads that can change while the
@@ -394,6 +401,7 @@ final class MorningResultsViewModel {
         hasher.combine(load?.todayTrimp)
         hasher.combine(load?.monotony)
         hasher.combine(load?.strain)
+        hasher.combine(load?.trainedSinceReading)
     }
 
     /// `liveLoadSnapshot` feeds the cumulative-load gate the live
@@ -429,10 +437,10 @@ final class MorningResultsViewModel {
         )
     }
 
-    /// Live readiness for today's overnight session; nil for any other
+    /// Live readiness for the current overnight session; nil for any other
     /// session, where the morning steps stand.
     private var todayReadiness: LiveReadiness? {
-        guard displaySession.sessionType == .overnight, !isHistoricalSession else { return nil }
+        guard displaySession.sessionType == .overnight, !isHistoricalSession || adviceLiveLoad != nil else { return nil }
         return LiveReadiness.compute(
             recoveryScore: compositeRecoveryScore,
             morningSession: displaySession,

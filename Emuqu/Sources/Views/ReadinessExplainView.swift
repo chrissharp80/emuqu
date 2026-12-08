@@ -22,6 +22,11 @@ struct ReadinessExplainView: View {
 
     private var scoreInt: Int { RecoveryScoreCalculator.displayScore(readiness.score) }
     private var verdict: ScoreVerdict { ScoreVerdict(score: readiness.score) }
+    private var readinessLabel: String {
+        ReadinessScoring.readinessLabel(
+            for: RecoveryScoreCalculator.toTenScale(readiness.score), recoveryScore: readiness.morningRecovery, load: readiness.adviceLoad
+        )
+    }
     /// Through the same trap-proof clamp as `scoreInt`: the raw morning
     /// score is passed through unclamped and may be non-finite.
     private var morningInt: Int { RecoveryScoreCalculator.displayScore(readiness.morningRecovery) }
@@ -51,11 +56,13 @@ struct ReadinessExplainView: View {
 
     private var heroRecap: some View {
         HStack(spacing: 16) {
-            ScoreRing(state: .default(score: scoreInt, verdict: verdict), size: .card, metric: .readiness)
+            ScoreRing(state: .default(score: scoreInt, verdict: verdict), size: .card, metric: .readiness, spokenWord: ReadinessScoring.displayLabel(readinessLabel))
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: verdict.localizedWord)
+                // Readiness's own words, as the Training Readiness card has
+                // them; the recovery ladder names the morning score below.
+                Text(verbatim: ReadinessScoring.displayLabel(readinessLabel))
                     .scaledFont(size: 22, weight: .semibold)
-                    .foregroundStyle(verdict.textColor)
+                    .foregroundStyle(AppTheme.textPrimary)
                 Text(String(localized: "Readiness right now", bundle: LanguageManager.appBundle))
                     .scaledFont(size: 14)
                     .foregroundStyle(AppTheme.textTertiary)
@@ -164,34 +171,35 @@ struct ReadinessExplainView: View {
 
     private var todayTrainingValue: String {
         if let w = readiness.todayPrimaryWorkout {
-            // "Hard 45-min run" — capitalised first letter for the row.
-            let phrase = w.phrase
-            return phrase.prefix(1).uppercased() + phrase.dropFirst()
+            return Self.capitalisingFirst(w.phrase)
         }
-        let t = todayTrimpRounded
-        if t == 0 { return String(localized: "None yet", bundle: LanguageManager.appBundle) }
-        // Accumulated load with no single named workout (multiple short
-        // sessions, manual TRIMP, etc). Fall back to the bucketed word
-        // without leaning on the raw number.
-        if Double(t) < TrainingLoadBands.moderateFrom { return String(localized: "Easy", bundle: LanguageManager.appBundle) }
-        if Double(t) < TrainingLoadBands.hardFrom { return String(localized: "Moderate", bundle: LanguageManager.appBundle) }
-        if Double(t) < TrainingLoadBands.veryHardFrom { return String(localized: "Hard", bundle: LanguageManager.appBundle) }
-        return String(localized: "Very hard", bundle: LanguageManager.appBundle)
+        guard let level = todayLoadLevel else { return String(localized: "None yet", bundle: LanguageManager.appBundle) }
+        // Load with no single named workout (several short sessions): the
+        // band, in the workout phrase's words.
+        return Self.capitalisingFirst(WorkoutDescriptorCopy.load(level))
     }
 
-    /// Today's TRIMP rounded, the one value both the row's word and its tint
-    /// bucket, so 49.6 reads "Moderate" and is tinted as Moderate too.
-    private var todayTrimpRounded: Int { Int(readiness.todayTrimp.rounded()) }
+    private static func capitalisingFirst(_ text: String) -> String {
+        text.prefix(1).uppercased() + text.dropFirst()
+    }
 
-    /// Light training is informational (secondary); harder training pulls the
-    /// readiness number, so colour the row accordingly.
+    /// The band of today's rounded load, which the row's word and its tint
+    /// both read. Nil with no load.
+    private var todayLoadLevel: TrainingLoadBands.Level? {
+        let load = readiness.todayTrimp.rounded()
+        return load > 0 ? TrainingLoadBands.level(of: load) : nil
+    }
+
+    /// Light training is informational; harder training pulls the readiness
+    /// number, so the row is coloured accordingly.
     private var todayTrainingTint: Color {
-        let t = todayTrimpRounded
-        if t == 0 { return AppTheme.textSecondary }
-        if Double(t) < TrainingLoadBands.moderateFrom { return AppTheme.textPrimary }
-        if Double(t) < TrainingLoadBands.hardFrom { return AppTheme.wongGood }
-        if Double(t) < TrainingLoadBands.veryHardFrom { return AppTheme.wongCaution }
-        return AppTheme.wongAttention
+        switch todayLoadLevel {
+        case nil: AppTheme.textSecondary
+        case .light?: AppTheme.textPrimary
+        case .moderate?: AppTheme.wongGood
+        case .heavy?: AppTheme.wongCaution
+        case .veryHeavy?: AppTheme.wongAttention
+        }
     }
 
     /// Acute fatigue is the decayed sum of recent workout TRIMP. Bucket
@@ -199,29 +207,32 @@ struct ReadinessExplainView: View {
     private var acuteFatigueValue: String {
         let af = readiness.acuteFatigueLoad
         if af < 10 { return String(localized: "Low", bundle: LanguageManager.appBundle) }
-        // Default thresholds when we can't compare to ATL — mirror the
-        // calculator's piecewise mapping (capacity ratio 0.8/1.0/1.3 maps to
-        // sweet-spot/matched/overreaching).
         guard let acr = readiness.acuteChronicRatio else {
             if af < 50 { return String(localized: "Moderate", bundle: LanguageManager.appBundle) }
             return String(localized: "Elevated", bundle: LanguageManager.appBundle)
         }
-        if acr < 0.8 { return String(localized: "Low — well within fitness", bundle: LanguageManager.appBundle) }
-        if acr < 1.0 { return String(localized: "Moderate", bundle: LanguageManager.appBundle) }
-        if acr < 1.3 { return String(localized: "Elevated", bundle: LanguageManager.appBundle) }
-        return String(localized: "High — recent load above usual", bundle: LanguageManager.appBundle)
+        switch ACWRBand(ratio: acr) {
+        case .belowUsual: return String(localized: "Low — well within fitness", bundle: LanguageManager.appBundle)
+        case .maintenance, .inRange: return String(localized: "Moderate", bundle: LanguageManager.appBundle)
+        case .aboveUsual, .sharpIncrease: return String(localized: "High — recent load above usual", bundle: LanguageManager.appBundle)
+        }
     }
 
-    /// Same cuts as `acuteFatigueValue`, including its "Low" below 10.
+    /// Same cuts as `acuteFatigueValue`.
     private var acuteFatigueTint: Color {
         if readiness.acuteFatigueLoad < 10 { return AppTheme.textPrimary }
         guard let acr = readiness.acuteChronicRatio else {
-            // The same cut as the label: below 50 reads Low or Moderate.
             return readiness.acuteFatigueLoad < 50 ? AppTheme.textPrimary : AppTheme.wongCaution
         }
-        if acr < 1.0 { return AppTheme.wongOptimal }
-        if acr < 1.3 { return AppTheme.wongCaution }
-        return AppTheme.wongAttention
+        return Self.tint(for: ACWRBand(ratio: acr))
+    }
+
+    private static func tint(for band: ACWRBand) -> Color {
+        switch band {
+        case .belowUsual, .maintenance, .inRange: AppTheme.textPrimary
+        case .aboveUsual: AppTheme.wongCaution
+        case .sharpIncrease: AppTheme.wongAttention
+        }
     }
 
     private var loadVsFitnessValue: String {
@@ -231,9 +242,7 @@ struct ReadinessExplainView: View {
 
     private var loadVsFitnessTint: Color {
         guard let acr = readiness.acuteChronicRatio else { return AppTheme.textSecondary }
-        if acr < 1.0 { return AppTheme.textPrimary }
-        if acr < 1.3 { return AppTheme.wongCaution }
-        return AppTheme.wongAttention
+        return Self.tint(for: ACWRBand(ratio: acr))
     }
 
     private var hoursSinceValue: String {

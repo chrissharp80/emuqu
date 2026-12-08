@@ -21,7 +21,7 @@ final class CardSnapshotTests: XCTestCase {
     func testRecapCardRecoveryRenders() {
         assertSnapshot(
             of: hosted(
-                RecapCard(variant: .recovery(score: 78, verdict: .good, date: SnapshotFixtures.anchor))
+                RecapCard(variant: .recovery(score: 78, verdict: .good, date: SnapshotFixtures.anchor, pushAllowed: true))
             ),
             named: "card-recap-recovery"
         )
@@ -49,7 +49,7 @@ final class CardSnapshotTests: XCTestCase {
     func testRecapCardVeryLowRenders() {
         assertSnapshot(
             of: hosted(
-                RecapCard(variant: .recovery(score: 18, verdict: .veryLow, date: SnapshotFixtures.anchor))
+                RecapCard(variant: .recovery(score: 18, verdict: .veryLow, date: SnapshotFixtures.anchor, pushAllowed: true))
             ),
             named: "card-recap-very-low"
         )

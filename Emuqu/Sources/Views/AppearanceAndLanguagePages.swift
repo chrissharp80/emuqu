@@ -40,6 +40,10 @@ struct AppearancePage: View {
             VStack(spacing: 14) {
                 ScoreRing(state: .default(score: 84, verdict: .good), size: .card)
                     .frame(width: 110, height: 110)
+                // The verdict word beside the ring, as every scored ring has it.
+                Text(verbatim: ScoreVerdict.good.localizedWord)
+                    .scaledFont(size: 17, weight: .semibold)
+                    .foregroundStyle(ScoreVerdict.good.textColor)
                 NarrativeCard(
                     text: String(localized: "Sample preview — your dashboard's narrative card looks like this in the current theme.", bundle: LanguageManager.appBundle),
                     accent: AppTheme.primary

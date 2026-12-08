@@ -171,8 +171,8 @@ final class TrainingAdviceGateTests: XCTestCase {
 
     func testRecoveryCardMessageNeverSaysGoHardUnderAHighLoad() {
         for scenario in scenarios {
-            let level = TrainingAdviceGate.level(.init(live: live(scenario)))
-            let message = ScoreBreakdownCopy.message(for: strongBreakdown(composite: scenario.recovery), loadLevel: level)
+            let advice = TrainingAdviceGate.assess(.init(live: live(scenario)))
+            let message = ScoreBreakdownCopy.message(for: strongBreakdown(composite: scenario.recovery), advice: advice)
             assertNoPush([message], "Recovery card, \(scenario.name)")
             XCTAssertTrue(message.contains("an easier session"), message)
         }

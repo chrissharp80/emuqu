@@ -278,6 +278,14 @@ enum OpenSourceLicenseTexts {
 
         - WhisperKit, and its Core ML Whisper models:
           Copyright (c) 2024 argmax, inc.
+        - Question sorter for Flo, based on multilingual-e5-small:
+          Copyright (c) Microsoft Corporation (https://huggingface.co/intfloat/multilingual-e5-small)
+          Trained in part on CLINC150, (c) Clinc, Inc., CC BY 3.0 (https://github.com/clinc/oos-eval)
+        - Recognizers-Text, which reads the dates in a question to Flo:
+          Copyright (c) Microsoft Corporation (https://github.com/microsoft/Recognizers-Text)
+        - lodash: Copyright OpenJS Foundation and other contributors
+        - bignumber.js: Copyright (c) Michael Mclaughlin
+        - grapheme-splitter: Copyright (c) 2015 Orlin Georgiev
         - Whisper base.en speech model (downloaded only when WhisperKit is chosen):
           Copyright (c) 2022 OpenAI
         - yyjson: Copyright (c) 2020 YaoYuan <ibireme@gmail.com>

@@ -146,6 +146,40 @@ final class BigScreenSnapshotTests: XCTestCase {
         )
     }
 
+    /// Opened the way the app opens them, as a sheet with its own navigation
+    /// stack over a running window: UIKit's presentation and SwiftUI's first
+    /// look at the screen's types share the main thread's stack with it.
+    func testBigScreensOpenAsSheetsWithinHalfAPhonesStack() throws {
+        let recent = (1 ... 5).map { SnapshotFixtures.overnightSession(dayOffset: -$0) }
+        try assertOpensAsASheet(environment(FitnessPostSummaryView(session: workoutEndedThreeDaysAgo(), onDone: {}, onDelete: {})))
+        try assertOpensAsASheet(environment(MorningResultsView(
+            session: acceptedOvernight(), result: SnapshotFixtures.analysisResult(), recentSessions: recent, onDiscard: {}
+        )))
+    }
+
+    private struct SheetOpener<Screen: View>: View {
+        let screen: Screen
+        @State private var isShown = false
+
+        var body: some View {
+            Color.clear.onAppear { isShown = true }.sheet(isPresented: $isShown) { screen }
+        }
+    }
+
+    private func assertOpensAsASheet(_ screen: some View, line: UInt = #line) throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let used = try XCTUnwrap(StackHighWater.bytesUsed {
+            window.rootViewController = UIHostingController(rootView: SheetOpener(screen: screen))
+            window.makeKeyAndVisible()
+            RunLoop.main.run(until: Date().addingTimeInterval(3))
+        })
+        XCTAssertNotNil(window.rootViewController?.presentedViewController, "the premise: the sheet opened", line: line)
+        window.isHidden = true
+        XCTContext.runActivity(named: "Opening the screen used \(used / 1_024) KB of stack") { _ in }
+        XCTAssertLessThan(used, StackHighWater.screenBudget, "opening the screen used \(used / 1_024) KB of stack", line: line)
+    }
+
     private func assertFitsAPhonesMainThreadStack(_ view: some View, size: CGSize, line: UInt = #line) throws {
         var rendered = false
         let used = try XCTUnwrap(StackHighWater.bytesUsed { rendered = SnapshotTesting.render(view, size: size) != nil })

@@ -8,8 +8,9 @@ import XCTest
 ///
 /// Skipped unless `EMUQU_EVAL_DIR` names the seed folder and a provider key
 /// is set (`EMUQU_EVAL_GROK_KEY`, `EMUQU_EVAL_ANTHROPIC_KEY` or
-/// `EMUQU_EVAL_OPENAI_KEY`), so CI never calls a provider; `EMUQU_EVAL_DRY_RUN=1`
-/// runs it over a stub provider instead. Run it with
+/// `EMUQU_EVAL_OPENAI_KEY`), or `EMUQU_EVAL_PROVIDER=apple` asks for the
+/// on-device model, which needs no key, so CI never calls a provider;
+/// `EMUQU_EVAL_DRY_RUN=1` runs it over a stub provider instead. Run it with
 /// `scripts/run_flo_eval.sh`. It measures and does not judge: it fails only
 /// when it cannot run or cannot write its results.
 @MainActor
@@ -25,6 +26,8 @@ final class FloAnswerEvalRunner: XCTestCase {
         }
         let world = try FloEvalWorld(config: config)
         defer { world.tearDown() }
+        // Launch loads it in the app (`AppleFoundationProvider.prewarm`).
+        if config.provider == .apple { await QuestionSubjectModel.forAppleTools.prepare() }
         let outcomes = try await FloEvalRun(config: config, world: world).answerAll()
         XCTAssertFalse(outcomes.isEmpty, "the seed held no questions")
         XCTAssertTrue(FileManager.default.fileExists(atPath: config.outputDirectory.appendingPathComponent("results.json").path))
@@ -65,6 +68,7 @@ struct FloEvalConfig {
     }
 
     private static func providerKey(_ environment: [String: String]) -> (ProviderID, String)? {
+        if environment["EMUQU_EVAL_PROVIDER"]?.lowercased() == ProviderID.apple.rawValue { return (.apple, "on-device") }
         let chosen = environment["EMUQU_EVAL_PROVIDER"].flatMap { name in keyNames.first { $0.0.rawValue == name.lowercased() } }
         guard let (provider, keyName) = chosen ?? keyNames.first(where: { nonEmpty(environment[$0.1]) != nil }),
               let key = nonEmpty(environment[keyName]) else { return nil }
@@ -125,7 +129,7 @@ final class FloEvalWorld {
         dependencies.overrides.trainingMetricsCache = TrainingMetricsCache(
             archive: { archive }, settings: { settings.settings }, persistenceURL: directory.appendingPathComponent("TrainingMetricsCache.json")
         )
-        guard keys.setKey(config.key, for: config.provider) else { throw EvalSeedError.malformed("the provider key could not be stored") }
+        guard config.provider == .apple || keys.setKey(config.key, for: config.provider) else { throw EvalSeedError.malformed("the provider key could not be stored") }
     }
 
     /// The dataset's local times are Denver's; the app files nights by the
@@ -139,7 +143,9 @@ final class FloEvalWorld {
         }
     }
 
+    /// Apple Intelligence needs neither a switch nor consent.
     private func allowProvider() {
+        guard config.provider != .apple else { return }
         let flags = dependencies.app.featureFlags
         let flag: FeatureFlags.Key = switch config.provider {
         case .anthropic: .providerAnthropicEnabled
@@ -176,6 +182,7 @@ final class FloEvalWorld {
         return switch config.provider {
         case .anthropic: AnthropicProvider(services: services)
         case .openai: OpenAIProvider(services: services)
+        case .apple: AppleFoundationProvider(services: services)
         default: GrokProvider(services: services)
         }
     }

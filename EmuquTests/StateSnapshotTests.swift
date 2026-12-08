@@ -59,8 +59,10 @@ final class StateSnapshotTests: XCTestCase {
 
     // MARK: - Every verdict tier
     //
-    // The tier drives the ring's colour. A mis-mapped tier tells someone they
-    // are recovered when they are not, so each is pinned separately.
+    // The tier drives the ring's colour and the word beside it. A mis-mapped
+    // tier tells someone they are recovered when they are not, so each is
+    // pinned separately, on the quick reading card (`verdictRing`). Tiers
+    // share colours, so the ring alone would not tell two of them apart.
 
     // Written out one per tier rather than looped: a loop builds the snapshot
     // name by interpolation, and `check_snapshot_references.sh` reads the call
@@ -68,43 +70,61 @@ final class StateSnapshotTests: XCTestCase {
     // it weaker; naming each case makes both the test and the gate exact.
     func testVerdictExcellentRenders() {
         assertSnapshot(
-            of: hosted(ScoreRing(state: .default(score: 50, verdict: .excellent), size: .card)),
+            of: hosted(verdictRing(.excellent)),
             named: "ring-verdict-excellent"
         )
     }
 
     func testVerdictGoodRenders() {
         assertSnapshot(
-            of: hosted(ScoreRing(state: .default(score: 50, verdict: .good), size: .card)),
+            of: hosted(verdictRing(.good)),
             named: "ring-verdict-good"
         )
     }
 
     func testVerdictFairRenders() {
         assertSnapshot(
-            of: hosted(ScoreRing(state: .default(score: 50, verdict: .fair), size: .card)),
+            of: hosted(verdictRing(.fair)),
             named: "ring-verdict-fair"
         )
     }
 
     func testVerdictPayAttentionRenders() {
         assertSnapshot(
-            of: hosted(ScoreRing(state: .default(score: 50, verdict: .payAttention), size: .card)),
+            of: hosted(verdictRing(.payAttention)),
             named: "ring-verdict-pay-attention"
         )
     }
 
     func testVerdictLowRenders() {
         assertSnapshot(
-            of: hosted(ScoreRing(state: .default(score: 50, verdict: .low), size: .card)),
+            of: hosted(verdictRing(.low)),
             named: "ring-verdict-low"
         )
     }
 
     func testVerdictVeryLowRenders() {
         assertSnapshot(
-            of: hosted(ScoreRing(state: .default(score: 50, verdict: .veryLow), size: .card)),
+            of: hosted(verdictRing(.veryLow)),
             named: "ring-verdict-very-low"
+        )
+    }
+
+    /// The quick reading card at a score in `verdict`'s band.
+    private func verdictRing(_ verdict: ScoreVerdict) -> some View {
+        let score: Double = switch verdict {
+        case .excellent: 9.5
+        case .good: 8.0
+        case .fair: 6.5
+        case .payAttention: 5.0
+        case .low: 3.5
+        case .veryLow: 2.0
+        }
+        var session = SnapshotFixtures.overnightSession()
+        session.recoveryScore = score
+        return QuickResultsCard(
+            session: session, result: SnapshotFixtures.analysisResult(), baselineNights: 30, adviceLoad: nil,
+            onViewReport: {}, onDone: {}
         )
     }
 

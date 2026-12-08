@@ -124,6 +124,7 @@ struct WorkoutNamespace: FactNamespaceResolver {
             ("first_at1_crossing_offset_sec", snap?.firstAT1CrossingOffsetSec.map(FactValue.integer)),
             ("first_at1_crossing_hr", snap?.firstAT1CrossingHR.map(FactValue.integer)),
             ("dominant_α1_band", snap?.dominantAlpha1BandRaw.map(FactValue.string)),
+            ("session_effort", snap?.effort.map { FactValue.string($0.band.label) }),
             ("dominant_hr_zone", snap?.dominantHRZone.map(FactValue.integer)),
             ("estimated_total_calories", snap?.estimatedTotalCalories.map(FactValue.double)),
             ("calorie_rate_per_hour", snap?.calorieRatePerHour.map(FactValue.double)),

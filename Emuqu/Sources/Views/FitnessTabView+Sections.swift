@@ -455,7 +455,8 @@ extension FitnessTabView {
             weekElevationMeters: weekWorkoutElevationMeters,
             todayAttributedSteps: todayWorkoutAttributedSteps,
             todayAttributedDistanceMeters: todayWorkoutAttributedDistanceMeters,
-            todayAttributedFlights: todayWorkoutAttributedFlights
+            todayAttributedFlights: todayWorkoutAttributedFlights,
+            day: Calendar.current.startOfDay(for: Date())
         ))
     }
 }

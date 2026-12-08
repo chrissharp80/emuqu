@@ -334,7 +334,7 @@ drift — treat them as scale indicators, not invariants. Directories are under
 | `EmuquTests/` | Unit tests (278 files). |
 | `EmuquUITests/` | XCUITest UI tests (18 files). |
 | `EmuquWatch Watch App/` | watchOS companion (§8.6). |
-| `Emuqu.xcodeproj/` | Xcode project (last upgraded with Xcode 26.6; CI selects Xcode 26.6). |
+| `Emuqu.xcodeproj/` | Xcode project (last upgraded with Xcode 27.2; CI selects Xcode 27.2). |
 | `Emuqu.xctestplan` | Test plan used by CI + `make test`. |
 | `docs/` | All documentation (§4). |
 | `scripts/` | CI/dev shell + python (coverage floor, lint budgets, sim destination, hook install). |
@@ -1385,8 +1385,8 @@ bash scripts/check_refactor_spec_conformance.sh
 
 - **`ci.yml`** — every pull request and push to `main` (scope `unit`),
   `workflow_dispatch` (with a `gates` / `unit` / `full` scope) and
-  `workflow_call` from `testflight.yml` (scope `full`). Runs on `macos-26` runners
-  with Xcode 26.6 selected (`xcode-select -s /Applications/Xcode_26.6.app`). Jobs 3, 4 and 5 skip at the `gates` scope.
+  `workflow_call` from `testflight.yml` (scope `full`). Runs on `xcode-27` runners
+  with Xcode 27.2 selected (`xcode-select -s /Applications/Xcode_27.2.app`). Jobs 3, 4 and 5 skip at the `gates` scope.
   - **Job 1 `lint-and-budgets`** — SwiftLint (0 errors, warnings under budget),
     tech-debt budgets, budget monotonicity, copy-perimeter, Info.plist drift,
     Sendable guard, SBOM drift, pinned package versions, log redaction,
@@ -1428,8 +1428,7 @@ bash scripts/check_refactor_spec_conformance.sh
   pass, on a branch that is up to date with `main`, before anything merges.
 - **`security.yml`** — every pull request, every push to `main`, Mondays
   06:17 UTC, and on demand — submits `sbom.spdx.json` to the dependency graph
-  (the only way the Swift packages get Dependabot alerts), CodeQL over the
-  Swift (macOS), and on a pull request a dependency review (ubuntu) of its
+  (the only way the Swift packages get Dependabot alerts), and on a pull request a dependency review (ubuntu) of its
   base against its head. A manual review of two refs first requires every
   package pinned in `Package.resolved` in the dependency-graph SBOM.
 - **`performance.yml`** — `workflow_dispatch` only — `AnalysisPerformanceTests`.

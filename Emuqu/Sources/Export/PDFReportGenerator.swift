@@ -414,7 +414,6 @@ private func reportInputs(
     style: PDFReportGenerator.ReportStyle, sections: PDFReportGenerator.ReportSections
 ) -> PDFReportGenerator.ReportInputs {
     let series = session.rrSeries // Optional - may be nil for imported data
-    let isToday = Calendar.current.isDateInToday(session.endDate ?? session.startDate)
     let frozenLoad = session.trainingSnapshot ?? result.trainingContext
     return PDFReportGenerator.ReportInputs(
         session: session,
@@ -430,13 +429,13 @@ private func reportInputs(
         baselineStats: health.baselineStats,
         trainingContext: mergedTrainingContext(frozen: frozenLoad, live: liveLoadSnapshot, session: session),
         frozenTrainingContext: frozenLoad,
-        adviceLiveLoad: isToday ? liveLoadSnapshot : nil,
+        adviceLiveLoad: liveLoadSnapshot.flatMap { $0.applies(to: session) ? $0 : nil },
         style: style, sections: sections
     )
 }
 
 /// The training context the report renders against: the live snapshot's
-/// ATL/CTL/TSB when the caller captured one for today's session, otherwise
+/// ATL/CTL/TSB when it applies to the session, otherwise
 /// the frozen session values (a past day's report shows that day's load). Non-load fields (yesterdayTrimp, vo2Max, ...) have no live
 /// equivalent and stay session-context either way.
 ///
@@ -448,7 +447,7 @@ private func mergedTrainingContext(
     live: TrainingLoadRegistry.TrainingLoad?,
     session: HRVSession
 ) -> TrainingContext? {
-    guard let live, Calendar.current.isDateInToday(session.endDate ?? session.startDate) else { return frozen }
+    guard let live, live.applies(to: session) else { return frozen }
     return TrainingContext(
         atl: live.atl,
         ctl: live.ctl,

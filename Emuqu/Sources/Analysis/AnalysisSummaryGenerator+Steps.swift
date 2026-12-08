@@ -301,7 +301,7 @@ extension AnalysisSummaryGenerator {
             appendCapacityWithoutReadinessSteps(&steps, gates: gates)
         } else {
             // Consolidated recovery = safe to push
-            steps.append(ScoreVerdict(score: score) == .excellent
+            steps.append(ScoreVerdict(score: score) == .excellent && session.scoreBreakdown.map(ScoreBreakdownCopy.holdsBackHardDay) != true
                 ? String(localized: "Great day for high-intensity training or challenging activities", bundle: NarrativeLanguage.bundle)
                 : String(localized: "A good score — normal training fits today.", bundle: NarrativeLanguage.bundle))
             steps.append(String(localized: "Your recovery is consolidated — your body can handle physical and mental demands", bundle: NarrativeLanguage.bundle))

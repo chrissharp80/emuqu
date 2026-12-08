@@ -60,7 +60,7 @@ import Foundation
 /// |                                      | frozen morning readiness|                                         |            |
 /// | AI `training.load.by_date(yyyy-mm-dd)`| historical day          | `TrainingMetricsCache.sampleOn(date:)`  | day stamp baked in |
 /// | Workout post-summary card            | live now                | `live()`                                | none |
-/// | Recovery Score Detail                | frozen morning          | the session's `trainingSnapshot`        | none |
+/// | Recovery Score Detail                | live for the Dashboard's night, else frozen | `live(from:reading:)`, the session's `trainingSnapshot` | none |
 /// | Holistic Daily Report (Flo report)   | captured at render      | `liveRefreshed()`                       | `disclosure` in the header |
 /// | PDF Reports (overnight, workout)     | captured at render      | `liveRefreshed()`                       | none drawn |
 ///
@@ -97,6 +97,20 @@ enum TrainingLoadRegistry {
         /// load or there are not seven days of it.
         var monotony: Double?
         var strain: Double?
+        /// The reading this load was read for, when that is the night the
+        /// Dashboard headlines. Set only by `live(from:reading:)`.
+        var currentReadingID: UUID?
+        /// Training since that reading has pulled readiness down: the
+        /// Dashboard's "let it absorb". The advice gate holds the push on it.
+        var trainedSinceReading = false
+
+        /// Whether advice about `session` goes by this live load rather than
+        /// the one frozen with it: the Dashboard's night, which is
+        /// yesterday's from midnight until the next reading, and any session
+        /// from today.
+        func applies(to session: HRVSession) -> Bool {
+            currentReadingID == session.id || Calendar.current.isDateInToday(session.endDate ?? session.startDate)
+        }
 
         /// Display string for the as-of timestamp, in the app locale:
         /// a time today, weekday + time within a week, else date + time.
@@ -225,5 +239,39 @@ enum TrainingLoadRegistry {
     static func liveRefreshed(from cache: TrainingMetricsCache) async -> TrainingLoad? {
         await cache.refresh()
         return live(from: cache)
+    }
+
+    /// `live(from:)` read for advice about `reading`. When that is the night
+    /// the Dashboard headlines, or a later reading from the same day, the load
+    /// also says whether training since that night pulled readiness down.
+    static func live(from cache: TrainingMetricsCache, reading: HRVSession?) -> TrainingLoad? {
+        guard var load = live(from: cache) else { return nil }
+        guard let reading, let headline = cache.headlineReadingID else { return load }
+        if headline == reading.id {
+            load.mark(reading, metrics: cache.current)
+        } else if reading.sessionType != .overnight, load.applies(to: reading), let night = cache.headlineReading {
+            load.mark(night, metrics: cache.current)
+        }
+        return load
+    }
+
+    /// `liveRefreshed(from:)` read for advice about `reading`, as
+    /// `live(from:reading:)`.
+    static func liveRefreshed(from cache: TrainingMetricsCache, reading: HRVSession?) async -> TrainingLoad? {
+        await cache.refresh()
+        return live(from: cache, reading: reading)
+    }
+}
+
+extension TrainingLoadRegistry.TrainingLoad {
+    /// Marks this load as read for `reading`, the night the Dashboard
+    /// headlines. A night older than yesterday's is left unmarked: its report
+    /// is about that morning, not about the training since.
+    mutating func mark(_ reading: HRVSession, metrics: TrainingMetrics?, now: Date = Date()) {
+        let calendar = Calendar.current
+        let age = calendar.dateComponents([.day], from: calendar.startOfDay(for: reading.endDate ?? reading.startDate), to: calendar.startOfDay(for: now)).day ?? .max
+        guard age <= 1 else { return }
+        currentReadingID = reading.id
+        trainedSinceReading = LiveReadiness.forReading(reading, metrics: metrics, now: now)?.pulledDownByTodaysTraining ?? false
     }
 }

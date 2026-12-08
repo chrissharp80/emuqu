@@ -114,7 +114,9 @@ struct CoachHomeV2View: View {
 
     /// The one model badge on the Flo tab. It reads
     /// "Sonnet 4.6 · Claude · Cloud" with a tap-to-change chevron that opens
-    /// Choose model, where each provider lists its models.
+    /// Choose model, where each provider lists its models. A model that
+    /// shares its provider's name ("Apple Intelligence") is shown once
+    /// (`ProviderID.distinctModelName`).
     private var modelBadge: some View {
         let provider = providerRegistry.activeProvider
         let model = providerRegistry.activeModel
@@ -133,11 +135,11 @@ struct CoachHomeV2View: View {
                 .scaledFont(size: 12, weight: .semibold)
                 .foregroundStyle(AppTheme.primary)
             modelNameText(model)
-            Text(verbatim: "·")
-                .foregroundStyle(AppTheme.textTertiary)
-            providerNameText(provider)
-            Text(verbatim: "·")
-                .foregroundStyle(AppTheme.textTertiary)
+            if provider.id.distinctModelName(model.displayName) != nil {
+                badgeSeparator
+                providerNameText(provider)
+            }
+            badgeSeparator
             onDeviceText(isOnDevice)
             Spacer()
             Image(systemName: "chevron.forward")
@@ -147,6 +149,11 @@ struct CoachHomeV2View: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(AppTheme.sectionTint)
+    }
+
+    private var badgeSeparator: some View {
+        Text(verbatim: "·")
+            .foregroundStyle(AppTheme.textTertiary)
     }
 
     private func onDeviceText(_ isOnDevice: Bool) -> some View {
@@ -261,7 +268,7 @@ struct CoachHomeV2View: View {
         guard ScoreAppearancePolicy.showsScore(baselineNights: baselineNights),
               let latest = DashboardSessionPolicy.latestOvernightComplete(in: nights, calendar: .current),
               let score = latest.recoveryScore else { return nil }
-        return RecoveryChipData(score: ScoreVerdict.safeDisplayScore(score * 10), recordedAt: latest.startDate)
+        return RecoveryChipData(score: ScoreVerdict.safeDisplayScore(score * 10), recordedAt: latest.endDate ?? latest.startDate)
     }
 
     nonisolated private static func relativeWhen(_ date: Date, now: Date) -> String {
@@ -279,7 +286,7 @@ struct CoachHomeV2View: View {
               let meta = last.workoutMetadata else { return nil }
         let dist = meta.distanceMeters.map { UnitsPreferenceStore.current.formatDistance(meters: $0) }
             ?? (meta.sport.usesGPS ? "—" : String(localized: "indoor", bundle: LanguageManager.appBundle))
-        return WorkoutChipData(sportName: meta.sport.localizedName, distance: dist, recordedAt: last.startDate)
+        return WorkoutChipData(sportName: meta.sport.localizedName, distance: dist, recordedAt: last.endDate ?? last.startDate)
     }
 
     /// The recovery chip's score and when its night was recorded; the
@@ -537,8 +544,11 @@ struct CoachModelPickerSheet: View {
         return HStack(spacing: 8) {
             Image(systemName: provider.id.symbolName)
                 .foregroundStyle(AppTheme.primary)
-            Text(verbatim: provider.id.displayName)
-            Text(verbatim: "·")
+            // Apple's one model row below already says its name.
+            if provider.id != .apple {
+                Text(verbatim: provider.id.displayName)
+                Text(verbatim: "·")
+            }
             Text(subtitle)
         }
         .accessibilityElement(children: .combine)

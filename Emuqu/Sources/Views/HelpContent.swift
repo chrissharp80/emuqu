@@ -306,12 +306,12 @@ enum HelpContent {
                         """),
                     .heading("Score Ranges"),
                     .keyValue([
-                        (label: "90-100 · Excellent", value: "Well above your usual range"),
-                        (label: "75-89 · Good", value: "Above your usual range"),
-                        (label: "60-74 · Fair", value: "Your normal range — the most common"),
-                        (label: "45-59 · Pay attention", value: "Below your usual range — an easy day is worth considering"),
-                        (label: "30-44 · Low", value: "Well below your usual range"),
-                        (label: "0-29 · Very low", value: "Far below your usual range — worth looking at sleep, illness and recent load")
+                        (label: "90-100 · Excellent", value: "Score well above your usual range"),
+                        (label: "75-89 · Good", value: "Score above your usual range"),
+                        (label: "60-74 · Fair", value: "Score in your normal range — the most common"),
+                        (label: "45-59 · Pay attention", value: "Score below your usual range — an easy day is worth considering"),
+                        (label: "30-44 · Low", value: "Score well below your usual range"),
+                        (label: "0-29 · Very low", value: "Score far below your usual range — worth looking at sleep, illness and recent load")
                     ]),
                     .note("""
                         These bands are the app's own, and the honest caveat is that no consumer recovery score has been independently validated: Doherty, Baldwin, Lambe, Burke & Altini (2025) reviewed 14 composite scores across 10 manufacturers \

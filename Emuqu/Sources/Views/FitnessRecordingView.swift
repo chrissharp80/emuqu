@@ -161,13 +161,17 @@ struct FitnessRecordingView: View {
             stopButton
         }
         .padding(.horizontal, 16)
+        .padding(.top, 28)
         .padding(.bottom, 10)
+        // Solid behind the buttons, so no tile shows between or around them;
+        // the fade above them says the cards scroll on.
         .background(
             LinearGradient(
-                colors: [.black.opacity(0), .black.opacity(0.6), .black.opacity(0.9)],
+                stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black, location: 0.18), .init(color: .black, location: 1)],
                 startPoint: .top, endPoint: .bottom
             )
             .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
         )
     }
 
@@ -183,15 +187,22 @@ struct FitnessRecordingView: View {
         }
     }
 
+    /// The header stays put above the cards, so a scrolled card never runs
+    /// under the status bar.
     private var recordingScroll: some View {
-        ScrollView {
-            recordingCards
+        VStack(spacing: 0) {
+            headerBar
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            ScrollView {
+                recordingCards
+            }
+            .clipped()
         }
     }
 
     private var recordingCards: some View {
         VStack(spacing: 14) {
-            headerBar
             if recorder.intervalController.currentStep != nil {
                 intervalBanner
             }
@@ -206,9 +217,10 @@ struct FitnessRecordingView: View {
             Spacer(minLength: 10)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
         .padding(.bottom, 180) // room for the bottom controls
     }
+
+    private var hasBeats: Bool { recorder.workoutHR.beatCount > 0 }
 
     /// Heavy sub-cards gated on
     /// `heavySubcardsReady`. Flipped to true ~50 ms
@@ -219,8 +231,11 @@ struct FitnessRecordingView: View {
     @ViewBuilder
     private var heavySubcards: some View {
         if heavySubcardsReady {
+            // With a strap sending beats, α1 is the live answer to "how hard
+            // is this": it sits under the heart rate, above the tiles.
+            if hasBeats { physiologyCard }
             metricTileGrid
-            physiologyCard
+            if !hasBeats { physiologyCard }
             if usesGPS {
                 mapCard
             }

@@ -116,7 +116,7 @@ struct DailyLoopAnalysis {
     /// this purely value-typed (no actor hop). TSB −5 is the cut the Tomorrow
     /// line's absorbing branch uses to prescribe easy/rest; ACWR 1.3 is the
     /// lower edge of `ACWRBand.aboveUsual`. The Tomorrow line's own ACWR
-    /// override starts higher, at 1.5 (`sharpIncrease`); between 1.3 and 1.5
+    /// override starts higher (`sharpIncrease`); in between
     /// the state is `.absorbing` and its easy-day line already says to hold
     /// off on a quality session, so the two still agree.
     private var isCumulativelyLoaded: Bool {
@@ -189,29 +189,25 @@ struct DailyLoopAnalysis {
 
     // MARK: Workout intensity
 
-    /// α1 + peak HR fused classification, mirroring the verdict logic in
-    /// WorkoutPDFReport. Without metadata, or without α1 and heart rate,
-    /// this falls back to `.easy`; `hasIntensitySignal` says whether it was
-    /// measured, and the loop and the paragraph only use it when it was.
-    var workoutIntensity: IntensityClass {
-        guard let meta = workoutSession?.workoutMetadata else { return .easy }
-        let alphas = (meta.samples ?? []).compactMap(\.alpha1)
-        let avgAlpha = alphas.isEmpty ? nil : alphas.reduce(0, +) / Double(alphas.count)
-        let peakHR = meta.samples?.compactMap { $0.heartRate }.max()
-        let pctMax = peakHR.map { Double($0) / Double(userMaxHR) } ?? 0
-        if let a = avgAlpha, a >= 0.75, pctMax < 0.75 { return .easy }
-        if let a = avgAlpha, a < 0.50 { return .hard }
-        if pctMax >= 0.85 { return .hard }
-        if pctMax >= 0.70 { return .moderate }
-        return .easy
+    /// The workout's effort (`MeasuredEffort`), nil when it recorded neither
+    /// α1 nor a heart rate to place against max.
+    var workoutEffort: MeasuredEffort? {
+        MeasuredEffort(samples: workoutSession?.workoutMetadata?.samples ?? [], userMaxHR: userMaxHR)
     }
 
-    /// Whether the workout carries anything to classify intensity from: an
-    /// α1 sample, or a heart-rate sample with a usable max HR.
-    var hasIntensitySignal: Bool {
-        guard let samples = workoutSession?.workoutMetadata?.samples else { return false }
-        return samples.contains { $0.alpha1 != nil || ($0.heartRate != nil && userMaxHR > 0) }
+    /// `workoutEffort` as the loop's three classes. An unmeasured workout
+    /// falls back to `.easy`; the loop and the paragraph use it only when
+    /// `hasIntensitySignal`.
+    var workoutIntensity: IntensityClass {
+        switch workoutEffort?.effort {
+        case .easy?, nil: .easy
+        case .threshold?: .moderate
+        case .hard?: .hard
+        }
     }
+
+    /// Whether the workout's intensity was measured.
+    var hasIntensitySignal: Bool { workoutEffort != nil }
 
     // MARK: Recovery vs baseline
 
@@ -425,7 +421,7 @@ struct DailyLoopAnalysis {
     var tomorrowAction: String {
         let snap = workoutSession?.trainingSnapshot
         let tsb = snap?.tsb
-        if let acwr = snap?.acuteChronicRatio, acwr >= 1.5 {
+        if let acwr = snap?.acuteChronicRatio, ACWRBand(ratio: acwr) == .sharpIncrease {
             return String(localized: "Recent training is well above your usual range. Easy day or full rest tomorrow regardless of how recovery looks — the heavier-than-usual load needs absorption time.", bundle: LanguageManager.appBundle)
         }
         switch loopState {

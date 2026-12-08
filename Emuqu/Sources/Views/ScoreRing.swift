@@ -5,7 +5,9 @@ import SwiftUI
 /// 0–100 score appears.
 ///
 /// States:
-///   • `default`             — score and verdict shown, ring filled to value
+///   • `default`             — score shown, ring filled to value and coloured
+///                             by the verdict; the caller writes the verdict
+///                             word beside the ring, once
 ///   • `loading`             — static ring filled 18%, dimmed, score "—"
 ///   • `buildingBaseline`    — progress dots (Day X of N), no score number
 ///   • `noData`              — dashed-circle glyph + "No reading yet"
@@ -21,7 +23,9 @@ import SwiftUI
 /// .combine)`, label "Recovery score 94, Excellent, ring filled 94 percent.",
 /// naming the score the ring shows (`metric`).
 /// Pair colour with `ScoreVerdict.glyphName` glyph + verdict word — never
-/// colour alone.
+/// colour alone. The word is the caller's, written beside the ring at a size
+/// that scales with the user's text. VoiceOver reads it with the score
+/// (`accessibilityLabel`).
 struct ScoreRing: View {
     enum DisplayState {
         case `default`(score: Int, verdict: ScoreVerdict)
@@ -82,6 +86,9 @@ struct ScoreRing: View {
     let size: Size
     var snappy: Bool = false   // true → 400ms reveal (Day-30+ users)
     var metric: Metric = .recovery
+    /// The word VoiceOver reads with the score, when the screen shows another
+    /// than the verdict's.
+    var spokenWord: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealedFraction: Double = 0
@@ -131,7 +138,7 @@ struct ScoreRing: View {
         switch state {
         case let .default(score, verdict):
             ringView(value: Double(score) / 100, color: verdict.color)
-            centerLabel(score: score, verdict: verdict)
+            centerLabel
         case .loading:
             loadingRing
         case let .buildingBaseline(day, target):
@@ -172,20 +179,14 @@ struct ScoreRing: View {
     /// every caller lays out around it. At AX5 an 84 pt figure on the
     /// large-title curve would render past the stroke it sits inside, so the
     /// number would grow *out* of its own ring rather than the layout
-    /// absorbing it. The verdict word beneath it does scale, which is what
-    /// carries the reading for a user at a larger text size.
-    private func centerLabel(score: Int, verdict: ScoreVerdict) -> some View {
-        VStack(spacing: size == .hero ? 4 : 2) {
-            Text(verbatim: "\(displayedScore)")
-                .font(.system(size: size.scoreFontSize, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(AppTheme.textPrimary)
-                .contentTransition(.numericText(value: Double(displayedScore)))
-            if size != .inline {
-                Text(verbatim: verdict.localizedWord)
-                    .scaledFont(size: size.verdictFontSize, weight: .semibold)
-                    .foregroundStyle(verdict.textColor)
-            }
-        }
+    /// absorbing it. The verdict word the caller writes beside the ring does
+    /// scale, which is what carries the reading for a user at a larger text
+    /// size.
+    private var centerLabel: some View {
+        Text(verbatim: "\(displayedScore)")
+            .font(.system(size: size.scoreFontSize, weight: .bold, design: .rounded).monospacedDigit())
+            .foregroundStyle(AppTheme.textPrimary)
+            .contentTransition(.numericText(value: Double(displayedScore)))
     }
 
     private func buildingBaselineView(day: Int, target: Int) -> some View {
@@ -369,7 +370,7 @@ struct ScoreRing: View {
         let bundle = LanguageManager.appBundle
         switch state {
         case let .default(score, verdict):
-            return Self.scoreSentence(metric, score: score, verdict: verdict.localizedWord, bundle: bundle)
+            return Self.scoreSentence(metric, score: score, verdict: spokenWord ?? verdict.localizedWord, bundle: bundle)
         case .loading:
             return String(localized: "Recovery score loading.", bundle: bundle)
         case let .buildingBaseline(day, target):

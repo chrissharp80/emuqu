@@ -96,7 +96,7 @@ enum ScoreBreakdownCopy {
     /// The message without knowing the training load. "Go hard" needs the
     /// load to be clear, so without one this never says it.
     static func message(for breakdown: Breakdown) -> String {
-        message(for: breakdown, loadLevel: nil)
+        message(for: breakdown, advice: nil)
     }
 
     /// The message with the training advice gate's read of the load
@@ -108,12 +108,17 @@ enum ScoreBreakdownCopy {
     /// Only factors that carry weight are judged (`scoredFactors`): in
     /// Comeback mode the Vitals row is listed at weight 0 and contributes
     /// nothing, so it is never named as what holds the score back or up.
-    static func message(for breakdown: Breakdown, loadLevel: TrainingAdviceGate.LoadLevel?) -> String {
+    ///
+    /// Training since the reading that pulled readiness down
+    /// (`.trainedSinceReading`) turns a strong score's message to letting
+    /// that work absorb, as the Dashboard words it. `advice` is nil when the
+    /// caller has no load to give.
+    static func message(for breakdown: Breakdown, advice: TrainingAdviceGate.Assessment?) -> String {
         let weakest = scoredFactors(breakdown).min(by: { $0.score < $1.score })
         let strongest = scoredFactors(breakdown).max(by: { $0.score < $1.score })
         if let penalised = vitalsPenaltyMessage(breakdown, weakest: weakest) { return penalised }
         if let drifted = baselineDriftMessage(breakdown) { return drifted }
-        return bandMessage(breakdown, weakest: weakest, strongest: strongest, loadLevel: loadLevel)
+        return bandMessage(breakdown, weakest: weakest, strongest: strongest, advice: advice)
     }
 
     /// The factors that contribute to the composite: every factor with a
@@ -169,10 +174,10 @@ enum ScoreBreakdownCopy {
     /// on 80/60/40 a 82 read "Good — normal training is fine" over "Go
     /// hard", and a 42 read "Low" over the middle band's message.
     private static func bandMessage(
-        _ breakdown: Breakdown, weakest: Factor?, strongest: Factor?, loadLevel: TrainingAdviceGate.LoadLevel?
+        _ breakdown: Breakdown, weakest: Factor?, strongest: Factor?, advice: TrainingAdviceGate.Assessment?
     ) -> String {
         let shown = breakdown.compositeScore.rounded()
-        if shown >= 75 { return strongBandMessage(breakdown, weakest: weakest, loadLevel: loadLevel) }
+        if shown >= 75 { return strongBandMessage(breakdown, weakest: weakest, advice: advice) }
         if shown >= 60 { return decentBandMessage(weakest: weakest, strongest: strongest) }
         if shown >= 45 { return mediocreBandMessage(weakest: weakest) }
         return lowBandMessage(weakest: weakest)
@@ -194,10 +199,14 @@ enum ScoreBreakdownCopy {
     /// baseline on the score's bands (`hrvBand`), as every other surface
     /// says it. Only the factors this tier actually has are named.
     private static func strongBandMessage(
-        _ breakdown: Breakdown, weakest: Factor?, loadLevel: TrainingAdviceGate.LoadLevel?
+        _ breakdown: Breakdown, weakest: Factor?, advice: TrainingAdviceGate.Assessment?
     ) -> String {
+        let loadLevel = advice?.level
         if loadLevel == .easier {
             return String(localized: "Strong recovery, but recent training is well above your usual range — an easier session helps your body absorb the work.", bundle: NarrativeLanguage.bundle)
+        }
+        if advice?.reasons.contains(.trainedSinceReading) == true {
+            return String(localized: "Strong recovery this morning, but training since then is still settling — let it absorb rather than adding more.", bundle: NarrativeLanguage.bundle)
         }
         if let w = weakest, w.score < 60 {
             let name = midSentenceName(w.label)
@@ -226,12 +235,29 @@ enum ScoreBreakdownCopy {
     /// a good place", "Go hard"): its reading is below the baseline
     /// (`hrvBand`), or, with no reading against a baseline to go by, its
     /// factor is under the at-baseline score. Never when HRV is the only
-    /// scored factor. The PDF report's top tier follows it
-    /// (`HolisticDailyReport.allowsGoHard`).
+    /// scored factor. `allowsGoHard` follows it.
     static func hrvHoldsBackTheAllClear(_ breakdown: Breakdown) -> Bool {
         guard let hrv = hrvFactor(of: breakdown), scoredFactors(breakdown).contains(where: { $0.label != RecoveryScoreCalculator.ScoreFactor.Label.hrv }) else { return false }
         guard let band = hrvBand(of: breakdown) else { return hrv.score < RecoveryScoreCalculator.zToRecoveryScore(0) }
         return band == .below
+    }
+
+    /// The app says "Go hard" only for an Excellent score (rounded composite
+    /// 90 or more) with no vitals penalty, no baseline drift (the composite
+    /// at most 5 under the weighted factors), no scored factor under 60, and
+    /// HRV not holding the all-clear back (`hrvHoldsBackTheAllClear`,
+    /// as `message` reads it), and only when the training
+    /// advice gate finds the load clear (`TrainingAdviceGate.allowsHardDay`).
+    /// The daily report's top tier follows the same rule.
+    static func allowsGoHard(_ breakdown: Breakdown) -> Bool {
+        breakdown.compositeScore.rounded() >= 90 && !holdsBackHardDay(breakdown)
+    }
+
+    /// `allowsGoHard`'s conditions other than the score itself.
+    static func holdsBackHardDay(_ breakdown: Breakdown) -> Bool {
+        !breakdown.penalties.isEmpty || breakdown.gapFromFactors > 5
+            || scoredFactors(breakdown).contains { $0.score < 60 }
+            || hrvHoldsBackTheAllClear(breakdown)
     }
 
     private static func hrvFactor(of breakdown: Breakdown) -> Factor? {

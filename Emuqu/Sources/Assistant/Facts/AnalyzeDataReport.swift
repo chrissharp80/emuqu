@@ -23,6 +23,8 @@ struct AnalyzeDataSeries: Sendable {
     var analyzePoints: [AnalyzeDataPoint] = []
     var analyzeDaysWithoutValue: [String] = []
     var analyzeDaysWithoutRecording: [String]?
+    /// Sessions the lookup could not read, when it says so.
+    var analyzeUnreadable: FactValue?
     var analyzeFailure: FactValue?
 }
 
@@ -43,12 +45,25 @@ enum AnalyzeDataReport {
         }
     }
 
+    /// A record's value of `metric`: its number, or a time of day as minutes after noon.
+    static func analyzeDataAmount(_ value: FactValue?, metric: String) -> Double? {
+        guard AnalyzeDataClock.analyzeClockMetrics.contains(metric) else { return analyzeDataNumber(value) }
+        if case let .date(time)? = value { return AnalyzeDataClock.analyzeClockAfterNoon(time) }
+        return nil
+    }
+
     static func analyzeDataRecords(_ value: FactValue) -> [[String: FactValue]] {
         switch value {
         case let .list(items): items.compactMap(analyzeDataFields(of:))
-        case let .record(fields): [fields]
+        // With some sessions unreadable the list comes inside a record.
+        case let .record(fields): if fields["unreadable_sessions"] != nil, let list = fields["value"] { analyzeDataRecords(list) } else { [fields] }
         default: []
         }
+    }
+
+    static func analyzeDataUnreadable(_ value: FactValue) -> FactValue? {
+        if case let .record(fields) = value { return fields["unreadable_sessions"] }
+        return nil
     }
 
     private static func analyzeDataFields(of value: FactValue) -> [String: FactValue]? {
@@ -69,16 +84,15 @@ enum AnalyzeDataReport {
         )
     }
 
-    /// One reading per day, picked the way the by-date lookups pick it: the
-    /// longest overnight, else the day's other reading. Oldest day first.
+    static func analyzeDataIsNight(_ item: AnalyzeDataItem) -> Bool { item.analyzeKind == nil || item.analyzeKind == SessionType.overnight.rawValue }
+
+    /// The longest overnight of each day, as the Trends screen counts nights.
+    /// Someone with no overnight in the period gets each day's longest nap or
+    /// quick reading instead. Oldest day first.
     static func analyzeDataOnePerDay(_ items: [AnalyzeDataItem]) -> [AnalyzeDataItem] {
-        let byDay = Dictionary(grouping: items, by: \.analyzeDay)
-        let picked = byDay.values.compactMap { dayItems -> AnalyzeDataItem? in
-            let overnights = dayItems.filter { $0.analyzeKind == nil || $0.analyzeKind == SessionType.overnight.rawValue }
-            let pool = overnights.isEmpty ? dayItems : overnights
-            return pool.max { $0.analyzeDuration < $1.analyzeDuration }
-        }
-        return picked.sorted { $0.analyzeStart < $1.analyzeStart }
+        let nights = items.filter(analyzeDataIsNight)
+        let byDay = Dictionary(grouping: nights.isEmpty ? items : nights, by: \.analyzeDay)
+        return byDay.values.compactMap { $0.max { $0.analyzeDuration < $1.analyzeDuration } }.sorted { $0.analyzeStart < $1.analyzeStart }
     }
 
     /// The series of `metric` from `items`, oldest first. `recordedDays` are
@@ -86,8 +100,13 @@ enum AnalyzeDataReport {
     static func analyzeDataFilled(_ series: AnalyzeDataSeries, items: [AnalyzeDataItem], metric: String, recordedDays: Set<String>) -> AnalyzeDataSeries {
         var out = series
         out.analyzePoints = items.compactMap { item in
-            analyzeDataNumber(item.analyzeFields[metric]).map {
+            analyzeDataAmount(item.analyzeFields[metric], metric: metric).map {
                 AnalyzeDataPoint(analyzeDay: item.analyzeDay, analyzeAmount: $0, analyzeKind: item.analyzeKind == SessionType.overnight.rawValue ? nil : item.analyzeKind)
+            }
+        }
+        if AnalyzeDataClock.analyzeClockMetrics.contains(metric) {
+            out.analyzePoints = zip(out.analyzePoints, AnalyzeDataClock.analyzeClockAroundMiddle(out.analyzePoints.map(\.analyzeAmount))).map {
+                AnalyzeDataPoint(analyzeDay: $0.analyzeDay, analyzeAmount: $1, analyzeKind: $0.analyzeKind)
             }
         }
         let valued = Set(out.analyzePoints.map(\.analyzeDay))
@@ -133,6 +152,9 @@ extension AnalyzeDataReport {
         if let unrecorded = series.analyzeDaysWithoutRecording, !unrecorded.isEmpty {
             fields["dates_without_recording"] = .list(unrecorded.map(FactValue.string))
         }
+        let kinds = Set(series.analyzePoints.compactMap(\.analyzeKind))
+        if !kinds.isEmpty { fields["session_types"] = .list(kinds.sorted().map(FactValue.string)) }
+        fields["unreadable_sessions"] = series.analyzeUnreadable
         return fields
     }
 

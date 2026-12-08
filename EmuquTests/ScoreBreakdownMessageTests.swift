@@ -30,7 +30,7 @@ final class ScoreBreakdownMessageTests: XCTestCase {
     func testStrongCompositeWithWeakHRVDoesNotSayGoHard() {
         let b = breakdown(hrv: 71, sleep: 95, vitals: 96, z: -1)
         XCTAssertGreaterThanOrEqual(b.compositeScore, 80)
-        let message = ScoreBreakdownCopy.message(for: b, loadLevel: .clear)
+        let message = ScoreBreakdownCopy.message(for: b, advice: .init(level: .clear, reasons: []))
         XCTAssertFalse(message.contains("Go hard"), message)
         XCTAssertTrue(message.contains("carrying the score while HRV sits under its usual level"), message)
         XCTAssertFalse(message.contains("all in a good place"), message)
@@ -48,7 +48,7 @@ final class ScoreBreakdownMessageTests: XCTestCase {
         let composite = 71 * 0.2 + 99 * 0.5 + 99 * 0.3
         let b = RecoveryScoreCalculator.ScoreBreakdown(compositeScore: composite, tier: 3, factors: factors, penalties: [])
         XCTAssertGreaterThanOrEqual(b.compositeScore, 90)
-        let message = ScoreBreakdownCopy.message(for: b, loadLevel: .clear)
+        let message = ScoreBreakdownCopy.message(for: b, advice: .init(level: .clear, reasons: []))
         XCTAssertFalse(message.contains("Go hard"), message)
         XCTAssertTrue(message.contains("carrying the score while HRV sits under its usual level"), message)
     }
@@ -57,7 +57,7 @@ final class ScoreBreakdownMessageTests: XCTestCase {
     func testExcellentCompositeWithStrongHRVStillSaysGoHard() {
         let b = breakdown(hrv: 92, sleep: 92, vitals: 95)
         XCTAssertGreaterThanOrEqual(b.compositeScore, 90)
-        let message = ScoreBreakdownCopy.message(for: b, loadLevel: .clear)
+        let message = ScoreBreakdownCopy.message(for: b, advice: .init(level: .clear, reasons: []))
         XCTAssertTrue(message.contains("Go hard"), message)
     }
 
@@ -69,7 +69,7 @@ final class ScoreBreakdownMessageTests: XCTestCase {
     }
 
     func testExcellentCompositeUnderAHeldLoadSaysNormalTraining() {
-        let message = ScoreBreakdownCopy.message(for: breakdown(hrv: 92, sleep: 92, vitals: 95), loadLevel: .holdPush)
+        let message = ScoreBreakdownCopy.message(for: breakdown(hrv: 92, sleep: 92, vitals: 95), advice: .init(level: .holdPush, reasons: []))
         XCTAssertFalse(message.contains("Go hard"), message)
         XCTAssertTrue(message.contains("Normal training is fine"), message)
     }
@@ -78,7 +78,7 @@ final class ScoreBreakdownMessageTests: XCTestCase {
     /// "carrying the score" one included.
     func testStrongCompositeUnderAHighLoadSuggestsAnEasierSession() {
         for b in [breakdown(hrv: 92, sleep: 92, vitals: 95), breakdown(hrv: 71, sleep: 95, vitals: 96, z: -1)] {
-            let message = ScoreBreakdownCopy.message(for: b, loadLevel: .easier)
+            let message = ScoreBreakdownCopy.message(for: b, advice: .init(level: .easier, reasons: []))
             XCTAssertTrue(message.contains("an easier session helps your body absorb the work"), message)
         }
     }
@@ -157,7 +157,7 @@ extension ScoreBreakdownMessageTests {
     func testAReadingAtTheBaselineIsNotCalledUnderItsUsualLevel() {
         let b = breakdown(hrv: 71, sleep: 95, vitals: 96, z: 0)
         XCTAssertEqual(ScoreBreakdownCopy.hrvBand(of: b), .within)
-        let message = ScoreBreakdownCopy.message(for: b, loadLevel: .clear)
+        let message = ScoreBreakdownCopy.message(for: b, advice: .init(level: .clear, reasons: []))
         XCTAssertFalse(message.contains("under its usual level"), message)
         XCTAssertTrue(message.contains("all in a good place"), message)
     }
@@ -173,10 +173,10 @@ extension ScoreBreakdownMessageTests {
         ]
         let b = RecoveryScoreCalculator.ScoreBreakdown(compositeScore: 71 * 0.2 + 99 * 0.8, tier: 3, factors: factors, penalties: [])
         XCTAssertNil(ScoreBreakdownCopy.hrvBand(of: b))
-        let message = ScoreBreakdownCopy.message(for: b, loadLevel: .clear)
+        let message = ScoreBreakdownCopy.message(for: b, advice: .init(level: .clear, reasons: []))
         XCTAssertFalse(message.contains("under its usual level"), message)
         XCTAssertFalse(message.contains("Go hard"), message)
-        XCTAssertFalse(HolisticDailyReport.allowsGoHard(b))
+        XCTAssertFalse(ScoreBreakdownCopy.allowsGoHard(b))
     }
 
     /// The PDF's top tier reads HRV the way the message does.
@@ -192,9 +192,9 @@ extension ScoreBreakdownMessageTests {
         let composite = 71 * 0.2 + 99 * 0.8
         let kept = RecoveryScoreCalculator.ScoreBreakdown(compositeScore: composite, tier: 2, factors: atBaseline, penalties: [])
         let held = RecoveryScoreCalculator.ScoreBreakdown(compositeScore: composite, tier: 2, factors: below, penalties: [])
-        XCTAssertTrue(HolisticDailyReport.allowsGoHard(kept))
-        XCTAssertTrue(ScoreBreakdownCopy.message(for: kept, loadLevel: .clear).contains("Go hard"))
-        XCTAssertFalse(HolisticDailyReport.allowsGoHard(held))
-        XCTAssertFalse(ScoreBreakdownCopy.message(for: held, loadLevel: .clear).contains("Go hard"))
+        XCTAssertTrue(ScoreBreakdownCopy.allowsGoHard(kept))
+        XCTAssertTrue(ScoreBreakdownCopy.message(for: kept, advice: .init(level: .clear, reasons: [])).contains("Go hard"))
+        XCTAssertFalse(ScoreBreakdownCopy.allowsGoHard(held))
+        XCTAssertFalse(ScoreBreakdownCopy.message(for: held, advice: .init(level: .clear, reasons: [])).contains("Go hard"))
     }
 }

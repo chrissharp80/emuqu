@@ -304,15 +304,9 @@ extension HolisticDailyReport {
     func workoutInternalLoadRow(bundle: Bundle) -> GlanceRow? {
         let meta = workoutSession.workoutMetadata
         guard let trimp = meta?.luciaTRIMP else { return nil }
-        let intensity = analysis().workoutIntensity
-        let label: String
-        let color: UIColor
-        switch intensity {
-        case .easy: label = String(localized: "Easy aerobic", bundle: bundle); color = config.sage
-        case .moderate: label = String(localized: "Tempo / sub-threshold", bundle: bundle); color = config.sage
-        case .hard: label = String(localized: "Hard / threshold", bundle: bundle); color = config.primary
-        }
-        return GlanceRow(String(localized: "Internal load", bundle: bundle), "TRIMP \(Int(trimp.rounded()))", label, color)
+        let measured = analysis().workoutEffort
+        let color = measured?.effort == .hard ? config.primary : config.sage
+        return GlanceRow(String(localized: "Internal load", bundle: bundle), "TRIMP \(Int(trimp.rounded()))", measured?.label, color)
     }
 
     func workoutTSSRow(bundle: Bundle) -> GlanceRow? {

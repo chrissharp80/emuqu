@@ -79,19 +79,19 @@ extension PDFReportGenerator {
         in context: UIGraphicsPDFRendererContext, pageRect: CGRect
     ) -> CGFloat {
         guard inputs.sections.contains(.scoreBreakdown), let breakdown = inputs.scoreBreakdown else { return y }
-        let loadLevel = adviceLoadLevel(inputs)
+        let advice = adviceAssessment(inputs)
         let contentWidth = pageRect.width - config.margins.left - config.margins.right
-        let needed = sections.scoreBreakdownHeight(breakdown: breakdown, loadLevel: loadLevel, contentWidth: contentWidth)
+        let needed = sections.scoreBreakdownHeight(breakdown: breakdown, advice: advice, contentWidth: contentWidth)
         let top = sections.ensureSpace(needed: needed, y: y, pageNumber: &pageNumber, context: context, pageRect: pageRect)
-        return sections.drawScoreBreakdownSection(breakdown: breakdown, loadLevel: loadLevel, yPosition: top, in: context, pageRect: pageRect)
+        return sections.drawScoreBreakdownSection(breakdown: breakdown, advice: advice, yPosition: top, in: context, pageRect: pageRect)
     }
 
     /// The advice gate's read of the report's training load: today's live
     /// load when the caller captured one for today's session, else the
-    /// session's frozen load — what MorningResultsViewModel.adviceLoadLevel
+    /// session's frozen load — what MorningResultsViewModel.adviceAssessment
     /// and the report's steps read, so the breakdown message reads the same.
-    func adviceLoadLevel(_ inputs: ReportInputs) -> TrainingAdviceGate.LoadLevel {
-        TrainingAdviceGate.level(.preferring(live: inputs.adviceLiveLoad, frozen: inputs.frozenTrainingContext))
+    func adviceAssessment(_ inputs: ReportInputs) -> TrainingAdviceGate.Assessment {
+        TrainingAdviceGate.assess(.preferring(live: inputs.adviceLiveLoad, frozen: inputs.frozenTrainingContext))
     }
 
     /// Sleep, nadir and peak HRV — only meaningful with a raw RR series. The

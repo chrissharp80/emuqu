@@ -186,7 +186,7 @@ extension MorningReanalysisControls {
             compositeScore: vm.compositeRecoveryScore,
             breakdown: MainActor.run { vm.recoveryBreakdown() },
             baselineStats: vm.baselineStats,
-            liveLoadSnapshot: TrainingLoadRegistry.liveRefreshed(from: trainingMetricsCache),
+            liveLoadSnapshot: TrainingLoadRegistry.liveRefreshed(from: trainingMetricsCache, reading: session),
             recentSessions: recentSessions
         )
     }

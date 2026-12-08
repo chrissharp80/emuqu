@@ -154,7 +154,7 @@ struct AppTaskReport {
         let outcome = await Task.detached(priority: .userInitiated) {
             await MainTabView.renderReport(
                 kind: kind, inputs: MainTabView.withFullSessions(inputs, kind: kind, archive: archive),
-                liveLoadSnapshot: await TrainingLoadRegistry.liveRefreshed(from: metrics)
+                liveLoadSnapshot: await TrainingLoadRegistry.liveRefreshed(from: metrics, reading: inputs.reading)
             )
         }.value
         return appTaskReportStage(outcome, kind: kind)

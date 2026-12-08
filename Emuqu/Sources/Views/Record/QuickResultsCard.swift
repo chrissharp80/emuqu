@@ -10,6 +10,8 @@ struct QuickResultsCard: View {
     /// Nights in the baseline, for the line under the verdict
     /// (`ScoreAppearancePolicy.subverdict`).
     let baselineNights: Int
+    /// The load the hard-day line is held against.
+    let adviceLoad: TrainingAdviceGate.Load?
     let onViewReport: () -> Void
     let onDone: () -> Void
 
@@ -40,6 +42,10 @@ struct QuickResultsCard: View {
     /// reading produced neither, so no made-up score is shown.
     private var score10: Double? {
         session.recoveryScore ?? result.ansMetrics?.readinessScore
+    }
+
+    private var hardDayAllowed: Bool {
+        TrainingAdviceGate.allowsHardDay(recoveryScore: (score10 ?? 0) * 10, breakdown: session.scoreBreakdown, load: adviceLoad)
     }
 
     private var scoredVerdict: ScoreVerdict? {
@@ -76,7 +82,7 @@ struct QuickResultsCard: View {
             Text(verbatim: verdict.localizedWord)
                 .scaledFont(size: 22, weight: .semibold)
                 .foregroundStyle(verdict.textColor)
-            Text(verbatim: ScoreAppearancePolicy.subverdict(verdict, baselineNights: baselineNights))
+            Text(verbatim: ScoreAppearancePolicy.subverdict(verdict, baselineNights: baselineNights, pushAllowed: hardDayAllowed))
                 .scaledFont(size: 14)
                 .foregroundStyle(AppTheme.textSecondary)
                 .multilineTextAlignment(.center)

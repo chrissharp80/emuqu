@@ -67,15 +67,25 @@ enum ScoreVerdict: String, CaseIterable, Sendable {
     /// Subverdict — second line under the verdict word in detail views and
     /// notifications, in the app's language. One sentence, observational,
     /// ends with permission or suggestion (the voice rule).
-    var localizedSubverdict: String {
+    ///
+    /// It places the composite score, not HRV, against an ordinary night's,
+    /// and says "Score": sleep and vitals can carry a score above its usual
+    /// range while the HRV card beside it reads "Within your usual range".
+    ///
+    /// `pushAllowed` is `TrainingAdviceGate.allowsHardDay`. Without it an
+    /// Excellent score's line offers normal training.
+    func localizedSubverdict(pushAllowed: Bool) -> String {
         let bundle = LanguageManager.appBundle
         switch self {
-        case .excellent:    return String(localized: "Well above your usual range. A good day to train hard if you want to.", bundle: bundle)
-        case .good:         return String(localized: "Above your usual range. Normal training is fine.", bundle: bundle)
-        case .fair:         return String(localized: "In your normal range. Listen to how you feel today.", bundle: bundle)
-        case .payAttention: return String(localized: "Below your usual range. An easy day is worth considering.", bundle: bundle)
-        case .low:          return String(localized: "Well below your usual range. Worth easing off.", bundle: bundle)
-        case .veryLow:      return String(localized: "Far below your usual range. Worth a rest day.", bundle: bundle)
+        case .excellent:
+            return pushAllowed
+                ? String(localized: "Score well above your usual range. A good day to train hard if you want to.", bundle: bundle)
+                : String(localized: "Score well above your usual range. Normal training is fine.", bundle: bundle)
+        case .good:         return String(localized: "Score above your usual range. Normal training is fine.", bundle: bundle)
+        case .fair:         return String(localized: "Score in your normal range. Listen to how you feel today.", bundle: bundle)
+        case .payAttention: return String(localized: "Score below your usual range. An easy day is worth considering.", bundle: bundle)
+        case .low:          return String(localized: "Score well below your usual range. Worth easing off.", bundle: bundle)
+        case .veryLow:      return String(localized: "Score far below your usual range. Worth a rest day.", bundle: bundle)
         }
     }
 
