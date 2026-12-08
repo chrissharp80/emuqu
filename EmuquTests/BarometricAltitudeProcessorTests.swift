@@ -1,3 +1,5 @@
+import CoreLocation
+import CoreMotion
 @testable import Emuqu
 import XCTest
 
@@ -121,5 +123,69 @@ final class BarometricAltitudeProcessorTests: XCTestCase {
         let result = BarometricAltitudeProcessor.process(samples: makeSamples(altitudes))
         XCTAssertGreaterThan(result.gainMeters, 95, "noisy slow climb should yield ~100 m gain, got \(result.gainMeters)")
         XCTAssertLessThan(result.lossMeters, 2, "noise alone should not produce descent")
+    }
+}
+
+/// An altimeter that answers as CoreMotion does with Motion & Fitness off:
+/// an error, on a background queue, whatever queue the caller named.
+private final class RefusingAltimeter: CMAltimeter {
+    override class func isRelativeAltitudeAvailable() -> Bool { true }
+
+    override func startRelativeAltitudeUpdates(to queue: OperationQueue, withHandler handler: @escaping CMAltitudeHandler) {
+        nonisolated(unsafe) let handler = handler
+        DispatchQueue.global().async {
+            handler(nil, NSError(domain: CMErrorDomain, code: Int(CMErrorMotionActivityNotAuthorized.rawValue)))
+        }
+    }
+
+    override func stopRelativeAltitudeUpdates() {}
+}
+
+@MainActor
+final class BarometerRefusalTests: XCTestCase {
+    /// The refusal reaches the app off the main thread, and the climb then
+    /// comes from GPS altitude.
+    func testARefusedBarometerFallsBackToGPSAltitude() async throws {
+        let location = WorkoutLocationManager(
+            ambientLocation: WorkoutServices(.current).ambientLocationService, altimeter: RefusingAltimeter()
+        )
+        location.isTracking = true
+        location.startBarometricAltitudeUpdates()
+        XCTAssertTrue(location.barometerAvailable)
+
+        for _ in 0 ..< 200 where location.barometerAvailable {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertFalse(location.barometerAvailable)
+
+        location.receive(fixes(altitudes: [10, 18]))
+        XCTAssertEqual(location.elevationGainMeters, 8, accuracy: 0.001)
+    }
+
+    /// Fixes without an altitude read 0 m. They add no climb, and the climb
+    /// across them is kept, live and when the track is counted again.
+    func testFixesWithoutAnAltitudeAddNoClimb() {
+        let location = WorkoutLocationManager(ambientLocation: WorkoutServices(.current).ambientLocationService)
+        location.isTracking = true
+        location.receive(fixes(altitudes: [nil, 300, nil, 308]))
+        XCTAssertEqual(location.track.count, 4)
+        XCTAssertEqual(location.elevationGainMeters, 8, accuracy: 0.001)
+        XCTAssertEqual(location.elevationLossMeters, 0, accuracy: 0.001)
+
+        location.endTrack(at: .distantFuture)
+        XCTAssertEqual(location.elevationGainMeters, 8, accuracy: 0.001)
+        XCTAssertEqual(location.elevationLossMeters, 0, accuracy: 0.001)
+    }
+
+    /// Fixes 22 m and 10 s apart, at `altitudes`; nil has no altitude.
+    private func fixes(altitudes: [Double?]) -> [CLLocation] {
+        let start = Date()
+        return altitudes.enumerated().map { index, altitude in
+            CLLocation(
+                coordinate: CLLocationCoordinate2D(latitude: 51.5 + Double(index) * 0.0002, longitude: 0),
+                altitude: altitude ?? 0, horizontalAccuracy: 5, verticalAccuracy: altitude == nil ? -1 : 5,
+                timestamp: start.addingTimeInterval(TimeInterval(index * 10))
+            )
+        }
     }
 }

@@ -106,8 +106,10 @@ final class WorkoutLocationManager: NSObject {
     // and matches what Strava / Garmin Connect actually use for their
     // elevation numbers. The CMAltimeter callback delivers a cumulative
     // `relativeAltitude` measured from the moment we called `startRelativeAltitudeUpdates`.
-    private let altimeter = CMAltimeter()
-    /// Whether the device supports relative-altitude updates.
+    private let altimeter: CMAltimeter
+    /// Whether the climb comes from the barometer. False on a device without
+    /// one, and while CoreMotion refuses the updates (Motion & Fitness off);
+    /// GPS altitude is used then.
     private(set) var barometerAvailable = false
 
     /// Every barometric sample during the session, verbatim. The live
@@ -134,8 +136,9 @@ final class WorkoutLocationManager: NSObject {
     /// a workout runs.
     @ObservationIgnored private let ambientLocation: AmbientLocationService
 
-    init(ambientLocation: AmbientLocationService) {
+    init(ambientLocation: AmbientLocationService, altimeter: CMAltimeter = CMAltimeter()) {
         self.ambientLocation = ambientLocation
+        self.altimeter = altimeter
         authorizationStatus = manager.authorizationStatus
         super.init()
         manager.delegate = self
@@ -243,17 +246,39 @@ final class WorkoutLocationManager: NSObject {
     ///    live UI shows AND the fallback persisted value when
     ///    `barometricSamples` is somehow empty at finalize, so it has to be
     ///    honest.
-    private func startBarometricAltitudeUpdates() {
+    ///
+    /// The handler is `@Sendable` because `to: .main` does not cover every
+    /// call: with the updates refused, CoreMotion reports the error on its own
+    /// permission queue (`com.apple.CoreMotion.tcc`). A handler that inherited
+    /// this class's main-actor isolation traps there (see
+    /// `WorkoutPedometer.subscribeToUpdates`).
+    func startBarometricAltitudeUpdates() {
         debugLog("[WorkoutLocation] barometer step=a checkAvailability")
-        barometerAvailable = CMAltimeter.isRelativeAltitudeAvailable()
+        barometerAvailable = type(of: altimeter).isRelativeAltitudeAvailable()
         guard barometerAvailable else {
             debugLog("[WorkoutLocation] barometer unavailable — falling back to GPS altitude (less accurate)")
             return
         }
         debugLog("[WorkoutLocation] barometer step=b startRelativeAltitudeUpdates")
-        altimeter.startRelativeAltitudeUpdates(to: .main) { [weak self] data, _ in
-            guard let self, let data else { return }
-            self.ingestBarometricAltitude(raw: data.relativeAltitude.doubleValue)
+        altimeter.startRelativeAltitudeUpdates(to: .main) { @Sendable [weak self] data, error in
+            let raw = data?.relativeAltitude.doubleValue
+            let failure = error?.localizedDescription
+            Task { @MainActor [weak self] in self?.receiveBarometer(raw: raw, failure: failure) }
+        }
+    }
+
+    /// One altimeter callback. A reading that arrives after tracking stopped
+    /// is dropped. A failure before the first reading hands the climb to GPS
+    /// altitude until a reading arrives, so a passing error does not cost the
+    /// workout its barometer; after a reading, the barometer stays in use.
+    private func receiveBarometer(raw: Double?, failure: String?) {
+        if let raw {
+            guard isTracking else { return }
+            barometerAvailable = true
+            ingestBarometricAltitude(raw: raw)
+        } else if barometerAvailable, lastRawBarometricAltitude == nil {
+            debugLog("[WorkoutLocation] barometer gave no reading (\(failure ?? "no error")) — using GPS altitude", level: .warning)
+            barometerAvailable = false
         }
     }
 
@@ -317,7 +342,7 @@ final class WorkoutLocationManager: NSObject {
         elevationLossMeters = barometerAvailable ? elevationLossMeters : 0
         for index in track.indices.dropFirst() where !trackPauses.paused.contains(index) {
             distanceMeters += track[index].distance(from: track[index - 1])
-            accumulateGPSElevationFallback(from: track[index - 1], to: track[index])
+            accumulateGPSElevationFallback(to: track[index], after: track[..<index])
         }
     }
 
@@ -335,7 +360,7 @@ final class WorkoutLocationManager: NSObject {
         trackPauses.gaps.insert(first)
         for index in resumed {
             distanceMeters += track[index].distance(from: track[index - 1])
-            accumulateGPSElevationFallback(from: track[index - 1], to: track[index])
+            accumulateGPSElevationFallback(to: track[index], after: track[..<index])
         }
     }
 
@@ -440,7 +465,7 @@ final class WorkoutLocationManager: NSObject {
             trackPauses.paused.insert(track.count)
         } else {
             distanceMeters += distanceDelta
-            accumulateGPSElevationFallback(from: previous, to: location)
+            accumulateGPSElevationFallback(to: location, after: track[...])
         }
         track.append(location)
     }
@@ -466,10 +491,16 @@ final class WorkoutLocationManager: NSObject {
     /// accumulated into ~2× the real gain before the barometer swap. We still
     /// append the fix to the track (so the map + polyline encode correctly) —
     /// just don't read altitude from it for gain math. When the barometer is
-    /// unavailable (rare — pre-iPhone-6), this keeps a GPS-altitude fallback
-    /// inside a much higher noise gate.
-    private func accumulateGPSElevationFallback(from previous: CLLocation, to location: CLLocation) {
-        guard !barometerAvailable else { return }
+    /// unavailable (no sensor, or Motion & Fitness access refused), this keeps
+    /// a GPS-altitude fallback inside a much higher noise gate.
+    ///
+    /// A fix with no altitude (negative vertical accuracy, as a Wi-Fi fix
+    /// has) reads 0 m, so it adds no climb and the next fix is compared with
+    /// the last one that had an altitude, as
+    /// `WorkoutRecoveryService.applyGPSElevation` does.
+    private func accumulateGPSElevationFallback(to location: CLLocation, after earlier: ArraySlice<CLLocation>) {
+        guard !barometerAvailable, location.verticalAccuracy >= 0,
+              let previous = earlier.last(where: { $0.verticalAccuracy >= 0 }) else { return }
         let elevationDelta = location.altitude - previous.altitude
         guard abs(elevationDelta) >= 5.0 else { return }  // GPS fallback: tighter gate
         if elevationDelta > 0 {

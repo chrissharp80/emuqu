@@ -318,28 +318,21 @@ extension WorkoutPDFRenderer {
     func renderMapSnapshot() async -> RouteMapImage? {
         guard let options = mapSnapshotOptions() else { return nil }
         let coords = report.track.map(\.coordinate)
-        let snapshotter = MKMapSnapshotter(options: options)
-        return await withCheckedContinuation { cont in
-            snapshotter.start { snapshot, error in
-                Self.logSnapshotFailure(error)
-                cont.resume(returning: Self.routeMap(from: snapshot, track: coords))
-            }
+        do {
+            let snapshot = try await MKMapSnapshotter(options: options).start()
+            return RouteMapImage(image: snapshot.image, track: coords.map { snapshot.point(for: $0) })
+        } catch {
+            Self.logSnapshotFailure(error)
+            return nil
         }
     }
 
     /// A failed snapshot drops the Effort & Terrain page; the warning puts it
     /// under Troubleshooting > Recent Problems rather than nowhere.
-    private static func logSnapshotFailure(_ error: Error?) {
-        guard let error else { return }
+    private static func logSnapshotFailure(_ error: Error) {
         debugLog("[WorkoutPDF] Map snapshot failed, Effort & Terrain page omitted: \(error.localizedDescription)", level: .warning)
     }
 
-    /// The snapshot's image with every track coordinate projected by it; nil
-    /// when the snapshot failed.
-    private static func routeMap(from snapshot: MKMapSnapshotter.Snapshot?, track: [CLLocationCoordinate2D]) -> RouteMapImage? {
-        guard let snapshot else { return nil }
-        return RouteMapImage(image: snapshot.image, track: track.map { snapshot.point(for: $0) })
-    }
     /// Region and raster size for the snapshot; nil when there is no report.track.
     func mapSnapshotOptions() -> MKMapSnapshotter.Options? {
         guard !report.track.isEmpty else { return nil }

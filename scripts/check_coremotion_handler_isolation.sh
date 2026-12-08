@@ -29,16 +29,14 @@
 #
 # ## The rule
 #
-# Every CoreMotion or HealthKit callback closure must be one of:
+# Every callback closure handed to a listed CoreMotion, HealthKit or Speech call
+# is written inline and marked `@Sendable`, not `@MainActor`: the closure is nonisolated, no
+# executor check is emitted, and whatever it needs on the main actor it hops to
+# explicitly.
 #
-#   * delivered to an explicit queue (`to: .main`, `to: someQueue`) — then the
-#     isolation is the queue's and the call site says so; or
-#   * marked `@Sendable` — then the closure is nonisolated, no executor check is
-#     emitted, and whatever it needs on the main actor it hops to explicitly.
-#
-# What is banned is the third case: a bare closure whose isolation is inherited
-# invisibly from its surroundings and asserted at runtime on someone else's
-# thread.
+# Naming a delivery queue (`to: .main`) is not enough. With Motion & Fitness
+# access refused, CMAltimeter reports the error on `com.apple.CoreMotion.tcc`
+# whatever queue the call named, and an inherited-isolation handler traps there.
 #
 # Exit 0 clean, 1 on violation, 2 on config error.
 set -uo pipefail
@@ -60,11 +58,7 @@ import pathlib
 import re
 import sys
 
-# CoreMotion entry points that take a completion/update block AND let the call
-# name the queue it is delivered on. Their Objective-C selectors all end
-# `...ToQueue:withHandler:`, which imports into Swift as a `to:` label — so on
-# these, and only these, `to:` means "the isolation is stated".
-QUEUE_DELIVERED_APIS = (
+HANDLER_APIS = (
     "startRelativeAltitudeUpdates",
     "startAbsoluteAltitudeUpdates",
     "startDeviceMotionUpdates",
@@ -73,29 +67,30 @@ QUEUE_DELIVERED_APIS = (
     "startMagnetometerUpdates",
     "startActivityUpdates",
     "queryActivityStarting",
-)
-
-# Entry points with NO queue parameter: CoreMotion picks the thread. These take
-# a `to:` that is NOT a queue — `queryPedometerData(from:to:)` bounds a date
-# range — so accepting `to:` as proof of isolation here would exempt every call
-# to them and report clean while measuring nothing.
-SELF_QUEUED_APIS = (
     "startUpdates",
     "startEventUpdates",
     "queryPedometerData",
-    # HealthKit: no queue parameter either; HealthKit picks the thread.
+    # HealthKit
     "beginCollection",
     "endCollection",
     "finishWorkout",
     "enableBackgroundDelivery",
     "disableBackgroundDelivery",
+    # Speech
+    "recognitionTask",
 )
 
-HANDLER_APIS = QUEUE_DELIVERED_APIS + SELF_QUEUED_APIS
-HANDLER_LABEL = re.compile(r"\b(?:withHandler|handler|completion|withCompletion)\s*:")
+HANDLER_LABEL = re.compile(r"\b(?:withHandler|handler|resultHandler|completion|withCompletion)\s*:")
 # The call opens its argument list, or, with the handler as its only
 # argument, goes straight to a trailing closure (`startEventUpdates { ... }`).
 CALL = re.compile(r"\.(" + "|".join(HANDLER_APIS) + r")\s*([({])")
+
+def is_nonisolated(body):
+    """The closure's attributes include `@Sendable` and not `@MainActor`,
+    which would put it back on the main actor."""
+    attributes = re.match(r"(?:@\w+\s*)*", body).group(0)
+    return "@Sendable" in attributes and "@MainActor" not in attributes
+
 
 def strip_comments(text):
     """Blank out // comments so a mention in prose is not a call site.
@@ -134,8 +129,8 @@ for root in sys.argv[1:]:
         for match in CALL.finditer(text):
             line = text[: match.start()].count("\n") + 1
             if match.group(2) == "{":
-                if not text[match.end():].lstrip().startswith("@Sendable"):
-                    violations.append(f"{path}:{line}: {match.group(1)} handler is neither @Sendable nor queue-delivered")
+                if not is_nonisolated(text[match.end():].lstrip()):
+                    violations.append(f"{path}:{line}: {match.group(1)} handler is not @Sendable")
                 continue
             # The argument list runs to the parenthesis that closes the call.
             # The handler is a closure inside it, or a trailing closure right
@@ -161,7 +156,6 @@ for root in sys.argv[1:]:
                 body = after[1:].lstrip()
             elif "{" in arguments:
                 body = arguments[arguments.index("{") + 1:].lstrip()
-                arguments = arguments[: arguments.index("{")]
             elif HANDLER_LABEL.search(arguments):
                 # A handler passed by name (`withHandler: handler`) was formed
                 # somewhere this gate cannot see, with whatever isolation that
@@ -170,18 +164,16 @@ for root in sys.argv[1:]:
                 continue
             else:
                 continue  # The async form: no handler.
-            if match.group(1) in QUEUE_DELIVERED_APIS and re.search(r"\bto:\s*\S", arguments):
-                continue  # Explicit delivery queue — isolation is stated.
-            if body.startswith("@Sendable"):
+            if is_nonisolated(body):
                 continue
-            violations.append(f"{path}:{line}: {match.group(1)} handler is neither @Sendable nor queue-delivered")
+            violations.append(f"{path}:{line}: {match.group(1)} handler is not @Sendable")
 
 if not violations:
     print(f"check_coremotion_handler_isolation: clean. {scanned} Swift file(s) scanned; "
-          "every handler this scan finds for the listed CoreMotion and HealthKit calls is @Sendable or queue-delivered.")
+          "every handler this scan finds for the listed CoreMotion, HealthKit and Speech calls is @Sendable.")
     raise SystemExit(0)
 
-print("check_coremotion_handler_isolation: CoreMotion or HealthKit handlers with inherited isolation:\n",
+print("check_coremotion_handler_isolation: CoreMotion, HealthKit or Speech handlers with inherited isolation:\n",
       file=sys.stderr)
 for violation in violations:
     print(f"  {violation}", file=sys.stderr)
@@ -192,8 +184,8 @@ print(
     "\n  on the framework's worker thread. libdispatch answers that with"
     "\n  __builtin_trap(): SIGTRAP, inside the first callback of the workout."
     "\n"
-    "\n  Either pass a queue (`to: .main`), or mark the closure `@Sendable` and"
-    "\n  hop to the main actor with the values you need.",
+    "\n  Mark the closure `@Sendable` and hop to the main actor with the values"
+    "\n  you need. Passing a queue (`to: .main`) does not cover a refusal.",
     file=sys.stderr,
 )
 raise SystemExit(1)

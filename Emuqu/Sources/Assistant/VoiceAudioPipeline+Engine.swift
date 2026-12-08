@@ -103,9 +103,14 @@ extension VoiceAudioPipeline {
     /// callback returns, when the engine may have recycled the
     /// store — a use-after-free / torn read (corrupt RMS → broken
     /// VAD/barge-in). Deep-copy synchronously, on this thread, now.
+    ///
+    /// `@Sendable` keeps the block off the main actor this type lives on. The
+    /// copy is handed over once and not touched here again, hence
+    /// `nonisolated(unsafe)`.
     private func makeMicTapBlock() -> (AVAudioPCMBuffer, AVAudioTime) -> Void {
-        { [weak controller] buffer, _ in
-            guard let bufferCopy = Self.deepCopyPCMBuffer(buffer) else { return }
+        { @Sendable [weak controller] buffer, _ in
+            guard let copy = Self.deepCopyPCMBuffer(buffer) else { return }
+            nonisolated(unsafe) let bufferCopy = copy
             Task { @MainActor [weak controller] in controller?.audio.consumeMicBuffer(bufferCopy) }
         }
     }
@@ -227,8 +232,9 @@ extension VoiceAudioPipeline {
         controller.recognitionTaskGeneration += 1
         let generation = controller.recognitionTaskGeneration
         debugLog("[VoiceConv] new recognition task started (onDevice=\(request.requiresOnDeviceRecognition))")
-        controller.recognitionTask = recognizer.recognitionTask(with: request) { [weak controller] result, error in
-            Task { @MainActor in controller?.audio.applyRecognition(result, error, generation: generation) }
+        controller.recognitionTask = recognizer.recognitionTask(with: request) { @Sendable [weak controller] result, error in
+            let text = result?.bestTranscription.formattedString
+            Task { @MainActor [weak controller] in controller?.audio.applyRecognition(text, error, generation: generation) }
         }
     }
 
@@ -239,12 +245,12 @@ extension VoiceAudioPipeline {
     /// the user's turn), or write the old transcript over the new turn's. Only
     /// the current task's callbacks count.
     @MainActor
-    private func applyRecognition(_ result: SFSpeechRecognitionResult?, _ error: Error?, generation: Int) {
+    private func applyRecognition(_ text: String?, _ error: Error?, generation: Int) {
         guard generation == controller.recognitionTaskGeneration, controller.recognitionRequest != nil else { return }
         if let error {
             reportRecognitionError(error as NSError)
-        } else if let result {
-            handleTranscription(result.bestTranscription.formattedString)
+        } else if let text {
+            handleTranscription(text)
         }
     }
 

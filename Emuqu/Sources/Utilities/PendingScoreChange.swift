@@ -35,6 +35,8 @@ enum PendingScoreChange {
 
     /// Stores the entry and, only when it was stored, tells on-screen views,
     /// so a live banner never shows a notice a later `read` cannot return.
+    /// `@MainActor`: the dashboard's `onReceive` runs on the posting thread.
+    @MainActor
     static func write(_ entry: Entry) {
         guard let data = attempt("pendingScoreChange.encode", { try JSONEncoder().encode(entry) }) else { return }
         UserDefaults.standard.set(data, forKey: key)
