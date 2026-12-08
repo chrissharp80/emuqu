@@ -97,8 +97,10 @@ final class SpeechInputManager {
         transcript = ""
         lastError = nil
         isRecording = true
-        task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            self?.handleRecognition(result: result, error: error as NSError?)
+        task = recognizer.recognitionTask(with: request) { @Sendable [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let isFinal = result?.isFinal == true
+            Task { @MainActor [weak self] in self?.handleRecognition(text: text, isFinal: isFinal, error: error) }
         }
     }
 
@@ -180,15 +182,11 @@ final class SpeechInputManager {
     /// stop, so they're filtered out rather than surfaced as an error. A final
     /// result, or any error, ends the recognition, which a waiting `stop()`
     /// is told.
-    private func handleRecognition(result: SFSpeechRecognitionResult?, error: NSError?) {
-        let text = result?.bestTranscription.formattedString
-        let ended = result?.isFinal == true || error != nil
-        let failure = error.flatMap { [203, 216, 301].contains($0.code) ? nil : $0.localizedDescription }
-        Task { @MainActor in
-            if let text { self.transcript = text }
-            if let failure { self.endRecording(failure: failure) }
-            if ended { self.resumeFinalResultWaiter() }
-        }
+    private func handleRecognition(text: String?, isFinal: Bool, error: Error?) {
+        let failure = error.flatMap { [203, 216, 301].contains(($0 as NSError).code) ? nil : $0.localizedDescription }
+        if let text { transcript = text }
+        if let failure { endRecording(failure: failure) }
+        if isFinal || error != nil { resumeFinalResultWaiter() }
     }
 
     /// A recognition error ends the recording rather than leaving the mic on

@@ -1435,7 +1435,8 @@ in rolling terrain). Writes the result to the archive. Always an
 approximation — future walks will be more accurate via the live
 barometer path.
 
-**No-barometer devices** (pre-iPhone 6) fall back to GPS altitude
+**Without the barometer** (pre-iPhone 6, or Motion & Fitness access
+turned off for Emuqu) the app falls back to GPS altitude
 with a tight noise gate — clearly labelled as an estimate in the UI.
 
 **Per-split elevation** is computed from the GPS altitude of each

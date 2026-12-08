@@ -18,6 +18,7 @@ final class PendingScoreChangeTests: XCTestCase {
         .init(sessionId: id, priorScore: 8.8, newScore: 5.5, reason: "sleep", timestamp: time)
     }
 
+    @MainActor
     func testAScreenWithNoOvernightShowsNoNotice() {
         let id = UUID()
         PendingScoreChange.write(entry(for: id))
@@ -25,6 +26,7 @@ final class PendingScoreChangeTests: XCTestCase {
         XCTAssertFalse(PendingScoreChange.applies(entry(for: id), toShownSession: nil))
     }
 
+    @MainActor
     func testTheNoticeShowsOnlyForTheOvernightItNames() {
         let id = UUID()
         PendingScoreChange.write(entry(for: id))

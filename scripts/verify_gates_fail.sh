@@ -139,8 +139,14 @@ check() {
     fi
 
     # The gate must be green before we break anything, or the test proves nothing.
-    if ! eval "$gate" >/dev/null 2>&1; then
-        printf "  \033[33mSKIP\033[0m  %-34s gate is already red; fix that first\n" "$name"
+    # Its last lines are printed when it is red: a gate that is red only now
+    # and then leaves no other trace.
+    local output code
+    output="$(eval "$gate" 2>&1)"
+    code=$?
+    if (( code != 0 )); then
+        printf "  \033[33mSKIP\033[0m  %-34s gate is already red (exit %d); fix that first\n" "$name" "$code"
+        tail -n 15 <<<"$output" | sed 's/^/        /'
         SKIP=$((SKIP + 1))
         return
     fi
@@ -153,7 +159,6 @@ check() {
         return
     fi
 
-    local output code
     output="$(eval "$gate" 2>&1)"
     code=$?
     restore_all
@@ -941,6 +946,21 @@ check "coremotion_handler_isolation/long_inline_handler" \
     "./scripts/check_coremotion_handler_isolation.sh" \
     "Emuqu/Sources/Collection/WorkoutPedometer.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutPedometer.swift');s=p.read_text();o='        pedometer.startUpdates(from: start) { @Sendable [weak self] data, error in';assert s.count(o)==1;p.write_text(s.replace(o,'        pedometer.startUpdates(from: start, withHandler: { data, _ in let pad = \"'+'x'*2100+'\"; _ = (data, pad) })\n'+o))"
+
+check "coremotion_handler_isolation/main_queue_handler" \
+    "./scripts/check_coremotion_handler_isolation.sh" \
+    "Emuqu/Sources/Collection/WorkoutLocationManager.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutLocationManager.swift');s=p.read_text();o='(to: .main) { @Sendable [weak self] data, error in';assert s.count(o)==1;p.write_text(s.replace(o,'(to: .main) { [weak self] data, error in'))"
+
+check "coremotion_handler_isolation/sendable_main_actor_handler" \
+    "./scripts/check_coremotion_handler_isolation.sh" \
+    "Emuqu/Sources/Collection/WorkoutLocationManager.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/WorkoutLocationManager.swift');s=p.read_text();o='(to: .main) { @Sendable [weak self] data, error in';assert s.count(o)==1;p.write_text(s.replace(o,'(to: .main) { @Sendable @MainActor [weak self] data, error in'))"
+
+check "coremotion_handler_isolation/speech_handler_by_name" \
+    "./scripts/check_coremotion_handler_isolation.sh" \
+    "Emuqu/Sources/Assistant/Chat/SpeechInputManager.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Chat/SpeechInputManager.swift');s=p.read_text();o='        task = recognizer.recognitionTask(with: request) {';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = recognizer.recognitionTask(with: request, resultHandler: planted)'+chr(10)+o))"
 
 check "main_actor_assumptions/over_budget" \
     "./scripts/check_main_actor_assumptions.sh" \

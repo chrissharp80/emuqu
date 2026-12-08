@@ -253,7 +253,7 @@ final class WhisperKitSTTBridge {
         while true {
             guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: drainCapacity) else { return }
             var error: NSError?
-            let status = converter.convert(to: output, error: &error) { _, outStatus in
+            let status = converter.convert(to: output, error: &error) { @Sendable _, outStatus in
                 outStatus.pointee = .endOfStream
                 return nil
             }
@@ -286,7 +286,7 @@ final class WhisperKitSTTBridge {
         ) else { return nil }
         var error: NSError?
         let feeder = UnsafeAVConverterFeeder(buffer: input)
-        let status = converter.convert(to: output, error: &error) { _, outStatus in
+        let status = converter.convert(to: output, error: &error) { @Sendable _, outStatus in
             feeder.next(outStatus)
         }
         if status == .error { throw error ?? STTBridgeError.conversionFailed }

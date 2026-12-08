@@ -1394,7 +1394,8 @@ Post-summary and the epic α1 report live in
 - **WorkoutLocationManager** — CoreLocation wrapper. Drives elevation
   gain/loss via `CMAltimeter.relativeAltitude` (barometric, ±0.5 m)
   rather than GPS altitude (±5-10 m noise). GPS altitude is a
-  fallback path for devices without a barometer (pre-iPhone-6).
+  fallback path for devices without a barometer (pre-iPhone-6) and
+  for users who refuse Motion & Fitness access.
 - **LiveDFAAnalyzer** — rolling 2-min window α1 computation every 20 s.
   Runs a Kubios-style artifact filter (`cleanRRForDFA`, ±20 %
   ectopic threshold with linear interpolation) before DFA — without
@@ -1666,7 +1667,7 @@ elsewhere). Applies a 15 m sustained-climb threshold empirically
 calibrated against barometric ground truth in rolling neighbourhood
 terrain. Always an approximation vs the live barometer.
 
-#### No-barometer devices (rare — pre-iPhone 6)
+#### No barometer (pre-iPhone 6, or Motion & Fitness access refused)
 
 GPS-altitude accumulator with a 5 m noise gate runs internally as a
 last resort. Clearly labelled as an estimate in the UI.
