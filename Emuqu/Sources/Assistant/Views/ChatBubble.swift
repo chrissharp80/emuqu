@@ -74,6 +74,8 @@ struct ChatBubble: View, Equatable {
     /// real handlers; everywhere else gets a no-op (item hidden).
     var onSendEmail: (() -> Void)?
     var onShare: (() -> Void)?
+    /// Sends one of `ChatTurn.suggestions`; nil hides them.
+    var onSuggestion: ((ReplySuggestion) -> Void)?
     /// Which long-press actions this bubble offers, fixed at construction.
     /// The closures are main-actor state a nonisolated `==` may not read;
     /// their presence is plain data it may.
@@ -85,6 +87,7 @@ struct ChatBubble: View, Equatable {
         let regenerate: Bool
         let sendEmail: Bool
         let share: Bool
+        let suggestion: Bool
     }
 
     init(
@@ -93,7 +96,8 @@ struct ChatBubble: View, Equatable {
         onCopy: (() -> Void)? = nil,
         onRegenerate: (() -> Void)? = nil,
         onSendEmail: (() -> Void)? = nil,
-        onShare: (() -> Void)? = nil
+        onShare: (() -> Void)? = nil,
+        onSuggestion: ((ReplySuggestion) -> Void)? = nil
     ) {
         self.turn = turn
         self.onRemember = onRemember
@@ -101,9 +105,10 @@ struct ChatBubble: View, Equatable {
         self.onRegenerate = onRegenerate
         self.onSendEmail = onSendEmail
         self.onShare = onShare
+        self.onSuggestion = onSuggestion
         availableActions = AvailableActions(
             remember: onRemember != nil, copy: onCopy != nil, regenerate: onRegenerate != nil,
-            sendEmail: onSendEmail != nil, share: onShare != nil)
+            sendEmail: onSendEmail != nil, share: onShare != nil, suggestion: onSuggestion != nil)
     }
 
     // Conform to Equatable so a parent `.equatable()` wrapper can skip body
@@ -231,10 +236,30 @@ struct ChatBubble: View, Equatable {
         VStack(alignment: turn.role == .user ? .trailing : .leading, spacing: 4) {
             assistantSubsystemHeader
             bubbleText
+            suggestionButtons
             confirmationCard
             incompleteNote
             providerFooter
         }
+    }
+
+    /// The messages the app offers under its own answer: the two things it
+    /// may have been asked, or the same number over other days.
+    @ViewBuilder
+    private var suggestionButtons: some View {
+        if turn.role == .assistant, let suggestions = turn.suggestions, !suggestions.isEmpty, let onSuggestion {
+            ForEach(suggestions, id: \.self) { suggestionButton($0, action: onSuggestion) }
+        }
+    }
+
+    private func suggestionButton(_ suggestion: ReplySuggestion, action: @escaping (ReplySuggestion) -> Void) -> some View {
+        Button { action(suggestion) } label: {
+            Text(verbatim: suggestion.label.prefix(1).uppercased() + suggestion.label.dropFirst())
+                .font(.callout)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("assistant.suggestion")
     }
 
     /// The app's own question for a change the assistant asked to make
@@ -327,7 +352,8 @@ struct ChatBubble: View, Equatable {
         let modelLabel: String = turn.modelID.map { apiID in
             dependencies.providers.providerRegistry.displayName(forApiID: apiID, providerID: provider)
         } ?? ""
-        return modelLabel.isEmpty ? provider.displayName : "\(provider.displayName) · \(modelLabel)"
+        guard let model = provider.distinctModelName(modelLabel) else { return provider.displayName }
+        return "\(provider.displayName) · \(model)"
     }
 
     /// Tier indicator: a small coloured disc plus the tier's name, telling

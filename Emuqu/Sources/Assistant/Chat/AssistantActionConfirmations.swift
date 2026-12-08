@@ -137,6 +137,11 @@ final class AssistantActionConfirmations {
         pending = nil
     }
 
+    /// The user said no to the request the app asked about.
+    func withdraw() {
+        pending = nil
+    }
+
     /// What happens to a request when a reply ends: its question is shown
     /// (`showPending`), unless a message the user sent during the reply is
     /// queued to go next (`replyQueued`), in which case it lapses

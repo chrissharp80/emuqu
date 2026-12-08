@@ -74,6 +74,16 @@ func attempt<T>(
     }
 }
 
+/// `attempt` for work that has to be awaited.
+func attemptAsync<T>(_ operation: String, file: String = #file, line: Int = #line, _ body: () async throws -> T) async -> T? {
+    do {
+        return try await body()
+    } catch {
+        debugLog("[\(operation)] failed: \(error.localizedDescription)", level: .warning, file: file, line: line)
+        return nil
+    }
+}
+
 /// Pause without letting a cancellation propagate, and say so in the log.
 ///
 /// `try? await Task.sleep(...)` has identical behaviour (a `CancellationError`

@@ -385,7 +385,7 @@ struct RecordView: View {
     func workoutStrapRecoveryCard(sessionId _: UUID) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             workoutRecoverHeader
-            Text(String(localized: "A workout was recording when the app closed. Your strap kept the full session — connect it, then recover here. (No need to dig through Lost Sessions.)", bundle: LanguageManager.appBundle))
+            Text(String(localized: "A workout was recording when the app closed. Connect the strap if you wore one — it may hold the full session — then recover here. (No need to dig through Lost Sessions.)", bundle: LanguageManager.appBundle))
                 .font(.caption)
                 .foregroundColor(AppTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

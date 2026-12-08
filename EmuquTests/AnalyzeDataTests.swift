@@ -219,6 +219,86 @@ final class AnalyzeDataTests: XCTestCase {
         XCTAssertEqual(number(all["min"]), 3000)
     }
 
+    private func makeRouter(_ sessions: [HRVSession]) throws -> CompactToolRouter {
+        let archive = SessionArchive(directory: temporaryDirectory())
+        for session in sessions { _ = try archive.archive(session, skipSameNightMerge: true) }
+        return CompactToolRouter(registry: AppFactResolverFactory.build(archive: archive, settings: { UserSettings() }, services: FactServices(.current)))
+    }
+
+    func testARunCoversTreadmillAndTrailRunsAndARideIndoorOnes() async throws {
+        let router = try makeRouter([
+            workout(.run, day: 5, distance: 5000), workout(.treadmill, day: 6, distance: 6000), workout(.trailRun, day: 7, distance: 7000),
+            workout(.indoorBike, day: 8, distance: 20000), workout(.walk, day: 9, distance: 3000)
+        ])
+        let expected = [("run", 3.0), ("outdoor_run", 2), ("outdoor_bike", 0), ("treadmill", 1), ("trail_run", 1), ("bike", 1), ("walk", 1)]
+        for (sport, count) in expected {
+            guard case let .record(fields) = await router.resolveAnalyzeData(args: ["metric": "distance_m", "period": month, "sport": sport]) else {
+                XCTAssertEqual(count, 0, sport)
+                continue
+            }
+            XCTAssertEqual(number(fields["n"]), count, sport)
+        }
+        guard case .record = await router.registry.resolveAsync("workout.by_date(\(day(6)),run)") else { return XCTFail("the run on the 6th was on a treadmill") }
+    }
+
+    // MARK: - Nights, naps and clock times
+
+    private func reading(_ type: SessionType, day dayOfMonth: Int, minutes: Double, rmssd: Double) -> HRVSession {
+        let start = date(day: dayOfMonth, hour: 14)
+        var session = HRVSession(startDate: start, tags: [], sessionType: type)
+        session.endDate = start.addingTimeInterval(minutes * 60)
+        session.state = .complete
+        session.hrvDataQuality = .good
+        session.analysisResult = analysis(at: start, rmssd: rmssd, nadir: 60)
+        return session
+    }
+
+    func testANapOrQuickReadingIsNotANightUnlessThereAreNoNights() async throws {
+        let short = [reading(.nap, day: 15, minutes: 75, rmssd: 90), reading(.quick, day: 16, minutes: 3, rmssd: 80)]
+        let mixed = try await analyze(makeRouter([night(startDay: 9, rmssd: 40, nadir: 50, restingHR: 52)] + short), ["metric": "rmssd_ms", "period": month])
+        XCTAssertEqual(number(mixed["n"]), 1)
+        XCTAssertEqual(number(mixed["mean"]), 40)
+        let only = try await analyze(makeRouter(short), ["metric": "rmssd_ms", "period": month])
+        XCTAssertEqual(number(only["n"]), 2)
+        XCTAssertEqual(texts(only["session_types"]), ["nap", "quick"])
+    }
+
+    func testNapsHaveALength() async throws {
+        let naps = [reading(.nap, day: 15, minutes: 75, rmssd: 90), reading(.nap, day: 18, minutes: 30, rmssd: 80)]
+        let fields = try await analyze(makeRouter(naps), ["metric": "nap_length_minutes", "period": "all_time"])
+        XCTAssertEqual(number(fields["n"]), 2)
+        XCTAssertEqual(number(fields["max"]), 75)
+        XCTAssertEqual(text(fields["max_date"]), day(15))
+        XCTAssertEqual(text(fields["first_date"]), day(15))
+    }
+
+    func testALimitCountsEachSide() async throws {
+        let fields = try await analyze(makeRouter(), ["metric": "rmssd_ms", "period": month, "limit": "44"])
+        XCTAssertEqual([fields["n_above_limit"], fields["n_at_or_above_limit"], fields["n_below_limit"], fields["n_at_or_below_limit"]].map(number), [1, 2, 1, 2])
+        let value = try await makeRouter().resolveTool(name: "analyze_data", argsJSON: #"{"metric":"rmssd_ms","limit":"7 hours"}"#)
+        guard case .missing(.invalidParameter, _) = value else { return XCTFail("a limit that is not a number: \(value)") }
+    }
+
+    /// Bedtimes 23:30, 00:30 and 00:00: midnight on average, one before it.
+    func testBedtimesAverageAcrossMidnight() {
+        var series = AnalyzeDataSeries(analyzeSourceKey: "")
+        let items = [(10, 9, 23, 30), (11, 11, 0, 30), (12, 12, 0, 0)].map { filed, startDay, hour, minute in
+            let time = date(day: startDay, hour: hour).addingTimeInterval(Double(minute) * 60)
+            return AnalyzeDataItem(analyzeDay: day(filed), analyzeStart: time, analyzeKind: nil, analyzeDuration: 0, analyzeFields: ["in_bed_start_iso": .date(time)])
+        }
+        series = AnalyzeDataReport.analyzeDataFilled(series, items: items, metric: "in_bed_start_iso", recordedDays: [])
+        guard case let .record(fields) = AnalyzeDataClock.analyzeClockDisplay(.record(AnalyzeDataReport.analyzeDataSummaryFields(series))) else { return XCTFail("not a record") }
+        XCTAssertEqual(text(fields["mean"]), "00:00")
+        XCTAssertEqual(text(fields["min"]), "23:30")
+        XCTAssertEqual(text(fields["max"]), "00:30")
+        XCTAssertEqual(number(fields["stdev"]), 30)
+        XCTAssertNil(fields["sum"])
+        guard let limit = AnalyzeDataReport.analyzeDataLimit("00:00", metric: "in_bed_start_iso") else { return XCTFail("00:00 is a time") }
+        let counts = AnalyzeDataReport.analyzeDataLimitFields(series.analyzePoints, limit: limit, metric: "in_bed_start_iso")
+        XCTAssertEqual(number(counts["n_before_limit"]), 1)
+        XCTAssertEqual(number(counts["n_at_or_after_limit"]), 2)
+    }
+
     // MARK: - Bad arguments
 
     func testAnUnknownMetricIsAnInvalidArgument() async throws {

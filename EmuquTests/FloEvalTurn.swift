@@ -162,7 +162,8 @@ struct FloEvalTurnDriver {
         result.error = viewModel.errorMessage
         result.requestCount = log.requests.count
         result.toolCalls = log.latestRounds.map { .init(name: $0.toolName, arguments: $0.inputJSON, resultBytes: $0.resultJSON.utf8.count, result: $0.resultJSON) }
-        result.toolResults = log.latestRounds.map(\.resultJSON)
+        // Apple's tools run inside its session, so their results are with the dispatcher.
+        result.toolResults = provider.id == .apple ? services.appleToolDispatcher.resultsThisAttempt : log.latestRounds.map(\.resultJSON)
         let nudges = (log.requests.last ?? []).filter { $0.role == .user }.map(\.text)
         result.refusalReasked = nudges.contains { $0.hasPrefix(Self.refusalReaskPrefix) }
         result.numbersReasked = nudges.contains { $0.hasPrefix(Self.numbersReaskPrefix) }

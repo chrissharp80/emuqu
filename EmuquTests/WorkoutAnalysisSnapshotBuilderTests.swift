@@ -438,9 +438,70 @@ final class WorkoutAnalysisSnapshotBuilderTests: XCTestCase {
     func testTheLoadSentenceGradesByTheDailyLoadBands() {
         let bundle = LanguageManager.appBundle
         let sentence = WorkoutAnalysisSnapshotBuilder.loadSentence
-        XCTAssertEqual(sentence(49), String(localized: "Training load \(49) — light session.", bundle: bundle))
-        XCTAssertEqual(sentence(60), String(localized: "Training load \(60) — moderate session.", bundle: bundle))
-        XCTAssertEqual(sentence(149), String(localized: "Training load \(149) — moderate session.", bundle: bundle))
-        XCTAssertEqual(sentence(150), String(localized: "Training load \(150) — heavy session.", bundle: bundle))
+        XCTAssertEqual(sentence(49), String(localized: "Training load \(49) — light.", bundle: bundle))
+        XCTAssertEqual(sentence(60), String(localized: "Training load \(60) — moderate.", bundle: bundle))
+        XCTAssertEqual(sentence(149), String(localized: "Training load \(149) — moderate.", bundle: bundle))
+        XCTAssertEqual(sentence(150), String(localized: "Training load \(150) — heavy.", bundle: bundle))
+    }
+
+    // MARK: - Intensity sentence
+
+    /// α1 samples every 5 s: `easyMinutes` above 0.75, then `thresholdMinutes`
+    /// between 0.50 and 0.75, then `hardMinutes` under 0.50.
+    private func bandedSamples(easyMinutes: Int, thresholdMinutes: Int, hardMinutes: Int = 0) -> [WorkoutSample] {
+        let bands = Array(repeating: 0.95, count: easyMinutes * 12)
+            + Array(repeating: 0.60, count: thresholdMinutes * 12)
+            + Array(repeating: 0.40, count: hardMinutes * 12)
+        return bands.enumerated().map { sample(at: $0.offset * 5, hr: 140, alpha1: $0.element) }
+    }
+
+    private func intensityNarrative(_ samples: [WorkoutSample]) -> WorkoutAnalysisSnapshot {
+        WorkoutAnalysisSnapshotBuilder.build(inputs(samples: samples, durationSec: Double(samples.count * 5), load: nil))
+    }
+
+    /// A session mostly below the aerobic threshold with some time between
+    /// the thresholds is named by the band the chip shows, easy, and never
+    /// called a threshold workout.
+    func testAMostlyEasySessionWithThresholdTimeReadsAsMostlyEasy() throws {
+        let snap = intensityNarrative(bandedSamples(easyMinutes: 20, thresholdMinutes: 6))
+        let (easy, threshold) = try (XCTUnwrap(snap.secondsBelowAT1), XCTUnwrap(snap.secondsBetweenAT1AT2))
+        let (easyText, thresholdText) = (LocalizedDuration.minutes(easy / 60), LocalizedDuration.minutes(threshold / 60))
+
+        XCTAssertEqual(snap.dominantAlpha1BandRaw, "belowAeT")
+        XCTAssertEqual(
+            snap.howYouDidNarrative,
+            String(localized: "Mostly easy — \(easyText) easy, \(thresholdText) at threshold.", bundle: LanguageManager.appBundle)
+        )
+    }
+
+    /// Most of the time between the thresholds is a threshold workout, the
+    /// band the chip shows.
+    func testAMostlyThresholdSessionReadsAsAThresholdWorkout() throws {
+        let snap = intensityNarrative(bandedSamples(easyMinutes: 6, thresholdMinutes: 20))
+        let (easy, threshold) = try (XCTUnwrap(snap.secondsBelowAT1), XCTUnwrap(snap.secondsBetweenAT1AT2))
+        let (easyText, thresholdText) = (LocalizedDuration.minutes(easy / 60), LocalizedDuration.minutes(threshold / 60))
+
+        XCTAssertEqual(snap.dominantAlpha1BandRaw, "nearAeT")
+        XCTAssertEqual(
+            snap.howYouDidNarrative,
+            String(localized: "Threshold workout — \(thresholdText) between the two thresholds, the remaining \(easyText) easy.", bundle: LanguageManager.appBundle)
+        )
+    }
+
+    /// With very hard time too, the sentence still leads with the chip's band.
+    func testAMostlyEasySessionWithVeryHardTimeStillReadsAsMostlyEasy() throws {
+        let snap = intensityNarrative(bandedSamples(easyMinutes: 20, thresholdMinutes: 4, hardMinutes: 3))
+        let easy = try XCTUnwrap(snap.secondsBelowAT1)
+        let threshold = try XCTUnwrap(snap.secondsBetweenAT1AT2)
+        let hard = try XCTUnwrap(snap.secondsAboveAT2)
+        let (easyText, thresholdText, hardText) = (
+            LocalizedDuration.minutes(easy / 60), LocalizedDuration.minutes(threshold / 60), LocalizedDuration.minutes(hard / 60)
+        )
+
+        XCTAssertEqual(snap.dominantAlpha1BandRaw, "belowAeT")
+        XCTAssertEqual(
+            snap.howYouDidNarrative,
+            String(localized: "Mostly easy — \(easyText) easy, \(thresholdText) at threshold, \(hardText) very hard (α1 under 0.50).", bundle: LanguageManager.appBundle)
+        )
     }
 }

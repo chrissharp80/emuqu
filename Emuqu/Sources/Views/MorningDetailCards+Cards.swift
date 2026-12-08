@@ -182,7 +182,7 @@ extension MorningDetailCards {
     /// sleep-refresh archive observer's reload is honoured — same routing as
     /// `compositeRecoveryScore`.
     ///
-    /// The advice load is the one `vm.adviceLoadLevel` reads for the recovery
+    /// The advice load is the one `vm.adviceAssessment` reads for the recovery
     /// card above it (live for today, the frozen context when the live cache is
     /// cold), so the two cards cannot contradict each other.
     var trainingReadinessCard: some View {
@@ -190,7 +190,7 @@ extension MorningDetailCards {
         return TrainingReadinessCard(
             recoveryScore: vm.compositeRecoveryScore,
             trainingContext: context,
-            adviceLoad: TrainingAdviceGate.Load.preferring(live: vm.adviceLiveLoad, frozen: context),
+            adviceLoad: TrainingAdviceGate.Load.preferring(live: vm.adviceLiveLoad, frozen: context).holding(for: vm.displaySession.scoreBreakdown),
             frozenReadiness: vm.displaySession.frozenReadiness
         )
     }

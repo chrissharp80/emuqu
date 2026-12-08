@@ -282,6 +282,7 @@ extension SessionNamespace {
         var record = identityFields(s, meta: meta)
         record.merge(loadFields(meta, ftp: ftp)) { current, _ in current }
         record.merge(analysisSnapshotFields(meta?.analysisSnapshot)) { current, _ in current }
+        record.merge(effortFields(s, ftp: ftp)) { current, _ in current }
         record.merge(hrrFields(meta?.hrrSamples)) { current, _ in current }
         record.merge(workoutDetailFields(s, meta: meta)) { current, _ in current }
         return .record(record)
@@ -331,6 +332,15 @@ extension SessionNamespace {
         ]
     }
 
+    /// What the session is called and its "how you did" text, as the summary
+    /// shows them.
+    private static func effortFields(_ s: HRVSession, ftp: TrainingLoadPrecedence.FTPAnchors) -> [String: FactValue] {
+        guard let snapshot = s.workoutMetadata?.analysisSnapshot else { return [:] }
+        let load = s.workoutMetadata?.preferredTrainingLoad(ftp: ftp, heartRate: WorkoutLoadRestingHR.anchors)?.value
+        let text = WorkoutAnalysisSnapshotBuilder.howYouDid(s, snapshot: snapshot, load: load)
+        return ["session_effort": .from(snapshot.effort?.band.label), "how_you_did_narrative": .from(text.isEmpty ? nil : text)]
+    }
+
     /// α1 / zones / splits pulled from the persisted analysis snapshot.
     private static func analysisSnapshotFields(_ snap: WorkoutAnalysisSnapshot?) -> [String: FactValue] {
         guard let snap else { return [:] }
@@ -350,8 +360,7 @@ extension SessionNamespace {
             "calorie_rate_per_hr": .from(snap.calorieRatePerHour),
             "estimated_total_calories": .from(snap.estimatedTotalCalories),
             "stride_length_m": .from(snap.strideLengthMeters),
-            "grade_adjusted_pace_sec_per_km": .from(snap.gradeAdjustedPaceSecPerKm),
-            "how_you_did_narrative": .from(snap.howYouDidNarrative)
+            "grade_adjusted_pace_sec_per_km": .from(snap.gradeAdjustedPaceSecPerKm)
         ]
     }
 

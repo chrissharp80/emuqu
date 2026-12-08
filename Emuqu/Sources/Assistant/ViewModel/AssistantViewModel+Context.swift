@@ -715,15 +715,26 @@ final class StreamTextBuffer {
         owner.store.save(owner.turns)
     }
 
-    /// Whether the text not yet released to voice states a number or
-    /// refuses the user's data: it waits for the end-of-round checks
-    /// (`ReplyNumberGrounding`, `BlindRefusalPolicy`) before it may be
+    /// Replaces the round's text from where voice may have got to, so a
+    /// lead-in already spoken stays and what follows it is heard whole.
+    func replaceUnreleasedText(_ rewrite: (String) -> String) {
+        guard let index = currentIndex else { return }
+        let text = roundText
+        let released = min(max(0, (owner.speakableTextCursor[turnID] ?? 0) - roundStartTextLen), owner.turns[index].text.count - roundStartTextLen, text.count)
+        let spoken = String(text.prefix(released))
+        let gap = spoken.last.map { $0.isWhitespace ? "" : " " } ?? ""
+        replaceRoundText(with: spoken + gap + rewrite(String(text.dropFirst(released))))
+    }
+
+    /// Whether the text not yet released to voice states a number, refuses
+    /// the user's data or claims a change was made: it waits for the end-of-round checks
+    /// (`ReplyNumberGrounding`, `BlindRefusalPolicy`, `UnmadeChangeClaim`) before it may be
     /// spoken, so a number the data doesn't hold, or a refusal the round
     /// then withdraws, is never said aloud.
     private func holdsTextForTheTurnCheck(_ text: String) -> Bool {
         let released = min(max(owner.speakableTextCursor[turnID] ?? 0, roundStartTextLen), text.count)
         let unreleased = String(text.dropFirst(released))
-        return Self.statesANumberToCheck(unreleased) || BlindRefusalPolicy.isRefusal(unreleased)
+        return Self.statesANumberToCheck(unreleased) || BlindRefusalPolicy.isRefusal(unreleased) || UnmadeChangeClaim.claimsAChange(unreleased)
     }
 
     /// The FDA output perimeter, applied BEFORE the text becomes visible.

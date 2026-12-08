@@ -108,6 +108,7 @@ extension TrendsV2View {
             baselineLine(from: pts.first?.date)
             scrubMarks(points: pts)
         }
+        .modifier(DateAxisRoom())
         .chartXSelection(value: $scrubbedDate)
         .accessibilityChartDescriptor(
             AudioGraphDescriptor.line(
@@ -264,10 +265,10 @@ extension TrendsV2View {
         }
     }
 
-    /// "+12% vs baseline": the scrub pill's and the stats grid's delta line.
+    /// "+12% vs 60-day average": the scrub pill's and the stats grid's delta line.
     static func deltaLabel(_ pct: Double) -> String {
         let sign = pct >= 0 ? "+" : ""
-        return String(localized: "\(sign)\(Int(pct.rounded()))% vs baseline", bundle: LanguageManager.appBundle)
+        return String(localized: "\(sign)\(Int(pct.rounded()))% vs 60-day average", bundle: LanguageManager.appBundle)
     }
 
     struct MetricPoint: Identifiable {

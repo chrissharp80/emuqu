@@ -383,14 +383,14 @@ enum ScoreAppearancePolicy {
     /// night with "your usual range", which does not exist before
     /// `personalBaselineNights`; until then the line says the night was
     /// scored on general ranges. `nil` nights (a caller that cannot know)
-    /// keep the verdict's line.
-    static func subverdict(_ verdict: ScoreVerdict, baselineNights: Int?) -> String {
+    /// keep the verdict's line. `pushAllowed` is `TrainingAdviceGate.allowsHardDay`.
+    static func subverdict(_ verdict: ScoreVerdict, baselineNights: Int?, pushAllowed: Bool) -> String {
         if let baselineNights, baselineNights < personalBaselineNights {
             return String(
                 localized: "Scored on general HRV ranges until Emuqu has learned your baseline.",
                 bundle: LanguageManager.appBundle
             )
         }
-        return verdict.localizedSubverdict
+        return verdict.localizedSubverdict(pushAllowed: pushAllowed)
     }
 }

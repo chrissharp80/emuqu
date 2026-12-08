@@ -672,6 +672,8 @@ struct EmuquApp: App {
             .task { await runPostFirstFrameSetup() }
             .task { await observeTrialPaywallRequests() }
             .task { await rescheduleMorningPushOnSettingsChange() }
+            .task { await recomputeLoadOnSettingsChange() }
+            .task { await updateFTPEstimateOnWorkoutChange() }
             // Watch-initiated workout control. The Watch's
             // Start/Stop/Pause/Resume/Acknowledge gestures post these
             // notifications via WCSession → onStart/Stop/etc closures

@@ -24,6 +24,10 @@ import Foundation
 /// - The Foster (1998) monotony warning (`FosterMonotonyWarning`, the rule
 ///   Load & Trajectory and the Training Load screen use) holds the push: a
 ///   heavy week of very same-y training is the accumulated-fatigue pattern.
+/// - Training since today's morning reading that pulled readiness down (the
+///   Dashboard's "let it absorb", `LiveReadiness.forReading`) holds
+///   the push: the day's session is done, and the morning's recovery does not
+///   ask for another.
 enum TrainingAdviceGate {
     /// The training-load inputs the gate reads. A missing value never blocks,
     /// except that a missing chronic load leaves the ratio unqualified.
@@ -34,6 +38,13 @@ enum TrainingAdviceGate {
         /// Foster monotony and strain of the last seven days.
         var monotony: Double?
         var strain: Double?
+        /// Training since the morning reading pulled readiness down. Only a
+        /// live load read for a reading carries it.
+        var trainedSinceReading = false
+        /// The morning score's own breakdown holds a hard day back
+        /// (`ScoreBreakdownCopy.holdsBackHardDay`). Not a load reason: only
+        /// `allowsPush` reads it.
+        var scoreHoldsPush = false
     }
 
     /// How far the load lets today's advice go, mildest first. Callers
@@ -53,6 +64,8 @@ enum TrainingAdviceGate {
         case heavyFatigue
         case aboveUsual
         case monotonous
+        /// Today's training since the reading pulled readiness down.
+        case trainedSinceReading
     }
 
     struct Assessment: Sendable, Equatable {
@@ -70,6 +83,7 @@ enum TrainingAdviceGate {
     static func assess(_ load: Load?) -> Assessment {
         guard let load else { return .clear }
         let reasons = ratioReasons(load) + fatigueReasons(load) + monotonyReasons(load)
+            + (load.trainedSinceReading ? [.trainedSinceReading] : [])
         let level: LoadLevel = reasons.contains { $0 == .sharpIncrease || $0 == .heavyFatigue }
             ? .easier
             : (reasons.isEmpty ? .clear : .holdPush)
@@ -81,9 +95,16 @@ enum TrainingAdviceGate {
     }
 
     /// The highest advice the morning allows: a hard day needs a well-recovered
-    /// score (`scoreWellRecovered`) and a clear load.
+    /// score (`scoreWellRecovered`) whose breakdown does not hold it back, and
+    /// a clear load.
     static func allowsPush(recoveryScore: Double, load: Load?) -> Bool {
-        recoveryScore >= HRVThresholds.scoreWellRecovered && level(load) == .clear
+        recoveryScore >= HRVThresholds.scoreWellRecovered && level(load) == .clear && load?.scoreHoldsPush != true
+    }
+
+    /// `allowsPush` with the score's breakdown given apart from the load, for
+    /// the lines that offer a hard day on an Excellent score.
+    static func allowsHardDay(recoveryScore: Double, breakdown: RecoveryScoreCalculator.ScoreBreakdown?, load: Load?) -> Bool {
+        allowsPush(recoveryScore: recoveryScore, load: load) && breakdown.map(ScoreBreakdownCopy.holdsBackHardDay) != true
     }
 
     /// A chronic load under `ctlThreshold` makes the ratio noise; a caller
@@ -117,7 +138,10 @@ enum TrainingAdviceGate {
 extension TrainingAdviceGate.Load {
     /// The live load every "right now" surface reads.
     init(live: TrainingLoadRegistry.TrainingLoad) {
-        self.init(acwr: live.acwr, ctl: live.ctl, tsb: live.tsb, monotony: live.monotony, strain: live.strain)
+        self.init(
+            acwr: live.acwr, ctl: live.ctl, tsb: live.tsb, monotony: live.monotony, strain: live.strain,
+            trainedSinceReading: live.trainedSinceReading
+        )
     }
 
     /// A session's frozen training context, for advice about that morning.
@@ -137,10 +161,40 @@ extension TrainingAdviceGate.Load {
         )
     }
 
+    /// The load advice about `session` goes by: `live` when it applies to
+    /// the session, else the load frozen with it.
+    static func about(_ session: HRVSession, live: TrainingLoadRegistry.TrainingLoad?) -> Self? {
+        preferring(
+            live: live.flatMap { $0.applies(to: session) ? $0 : nil },
+            frozen: session.trainingSnapshot ?? session.analysisResult?.trainingContext
+        ).holding(for: session.scoreBreakdown)
+    }
+
     /// Live first, the frozen context when the live cache is cold.
     static func preferring(live: TrainingLoadRegistry.TrainingLoad?, frozen: TrainingContext?) -> Self? {
         if let live { return Self(live: live) }
         return frozen.map { Self(context: $0) }
+    }
+}
+
+extension TrainingAdviceGate.Load? {
+    /// This load with the score breakdown's say on a hard day. A breakdown
+    /// that holds one back does so with no load to read too.
+    func holding(for breakdown: RecoveryScoreCalculator.ScoreBreakdown?) -> Self {
+        guard let breakdown, ScoreBreakdownCopy.holdsBackHardDay(breakdown) else { return self }
+        var load = self ?? TrainingAdviceGate.Load()
+        load.scoreHoldsPush = true
+        return load
+    }
+}
+
+extension TrainingAdviceGate.Load {
+    /// The load without today's training since the reading, for advice about
+    /// tomorrow and for the state of the past weeks.
+    var beyondToday: Self {
+        var load = self
+        load.trainedSinceReading = false
+        return load
     }
 }
 
@@ -156,6 +210,9 @@ extension TrainingAdviceGate.Assessment {
             return reasons.contains(.sharpIncrease)
                 ? String(localized: "Recent load is above your usual range — a lighter session helps you absorb the work.", bundle: bundle)
                 : String(localized: "Carrying significant fatigue — consider a lighter session", bundle: bundle)
+        }
+        if reasons.contains(.trainedSinceReading) {
+            return String(localized: "Training since this morning's reading is still settling — let it absorb.", bundle: bundle)
         }
         if reasons.contains(.aboveUsual) {
             return String(localized: "Recent load is above average — listen to your body.", bundle: bundle)

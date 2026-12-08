@@ -153,7 +153,7 @@ struct ChatInputBar: View {
         HStack(spacing: 6) {
             Image(systemName: "iphone")
                 .font(.caption2)
-            Text(String(localized: "Tap a suggestion above. Free typing requires a connected model — add an API key in Settings.", bundle: LanguageManager.appBundle))
+            Text(String(localized: "Tap a suggestion or talk to Flo — free, on your iPhone. Typing needs a cloud model.", bundle: LanguageManager.appBundle))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)

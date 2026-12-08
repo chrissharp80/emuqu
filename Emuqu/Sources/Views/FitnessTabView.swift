@@ -520,11 +520,13 @@ struct FitnessTabView: View {
 
     /// Instant paint from the cached fitness snapshot so the elevation
     /// / activity pills aren't blank while the refresh below reconciles
-    /// (and rewrites the cache). Additive — the live values overwrite.
+    /// (and rewrites the cache). Additive — the live values overwrite. The
+    /// today figures of an earlier day's snapshot are skipped.
     private func paintCachedFitnessSnapshot() {
         if let f = dependencies.storage.uiStateCache.fitness {
-            todayWorkoutElevationMeters = f.todayElevationMeters
             weekWorkoutElevationMeters = f.weekElevationMeters
+            guard f.day == Calendar.current.startOfDay(for: Date()) else { return }
+            todayWorkoutElevationMeters = f.todayElevationMeters
             todayWorkoutAttributedSteps = f.todayAttributedSteps
             todayWorkoutAttributedDistanceMeters = f.todayAttributedDistanceMeters
             todayWorkoutAttributedFlights = f.todayAttributedFlights
@@ -653,6 +655,8 @@ struct FitnessTabView: View {
         }
         if selectedHistorySession?.id == id { selectedHistorySession = nil }
         if lastCompletedSession?.id == id { lastCompletedSession = nil }
+        // The totals above the list count the deleted workout until reloaded.
+        Task { await loadWorkoutElevationTotals() }
         return true
     }
 

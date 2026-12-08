@@ -440,7 +440,7 @@ extension WorkoutSessionLifecycle {
     private static func renderAndStageCoachReport(
         _ inputs: CoachReportInputs, metrics: TrainingMetricsCache, emailBridge: AssistantEmailBridge
     ) async -> Bool {
-        let liveLoadSnapshot = await TrainingLoadRegistry.liveRefreshed(from: metrics)
+        let liveLoadSnapshot = await TrainingLoadRegistry.liveRefreshed(from: metrics, reading: inputs.todayOvernight)
         let (archive, ids) = (inputs.archive, inputs.pastWorkoutIds)
         let pastWorkouts = await Task.detached(priority: .userInitiated) {
             ids.compactMap { archive.retrieveLightweightOrLog($0, caller: "CoachReport.pastWorkouts") }

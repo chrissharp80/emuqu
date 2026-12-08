@@ -52,12 +52,16 @@ final class AssistantContextSource: Sendable {
     /// hangs off the MainActor `RRCollector`); the tracker itself is
     /// lock-protected and safe to read from the build queue.
     func currentContext() async -> AssistantContext {
-        let (liveLoadSnapshot, tracker) = await MainActor.run {
-            (TrainingLoadRegistry.live(from: self.services.trainingMetricsCache), self.services.collectorBox.collector?.baselineTracker)
+        let (liveLoadSnapshot, liveMetrics, tracker) = await MainActor.run {
+            (
+                TrainingLoadRegistry.live(from: self.services.trainingMetricsCache),
+                self.services.trainingMetricsCache.current,
+                self.services.collectorBox.collector?.baselineTracker
+            )
         }
         return await withCheckedContinuation { continuation in
             queue.async {
-                var context = self.build(liveLoadSnapshot: liveLoadSnapshot, baselineTracker: tracker)
+                var context = self.build(liveLoadSnapshot: liveLoadSnapshot, liveMetrics: liveMetrics, baselineTracker: tracker)
                 let broker = self.services.liveWorkoutBroker
                 context.liveWorkout = broker.currentSnapshot()
                 context.liveWorkoutSamples = context.liveWorkout == nil ? nil : broker.currentSamples()
@@ -76,13 +80,19 @@ final class AssistantContextSource: Sendable {
     /// causes cannot contradict the screen. The "today" anchor is the night
     /// the dashboard headlines (`anchorSessions`), falling back to the most
     /// recent session of any type.
+    ///
+    /// The live load is marked with the "today" night, so Flo's score advice
+    /// holds back "go hard" when the Dashboard says "let it absorb".
     private func build(
         liveLoadSnapshot: TrainingLoadRegistry.TrainingLoad?,
+        liveMetrics: TrainingMetrics?,
         baselineTracker: BaselineTracker?
     ) -> AssistantContext {
         let settings = services.settingsManager.settingsSnapshot
         let (recentSessions, unreadable) = recentLightweightSessions()
         let (latestSession, yesterdaySession) = Self.anchorSessions(in: recentSessions, calendar: .current)
+        var liveLoadSnapshot = liveLoadSnapshot
+        if let latestSession, latestSession.sessionType == .overnight { liveLoadSnapshot?.mark(latestSession, metrics: liveMetrics) }
         let scoringBaseline = { (session: HRVSession?) in
             session.flatMap { baselineTracker?.recoveryBaselineStats(excludingNightOf: $0, sleepSchedule: settings.sleepSchedule) }
         }

@@ -57,7 +57,7 @@ extension WorkoutNamespace {
             return load(entry)
         }
         let sessions = day.compactMap { archive.retrieveLightweightOrLog($0.sessionId) }
-        let matching = sessions.filter { $0.workoutMetadata?.sport == sport }
+        let matching = sessions.filter { sport.keeps($0) }
         guard let session = Self.chosen(matching, position: selector.position) else {
             return .notPicked(Self.noSportMatch(sport, on: iso, matching: matching.count, read: sessions, indexed: day.count))
         }
@@ -72,15 +72,15 @@ extension WorkoutNamespace {
 
     /// Why no workout of `sport` answers: none of that sport that day (the
     /// day's others named, so the model can pick one), or some unreadable.
-    private static func noSportMatch(_ sport: Sport, on iso: String, matching: Int, read: [HRVSession], indexed: Int) -> FactValue {
+    private static func noSportMatch(_ sport: AskedSport, on iso: String, matching: Int, read: [HRVSession], indexed: Int) -> FactValue {
         if matching > 0 {
-            return .missing(reason: .notRecorded, detail: "only \(matching) \(sport.rawValue) workout(s) on \(iso)")
+            return .missing(reason: .notRecorded, detail: "only \(matching) \(sport.name) workout(s) on \(iso)")
         }
         if read.count < indexed {
             return .missing(reason: .internalError, detail: "\(indexed - read.count) workout(s) on \(iso) are in the archive index but couldn't be read")
         }
         let others = read.map { "\($0.workoutMetadata?.sport.rawValue ?? "unknown") (id \($0.id.uuidString))" }
-        return .missing(reason: .notRecorded, detail: "no \(sport.rawValue) on \(iso); workouts that day: \(others.joined(separator: ", "))")
+        return .missing(reason: .notRecorded, detail: "no \(sport.name) on \(iso); workouts that day: \(others.joined(separator: ", "))")
     }
 
     /// The day's workouts in start order, oldest first.

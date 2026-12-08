@@ -34,8 +34,8 @@ extension SleepDetailV2View {
     }
 
     /// Deep, REM and Light are shares of the night's sleep. Light leaves out
-    /// unstaged sleep, which the hypnogram labels "Asleep". Awake is the share
-    /// of time in bed, as its explanation describes it.
+    /// unstaged sleep, which the hypnogram labels "Asleep". Awake time is not
+    /// part of that sleep, so its pill shows no share.
     private func stagePills(_ sleep: SleepData, totalMin: Int) -> some View {
         HStack(spacing: 8) {
             if let deep = sleep.deepSleepMinutes {
@@ -47,7 +47,7 @@ extension SleepDetailV2View {
             let lightMin = max(0, totalMin - (sleep.deepSleepMinutes ?? 0) - (sleep.remSleepMinutes ?? 0) - Self.unstagedMinutes(sleep))
             stagePill(kind: .light, minutes: lightMin, totalMin: totalMin, color: AppTheme.primary)
             if sleep.measuredSleepEfficiency != nil {
-                stagePill(kind: .awake, minutes: sleep.awakeMinutes, totalMin: sleep.inBedMinutes, color: AppTheme.wongAttention.opacity(0.7))
+                stagePill(kind: .awake, minutes: sleep.awakeMinutes, totalMin: nil, color: AppTheme.wongAttention.opacity(0.7))
             }
         }
     }
@@ -69,7 +69,7 @@ extension SleepDetailV2View {
     /// Tappable stage pill. Wrapped in a Button so
     /// the entire pill area is hit-testable, with a `withAnimation`
     /// toggle on `expandedStage`. Tap-again collapses.
-    func stagePill(kind: SleepStageKind, minutes: Int, totalMin: Int, color: Color) -> some View {
+    func stagePill(kind: SleepStageKind, minutes: Int, totalMin: Int?, color: Color) -> some View {
         let label = kind.displayLabel
         let isExpanded = expandedStage == kind
         return Button {
@@ -83,8 +83,8 @@ extension SleepDetailV2View {
         .accessibilityHint(Text(String(localized: "Double tap to learn what \(label.lowercased()) sleep is and what's typical.", bundle: LanguageManager.appBundle)))
     }
 
-    private func stagePillLabel(kind: SleepStageKind, minutes: Int, totalMin: Int, color: Color, isExpanded: Bool) -> some View {
-        let pct = totalMin > 0 ? Double(minutes) / Double(totalMin) * 100 : 0
+    private func stagePillLabel(kind: SleepStageKind, minutes: Int, totalMin: Int?, color: Color, isExpanded: Bool) -> some View {
+        let pct = totalMin.map { $0 > 0 ? Double(minutes) / Double($0) * 100 : 0 }
         return VStack(spacing: 4) {
             Text(verbatim: kind.displayLabel)
                 .font(.system(size: dt11, weight: .medium))
@@ -94,7 +94,7 @@ extension SleepDetailV2View {
             Text(verbatim: formatMinutes(minutes))
                 .font(.system(size: dt14, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(AppTheme.textPrimary)
-            Text(verbatim: String(format: "%.0f%%", locale: LanguageManager.appLocale, pct))
+            Text(verbatim: pct.map { String(format: "%.0f%%", locale: LanguageManager.appLocale, $0) } ?? " ")
                 .font(.system(size: dt10))
                 .foregroundStyle(AppTheme.textTertiary)
         }
@@ -197,13 +197,13 @@ extension SleepDetailV2View {
 
     /// Per-part scores (0–100) of the enhanced Sleep score: each section's
     /// points as the analyzer built the score from them, over that section's
-    /// maximum, so the rows read the same numbers as the ring.
+    /// maximum. Efficiency can earn a bonus over its maximum, shown as 100.
     func computeSleepBreakdowns(_ analysis: SleepScienceAnalyzer.SleepAnalysis) -> [SleepBreakdownEntry] {
         typealias Wts = SleepScienceAnalyzer.EnhancedScoreWeights
         let bundle = LanguageManager.appBundle
         let parts = analysis.sections
         let duration = parts.duration / Wts.durationPoints * 100
-        let efficiency = parts.efficiency / Wts.efficiencyPoints * 100
+        let efficiency = min(100, parts.efficiency / Wts.efficiencyPoints * 100)
         let stages = parts.stages / (Wts.stageHalfPoints * 2) * 100
         let continuity = parts.continuity / Wts.fragmentationPoints * 100
         let cycles = parts.cycles / Wts.cyclePoints * 100

@@ -123,14 +123,15 @@ struct CompactToolRouter {
     /// read tool's main value bare (`segment_lookback_at_current_position`
     /// instead of `{"field":"segment_lookback_at_current_position"}`); read
     /// as nothing, the tool would answer its default instead of the question.
-    /// A bare value becomes the tool's main option; anything else passes
-    /// through unchanged.
+    /// A bare value becomes the tool's main option, and a bare date or period
+    /// the lookup by that date or period (a date sent to `get_recovery` is
+    /// that night's score); anything else passes through unchanged.
     static func normalizedArgs(_ raw: String, tool: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains("{"), let key = bareValueOption[tool] else { return raw }
         let value = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
         do {
-            let data = try JSONSerialization.data(withJSONObject: [key: value])
+            let data = try JSONSerialization.data(withJSONObject: bareTimeOptions(value, tool: tool) ?? [key: value])
             return String(data: data, encoding: .utf8) ?? raw
         } catch {
             // A one-string object always encodes; if it ever doesn't, the
@@ -138,6 +139,23 @@ struct CompactToolRouter {
             return raw
         }
     }
+
+    /// The options a bare date or period fills, or nil when the value is
+    /// neither or the tool has no such lookup.
+    private static func bareTimeOptions(_ value: String, tool: String) -> [String: String]? {
+        if FactLocalDay.formatter().date(from: value) != nil, bareDateTools.contains(tool) { return ["which": "by_date", "date": value] }
+        guard let lookup = barePeriodLookup[tool], PeriodParser.interval(for: value, now: Date()) != nil else { return nil }
+        return lookup.merging(["period": value]) { current, _ in current }
+    }
+
+    /// The read tools whose `which` takes `by_date`.
+    private static let bareDateTools: Set<String> = ["get_session", "get_recovery", "get_hrv", "get_sleep", "get_workout"]
+
+    /// The lookup a bare period asks each read tool for.
+    private static let barePeriodLookup: [String: [String: String]] = [
+        "get_session": ["which": "recent"], "get_recovery": ["which": "recent"], "get_hrv": ["which": "recent"],
+        "get_sleep": ["which": "recent"], "list_workouts": ["which": "list"]
+    ]
 
     /// The read tools that take `fields`: their records are cut to those
     /// fields before the size cap is checked, so a long period fits.
@@ -353,7 +371,7 @@ struct CompactToolRouter {
                 return empty if the user did runs/rides/hikes.
                 """, [
                 ("which", "'list', 'count', or 'recent'"),
-                ("sport", "Optional: keep only this sport (run, trail_run, walk, hike, bike, indoor_bike, treadmill, row, air_bike, crossfit)"),
+                ("sport", "Optional: keep only this sport (run, trail_run, walk, hike, bike, indoor_bike, treadmill, row, air_bike, crossfit; run covers trail_run and treadmill, bike covers indoor_bike and air_bike; outdoor_run and outdoor_bike leave the indoor ones out)"),
                 ("period", "7d / 14d / 30d / 60d / 90d / 180d / 365d / today / yesterday / last_week / this_week / last_month / last_quarter / last_year / all_time / 2026 (a year) / 2026-02 (a month) / 2026-02-20 (a day) / 2026-02-01..2026-02-28 (a range) / since_2026-02-01"),
                 fieldsOption
             ], required: ["period"])
@@ -560,24 +578,11 @@ struct CompactToolRouter {
                 ("period_a", "For compare_periods: the first period, same forms as period"),
                 ("period_b", "For compare_periods: the second period, same forms as period"),
                 ("tag", "For compare_tag: a tag name, as get_tags lists them"),
-                ("sport", "Optional, workout metrics only: run, trail_run, walk, hike, bike, indoor_bike, treadmill, row, air_bike, crossfit")
+                ("sport", "Optional, workout metrics only: run, trail_run, walk, hike, bike, indoor_bike, treadmill, row, air_bike, crossfit; run covers trail_run and treadmill, bike covers indoor_bike and air_bike; outdoor_run and outdoor_bike leave the indoor ones out"),
+                ("limit", "Optional, summary and trend: count the values against this, in the metric's unit (420 for 7 hours of total_sleep_minutes, 10000 for 10 km of distance_m), or a 24-hour time like 23:00 for a bedtime or wake time")
             ], required: ["metric"])
         ]
     }
-
-    private static let analyzeDataDescription = """
-        Averages, lowest/highest with dates, trends, compare two days or two periods, computed by the app: use this instead of computing yourself from listed records. `metric` is a field name from the \
-        get_hrv, get_sleep, get_vitals, get_recovery or list_workouts records (overnight metrics give one value per day, the reading the by-date lookups pick; workout metrics one value per workout, `sport` keeps one sport). \
-        `op`: 'summary' over `period` returns n, mean, median, min, min_date, max, max_date, sum, stdev, first_date, last_date, normal_range_low and normal_range_high \
-        (mean ±1 SD, in log space for HRV: over last_60d, the band the Trends screen shades, for 'what's normal for me'); 'trend' over `period` returns n, mean, slope_per_day, slope_per_week \
-        (least squares), first_date, first_value, last_date, last_value, change; 'compare_dates' with `date_a` and `date_b` ('tonight vs February 20') returns date_a, value_a, date_b, value_b, session_type_a / \
-        session_type_b (only for a nap or quick reading), source_lookup_a, source_lookup_b, difference (b minus a), percent_change; 'compare_periods' with `period_a` and `period_b` ('this month vs last February') \
-        returns period_a and period_b (each: period, n, mean, min, min_date, max, max_date, first_date, last_date, source_lookup) plus difference (mean b minus mean a) and percent_change; 'compare_tag' with `tag` over `period` (default last_90d; 'is my HRV lower after alcohol') \
-        returns with_tag and without_tag (each: n, mean, min, max and their dates) plus difference (mean with minus mean without) and percent_change (with against without): the way to answer any with-versus-without tag question. Every answer also has \
-        metric, op, unit, sport, period and source_lookup (the lookup the values came from), values (date and value pairs, with session_type for a nap or quick reading, up to 31), dates_without_value (days \
-        with a recording but no value) and dates_without_recording (days of a short period with no overnight). A pace metric adds a *_pace_display beside each figure, and a distance, elevation or temperature metric a *_display, in the user's units: say that one. \
-        Quote these numbers as given; a missing figure says why.
-        """
 
     // MARK: - Action tools (preserved, registry-resolved)
 

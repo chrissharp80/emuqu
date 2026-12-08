@@ -135,6 +135,7 @@ final class HeatAcclimationCache {
         self.archive = archive
         self.settingsManager = settingsManager
         self.training = training
+        workoutChanges = ArchivedWorkoutChanges(reflected: ArchivedWorkoutChanges.fingerprint(of: archive.store.entries))
         // Seed from the last persisted readout so the card shows
         // the previous value immediately instead of a spinner while a fresh
         // (archive + HealthKit) compute runs. `lastUpdated` stays nil so
@@ -144,7 +145,25 @@ final class HeatAcclimationCache {
         if trackingEnabled, let saved = Self.loadPersistedReadout() {
             status = .ready(saved)
         }
-        observers.add(Self.makeArchiveObserver { [weak self] in self?.invalidate() })
+        observers.add(Self.makeArchiveObserver { [weak self] in self?.recomputeIfWorkoutsChanged() })
+    }
+
+    /// Seeded with the workouts archived at launch, so the first archive
+    /// write that touches none of them starts no compute.
+    @ObservationIgnored private var workoutChanges: ArchivedWorkoutChanges
+
+    private var workoutFingerprint: String {
+        ArchivedWorkoutChanges.fingerprint(of: archive.store.entries)
+    }
+
+    /// Heat exposure comes from workouts only, so an HRV night's write
+    /// changes nothing here. A workout added, edited or deleted recomputes
+    /// at once, because the Load & Trajectory card reads `status` directly.
+    /// A change during a compute is picked up when it lands (`refresh()`).
+    private func recomputeIfWorkoutsChanged() {
+        guard workoutChanges.noteChange(to: workoutFingerprint) else { return }
+        invalidate()
+        refresh()
     }
 
     /// `queue: nil`, not `.main`. A non-nil queue makes
@@ -185,6 +204,7 @@ final class HeatAcclimationCache {
         if refreshTask != nil { return }
         refreshTask = Task { [weak self] in
             guard let self else { return }
+            let start = self.workoutFingerprint
             let computed = await self.computeStatus()
             // A task `clear()` cancelled leaves the registration alone:
             // `clear()` already dropped it, and a refresh started since owns
@@ -193,7 +213,15 @@ final class HeatAcclimationCache {
             self.refreshTask = nil
             self.status = computed
             self.cacheIfSettled(computed)
+            self.recomputeIfOvertaken(startedFrom: start)
         }
+    }
+
+    /// Runs the compute again when a workout changed while it ran.
+    private func recomputeIfOvertaken(startedFrom start: String) {
+        guard workoutChanges.landed(startedFrom: start, current: workoutFingerprint) else { return }
+        invalidate()
+        refresh()
     }
 
     /// Every computed status is settled: nothing here waits on a location fix

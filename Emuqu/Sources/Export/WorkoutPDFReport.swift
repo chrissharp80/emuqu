@@ -175,10 +175,18 @@ final class WorkoutPDFReport: Sendable {
         return sport.localizedName.lowercased(with: locale)
     }
 
+    /// An easy session with some harder time in it; nil for any other.
+    private func mostlyEasyParagraph(_ stats: WorkoutPDFRenderer.Alpha1Stats, sport: String, durationMin: Int, bundle: Bundle) -> String? {
+        guard stats.totalSec > 60, stats.effort == .easy, stats.secondsBetween + stats.secondsAboveAT2 > 0 else { return nil }
+        let (easyMin, thrMin, hardMin) = (stats.secondsBelowAT1 / 60, stats.secondsBetween / 60, stats.secondsAboveAT2 / 60)
+        return String(localized: "\(durationMin)-minute \(sport), mostly below LT1: \(easyMin) min easy (below LT1), \(thrMin) min threshold (LT1–LT2), \(hardMin) min above LT2.", bundle: bundle)
+    }
+
     /// How the session's time split across the two thresholds.
     private func effortParagraph(sport: String, durationMin: Int, bundle: Bundle) -> String {
-        var effort = ""
         let stats = drawing.alpha1Stats()
+        var effort = mostlyEasyParagraph(stats, sport: sport, durationMin: durationMin, bundle: bundle) ?? ""
+        guard effort.isEmpty else { return effort }
         if stats.totalSec > 60 {
             let easyMin = stats.secondsBelowAT1 / 60
             let thrMin = stats.secondsBetween / 60

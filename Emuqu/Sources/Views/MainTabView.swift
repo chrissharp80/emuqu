@@ -275,6 +275,7 @@ struct MainTabView: View {
             recentSessions: sessions,
             baselineStats: collector.scoring.scoringBaselineStats(for: session),
             totalSessionCount: collector.baselineTracker.daysCollected,
+            liveLoad: TrainingLoadRegistry.live(from: dependencies.analysis.trainingMetricsCache, reading: session),
             onReanalyze: { await rescoreReport(session, method: $0) },
             onReanalyzeAt: { await rescoreReportAt(session, targetMs: $0) }
         )

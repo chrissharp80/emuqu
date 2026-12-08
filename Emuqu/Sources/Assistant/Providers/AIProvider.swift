@@ -25,6 +25,14 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// A model's name to show beside this provider's, or nil when it would
+    /// only repeat it: Apple's one model is called "Apple Intelligence" too,
+    /// and a label reading "Apple Intelligence · Apple Intelligence" says
+    /// nothing twice. The Flo badge and the chat footer both read it.
+    func distinctModelName(_ modelName: String) -> String? {
+        modelName.isEmpty || modelName == displayName ? nil : modelName
+    }
+
     /// SF Symbol name suitable for a provider chip
     var symbolName: String {
         switch self {
@@ -216,6 +224,10 @@ struct ChatTurn: Codable, Identifiable, Hashable, Sendable {
     /// when it is sent directly under it. Absent on every other turn.
     var confirmationPrompt: String?
 
+    /// Messages to send with a tap, under a reply the app wrote from the
+    /// records (`RecordConversation`). Never sent to a provider.
+    var suggestions: [ReplySuggestion]?
+
     /// Context this reply was produced with that not every provider may see,
     /// or nil when every provider may see all of it.
     ///
@@ -290,6 +302,7 @@ struct ChatTurn: Codable, Identifiable, Hashable, Sendable {
         localOnly = try container.decodeIfPresent(Bool.self, forKey: .localOnly) ?? false
         incomplete = try container.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
         confirmationPrompt = try container.decodeIfPresent(String.self, forKey: .confirmationPrompt)
+        suggestions = try container.decodeIfPresent([ReplySuggestion].self, forKey: .suggestions)
         sensitivity = try container.decodeIfPresent(TurnSensitivity.self, forKey: .sensitivity)
     }
 }
@@ -938,6 +951,7 @@ struct AIProviderServices: Sendable {
     @MainActor
     var appleToolDispatcher: AppleToolDispatcher { container.providers.appleToolDispatcher }
     var keyboardPerfSignpost: KeyboardPerfSignpost { container.app.keyboardPerfSignpost }
+    var liveWorkoutBroker: LiveWorkoutBroker { container.assistant.liveWorkoutBroker }
     var settingsManager: SettingsManager { container.app.settingsManager }
     @MainActor
     var providerConsentTracker: ProviderConsentTracker { container.providers.providerConsentTracker }

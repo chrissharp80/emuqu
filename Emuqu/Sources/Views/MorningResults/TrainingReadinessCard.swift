@@ -65,7 +65,9 @@ struct TrainingReadinessCard: View {
             Spacer()
             Text(verbatim: label(readiness))
                 .font(.subheadline.weight(.bold))
-                .foregroundColor(readinessColor)
+                .foregroundColor(AppTheme.readinessColor(
+                    label: ReadinessScoring.readinessLabel(for: readiness, recoveryScore: recoveryScore, load: adviceLoad)
+                ))
         }
     }
 

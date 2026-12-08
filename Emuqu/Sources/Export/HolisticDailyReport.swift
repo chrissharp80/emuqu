@@ -118,9 +118,9 @@ final class HolisticDailyReport: Sendable {
         self.userBodyWeightKg = userBodyWeightKg
         (self.units, self.hrrBaseline) = (units, hrrBaseline)
         self.temperatureUnit = temperatureUnit
-        // Today's live load only belongs on today's report; a past day's
-        // report keeps the load frozen with that day's sessions.
-        let reportLoad = Calendar.current.isDateInToday(workoutSession.endDate ?? workoutSession.startDate) ? liveLoadSnapshot : nil
+        // The live load only belongs on the current day's report; a past
+        // day's keeps the load frozen with its sessions.
+        let reportLoad = liveLoadSnapshot.flatMap { $0.applies(to: overnightSession ?? workoutSession) ? $0 : nil }
         self.liveLoadSnapshot = reportLoad
         self.config = config
         self.loopAnalysis = Self.makeLoopAnalysis(
@@ -303,7 +303,8 @@ final class HolisticDailyReport: Sendable {
             recentOvernightSessions: recentOvernightSessions.filter { $0.startDate <= reportedNight },
             userMaxHR: userMaxHR,
             sleepSchedule: sleepSchedule,
-            adviceLoad: adviceGateLoad(live: liveLoad, workoutSession: workoutSession, overnightSession: overnightSession)
+            // The loop advises on tomorrow: the workout it reports on is no reason against it.
+            adviceLoad: adviceGateLoad(live: liveLoad, workoutSession: workoutSession, overnightSession: overnightSession)?.beyondToday
         )
     }
 

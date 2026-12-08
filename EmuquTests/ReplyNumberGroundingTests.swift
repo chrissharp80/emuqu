@@ -511,6 +511,13 @@ extension ReplyNumberGroundingTests {
 
     /// A score out of a scale of 5, 10 or 100 states the score and not the
     /// scale; a slash before any other number is a date.
+    func testADropMayBeSaidAsItsSize() {
+        let trend = #"{"value":{"change":-46,"slope_per_week":-0.66,"min":-17.2,"percent_change":-14.5}}"#
+        let stated = { ReplyNumberGrounding.ungrounded(in: $0, sources: [trend]).map(\.text) }
+        XCTAssertEqual(stated("Your bedtime moved 46 minutes earlier, 0.66 minutes a week, 14.5% lower."), [])
+        XCTAssertEqual(stated("Your lowest was 17.2 degrees."), ["17.2"])
+    }
+
     func testAScoreOutOfAScaleIsStated() {
         XCTAssertEqual(ungrounded("Your readiness was 81/100.", []), ["81"])
         XCTAssertEqual(ungrounded("Your readiness was 81/100.", [#"{"readiness":81}"#]), [])

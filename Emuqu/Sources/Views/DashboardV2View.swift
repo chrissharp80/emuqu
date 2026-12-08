@@ -190,18 +190,26 @@ struct DashboardV2View: View {
 
     /// Live readiness drift, scoped to the narrative card under the hero.
     /// The medallion stays frozen at morning recovery by design; this
-    /// is what powers "Your moderate 37-min walk is the day's main event"
+    /// is what powers "Your 37-min walk (moderate load) is the day's main event"
     /// when today has a story to tell. Nil-tolerant to keep the hero
     /// rendering when training metrics haven't synced. A night saved before
     /// scores were persisted falls back to `readinessScore`, as the hero does
     /// (`displayedScore`), so the two never disagree.
     var liveReadiness: LiveReadiness? {
-        guard let session = latestOvernightComplete,
-              let score01 = session.recoveryScore ?? session.readinessScore else { return nil }
-        return LiveReadiness.compute(
-            recoveryScore: score01 * 10,
-            morningSession: session,
-            liveMetrics: dependencies.analysis.trainingMetricsCache.current
+        latestOvernightComplete.flatMap {
+            LiveReadiness.forReading($0, metrics: dependencies.analysis.trainingMetricsCache.current)
+        }
+    }
+
+    /// Whether the score's line may offer a hard day, on the load the score
+    /// detail and Morning Results read. Only an Excellent score has such a
+    /// line. False until the night has loaded.
+    var hardDayAllowed: Bool {
+        guard verdict == .excellent, let session = latestOvernightComplete,
+              let score01 = session.recoveryScore ?? session.readinessScore else { return false }
+        let live = TrainingLoadRegistry.live(from: dependencies.analysis.trainingMetricsCache, reading: session)
+        return liveReadiness?.pulledDownByTodaysTraining != true && TrainingAdviceGate.allowsHardDay(
+            recoveryScore: score01 * 10, breakdown: session.scoreBreakdown, load: .about(session, live: live)
         )
     }
 

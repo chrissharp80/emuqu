@@ -264,7 +264,7 @@ final class StoredRecordReachTests: XCTestCase {
             try await stored(seeded.router, ["period": "last_30d"])
         ]
         // `get_stored_record` files each tree under its day and kind, beside the stored fields.
-        let filedBeside: Set<String> = ["date", "session_type"]
+        let filedBeside: Set<String> = ["date", "session_type", "nap_length_minutes"]
         let leaked = trees.flatMap { storedPaths($0) }.filter { !filedBeside.contains($0) && !StoredSessionTree.isStoredPathAllowed($0) }
         XCTAssertEqual(Set(leaked).sorted(), [], "stored paths off the allow-list reached the assistant")
         let neverShared: Set<String> = [

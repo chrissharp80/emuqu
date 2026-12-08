@@ -57,7 +57,7 @@ struct WorkoutControlNamespace: FactNamespaceResolver {
         case "resume": return Self.resume(recorder)
         case "mute_coach": return muteCoach(recorder)
         case "unmute_coach": return Self.mute(recorder, false)
-        case "add_alert": return addAlert(args["alert"], to: recorder)
+        case "add_alert": return addAlert(args["alert"], to: recorder, confirming: confirmations)
         case "clear_alerts": return clearAlerts(recorder)
         default:
             return .missing(reason: .invalidParameter, detail: "`do` must be pause, resume, mute_coach, unmute_coach, add_alert or clear_alerts")
@@ -143,7 +143,9 @@ struct WorkoutControlNamespace: FactNamespaceResolver {
     /// The alert the user said, read by the pre-workout alert parser and
     /// added beside the workout's other alerts once the user has confirmed.
     @MainActor
-    private func addAlert(_ raw: String?, to recorder: WorkoutRecorder) -> FactValue {
+    private func addAlert(
+        _ raw: String?, to recorder: WorkoutRecorder, confirming confirmations: AssistantMemoryNamespace.DestructiveActionContext
+    ) -> FactValue {
         let text = Self.alertText(raw)
         guard !text.isEmpty else {
             return .missing(reason: .invalidParameter, detail: "add_alert needs `alert`, the user's words for it")
@@ -161,5 +163,15 @@ struct WorkoutControlNamespace: FactNamespaceResolver {
             "done": .string("added the alert"), "alert": .string(text), "metric": .string(alert.metric.rawValue),
             "condition": .string(alert.condition == .greaterThan ? "above" : "below"), "value": .double(alert.value)
         ])
+    }
+
+    /// An alert the user asked for out loud and the app read itself
+    /// (`SpokenRequest`): the same question, yes and alert as `add_alert`.
+    /// Nil when there is nothing to add it to.
+    @MainActor
+    func addSpokenAlert(_ words: String, confirming context: AssistantMemoryNamespace.DestructiveActionContext) -> SpokenRequestOutcome? {
+        guard let recorder = services.recorderBox.recorder, case .recording = recorder.lifecycle.phase,
+              case let .record(result) = addAlert(words, to: recorder, confirming: context) else { return nil }
+        return result["done"] == nil ? .awaitingSpokenYes : .spokenChangeMade
     }
 }

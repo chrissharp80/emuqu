@@ -341,6 +341,7 @@ extension RecordView {
                 session: session,
                 result: result,
                 baselineNights: collector.baselineTracker.daysCollected,
+                adviceLoad: .about(session, live: TrainingLoadRegistry.live(from: dependencies.analysis.trainingMetricsCache, reading: session)),
                 onViewReport: { presentQuickReport(session: session, result: result) },
                 onDone: clearFinishedQuickReading
             )

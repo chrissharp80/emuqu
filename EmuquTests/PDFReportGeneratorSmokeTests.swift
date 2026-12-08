@@ -476,7 +476,9 @@ final class PDFReportGeneratorSmokeTests: XCTestCase {
         let pageWidth = PDFReportGenerator.Config().pageSize.width
         XCTAssertLessThan(english.maxX, pageWidth / 2)
         XCTAssertGreaterThan(arabic.minX, pageWidth / 2)
-        XCTAssertEqual(pageWidth - arabic.maxX, english.minX, accuracy: 3)
+        // The edge away from the margin: iOS 27's text search reports the
+        // edge at the margin of a mirrored page inside the drawn word.
+        XCTAssertEqual(arabic.minX, pageWidth - english.maxX, accuracy: 3)
     }
 
     /// Box alignment follows the page, never the language the app launched

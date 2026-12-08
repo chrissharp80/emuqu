@@ -157,7 +157,7 @@ The repository is set up so that a regression cannot land quietly.
   four `preconditionFailure` calls guard hard-coded literals.
 - **Ship hygiene.** Privacy manifest, purpose strings for every entitlement,
   API keys in the Keychain and never in iCloud, GitHub Actions pinned to
-  commit SHAs, an SBOM for the eleven Swift packages, CodeQL, and a costed CI
+  commit SHAs, an SBOM for the eleven Swift packages, and a costed CI
   posture ([`docs/CI_POSTURE.md`](docs/CI_POSTURE.md)).
 - **Checked documentation.** File counts in the maintainers guide, relative
   links and cited file paths are verified by gates. Line numbers are not, so
@@ -298,8 +298,8 @@ Emuqu is developed by one person, pushing to `main`. Six workflows live in
 - **`performance.yml`** runs the analysis performance tests on demand.
 - **`security.yml`** runs on every pull request, every push to `main` and
   weekly. It submits the SBOM to GitHub's dependency graph, so the Swift
-  packages get Dependabot alerts, then runs CodeQL for Swift and, on a pull
-  request, a dependency review of what it changes.
+  packages get Dependabot alerts, and on a pull request runs a dependency
+  review of what it changes.
 - **`testflight.yml`** builds and uploads to TestFlight, gated on `ci.yml` and `mutations.yml`.
 
 The macOS build, the unit suite with its coverage floors and Thread Sanitizer

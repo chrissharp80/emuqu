@@ -55,7 +55,7 @@ extension RecoveryScoreDetailView {
     var whatThisMeansSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeading(String(localized: "What this means", bundle: LanguageManager.appBundle))
-            NarrativeCard(text: ScoreBreakdownCopy.message(for: breakdown, loadLevel: adviceLoad.level), accent: verdict.color)
+            NarrativeCard(text: ScoreBreakdownCopy.message(for: breakdown, advice: adviceLoad), accent: verdict.color)
         }
     }
 
@@ -558,23 +558,27 @@ extension RecoveryScoreDetailView {
         }
     }
 
-    /// The training load as it stood on this session's morning, read by the
-    /// shared advice gate, so the actions and the message above them weigh
-    /// recovery and load the way every other advice surface does.
+    /// The shared advice gate's read of the load, so the actions and the
+    /// message above them weigh recovery and load as Morning Results does.
     var adviceLoad: TrainingAdviceGate.Assessment {
         TrainingAdviceGate.assess(adviceGateLoad)
     }
 
     /// The load `adviceLoad` assesses.
     var adviceGateLoad: TrainingAdviceGate.Load? {
-        (session.trainingSnapshot ?? session.analysisResult?.trainingContext).map { TrainingAdviceGate.Load(context: $0) }
+        .about(session, live: liveLoad)
+    }
+
+    /// Whether this score may be told to train hard, as the Dashboard decides it.
+    var hardDayAllowed: Bool {
+        TrainingAdviceGate.allowsHardDay(recoveryScore: compositeScore, breakdown: breakdown, load: adviceGateLoad)
     }
 
     func buildActions() -> [String] {
         let load = adviceLoad
         switch verdict {
         case .excellent:
-            guard load.level == .clear else { return goodDayActions(load: load) }
+            guard hardDayAllowed else { return goodDayActions(load: load) }
             return [
                 String(localized: "This is a great day to push yourself — your recovery is strong.", bundle: LanguageManager.appBundle),
                 String(localized: "If you've got a key session planned, today is the day for it.", bundle: LanguageManager.appBundle),
@@ -595,21 +599,29 @@ extension RecoveryScoreDetailView {
     /// one screen; so is handing it out while the load gate says to ease off,
     /// or on a Good score under the well-recovered line the gate asks of a
     /// hard day (`TrainingAdviceGate.allowsPush`).
+    ///
+    /// With training since the reading still settling, the advice is to let
+    /// it absorb, with no lead about a session still to come.
     func goodDayActions(load: TrainingAdviceGate.Assessment) -> [String] {
+        let bundle = LanguageManager.appBundle
+        let sleep = String(localized: "Keep nightly sleep on schedule; don't waste a good day with a bad night.", bundle: bundle)
+        let reason = load.reasonLine(bundle: bundle)
+        if load.level != .easier, load.reasons.contains(.trainedSinceReading) { return [reason, sleep].compactMap { $0 } }
         let lead = load.level == .easier
-            ? String(localized: "Easy aerobic work is the safe bet today.", bundle: LanguageManager.appBundle)
-            : String(localized: "Normal training is on the table — listen to how the warm-up feels.", bundle: LanguageManager.appBundle)
-        let sleep = String(localized: "Keep nightly sleep on schedule; don't waste a good day with a bad night.", bundle: LanguageManager.appBundle)
-        if hrvBand == .below {
-            return [
-                lead,
-                String(localized: "HRV is under your baseline today, so keep intensity moderate and let tomorrow's reading confirm the trend.", bundle: LanguageManager.appBundle),
-                sleep
-            ]
-        }
-        if let reason = load.reasonLine(bundle: LanguageManager.appBundle) { return [lead, reason, sleep] }
-        guard TrainingAdviceGate.allowsPush(recoveryScore: compositeScore, load: adviceGateLoad) else { return [lead, sleep] }
-        return [lead, String(localized: "If you wanted a hard session, the green light is there.", bundle: LanguageManager.appBundle), sleep]
+            ? String(localized: "Easy aerobic work is the safe bet today.", bundle: bundle)
+            : String(localized: "Normal training is on the table — listen to how the warm-up feels.", bundle: bundle)
+        return [lead, goodDayCaveat ?? reason ?? greenLight, sleep].compactMap { $0 }
+    }
+
+    private var goodDayCaveat: String? {
+        guard hrvBand == .below else { return nil }
+        return String(localized: "HRV is under your baseline today, so keep intensity moderate and let tomorrow's reading confirm the trend.", bundle: LanguageManager.appBundle)
+    }
+
+    /// For a Good score at or over the well-recovered line.
+    private var greenLight: String? {
+        guard verdict == .good, TrainingAdviceGate.allowsPush(recoveryScore: compositeScore, load: adviceGateLoad) else { return nil }
+        return String(localized: "If you wanted a hard session, the green light is there.", bundle: LanguageManager.appBundle)
     }
 
     /// Fair and below — progressively firmer advice to ease up.
@@ -699,7 +711,9 @@ enum RecoveryDetailCopy {
     }
 
     /// With neither breathing rate nor temperature measured, only the strap's
-    /// heart rate was compared, and the card says so.
+    /// heart rate was compared among the vitals, and the card says so, naming
+    /// the vitals that were missing so it does not read as if HRV went
+    /// unmeasured.
     static func normalVitalsExplanation(_ vitals: RecoveryVitals?) -> RecoveryScoreDetailView.Explanation {
         guard let v = vitals, v.respiratoryRate == nil, v.wristTemperature == nil else {
             return RecoveryScoreDetailView.Explanation(
@@ -712,7 +726,7 @@ enum RecoveryDetailCopy {
         }
         return RecoveryScoreDetailView.Explanation(
             title: String(localized: "Sleep heart rate at baseline", bundle: LanguageManager.appBundle),
-            body: String(localized: "Only sleep heart rate was measured last night, and it is within your usual range.", bundle: LanguageManager.appBundle),
+            body: String(localized: "Sleep heart rate is within your usual range. Breathing rate and wrist temperature come from Apple Health and weren't recorded last night, so heart rate was the only vital compared.", bundle: LanguageManager.appBundle),
             badge: String(localized: "Contributing factor", bundle: LanguageManager.appBundle),
             badgeColor: AppTheme.wongOptimal
         )

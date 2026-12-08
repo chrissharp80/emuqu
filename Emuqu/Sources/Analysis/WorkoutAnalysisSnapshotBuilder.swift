@@ -303,12 +303,14 @@ enum WorkoutAnalysisSnapshotBuilder {
         return gain / max(0.001, durationHours)
     }
 
+    /// The band with the most α1 time, a tie going to the easier one. Stored
+    /// as a fact about the session; what the session is called is
+    /// `SessionEffort`'s to say.
     private static func dominantAlpha1Band(below: Int, btwn: Int, above: Int) -> String? {
-        let m = max(below, max(btwn, above))
-        guard m > 0 else { return nil }
-        if below == m { return "belowAeT" }
-        if btwn == m { return "nearAeT" }
-        return "aboveVT2"  // collapsing hard-ish bands together for the pill colour
+        let most = max(below, btwn, above)
+        guard most > 0 else { return nil }
+        if below == most { return LiveDFAAnalyzer.Band.belowAeT.rawValue }
+        return (btwn == most ? LiveDFAAnalyzer.Band.nearAeT : .aboveVT2).rawValue
     }
 
     /// Metres per stride (two steps). The steps are counted sample by sample
@@ -377,9 +379,9 @@ enum WorkoutAnalysisSnapshotBuilder {
         if above > 0 {
             let hard = bandMinutes(above)
             guard let hr else {
-                return String(localized: "Crossed the aerobic threshold at \(time). \(hard) very hard (α1 under 0.50). Mixed-intensity session.", bundle: LanguageManager.appBundle)
+                return String(localized: "Crossed the aerobic threshold at \(time). \(hard) very hard (α1 under 0.50).", bundle: LanguageManager.appBundle)
             }
-            return String(localized: "Crossed the aerobic threshold at \(time) (\(hr) bpm). \(hard) very hard (α1 under 0.50). Mixed-intensity session.", bundle: LanguageManager.appBundle)
+            return String(localized: "Crossed the aerobic threshold at \(time) (\(hr) bpm). \(hard) very hard (α1 under 0.50).", bundle: LanguageManager.appBundle)
         }
         let (threshold, easy) = (bandMinutes(btwn), bandMinutes(below))
         guard let hr else {
@@ -388,7 +390,6 @@ enum WorkoutAnalysisSnapshotBuilder {
         return String(localized: "Crossed the aerobic threshold at \(time) (\(hr) bpm). \(threshold) at threshold, \(easy) easy.", bundle: LanguageManager.appBundle)
     }
 
-    /// Seconds in a band, as localized whole minutes ("12 min").
     /// Whether α1 was measured for at least 90% of the session. The warm-up
     /// never has α1 and strap dropouts leave gaps, so "the whole time" is only
     /// said when the readings actually span the session.
@@ -396,8 +397,10 @@ enum WorkoutAnalysisSnapshotBuilder {
         Double(alphaSeconds) >= 0.9 * Double(sessionMinutes * 60)
     }
 
+    /// Seconds in a band, as localized whole minutes ("12 min"); under a
+    /// minute reads as one.
     private static func bandMinutes(_ seconds: Int) -> String {
-        LocalizedDuration.minutes(seconds / 60)
+        LocalizedDuration.minutes(seconds > 0 ? max(1, seconds / 60) : 0)
     }
 
     /// Minutes spent in each α1 band. `total` is the whole session; `alphaTotal`
@@ -408,6 +411,20 @@ enum WorkoutAnalysisSnapshotBuilder {
         let between: Int
         let above: Int
         let alphaTotal: Int
+    }
+
+    /// The "how you did" text for a saved workout, from its stored band times,
+    /// so it names the session as the chip does (`WorkoutAnalysisSnapshot.effort`)
+    /// whichever build saved it. Its stored text stands when it has no α1.
+    static func howYouDid(_ session: HRVSession, snapshot: WorkoutAnalysisSnapshot, load: Double?) -> String {
+        guard let below = snapshot.secondsBelowAT1, let between = snapshot.secondsBetweenAT1AT2, let above = snapshot.secondsAboveAT2,
+              let duration = session.activeWorkoutSeconds
+        else { return snapshot.howYouDidNarrative ?? "" }
+        return buildHowYouDidNarrative(
+            bands: Alpha1BandMinutes(total: Int(duration / 60), below: below, between: between, above: above, alphaTotal: below + between + above),
+            decouplingPercent: session.workoutMetadata?.decouplingPercent, load: load,
+            elevationGain: session.workoutMetadata?.elevationGainMeters
+        )
     }
 
     private static func buildHowYouDidNarrative(
@@ -437,15 +454,18 @@ enum WorkoutAnalysisSnapshotBuilder {
 
     /// The app calls this number "load" everywhere else, so the sentence does
     /// too. Graded by the daily-load bands (`TrainingLoadBands`); the hard
-    /// and very hard bands both read as heavy.
+    /// and very hard bands both read as heavy. The grade names the load, not
+    /// the session: how hard the session was is the α1 band's to say, and a
+    /// long easy session carries a moderate load.
     static func loadSentence(_ value: Double) -> String {
         let load = Int(value.rounded())
-        if value >= TrainingLoadBands.hardFrom { return String(localized: "Training load \(load) — heavy session.", bundle: LanguageManager.appBundle) }
-        if value >= TrainingLoadBands.moderateFrom { return String(localized: "Training load \(load) — moderate session.", bundle: LanguageManager.appBundle) }
-        return String(localized: "Training load \(load) — light session.", bundle: LanguageManager.appBundle)
+        if value >= TrainingLoadBands.hardFrom { return String(localized: "Training load \(load) — heavy.", bundle: LanguageManager.appBundle) }
+        if value >= TrainingLoadBands.moderateFrom { return String(localized: "Training load \(load) — moderate.", bundle: LanguageManager.appBundle) }
+        return String(localized: "Training load \(load) — light.", bundle: LanguageManager.appBundle)
     }
 
-    /// How the session's time split across the two thresholds.
+    /// How the session's time split across the two thresholds, led by the
+    /// effort the summary's chip shows (`SessionEffort`).
     private static func intensitySentence(totalMin: Int, below: Int, btwn: Int, above: Int) -> String {
         if btwn == 0, above == 0 {
             guard coversSession(alphaSeconds: below, sessionMinutes: totalMin) else {
@@ -455,14 +475,31 @@ enum WorkoutAnalysisSnapshotBuilder {
             let total = LocalizedDuration.minutes(totalMin)
             return String(localized: "Solid aerobic-base effort — α1 stayed above threshold for the full \(total).", bundle: LanguageManager.appBundle)
         }
-        let (easy, threshold, hard) = (bandMinutes(below), bandMinutes(btwn), bandMinutes(above))
         if below == 0, btwn == 0 {
+            let hard = bandMinutes(above)
             return String(localized: "Hard session — very hard intensity the whole time (\(hard) at α1 under 0.50).", bundle: LanguageManager.appBundle)
         }
-        if above > 0 {
-            return String(localized: "Mixed intensity: \(easy) easy, \(threshold) at threshold, \(hard) very hard (α1 under 0.50).", bundle: LanguageManager.appBundle)
+        return mixedIntensitySentence(below: below, btwn: btwn, above: above)
+    }
+
+    /// A session with time in more than one band. "Mostly" is said only of an
+    /// easy one, which always has most of its time under the first threshold.
+    private static func mixedIntensitySentence(below: Int, btwn: Int, above: Int) -> String {
+        let (easy, threshold, hard) = (bandMinutes(below), bandMinutes(btwn), bandMinutes(above))
+        switch SessionEffort(.init(easy: below, threshold: btwn, veryHard: above)) {
+        case .hard?:
+            return String(localized: "Very hard session — \(hard) very hard (α1 under 0.50), \(threshold) at threshold, \(easy) easy.", bundle: LanguageManager.appBundle)
+        case .threshold?:
+            guard above > 0 else {
+                return String(localized: "Threshold workout — \(threshold) between the two thresholds, the remaining \(easy) easy.", bundle: LanguageManager.appBundle)
+            }
+            return String(localized: "Threshold workout — \(threshold) at threshold, \(easy) easy, \(hard) very hard (α1 under 0.50).", bundle: LanguageManager.appBundle)
+        case .easy?, nil:
+            guard above > 0 else {
+                return String(localized: "Mostly easy — \(easy) easy, \(threshold) at threshold.", bundle: LanguageManager.appBundle)
+            }
+            return String(localized: "Mostly easy — \(easy) easy, \(threshold) at threshold, \(hard) very hard (α1 under 0.50).", bundle: LanguageManager.appBundle)
         }
-        return String(localized: "Threshold workout — \(threshold) between the two thresholds, the remaining \(easy) easy.", bundle: LanguageManager.appBundle)
     }
 
     private static func decouplingSentence(_ decoupling: Double) -> String {
@@ -486,4 +523,19 @@ enum TrainingLoadBands {
     static let moderateFrom: Double = 50
     static let hardFrom: Double = 150
     static let veryHardFrom: Double = 300
+
+    /// A load's band. A load word, never an intensity word: a long easy run
+    /// carries a moderate load. The raw value is the English name Flo's
+    /// facts use.
+    enum Level: String, Sendable {
+        case light, moderate, heavy
+        case veryHeavy = "very heavy"
+    }
+
+    static func level(of load: Double) -> Level {
+        if load < moderateFrom { return .light }
+        if load < hardFrom { return .moderate }
+        if load < veryHardFrom { return .heavy }
+        return .veryHeavy
+    }
 }

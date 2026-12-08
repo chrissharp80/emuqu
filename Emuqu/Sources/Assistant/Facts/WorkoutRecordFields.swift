@@ -17,7 +17,7 @@ enum WorkoutRecordFields {
         "session_id", "date", "sport", "trimp", "hr_tss", "decoupling_percent", "efficiency_factor", "intensity_factor",
         "variability_index", "recognized_route", "partial_data_reason", "elevation_loss_meters",
         "seconds_in_easy_α1", "seconds_in_threshold_α1", "seconds_in_hard_α1", "first_at1_crossing_offset_sec",
-        "first_at1_crossing_hr", "dominant_α1_band", "dominant_hr_zone", "estimated_total_calories",
+        "first_at1_crossing_hr", "dominant_α1_band", "session_effort", "dominant_hr_zone", "estimated_total_calories",
         "calorie_rate_per_hour", "vam_meters_per_hour", "grade_adjusted_pace_sec_per_km", "relative_effort_label"
     ] + sameDayNames
 

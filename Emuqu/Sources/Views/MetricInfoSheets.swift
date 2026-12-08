@@ -394,6 +394,7 @@ struct MetricCompareToHistorySheet: View {
                 .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
             readingMarks(mean: mean, sd: sd)
         }
+        .modifier(DateAxisRoom())
         .frame(height: 240)
     }
 

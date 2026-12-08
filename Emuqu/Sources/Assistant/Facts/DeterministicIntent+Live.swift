@@ -96,7 +96,7 @@ extension DeterministicIntent {
             let percent = Int(grade.rounded())
             return String(localized: "It's the climb. \(pace) on a \(percent) percent grade is \(flat) on flat ground.", bundle: bundle)
         }
-        guard let grade = live.currentGradePercent, abs(grade) < 2, let split = paceText(live.recentSplitPaces.last) else { return nil }
+        guard let grade = live.currentGradePercent, abs(grade) < 2, let split = paceText(live.recentSplitPaces.first) else { return nil }
         return String(localized: "It isn't the hill, it's close to flat here. You're at \(pace); your last split was \(split).", bundle: bundle)
     }
 }

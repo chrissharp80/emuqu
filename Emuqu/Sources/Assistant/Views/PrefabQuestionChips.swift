@@ -11,8 +11,11 @@ struct PrefabQuestionChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             chipRow
-                .padding(.horizontal, 12)
+                .scrollTargetLayout()
         }
+        .contentMargins(.horizontal, 12, for: .scrollContent)
+        // A scroll comes to rest with a whole chip at the leading edge.
+        .scrollTargetBehavior(.viewAligned)
     }
 
     private var chipRow: some View {

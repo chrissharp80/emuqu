@@ -11,7 +11,8 @@
 # to it as <NAME>):
 #   EMUQU_EVAL_DIR            the seed folder: dataset.json, questions.json (required)
 #   EMUQU_EVAL_GROK_KEY       an xAI key; or EMUQU_EVAL_ANTHROPIC_KEY / EMUQU_EVAL_OPENAI_KEY
-#   EMUQU_EVAL_PROVIDER       grok, anthropic or openai when several keys are set
+#   EMUQU_EVAL_PROVIDER       grok, anthropic or openai when several keys are set;
+#                             apple for the on-device model, which needs no key
 #   EMUQU_EVAL_MODEL          a model API id (default: the provider's default model)
 #   EMUQU_EVAL_OUT            results folder (default: $EMUQU_EVAL_DIR/results-<timestamp>)
 #   EMUQU_EVAL_DRY_RUN=1      a stub provider answers instead: no key, no network
@@ -31,7 +32,7 @@ if [[ -z "${EMUQU_EVAL_DIR:-}" ]]; then
     echo "run_flo_eval: set EMUQU_EVAL_DIR to the eval seed folder" >&2
     exit 64
 fi
-if [[ "${EMUQU_EVAL_DRY_RUN:-}" != "1" && -z "${EMUQU_EVAL_GROK_KEY:-}${EMUQU_EVAL_ANTHROPIC_KEY:-}${EMUQU_EVAL_OPENAI_KEY:-}" ]]; then
+if [[ "${EMUQU_EVAL_DRY_RUN:-}" != "1" && "${EMUQU_EVAL_PROVIDER:-}" != "apple" && -z "${EMUQU_EVAL_GROK_KEY:-}${EMUQU_EVAL_ANTHROPIC_KEY:-}${EMUQU_EVAL_OPENAI_KEY:-}" ]]; then
     echo "run_flo_eval: set EMUQU_EVAL_GROK_KEY, EMUQU_EVAL_ANTHROPIC_KEY or EMUQU_EVAL_OPENAI_KEY (or EMUQU_EVAL_DRY_RUN=1)" >&2
     exit 64
 fi

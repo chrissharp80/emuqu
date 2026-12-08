@@ -83,15 +83,16 @@ extension WorkoutPDFPhysiologyPages {
         let bundle = LanguageManager.appBundle
         // Plain-English α1 status — adds the lay-friendly bridge so the
         // reader doesn't need to know what "below AT1" means in clinical
-        // terms.
-        if let avg = stats.avgAlpha1 {
-            if avg >= 0.75 {
-                renderer.drawStatusArrow(String(localized: "Predominantly aerobic — pure base-building work", bundle: bundle), kind: .good, at: &y)
-            } else if avg >= 0.50 {
-                renderer.drawStatusArrow(String(localized: "Threshold band — productive lactate-clearance stimulus", bundle: bundle), kind: .good, at: &y)
-            } else {
-                renderer.drawStatusArrow(String(localized: "Above anaerobic threshold — high-cost session, needs full recovery", bundle: bundle), kind: .caution, at: &y)
-            }
+        // terms. Named by the effort, as page 1's verdict is.
+        switch stats.effort {
+        case .easy?:
+            renderer.drawStatusArrow(String(localized: "Predominantly aerobic — pure base-building work", bundle: bundle), kind: .good, at: &y)
+        case .threshold?:
+            renderer.drawStatusArrow(String(localized: "Threshold band — productive lactate-clearance stimulus", bundle: bundle), kind: .good, at: &y)
+        case .hard?:
+            renderer.drawStatusArrow(String(localized: "Above anaerobic threshold — high-cost session, needs full recovery", bundle: bundle), kind: .caution, at: &y)
+        case nil:
+            break
         }
     }
 

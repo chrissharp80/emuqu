@@ -73,7 +73,7 @@ concurrency:
 jobs:
   lint-and-budgets:
     name: Lint + tech-debt budgets
-    runs-on: macos-26
+    runs-on: xcode-27
     # measured 44-50 min, most of it the 37 scoring-gate plants (50-62 s each on these runners); a hung macOS job bills at 10x, so this is a cost ceiling as much as a liveness one.
     timeout-minutes: 70
     steps:
@@ -86,11 +86,11 @@ jobs:
 
       - name: Select Xcode
         # Pin Xcode so every CI run compiles against the same toolchain as the
-        # project (`LastUpgradeVersion` 2660) and the App Store archive: 26.6,
-        # the macos-26 image's default. Under 26.1 the type checker took 54x
-        # longer on some test expressions than 26.6 does, which failed the
-        # build's type-check time limits on code that 26.6 compiles at once.
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+        # project (`LastUpgradeVersion` 2720) and the App Store archive: 27.2.
+        # The xcode-27 image has several 27.x versions and its default is not
+        # this one. Type-check time differs by version, and the build has
+        # type-check time limits.
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Install tools
         # SwiftLint is pinned by version and checksum. The warning budget in
@@ -457,7 +457,7 @@ jobs:
     # Skipped for a `gates` run: it builds and runs the whole unit suite under
     # the sanitizer, which is 184 billable minutes.
     if: inputs.scope != 'gates'
-    runs-on: macos-26
+    runs-on: xcode-27
     # A hung macOS job bills at 10x, so this is a cost ceiling as much as a liveness one.
     # The sanitized step takes 20 to 40 min, and a blind run (its canary
     # unreported) is run once more; 100 allows two of the slowest seen.
@@ -469,7 +469,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Unit suite under Thread Sanitizer
         run: ./scripts/check_thread_sanitizer.sh
@@ -489,7 +489,7 @@ jobs:
   release-build:
     name: Release build
     if: inputs.scope != 'gates'
-    runs-on: macos-26
+    runs-on: xcode-27
     # A from-scratch Release build takes about 21 minutes on a slow runner.
     timeout-minutes: 45
     steps:
@@ -497,7 +497,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Release configuration compiles
         run: make release-build
@@ -513,7 +513,7 @@ jobs:
     # is ~10 of its ~88 minutes; `TEST_SCOPE` below is what selects that. All
     # three coverage floors (.ci/min_coverage*.txt) apply at either scope.
     if: inputs.scope != 'gates'
-    runs-on: macos-26
+    runs-on: xcode-27
     # A liveness ceiling: the repository is public, so standard runners bill
     # nothing. A full-scope run's tests step takes roughly 170-178 min (each
     # Settings sub-page test alone takes ~80 s), and the script may repeat the
@@ -540,7 +540,7 @@ jobs:
       - name: Select Xcode
         # Keep the test job pinned to the same Xcode as the lint job so both
         # see identical SDK headers + SwiftPM resolution.
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Resolve simulator destination
         id: destination

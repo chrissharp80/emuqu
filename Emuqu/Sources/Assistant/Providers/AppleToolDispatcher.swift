@@ -65,6 +65,9 @@ final class AppleToolDispatcher {
     /// call is made, as the cloud loop counts its rounds, and kept across
     /// attempts: only a new turn (`setRegistry`) clears it.
     private(set) var ranMutatingTool = false
+    /// Whether one of those calls this turn did what it was asked, rather
+    /// than being refused or waiting for the user's yes.
+    private(set) var madeAChange = false
     /// What tool results may still take of Apple's window this attempt.
     private var outputAllowance = AppleContextCompactor.ToolOutputAllowance.unsized
     /// Whether a `web_search` call may end the Apple attempt so the turn runs
@@ -86,9 +89,12 @@ final class AppleToolDispatcher {
     /// `provider.send(...)` when the resolved provider is Apple.
     func setRegistry(_ registry: FactResolverRegistry?) {
         currentRegistry = registry
+        recordReply = nil
+        if registry == nil { analysis = nil }
         callsThisTurn = 0
         resultsThisAttempt = []
         ranMutatingTool = false
+        madeAChange = false
         escalatesWebSearch = false
         replyGate = AppleReplyGate()
     }
@@ -118,10 +124,44 @@ final class AppleToolDispatcher {
     /// The tool results of the current attempt, which a reply's numbers must come from.
     private(set) var resultsThisAttempt: [String] = []
 
+    /// `result`, with `madeAChange` set when it says the tool did its work.
+    private func notingChange(by name: String, _ result: String) -> String {
+        madeAChange = madeAChange || UnmadeChangeClaim.didChange(tool: name, resultJSON: result)
+        return result
+    }
+
     /// `result`, recorded so the reply's numbers can be checked against it.
     private func keptForGrounding(_ result: String) -> String {
         resultsThisAttempt.append(result)
         return result
+    }
+
+    /// The app's own reply to a message about the user's records
+    /// (`RecordConversation`), or nil when it is the model's to answer. Its
+    /// numbers count as the turn's data.
+    func recordReply(to message: String, in conversation: [ChatTurn]) async -> RecordReply? {
+        guard let registry = currentRegistry else { return nil }
+        let records = RecordAnswerer(registry: registry, units: await .current(from: registry), context: analysis)
+        recordReply = await recordConversation.reply(to: message, in: conversation, records: records)
+        if let recordReply { _ = keptForGrounding(recordReply.text) }
+        return recordReply
+    }
+
+    /// Takes an answer written from the Help Center as this turn's own.
+    func useHelpAnswer(_ answer: String) {
+        recordReply = RecordReply(text: answer)
+    }
+
+    private lazy var recordConversation = RecordConversation(sorter: .forAppleTools)
+    /// What `recordReply(to:in:)` gave this turn.
+    private(set) var recordReply: RecordReply?
+    /// The app's analysis of the latest readings, set with Apple's render of it.
+    var analysis: AssistantContext?
+
+    /// Whether `reply` is the app's own answer, as written or reworded with
+    /// the same numbers. The checks on what a model claims don't apply to it.
+    func isAnswerFromRecords(_ reply: String) -> Bool {
+        recordReply.map { RecordWording.keepsTheFacts(reply, of: $0.text) } ?? false
     }
 
     /// Whether the current attempt has called any tool.
@@ -160,7 +200,7 @@ final class AppleToolDispatcher {
         // parity between Apple and the cloud providers, then cut to the
         // attempt's allowance.
         let asOf = registry.now()
-        return keptForGrounding(outputAllowance.admit(value.toToolResultJSON(asOf: asOf), asOf: asOf))
+        return keptForGrounding(outputAllowance.admit(notingChange(by: name, value.toToolResultJSON(asOf: asOf)), asOf: asOf))
     }
 
     /// Ends the Apple attempt with `AppleWebSearchEscalation` when the turn may

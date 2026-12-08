@@ -372,7 +372,7 @@ enum ReadinessScoring {
         displayLabel(readinessLabel(for: score, recoveryScore: recoveryScore, load: load))
     }
 
-    private static func displayLabel(_ label: String) -> String {
+    static func displayLabel(_ label: String) -> String {
         switch label {
         case Band.ready: String(localized: "Ready", bundle: NarrativeLanguage.bundle)
         case Band.moderate: String(localized: "Moderate", bundle: NarrativeLanguage.bundle)

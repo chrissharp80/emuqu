@@ -271,7 +271,8 @@ extension AssistantChatView {
             // (e.g. a coach insight to a teammate),
             // not the entire transcript.
             onSendEmail: { presentEmail(for: turn) },
-            onShare: { presentShare(for: turn) }
+            onShare: { presentShare(for: turn) },
+            onSuggestion: isLast && !viewModel.isStreaming ? { viewModel.send(text: $0.message) } : nil
         )
         .equatable()
         .id(turn.id)

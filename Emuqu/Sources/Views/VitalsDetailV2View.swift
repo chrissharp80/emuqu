@@ -354,7 +354,7 @@ struct VitalsDetailV2View: View {
 
     private var tempDeviation: String {
         guard let t = effectiveVitals?.wristTemperatureDeviation else { return tempUnavailableReason }
-        if abs(t) < 0.3 { return String(localized: "Within", bundle: LanguageManager.appBundle) }
+        if abs(t) < 0.3 { return String(localized: "Within range", bundle: LanguageManager.appBundle) }
         return String(localized: "Deviation from your personal baseline", bundle: LanguageManager.appBundle)
     }
 
@@ -471,6 +471,7 @@ struct VitalsDetailV2View: View {
                 LineMark(x: .value("Date", p.date), y: .value(name, p.value))
                     .foregroundStyle(color)
             }
+            .modifier(DateAxisRoom())
             .chartYScale(domain: (low - 1)...(high + 1))
             .chartYAxis { AxisMarks(position: .leading) }
         }

@@ -412,6 +412,10 @@ extension WorkoutPDFRenderer {
         let secondsBetween: Int
         let secondsAboveAT2: Int
         var totalSec: Int { secondsBelowAT1 + secondsBetween + secondsAboveAT2 }
+        /// The effort the summary's chip shows.
+        var effort: SessionEffort? {
+            SessionEffort(.init(easy: secondsBelowAT1, threshold: secondsBetween, veryHard: secondsAboveAT2))
+        }
     }
 
     /// Band seconds from the calculation the on-screen α1 card and the
@@ -478,7 +482,7 @@ extension WorkoutPDFRenderer {
 
     /// One-line plain-English report.session verdict — "easy aerobic", "tempo",
     /// "threshold work", "VO2max session", or a fatigue/freshness note.
-    /// Synthesises α1 average, peak HR%, and HRR drop into a single phrase
+    /// Puts the effort (`SessionEffort`) and the HRR drop into a single phrase
     /// the reader can grasp in 2 seconds.
     func sessionVerdict() -> (label: String, blurb: String, kind: Verdict) {
         let bundle = LanguageManager.appBundle
@@ -497,51 +501,53 @@ extension WorkoutPDFRenderer {
     /// α1 is the sharper signal when it is available — it distinguishes the
     /// three training bands directly rather than inferring them from HR, so a
     /// single HR peak does not override an easy α1 (page 2's α1 reading says
-    /// the same). "The whole way" is claimed only when no α1 time fell below
-    /// 0.75; an easy average with some threshold minutes says it averaged above.
+    /// the same). The session is named by its effort (`SessionEffort`), as
+    /// the summary's chip is.
     private func alphaVerdict(stats: Alpha1Stats, durationMin: Int, bundle: Bundle) -> (label: String, blurb: String, kind: Verdict)? {
-        if let a = stats.avgAlpha1, a >= HRVConstants.DFA.alpha1AerobicThreshold {
-            let wholeWay = stats.secondsBetween == 0 && stats.secondsAboveAT2 == 0
-            return (
-                String(localized: "Easy aerobic — building base", bundle: bundle),
-                wholeWay
-                    ? String(localized: "\(durationMin)-min Z2 work, α1 stayed above 0.75 the whole way. Body absorbed the load cleanly.", bundle: bundle)
-                    : String(localized: "\(durationMin)-min Z2 work, α1 averaged above 0.75. Body absorbed the load cleanly.", bundle: bundle),
-                .good
-            )
-        }
-        return hardAlphaVerdict(avgAlpha: stats.avgAlpha1, durationMin: durationMin, bundle: bundle)
-    }
-
-    /// The two bands above easy: below LT2, and between LT1 and LT2.
-    private func hardAlphaVerdict(avgAlpha: Double?, durationMin: Int, bundle: Bundle) -> (label: String, blurb: String, kind: Verdict)? {
-        if let a = avgAlpha, a < 0.50 {
-            return (
-                String(localized: "Hard intervals — VO2max territory", bundle: bundle),
-                String(localized: "\(durationMin)-min session driven mostly above LT2. High-cost work — recover hard tomorrow.", bundle: bundle),
-                .caution
-            )
-        }
-        if let a = avgAlpha, a >= 0.50, a < 0.75 {
+        switch stats.effort {
+        case .easy?:
+            return easyAlphaVerdict(stats: stats, durationMin: durationMin, bundle: bundle)
+        case .threshold?:
             return (
                 String(localized: "Threshold work — productive load", bundle: bundle),
-                String(localized: "\(durationMin)-min session in the LT1–LT2 band. Targeted lactate-clearance adaptation.", bundle: bundle),
+                String(localized: "\(durationMin)-min session, \(stats.secondsBetween / 60) min of it in the LT1–LT2 band. Targeted lactate-clearance adaptation.", bundle: bundle),
                 .good
             )
+        case .hard?:
+            return (
+                String(localized: "Hard intervals — VO2max territory", bundle: bundle),
+                String(localized: "\(durationMin)-min session, \(stats.secondsAboveAT2 / 60) min of it above LT2. High-cost work — recover hard tomorrow.", bundle: bundle),
+                .caution
+            )
+        case nil:
+            return nil
         }
-        return nil
     }
 
-    /// Fallback when α1 was not computed: peak HR share, then HRR.
+    /// The easy band's verdict: "the whole way" only when no α1 time fell
+    /// below 0.75.
+    private func easyAlphaVerdict(stats: Alpha1Stats, durationMin: Int, bundle: Bundle) -> (label: String, blurb: String, kind: Verdict) {
+        let wholeWay = stats.secondsBetween == 0 && stats.secondsAboveAT2 == 0
+        return (
+            String(localized: "Easy aerobic — building base", bundle: bundle),
+            wholeWay
+                ? String(localized: "\(durationMin)-min Z2 work, α1 stayed above 0.75 the whole way. Body absorbed the load cleanly.", bundle: bundle)
+                : String(localized: "\(durationMin)-min Z2 work, α1 above 0.75 for most of it. Body absorbed the load cleanly.", bundle: bundle),
+            .good
+        )
+    }
+
+    /// Fallback when α1 was not computed: heart rate against max, then HRR.
     private func heartRateVerdict(pctMax: Double, hrr: Int, durationMin: Int, bundle: Bundle) -> (label: String, blurb: String, kind: Verdict) {
-        if pctMax >= 0.85 {
+        let effort = MeasuredEffort(samples: report.session.workoutMetadata?.samples ?? [], userMaxHR: report.userMaxHR)?.effort
+        if effort == .hard {
             return (
                 String(localized: "Hard effort — quality session", bundle: bundle),
                 String(localized: "\(durationMin)-min session, peak HR at \(Int((pctMax * 100).rounded()))% max. High internal load — needs full recovery.", bundle: bundle),
                 .caution
             )
         }
-        if pctMax >= 0.75 {
+        if effort == .threshold {
             return (
                 String(localized: "Tempo — moderate-hard", bundle: bundle),
                 String(localized: "\(durationMin)-min session at sub-threshold intensity. Balanced load.", bundle: bundle),
@@ -764,10 +770,10 @@ extension WorkoutPDFRenderer {
         if stats.totalSec > 60 {
             if stats.secondsAboveAT2 == 0, stats.secondsBetween == 0 {
                 out.append(String(localized: "DFA α1 stayed above 0.75 the whole way — pure aerobic-base territory, exactly what Z2 work targets.", bundle: bundle))
-            } else if stats.secondsAboveAT2 > 0 {
+            } else if stats.effort == .hard {
                 let hardMin = stats.secondsAboveAT2 / 60
                 out.append(String(localized: "Spent \(hardMin) min above LT2 (α1 < 0.50) — banking VO2max-stimulus minutes.", bundle: bundle))
-            } else if stats.secondsBetween > 0 {
+            } else if stats.effort == .threshold {
                 let thrMin = stats.secondsBetween / 60
                 out.append(String(localized: "\(thrMin) min in the LT1–LT2 band — productive threshold work.", bundle: bundle))
             }
@@ -821,10 +827,10 @@ extension WorkoutPDFRenderer {
 
     /// What tomorrow should look like, given how hard today actually was.
     private func tomorrowEffortAdvice(stats: Alpha1Stats, bundle: Bundle) -> String {
-        if stats.secondsAboveAT2 > 300 {
+        if stats.effort == .hard {
             return String(localized: "Hard interval work today — tomorrow is recovery. Easy 30-45 min Z2 or full rest; let HRV reset before the next quality session.", bundle: bundle)
         }
-        if stats.secondsBetween > 600 {
+        if stats.effort == .threshold {
             return String(localized: "Threshold session today — tomorrow easy aerobic only (Z1-Z2, 30-60 min). Two consecutive threshold days rarely produces extra adaptation.", bundle: bundle)
         }
         if stats.secondsBelowAT1 > 1200 {

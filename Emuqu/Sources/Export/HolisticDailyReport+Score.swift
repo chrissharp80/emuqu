@@ -70,24 +70,8 @@ extension HolisticDailyReport {
                 note: factor.displayDetail(temperatureUnit: temperatureUnit)
             )
         }
-        let tier = readinessTier(for: value, loadLevel: adviceLoad().level, goHardAllowed: Self.allowsGoHard(breakdown))
+        let tier = readinessTier(for: value, loadLevel: adviceLoad().level, goHardAllowed: ScoreBreakdownCopy.allowsGoHard(breakdown))
         return (value, tier, contribs)
-    }
-
-    /// The app says "Go hard" only for an Excellent score (rounded composite
-    /// 90 or more) with no vitals penalty, no baseline drift (the composite
-    /// at most 5 under the weighted factors), no scored factor under 60, and
-    /// HRV not holding the all-clear back (`ScoreBreakdownCopy.hrvHoldsBackTheAllClear`,
-    /// as `ScoreBreakdownCopy.message` reads it), and only when the training
-    /// advice gate finds the load clear (`readinessTier`). Page 2's top tier
-    /// follows the same rule, so the PDF never prescribes a hard day the
-    /// app's own verdict holds back.
-    static func allowsGoHard(_ breakdown: RecoveryScoreCalculator.ScoreBreakdown) -> Bool {
-        guard breakdown.compositeScore.rounded() >= 90, breakdown.penalties.isEmpty,
-              breakdown.gapFromFactors <= 5 else { return false }
-        let scored = breakdown.factors.filter { $0.weight > 0 }
-        guard scored.allSatisfy({ $0.score >= 60 }) else { return false }
-        return !ScoreBreakdownCopy.hrvHoldsBackTheAllClear(breakdown)
     }
 
     /// The shared training advice gate's read of the same live load the
@@ -109,6 +93,7 @@ extension HolisticDailyReport {
         live: TrainingLoadRegistry.TrainingLoad?, workoutSession: HRVSession, overnightSession: HRVSession?
     ) -> TrainingAdviceGate.Load? {
         .preferring(live: live, frozen: workoutSession.trainingSnapshot ?? overnightSession?.trainingSnapshot)
+            .holding(for: overnightSession?.scoreBreakdown)
     }
 
     /// Legacy recompute for sessions without a frozen breakdown. Kept so old
@@ -205,7 +190,7 @@ extension HolisticDailyReport {
     /// accumulated fatigue) the ceiling is Tier 3; when it holds the push
     /// (load above the usual range, or monotonous training) there is no
     /// "go hard" tier. `goHardAllowed` is the frozen breakdown's own verdict
-    /// (`allowsGoHard`); without it an Excellent score reads as Tier 2.
+    /// (`ScoreBreakdownCopy.allowsGoHard`); without it an Excellent score reads as Tier 2.
     private func readinessTier(for value: Double, loadLevel: TrainingAdviceGate.LoadLevel, goHardAllowed: Bool) -> String {
         let bundle = LanguageManager.appBundle
         let elevated = String(localized: "Tier 3 — moderate only (load elevated)", bundle: bundle)
@@ -248,7 +233,7 @@ extension HolisticDailyReport {
     private func helpingLoadPoints(bundle: Bundle) -> [String] {
         guard let snap = trainingLoadForReport() else { return [] }
         var out: [String] = []
-        if let acwr = snap.acuteChronicRatio, acwr >= 0.8, acwr < 1.3, adviceLoad().reasons.isEmpty,
+        if let acwr = snap.acuteChronicRatio, acwr >= 0.8, acwr < 1.3, adviceLoad().reasons.allSatisfy({ $0 == .trainedSinceReading }),
            snap.ctl >= RecoveryScoreConstants.Readiness.ctlThreshold {
             out.append(String(localized: "ACWR \(String(format: "%.2f", locale: LanguageManager.appLocale, acwr)) — productive load band, sustainable volume.", bundle: bundle))
         }

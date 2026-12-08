@@ -436,7 +436,7 @@ struct ReportsListView: View {
         // the index (`HistoryExportGate`).
         if lightweightInputs.kind != .workoutOnly, !archive.hasCompleteIndex { throw ReportsListError.historyUnreadable }
         let inputs = await Task.detached { withFullSessions(lightweightInputs, archive: archive) }.value
-        let liveLoadSnapshot = await TrainingLoadRegistry.liveRefreshed(from: trainingMetricsCache)
+        let liveLoadSnapshot = await TrainingLoadRegistry.liveRefreshed(from: trainingMetricsCache, reading: inputs.overnight)
         let track: [CLLocation] = inputs.polyline.map {
             GPXExporter.decode(polyline: $0, startDate: inputs.startDate, duration: inputs.duration)
         } ?? []

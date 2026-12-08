@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// Shared store of current training metrics (CTL / ATL / TSB / ACWR).
@@ -103,6 +102,7 @@ final class TrainingMetricsCache {
         // and AI see numbers immediately on cold launch (reconciled by refresh()).
         loadFromDisk()
         observers.add(Self.makeArchiveObserver { [weak self] in
+            self?.headline = nil
             self?.invalidateIfWorkoutsChanged()
         })
     }
@@ -141,10 +141,10 @@ final class TrainingMetricsCache {
         }
     }
 
-    /// Fingerprint of the archived workouts the published result reflects.
-    /// Set by `publishCurrent`, and by `invalidateIfWorkoutsChanged` together
-    /// with clearing `lastUpdated`.
-    private var lastWorkoutFingerprint: String?
+    /// The archived workouts the published result reflects. Moved on by
+    /// `publishCurrent`, and by `invalidateIfWorkoutsChanged` together with
+    /// clearing `lastUpdated`.
+    private var workoutChanges = ArchivedWorkoutChanges()
     /// Calendar day of the last full compute — a new day needs a fresh EWMA step
     /// even when the workout set is unchanged.
     private var lastComputedDay: Date?
@@ -154,34 +154,58 @@ final class TrainingMetricsCache {
     /// function of these, so the replay is skipped while they all hold.
     private var lastHistoricalKey: HistoricalKey?
 
-    /// Cheap fingerprint of the archived WORKOUT set: each workout entry's id +
-    /// `fileHash`. `fileHash` changes whenever that session file is rewritten,
-    /// so this catches adds, deletes, AND metadata/load edits — while staying
-    /// blind to the far-more-frequent HRV overnight writes that don't touch
-    /// training load. Reads the in-memory index only (no disk, no HealthKit).
-    ///
-    /// A SHA-256 over the entries in a fixed order, not `Hasher`: `Hasher` is
-    /// seeded per process, and this value is persisted, so a `Hasher` value
-    /// restored on the next launch never matched and every cold launch paid
-    /// the full rebuild the persistence exists to skip.
-    private func workoutFingerprint() -> String {
-        var digest = SHA256()
-        let workouts = archiveSource().store.entries
-            .filter { $0.sessionType == .workout }
-            .sorted { $0.sessionId.uuidString < $1.sessionId.uuidString }
-        for entry in workouts {
-            digest.update(data: Data("\(entry.sessionId.uuidString):\(entry.fileHash)\n".utf8))
-        }
-        return digest.finalize().map { String(format: "%02x", $0) }.joined()
+    /// The night the Dashboard headlines, from the archive index. Kept until
+    /// the next archive write, since screens read it while they draw.
+    var headlineReadingID: UUID? {
+        if let headline { return headline.id }
+        let entry = DashboardSessionPolicy.latestOvernightComplete(inEntries: archiveSource().store.entries, calendar: .current)
+        headline = Headline(id: entry?.sessionId)
+        return entry?.sessionId
+    }
+
+    /// `headlineReadingID`'s session, read once per archive write.
+    var headlineReading: HRVSession? {
+        guard let id = headlineReadingID else { return nil }
+        if let session = headline?.session { return session }
+        headline?.session = archiveSource().retrieveLightweightOrLog(id, caller: "TrainingMetricsCache.headline")
+        return headline?.session
+    }
+
+    private struct Headline {
+        let id: UUID?
+        var session: HRVSession?
+    }
+    @ObservationIgnored private var headline: Headline?
+
+    private var workoutFingerprint: String {
+        ArchivedWorkoutChanges.fingerprint(of: archiveSource().store.entries)
     }
 
     /// Invalidate ONLY when the workout set changed since the last invalidation.
     /// See the `init` note for why invalidation is conditional.
+    ///
+    /// The recompute starts here too. The Dashboard's narrative, its LOAD
+    /// tile and the Load & Trajectory chart read `current` and `dailySeries`
+    /// directly, and only an awaited `refresh()` or a `snapshot()` read
+    /// replaces them; without this a workout deleted from its summary would
+    /// stay on those screens until something else asked. They observe the
+    /// cache and redraw when the recompute publishes.
     private func invalidateIfWorkoutsChanged() {
-        let fingerprint = workoutFingerprint()
-        guard fingerprint != lastWorkoutFingerprint else { return }
-        lastWorkoutFingerprint = fingerprint
+        guard workoutChanges.noteChange(to: workoutFingerprint) else { return }
         invalidate()
+        // Nothing published means nothing on screen to correct, and after
+        // Delete All My Data nothing may be written back.
+        if current != nil { scheduleRefresh() }
+    }
+
+    /// Recomputes when the load settings (heart-rate anchors, sex, FTPs) are
+    /// no longer the ones the published result was computed with. The screens
+    /// that read `current` directly would otherwise keep the old load until
+    /// something else asked for a refresh. Nothing to do before the first
+    /// compute.
+    func recomputeIfLoadSettingsChanged() {
+        guard let lastLoadSettings, currentLoadSettings() != lastLoadSettings else { return }
+        scheduleRefresh()
     }
 
     deinit { observers.removeAll() }
@@ -231,7 +255,7 @@ final class TrainingMetricsCache {
         let snapshot = PersistedCache(
             current: current,
             dailySeries: dailySeries,
-            fingerprint: lastWorkoutFingerprint ?? "",
+            fingerprint: workoutChanges.reflected ?? "",
             computedDay: lastComputedDay,
             savedAt: computedAt,
             loadSettings: lastLoadSettings
@@ -278,7 +302,7 @@ final class TrainingMetricsCache {
         else { return }
         current = snapshot.current
         dailySeries = snapshot.dailySeries
-        lastWorkoutFingerprint = snapshot.fingerprint
+        workoutChanges = ArchivedWorkoutChanges(reflected: snapshot.fingerprint)
         lastComputedDay = snapshot.computedDay
         lastLoadSettings = snapshot.loadSettings
         lastUpdated = snapshot.savedAt
@@ -385,7 +409,7 @@ final class TrainingMetricsCache {
         return Self.needsRebuild(
             lastUpdated: lastUpdated,
             hasResult: current != nil && (!dailySeries.isEmpty || historicalBuildPending),
-            observedChange: workoutFingerprint() != lastWorkoutFingerprint,
+            observedChange: workoutFingerprint != workoutChanges.reflected,
             settingsChanged: currentLoadSettings() != lastLoadSettings,
             dayChanged: refDay != lastComputedDay,
             reference: reference
@@ -460,7 +484,7 @@ final class TrainingMetricsCache {
     ) async {
         // The archived workouts this compute starts from; a workout archived
         // while it awaits HealthKit is not in it.
-        let startFingerprint = workoutFingerprint()
+        let startFingerprint = workoutFingerprint
         guard let hkWorkouts = await training.fetchWorkoutsExtendedIfAnswered(
             days: lookbackDays + replayWarmUpDays, relativeTo: reference
         ) else {
@@ -488,12 +512,16 @@ final class TrainingMetricsCache {
     private func publishCurrent(reference: Date, settings: LoadSettings, workoutFingerprint startFingerprint: String) {
         let now = Date()
         computedAt = now
-        lastUpdated = startFingerprint == workoutFingerprint() ? now : nil
-        lastWorkoutFingerprint = startFingerprint
+        let overtaken = workoutChanges.landed(startedFrom: startFingerprint, current: workoutFingerprint)
+        lastUpdated = overtaken ? nil : now
         lastComputedDay = Calendar.current.startOfDay(for: reference)
         lastLoadSettings = settings
         refreshTask = nil
         persistToDisk()
+        // A workout or load setting that changed while this compute ran was
+        // coalesced into it (`scheduleRefresh` found it registered) but is
+        // not in its result.
+        if overtaken { scheduleRefresh() } else { recomputeIfLoadSettingsChanged() }
     }
 
     /// What a series build started now would reflect.
@@ -504,7 +532,7 @@ final class TrainingMetricsCache {
         anchors: TrainingLoadSeries.HeartRateAnchors
     ) -> HistoricalKey {
         HistoricalKey(
-            archive: workoutFingerprint(), healthKit: Self.healthKitFingerprint(healthKitWorkouts),
+            archive: workoutFingerprint, healthKit: Self.healthKitFingerprint(healthKitWorkouts),
             day: Calendar.current.startOfDay(for: reference), settings: settings, anchors: anchors
         )
     }
@@ -656,7 +684,7 @@ final class TrainingMetricsCache {
         dailySeries = [:]
         lastUpdated = nil
         computedAt = nil
-        lastWorkoutFingerprint = nil
+        workoutChanges = ArchivedWorkoutChanges()
         lastComputedDay = nil
         lastLoadSettings = nil
         guard let url = persistenceURL else { return }
@@ -674,7 +702,7 @@ final class TrainingMetricsCache {
     /// fingerprint couldn't see, or suspected drift). Clears every reuse marker
     /// so the next `refresh()` re-decodes all workouts and replays the EWMA.
     func rebuildFromScratch() async {
-        lastWorkoutFingerprint = nil
+        workoutChanges = ArchivedWorkoutChanges()
         lastComputedDay = nil
         lastLoadSettings = nil
         lastUpdated = nil

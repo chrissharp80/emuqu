@@ -55,9 +55,17 @@ struct WorkoutAnalysisSnapshot: Codable, Equatable {
     /// First downward α1 = 0.75 crossing — the α1-derived LT1 estimate.
     let firstAT1CrossingOffsetSec: Int?
     var firstAT1CrossingHR: Int?
-    /// Dominant α1 band (easy / threshold / hard) — what the user spent
-    /// the most time in, for the hero's colored pill.
+    /// The α1 band (easy / threshold / hard) the user spent the most time
+    /// in. The hero's pill shows `effort`, not this.
     let dominantAlpha1BandRaw: String?
+
+    /// How hard the session was, read from the stored band times, so a
+    /// workout saved by any build is named by the rule in force. Nil without
+    /// α1.
+    var effort: SessionEffort? {
+        guard let secondsBelowAT1, let secondsBetweenAT1AT2, let secondsAboveAT2 else { return nil }
+        return SessionEffort(.init(easy: secondsBelowAT1, threshold: secondsBetweenAT1AT2, veryHard: secondsAboveAT2))
+    }
 
     // MARK: HR zone distribution
 

@@ -122,7 +122,7 @@ struct HRVDetailV2View: View {
     }
 
     private var rmssd: Double { result.timeDomain.rmssd }
-    private var verdict: HRVVerdict { HRVVerdict.from(rmssd: rmssd, mean: baselineStats?.lnRmssdMean, sd: baselineStats?.lnRmssdSD) }
+    private var verdict: HRVVerdict { HRVVerdict.from(rmssd: rmssd, stats: baselineStats, settings: dependencies.app.settingsManager.settings) }
 
     enum HRVVerdict {
         case excellent, good, fair, low
@@ -161,17 +161,25 @@ struct HRVDetailV2View: View {
         /// night at baseline) "good", below "fair", and below
         /// `RecoveryScoreConstants.HRVBaselineBands.wellBelowZ` "low". Not a percentage of a LOGARITHM,
         /// which shrinks real deviations, worse for higher-HRV users.
-        static func from(rmssd: Double, mean: Double?, sd: Double?) -> HRVVerdict {
+        /// Before a baseline exists the night is graded by age and sex, as
+        /// Morning Results grades it (`AppTheme.hrvCategory`).
+        @MainActor static func from(rmssd: Double, stats: BaselineTracker.RecoveryBaselineStats?, settings: UserSettings) -> HRVVerdict {
+            if let verdict = from(rmssd: rmssd, mean: stats?.lnRmssdMean, sd: stats?.lnRmssdSD) { return verdict }
+            switch AppTheme.hrvCategory(rmssd, baselineStats: nil, settings: settings) {
+            case .excellent: return .excellent
+            case .good: return .good
+            case .fair: return .fair
+            case .reduced, .low: return .low
+            }
+        }
+
+        static func from(rmssd: Double, mean: Double?, sd: Double?) -> HRVVerdict? {
             if let mean, let sd,
                let z = RecoveryScoreCalculator.hrvBaselineZ(rmssd: max(1, rmssd), lnMean: mean, lnSD: sd),
                let band = RecoveryScoreCalculator.hrvBaselineBand(z: z) {
                 return verdict(band: band, z: z)
             }
-            // No baseline SD yet: the absolute-RMSSD fallback.
-            if rmssd >= 60 { return .excellent }
-            if rmssd >= 45 { return .good }
-            if rmssd >= 30 { return .fair }
-            return .low
+            return nil
         }
 
         private static func verdict(band: HRVBaselineBand, z: Double) -> HRVVerdict {

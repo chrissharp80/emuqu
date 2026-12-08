@@ -260,7 +260,7 @@ extension MainTabView {
             let outcome = await Self.renderReport(
                 kind: kind,
                 inputs: Self.withFullSessions(inputs, kind: kind, archive: archive),
-                liveLoadSnapshot: await TrainingLoadRegistry.liveRefreshed(from: metrics)
+                liveLoadSnapshot: await TrainingLoadRegistry.liveRefreshed(from: metrics, reading: inputs.reading)
             )
             await MainActor.run { finishReportPreparation(outcome) }
         }
@@ -274,6 +274,8 @@ extension MainTabView {
         let recovery: HRVSession?
         let workout: HRVSession?
         let pair: (workout: HRVSession, overnight: HRVSession)?
+        /// The night the report's advice is about.
+        var reading: HRVSession? { recovery ?? pair?.overnight }
         let recentOvernight: [HRVSession]
         let baselineStats: BaselineTracker.RecoveryBaselineStats?
         let maxHR: Int

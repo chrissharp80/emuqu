@@ -1,22 +1,35 @@
 import Foundation
 
 // The checks a reply gets when a round ends with text and no tool call:
-// Grok's announce-without-call nudge, a refusal made without a lookup, and
-// numbers the turn's data doesn't hold.
+// Grok's announce-without-call nudge, a refusal made without a lookup, a
+// change claimed that no tool made, and numbers the turn's data doesn't hold.
 
 extension AssistantToolRunner {
     /// A round that ended with text and no tool call: the Grok announce
     /// nudge, else a re-ask when the text refuses data no tool was asked for
-    /// (`BlindRefusalPolicy`), else a check of every number it states against
-    /// the turn's data (`ReplyNumberGrounding`). Nil lets the turn end.
+    /// (`BlindRefusalPolicy`), else a check that a change it claims was made
+    /// (`UnmadeChangeClaim`), else a check of every number it states against
+    /// the turn's data (`ReplyNumberGrounding`). Nil lets the turn end. An
+    /// answer the app wrote from the records is shown as it is.
     func textOnlyRoundNudge(
         _ round: RoundContext,
         state: inout ToolLoopState,
         buffer: StreamTextBuffer,
         grokQuirks: inout GrokQuirkPolicy
     ) async -> ChatTurn? {
+        if round.provider.id == .apple, owner.services.appleToolDispatcher.isAnswerFromRecords(buffer.roundText) {
+            buffer.releaseHeldText()
+            if let index = owner.liveTurnIndex(for: round.turnID) {
+                owner.turns[index].suggestions = owner.services.appleToolDispatcher.recordReply?.suggestions
+                // Written from the records or the Help Center, never from the
+                // render that holds the location, so any provider may see it.
+                owner.turns[index].sensitivity = nil
+            }
+            return nil
+        }
         if let nudge = grokQuirks.announceWithoutCallNudge(outbound: state.outbound, buffer: buffer) { return nudge }
         if let nudge = blindRefusalNudge(round, state: &state, buffer: buffer) { return nudge }
+        if let nudge = unmadeChangeNudge(round, state: &state, buffer: buffer) { return nudge }
         return await ungroundedNumbersNudge(round, state: &state, buffer: buffer)
     }
 
@@ -29,6 +42,28 @@ extension AssistantToolRunner {
         debugLog("[Assistant] refusal without a lookup; re-asking for the tools that answer")
         buffer.rewindToRoundStart()
         return reask
+    }
+
+    /// A reply that claims a change no tool made this turn
+    /// (`UnmadeChangeClaim`): a cloud model is re-asked once, so it can make
+    /// the change; otherwise, and on Apple, the reply says it wasn't done.
+    func unmadeChangeNudge(_ round: RoundContext, state: inout ToolLoopState, buffer: StreamTextBuffer, mayReask: Bool = true) -> ChatTurn? {
+        guard owner.liveTurnIndex(for: round.turnID) != nil, UnmadeChangeClaim.claimsAChange(buffer.roundText),
+              UnmadeChangeClaim.asksForAChange(state.conversation), !madeAChange(round, state: state) else { return nil }
+        debugLog("[Assistant] the reply claims a change no tool made this turn", level: .warning)
+        let awaitingYes = owner.actionConfirmations.pending.map { $0.promptTurnID == nil } ?? false
+        if mayReask, !awaitingYes, !state.reaskedUnmadeChange, round.provider.id != .apple {
+            state.reaskedUnmadeChange = true
+            buffer.rewindToRoundStart()
+            return UnmadeChangeClaim.unmadeChangeReask
+        }
+        buffer.replaceUnreleasedText { UnmadeChangeClaim.honestReply(to: $0, awaitingYes: awaitingYes) }
+        return nil
+    }
+
+    private func madeAChange(_ round: RoundContext, state: ToolLoopState) -> Bool {
+        if state.toolRounds.joined().contains(where: { UnmadeChangeClaim.didChange(tool: $0.toolName, resultJSON: $0.resultJSON) }) { return true }
+        return round.provider.id == .apple && owner.services.appleToolDispatcher.madeAChange
     }
 
     /// Numbers the reply states that the turn's data doesn't hold

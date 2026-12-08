@@ -85,22 +85,33 @@ extension CoachReportGenerator {
         return "**\(meta.sport.localizedName) — \(dateFormatter.string(from: session.startDate))**\n\n\(line)"
     }
 
-    /// The intensity verdict needs a heart rate and a max HR; without them it
-    /// is left out rather than read as 0 % of max ("easy"). Nil when neither
-    /// HR nor α1 was recorded.
+    /// The session's effort (`MeasuredEffort`), then its mean heart rate and
+    /// mean α1. Nil when none of them was recorded.
     static func openingVerdict(session _: HRVSession, meta: WorkoutMetadata, userMaxHR: Int) -> String? {
-        let alphas = (meta.samples ?? []).compactMap { $0.alpha1 }
-        let avgAlpha = alphas.isEmpty ? nil : alphas.reduce(0, +) / Double(alphas.count)
-        var sentences: [String] = []
-        if let avg = meanHeartRate(meta), userMaxHR > 0 {
-            let pct = avg / Double(userMaxHR)
-            let label = intensityLabel(percentOfMax: pct)
-            let bpm = Int(round(avg)), pctOfMax = Int(round(pct * 100))
-            sentences.append(String(localized: "**Verdict:** \(label).", bundle: LanguageManager.appBundle))
-            sentences.append(String(localized: "You averaged \(bpm) bpm, \(pctOfMax)% of your max.", bundle: LanguageManager.appBundle))
-        }
-        if let alphaSentence = alpha1Verdict(avgAlpha) { sentences.append(alphaSentence) }
+        let measured = MeasuredEffort(samples: meta.samples ?? [], userMaxHR: userMaxHR)
+        let sentences = [
+            measured.map { String(localized: "**Verdict:** \($0.verdict).", bundle: LanguageManager.appBundle) },
+            meanHeartRateSentence(meta: meta, userMaxHR: userMaxHR),
+            meanAlpha1Sentence(meta: meta, effort: measured?.effort)
+        ].compactMap { $0 }
         return sentences.isEmpty ? nil : sentences.joined(separator: " ")
+    }
+
+    private static func meanHeartRateSentence(meta: WorkoutMetadata, userMaxHR: Int) -> String? {
+        guard let avg = meanHeartRate(meta), userMaxHR > 0 else { return nil }
+        let bpm = Int(round(avg)), pctOfMax = Int(round(avg / Double(userMaxHR) * 100))
+        return String(localized: "You averaged \(bpm) bpm, \(pctOfMax)% of your max.", bundle: LanguageManager.appBundle)
+    }
+
+    /// The mean α1's sentence, given only when the mean falls in the
+    /// verdict's band: an interval session can average in the easy band, and
+    /// the two sentences would then name it differently.
+    private static func meanAlpha1Sentence(meta: WorkoutMetadata, effort: SessionEffort?) -> String? {
+        let alphas = (meta.samples ?? []).compactMap { $0.alpha1 }
+        guard !alphas.isEmpty else { return nil }
+        let avg = alphas.reduce(0, +) / Double(alphas.count)
+        guard effort?.band == LiveDFAAnalyzer.Band.display(alpha1: avg) else { return nil }
+        return alpha1Verdict(avg)
     }
 
     /// Mean of the session's heart-rate samples, ignoring the zeros a strap
@@ -110,14 +121,6 @@ extension CoachReportGenerator {
         let hrs = (meta.samples ?? []).compactMap { $0.heartRate }.filter { $0 > 0 }
         guard !hrs.isEmpty else { return nil }
         return Double(hrs.reduce(0, +)) / Double(hrs.count)
-    }
-
-    static func intensityLabel(percentOfMax pct: Double) -> String {
-        if pct < 0.65 { return String(localized: "Easy aerobic effort", bundle: LanguageManager.appBundle) }
-        if pct < 0.75 { return String(localized: "Moderate endurance effort", bundle: LanguageManager.appBundle) }
-        if pct < 0.85 { return String(localized: "Tempo effort", bundle: LanguageManager.appBundle) }
-        if pct < 0.92 { return String(localized: "Threshold effort", bundle: LanguageManager.appBundle) }
-        return String(localized: "VO2max-level effort", bundle: LanguageManager.appBundle)
     }
 
     static func alpha1Verdict(_ avgAlpha: Double?) -> String? {

@@ -33,7 +33,7 @@ jobs:
     # rule. That rule lives in repository settings, where a change to it shows
     # in no diff; this one is in the code.
     if: needs.quality-gate.result == 'success' && needs.mutations.result == 'success' && github.repository_owner == 'chrissharp80' && github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     # The signing and App Store Connect secrets live in this environment, which
     # only main can deploy to and which waits for the owner's approval.
@@ -45,12 +45,12 @@ jobs:
 
       # Same toolchain the tests ran on.
       #
-      # Ci.yml selects Xcode 26.6 in every job, and so does this one: without
+      # Ci.yml selects Xcode 27.2 in every job, and so does this one: without
       # it the runner default would build the shipping binary, and the gate
       # would mean "the tests passed under one compiler" for an archive built
       # by another.
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
 
       - name: Record the build environment
         run: |

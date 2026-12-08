@@ -36,7 +36,7 @@ struct LiveReadiness {
     /// The load the shared training advice gate reads for the headline:
     /// the interpolated ratio and form, and the week's Foster monotony.
     /// Nil without live training metrics.
-    let adviceLoad: TrainingAdviceGate.Load?
+    private(set) var adviceLoad: TrainingAdviceGate.Load?
     /// True when `score` is at least 3 points below `morningReadiness`:
     /// training since the morning anchor has pulled it down. Lets the
     /// headline say "your afternoon run pulled this down" instead of
@@ -48,7 +48,7 @@ struct LiveReadiness {
     let liftedByRecovery: Bool
     /// The day's marquee workout — the one worth naming in narrative copy.
     /// Picked as the highest-TRIMP today; nil on rest days. Lets the panel
-    /// say "Hard 45-min run pulled this down" instead of leaning on raw
+    /// say "45-min run (heavy load) pulled this down" instead of leaning on raw
     /// TRIMP numbers per the Joystick playbook's "hide millisecond, show
     /// verdict" rule.
     let todayPrimaryWorkout: WorkoutDescriptor?
@@ -93,7 +93,16 @@ struct LiveReadiness {
         return readiness(
             recoveryScore: recoveryScore, hoursSinceMorning: hoursSinceMorning,
             live: live, interpolated: interpolated, recentLoads: recentLoads, now: now
-        )
+        ).holdingPush(for: morningSession)
+    }
+
+    /// Gives the advice load what this readiness and the morning's score say
+    /// about a hard day, so the readiness word is held as the other screens'.
+    private func holdingPush(for session: HRVSession?) -> LiveReadiness {
+        var held = self
+        held.adviceLoad?.trainedSinceReading = pulledDownByTodaysTraining
+        held.adviceLoad = held.adviceLoad.holding(for: session?.scoreBreakdown)
+        return held
     }
 
     private static func readiness(
@@ -123,6 +132,16 @@ struct LiveReadiness {
                 now: now
             )
         )
+    }
+
+    /// Live readiness for `reading`, from its stored score, else its ANS
+    /// readiness, as the Dashboard's ring shows it. Nil when it has neither.
+    /// The Dashboard's "let it absorb" and the advice surfaces' hold
+    /// (`TrainingLoad.trainedSinceReading`) are both this value's
+    /// `pulledDownByTodaysTraining`.
+    static func forReading(_ reading: HRVSession, metrics: TrainingMetrics?, now: Date = Date()) -> LiveReadiness? {
+        guard let score01 = reading.recoveryScore ?? reading.readinessScore else { return nil }
+        return compute(recoveryScore: score01 * 10, morningSession: reading, liveMetrics: metrics, now: now)
     }
 
     /// Without live training metrics we can't compute drift. The morning score
@@ -308,29 +327,27 @@ struct WorkoutDescriptor: Equatable {
     /// Rounded duration in whole minutes. Workouts under a minute get
     /// floored to 1 — saying "0-min run" reads worse than the rounding lie.
     let durationMinutes: Int
-    /// "easy" / "moderate" / "hard" / "very hard" — bucketed off TRIMP, the
-    /// integrated load measure. A stable English identifier matching the
-    /// panel's signal-stack labels; `phrase` shows it in `NarrativeLanguage`.
-    let intensityWord: String
+    /// The workout's load band. The summary's chip names its intensity.
+    let loadLevel: TrainingLoadBands.Level
     /// Underlying TRIMP, kept for any caller that wants to show the raw
     /// number. Panel copy avoids it; the chart story lives elsewhere.
     let trimp: Double
 
     /// One short phrase ready to drop into a sentence, in
-    /// `NarrativeLanguage`: "hard 45-min run", "easy 22-min walk",
-    /// "moderate 60-min ride."
+    /// `NarrativeLanguage`: "45-min run (heavy load)", "22-min walk (light
+    /// load)".
     var phrase: String {
-        let intensity = WorkoutDescriptorCopy.intensity(intensityWord)
         let minutes = durationMinutes
         let activity = WorkoutDescriptorCopy.activity(typeLabel)
-        return String(localized: "\(intensity) \(minutes)-min \(activity)", bundle: NarrativeLanguage.bundle)
+        let load = WorkoutDescriptorCopy.load(loadLevel)
+        return String(localized: "\(minutes)-min \(activity) (\(load))", bundle: NarrativeLanguage.bundle)
     }
 
     /// Maximum plausible duration for a single workout we'd feature in the
     /// daily narrative. HealthKit occasionally surfaces "workouts" of 12+
     /// hours — sleep tracking imported as a workout, an Apple Watch session
     /// that never auto-stopped, an old ride sensor that dumped a stale
-    /// session. Saying "your hard 827-min run is the day's main event"
+    /// session. Saying "your 827-min run (heavy load) is the day's main event"
     /// reads as a bug to anyone who sees it. Cap at 6 hours; longer entries
     /// get filtered out of the marquee pool. (They still count toward
     /// TRIMP and ATL — only the narrative slot rejects them.)
@@ -361,14 +378,14 @@ struct WorkoutDescriptor: Equatable {
         return WorkoutDescriptor(
             typeLabel: typeLabel(for: pick.workoutType),
             durationMinutes: max(1, Int(pick.durationMinutes.rounded())),
-            intensityWord: intensityWord(for: trimp),
+            loadLevel: TrainingLoadBands.level(of: trimp),
             trimp: trimp
         )
     }
 
     /// Map the WorkoutSummary's stored type string to a single-word everyday
     /// label. Keeps narrative copy short — "Cycling" reads as a noun, "ride"
-    /// composes naturally into "moderate 60-min ride."
+    /// composes naturally into "60-min ride (moderate load)."
     private static func typeLabel(for raw: String) -> String {
         switch raw {
         case "Running": return "run"
@@ -386,29 +403,17 @@ struct WorkoutDescriptor: Equatable {
         default: return "workout"
         }
     }
-
-    /// Bucket one workout's TSS-scale load into the panel's intensity
-    /// vocabulary at the bands every load label uses (`TrainingLoadBands`),
-    /// as `ReadinessExplainView.todayTrainingTint` does; the tint buckets the
-    /// day's total, so on a day with several workouts the colour can sit a
-    /// band above this word.
-    private static func intensityWord(for trimp: Double) -> String {
-        if trimp < TrainingLoadBands.moderateFrom { return "easy" }
-        if trimp < TrainingLoadBands.hardFrom { return "moderate" }
-        if trimp < TrainingLoadBands.veryHardFrom { return "hard" }
-        return "very hard"
-    }
 }
 
 /// `WorkoutDescriptor`'s English identifiers in `NarrativeLanguage`.
 enum WorkoutDescriptorCopy {
-    static func intensity(_ word: String) -> String {
-        switch word {
-        case "easy": String(localized: "easy", bundle: NarrativeLanguage.bundle)
-        case "moderate": String(localized: "moderate", bundle: NarrativeLanguage.bundle)
-        case "hard": String(localized: "hard", bundle: NarrativeLanguage.bundle)
-        case "very hard": String(localized: "very hard", bundle: NarrativeLanguage.bundle)
-        default: word
+    /// A load band as a noun phrase: "light load", "moderate load".
+    static func load(_ level: TrainingLoadBands.Level) -> String {
+        switch level {
+        case .light: String(localized: "light load", bundle: NarrativeLanguage.bundle)
+        case .moderate: String(localized: "moderate load", bundle: NarrativeLanguage.bundle)
+        case .heavy: String(localized: "heavy load", bundle: NarrativeLanguage.bundle)
+        case .veryHeavy: String(localized: "very heavy load", bundle: NarrativeLanguage.bundle)
         }
     }
 

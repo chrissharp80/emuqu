@@ -278,6 +278,8 @@ enum ContextBuilder {
         hasher.combine(liveLoad.map { [$0.atl, $0.ctl, $0.tsb] })
         hasher.combine(liveLoad?.acwr)
         hasher.combine(liveLoad?.todayTrimp)
+        hasher.combine(liveLoad.map { [$0.monotony, $0.strain] })
+        hasher.combine(liveLoad?.trainedSinceReading)
         hasher.combine(baselineStats.map { [$0.lnRmssdMean, $0.lnRmssdSD, $0.meanHRBaseline, $0.meanHRSD] })
         hasher.combine(baselineStats?.daysInWindow)
     }
@@ -584,13 +586,8 @@ extension ContextBuilder {
     /// is cold), a past session against the load frozen with it.
     private static func englishScoreMessage(_ session: HRVSession, liveLoad: TrainingLoadRegistry.TrainingLoad?) -> String? {
         guard let breakdown = session.scoreBreakdown else { return nil }
-        let isToday = Calendar.current.isDateInToday(session.endDate ?? session.startDate)
-        let load = TrainingAdviceGate.Load.preferring(
-            live: isToday ? liveLoad : nil,
-            frozen: session.trainingSnapshot ?? session.analysisResult?.trainingContext
-        )
-        let level = TrainingAdviceGate.level(load)
-        return NarrativeLanguage.english { ScoreBreakdownCopy.message(for: breakdown, loadLevel: level) }
+        let advice = TrainingAdviceGate.assess(.about(session, live: liveLoad))
+        return NarrativeLanguage.english { ScoreBreakdownCopy.message(for: breakdown, advice: advice) }
     }
 
     /// Core sleep derived the same way Archive does — sum per-segment when

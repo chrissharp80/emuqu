@@ -1,12 +1,51 @@
 import Foundation
 
+extension Sport {
+    /// The sports a plain word covers: a treadmill or trail run is a run, and
+    /// an indoor or air-bike ride is a ride. Any other names only itself.
+    var sportsItCovers: Set<Sport> {
+        switch self {
+        case .run: [.run, .trailRun, .treadmill]
+        case .bike: [.bike, .indoorBike, .airBike]
+        default: [self]
+        }
+    }
+}
+
+/// A sport as a lookup names it, and the workouts it keeps.
+struct AskedSport: Equatable {
+    let name: String
+    let displayName: String
+    let sports: Set<Sport>
+
+    init(_ sport: Sport) {
+        name = sport.rawValue
+        displayName = sport.displayName
+        sports = sport.sportsItCovers
+    }
+
+    private init(name: String, displayName: String, sports: Set<Sport>) {
+        self.name = name
+        self.displayName = displayName
+        self.sports = sports
+    }
+
+    /// For "is my treadmill pace slower than my outdoor pace".
+    static let outdoors = [
+        AskedSport(name: "outdoor_run", displayName: "Outdoor Run", sports: [.run, .trailRun]),
+        AskedSport(name: "outdoor_bike", displayName: "Outdoor Ride", sports: [.bike])
+    ]
+
+    func keeps(_ session: HRVSession) -> Bool { session.workoutMetadata.map { sports.contains($0.sport) } ?? false }
+}
+
 /// Which archived workout a single-workout lookup reads. Every `workout.*`
 /// lookup that names one workout takes this same argument, so "my run on
 /// March 3", "the second workout that day" and a workout id reach the same
 /// record through any of them:
 ///   - a workout UUID;
 ///   - `yyyy-MM-dd`: the latest workout started that local day;
-///   - `yyyy-MM-dd,sport`: the latest workout of that sport that day;
+///   - `yyyy-MM-dd,sport`: the latest workout of that sport (`AskedSport`) that day;
 ///   - `yyyy-MM-dd,N` or `yyyy-MM-dd,sport,N`: the Nth started that day
 ///     (1 = the first), of that sport when one is named.
 struct WorkoutSelector: Equatable {
@@ -16,7 +55,7 @@ struct WorkoutSelector: Equatable {
     }
 
     let target: Target
-    var sport: Sport?
+    var sport: AskedSport?
     var position: Int?
 
     static let selectorShape = "'yyyy-MM-dd', 'yyyy-MM-dd,sport', 'yyyy-MM-dd,sport,N', 'yyyy-MM-dd,N' or a workout id"
@@ -53,13 +92,14 @@ struct WorkoutSelector: Equatable {
 
     /// The sport a model-written name means: the sport's id ("trail_run"),
     /// its English name ("Trail Run") or a common word for it ("running").
-    static func sport(named raw: String) throws(FactArgumentError) -> Sport {
+    static func sport(named raw: String) throws(FactArgumentError) -> AskedSport {
         let name = normalized(raw)
+        if let outdoor = AskedSport.outdoors.first(where: { $0.name == name }) { return outdoor }
         if let sport = Sport.allCases.first(where: { normalized($0.rawValue) == name || normalized($0.displayName) == name }) {
-            return sport
+            return AskedSport(sport)
         }
-        if let sport = sportAliases[name] { return sport }
-        let accepted = Sport.allCases.map(\.rawValue).joined(separator: ", ")
+        if let sport = sportAliases[name] { return AskedSport(sport) }
+        let accepted = (Sport.allCases.map(\.rawValue) + AskedSport.outdoors.map(\.name)).joined(separator: ", ")
         throw FactArgumentError(detail: "unknown sport '\(raw.prefix(40))'; use one of \(accepted)")
     }
 
@@ -85,7 +125,7 @@ enum WorkoutPick {
 /// A period list's argument: the period, and the sport it keeps when named.
 struct WorkoutPeriodFilter {
     let period: String
-    let sport: Sport?
+    let sport: AskedSport?
 
     /// `period` or `period,sport` ("last_30d,run"), the period read back from `now`.
     static func parsePeriodFilter(_ raw: String, now: Date) throws(FactArgumentError) -> WorkoutPeriodFilter {
@@ -103,6 +143,6 @@ struct WorkoutPeriodFilter {
     }
 
     func keeps(_ session: HRVSession) -> Bool {
-        sport.map { session.workoutMetadata?.sport == $0 } ?? true
+        sport.map { $0.keeps(session) } ?? true
     }
 }

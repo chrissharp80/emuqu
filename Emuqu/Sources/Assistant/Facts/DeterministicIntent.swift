@@ -69,6 +69,8 @@ enum DeterministicIntent {
         /// The workout in progress, when there is one: the live patterns
         /// (`livePatterns`) answer from it and are tried first.
         var liveWorkout: AssistantContext.LiveWorkoutSnapshot?
+        /// Its samples so far, for the last mile or kilometre.
+        var liveSamples: [WorkoutSample] = []
     }
 
     /// One pattern + handler. `triggers` are case-folded, accent-
@@ -425,7 +427,7 @@ enum DeterministicIntent {
     static func matchedPattern(for utterance: String, live: Bool = false) -> (pattern: Pattern, normalized: String)? {
         let normalized = normalize(utterance)
         guard !normalized.isEmpty else { return nil }
-        let candidates = live ? livePatterns + patterns : patterns
+        let candidates = live ? livePatterns + liveNumberPatterns + patterns : patterns
         guard let pattern = candidates.first(where: { matches($0, normalized) }) else { return nil }
         return (pattern, normalized)
     }

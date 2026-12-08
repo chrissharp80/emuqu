@@ -524,7 +524,7 @@ private var thresholdRules: some ChartContent {
         // so the sentence says "in all" rather than "stayed".
         let secs = String(format: "%02d", ss)
         if hardMin > 0 {
-            return String(localized: "You crossed aerobic threshold at \(mm):\(secs)\(hrPhrase). In all, \(threshMin + hardMin) min at threshold or above, \(hardMin) min of it above anaerobic threshold. Mixed-intensity session.", bundle: LanguageManager.appBundle)
+            return String(localized: "You crossed aerobic threshold at \(mm):\(secs)\(hrPhrase). In all, \(threshMin + hardMin) min at threshold or above, \(hardMin) min of it above anaerobic threshold.", bundle: LanguageManager.appBundle)
         }
         return String(localized: "You crossed aerobic threshold at \(mm):\(secs)\(hrPhrase). In all, \(easyMin) min easy and \(threshMin) min at threshold.", bundle: LanguageManager.appBundle)
     }

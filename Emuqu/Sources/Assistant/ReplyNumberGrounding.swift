@@ -144,9 +144,16 @@ enum ReplyNumberGrounding {
     static func groundingSourceValues(_ sources: [String]) -> [Double] {
         var values: [Double] = []
         for source in sources {
-            values += numbersInText(source) + statedNumbers(inPacesOf: source) + groundingListCounts(inJSON: source)
+            values += numbersInText(source) + groundingChangeSizes(in: source) + statedNumbers(inPacesOf: source) + groundingListCounts(inJSON: source)
         }
         return values
+    }
+
+    /// The size of each drop a tool returned: a `"change":-46` is said as
+    /// "46 minutes earlier", a `"percent_change":-4.5` as "4.5% lower". Only
+    /// the fields that hold a change: "-17.2" of anything else is not 17.2.
+    private static func groundingChangeSizes(in source: String) -> [Double] {
+        source.matches(of: #/"(?:change|difference|percent_change|slope_per_day|slope_per_week)"\s*:\s*-(\d+(?:\.\d+)?)/#).compactMap { Double($0.output.1) }
     }
 
     static func groundingListCounts(inJSON text: String) -> [Double] {

@@ -65,6 +65,7 @@ final class AppleFoundationProvider: AIProvider {
                 Task.detached(priority: .utility) {
                     let session = LanguageModelSession(instructions: "")
                     session.prewarm()
+                    await QuestionSubjectModel.forAppleTools.prepare()
                 }
             }
         #endif
@@ -281,6 +282,12 @@ final class AppleFoundationProvider: AIProvider {
             continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
         ) async throws {
             do {
+                if let reply = await recordReply(services: services, messages: messages, systemPrompt: systemPrompt) {
+                    try Task.checkCancellation()
+                    continuation.yield(.textDelta(reply))
+                    continuation.yield(.done)
+                    return
+                }
                 try await runAttempts(
                     services: services, messages: messages, systemPrompt: systemPrompt, tools: tools, continuation: continuation
                 )
@@ -291,6 +298,41 @@ final class AppleFoundationProvider: AIProvider {
                 await sharedCache.invalidate()
                 throw translate(error)
             }
+        }
+    #endif
+
+    #if canImport(FoundationModels)
+        /// The answer to a question about the user's records, which the app
+        /// looked up and the model words; nil for any other message, and while
+        /// a workout is live ("my pace" then means this workout).
+        @available(iOS 26, *)
+        private static func recordReply(services: AIProviderServices, messages: [ChatTurn], systemPrompt: String) async -> String? {
+            guard systemPrompt.contains(AssistantSystemPrompt.Composed.cacheSplitMarker), services.liveWorkoutBroker.currentSnapshot() == nil,
+                  let asked = messages.lastIndex(where: { $0.role == .user }) else { return nil }
+            let question = messages[asked].text
+            guard let reply = await services.appleToolDispatcher.recordReply(to: question, in: Array(messages[...asked])) else { return await helpReply(to: question, services: services) }
+            let answer = reply.text
+            guard reply.mayBeReworded else { return answer }
+            let instructions = "Reword the answer as a direct reply to the question, in one or two plain sentences. Keep every number, unit and date exactly as written. Add nothing."
+            let worded = await attemptAsync("AppleFoundationProvider.recordReply") {
+                try await LanguageModelSession(instructions: instructions).respond(to: "Question: \(question)\nAnswer: \(answer)", options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160)).content
+            }
+            return worded.flatMap { RecordWording.keepsTheFacts($0, of: answer) ? $0 : nil } ?? answer
+        }
+
+        /// A general question answered from the Help Center's text, or nil when it isn't covered there.
+        @available(iOS 26, *)
+        private static func helpReply(to question: String, services: AIProviderServices) async -> String? {
+            // iOS 27's model has twice the room, so it can weigh more articles.
+            let articles = if #available(iOS 27, *) { SystemLanguageModel.default.contextSize >= 8_192 ? 4 : 2 } else { 2 }
+            guard let passage = await HelpPassage.passage(for: question, count: articles) else { return nil }
+            let instructions = "Answer the question in one to three plain sentences, using only the Emuqu help text given with it. If the help text doesn't answer it, reply only: \(HelpPassage.notCovered)."
+            let answer = await attemptAsync("AppleFoundationProvider.helpReply") {
+                try await LanguageModelSession(instructions: instructions).respond(to: "Help text:\n\(passage)\n\nQuestion: \(question)", options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 200)).content
+            }
+            guard let answer, HelpPassage.supports(answer, passage: passage) else { return nil }
+            await services.appleToolDispatcher.useHelpAnswer(answer)
+            return answer
         }
     #endif
 
@@ -407,7 +449,7 @@ final class AppleFoundationProvider: AIProvider {
             }
             let instructions = withLengthRule(composed, cap: attempt.instructionTokenCap)
             let isChatTurn = systemPrompt.contains(AssistantSystemPrompt.Composed.cacheSplitMarker)
-            let (tools, toolTokens) = fittingTools(isChatTurn ? allTools : [], for: messages, budget: attempt.toolTokenBudget)
+            let (tools, toolTokens) = await fittingTools(isChatTurn ? allTools : [], for: messages, budget: attempt.toolTokenBudget, services: services)
             let fixedTokens = AppleContextCompactor.estimateTokens(instructions) + toolTokens
             let transcript = attempt.keepsHistory
                 ? AppleContextCompactor.compactedPromptInput(messages: messages, systemPromptTokens: fixedTokens)
@@ -519,15 +561,23 @@ final class AppleFoundationProvider: AIProvider {
         /// it is ranked against the latest user turn (plus the one before,
         /// for follow-ups like "and the night before?") first; the window
         /// holds only a few tool descriptions, and the first few by name
-        /// would rarely be the ones the question needs.
+        /// would rarely be the ones the question needs. A question that names
+        /// none of its tool's words gets that tool from `QuestionSubjectModel`,
+        /// when that is sure. Not while a workout is live: "what's my pace"
+        /// then means this workout, and the model only knows finished ones.
         @available(iOS 26, *)
         private static func fittingTools(
             _ tools: [ToolSpec],
             for messages: [ChatTurn],
-            budget: Int
-        ) -> (tools: [ToolSpec], tokens: Int) {
-            let ranked = ToolRetriever.ranked(for: relevanceQuery(from: messages), tools: tools)
-            return ToolRetriever.fitting(ranked, budget: budget, cost: AppleToolCatalog.estimatedTokens(for:))
+            budget: Int,
+            services: AIProviderServices
+        ) async -> (tools: [ToolSpec], tokens: Int) {
+            let fitting = { ToolRetriever.fitting($0, budget: budget, cost: AppleToolCatalog.estimatedTokens(for:)) }
+            let byWords = ToolRetriever.ranked(for: relevanceQuery(from: messages), tools: tools)
+            let question = messages.last { $0.role == .user }?.text ?? ""
+            let workoutIsLive = services.liveWorkoutBroker.currentSnapshot() != nil
+            let subject = tools.isEmpty || workoutIsLive ? nil : await QuestionSubjectModel.forAppleTools.certainSubject(of: question)
+            return fitting(ToolRetriever.ranked(byWords, ensuring: subject) { fitting($0).tools })
         }
 
         /// The latest user message and the user message before it.
@@ -540,9 +590,7 @@ final class AppleFoundationProvider: AIProvider {
         /// failure a smaller second attempt can fix.
         @available(iOS 26, *)
         private static func isContextOverflow(_ error: Error) -> Bool {
-            guard let generationError = error as? LanguageModelSession.GenerationError,
-                  case .exceededContextWindowSize = generationError else { return false }
-            return true
+            AppleModelFailure(error) == .contextOverflow
         }
 
         /// Wire the
@@ -674,9 +722,9 @@ final class AppleFoundationProvider: AIProvider {
         }
 
         /// Maps a Foundation Models failure to the shared error enum by
-        /// its `GenerationError` case. A refusal or guardrail block becomes
+        /// its `AppleModelFailure`. A refusal or guardrail block becomes
         /// `.guardrailViolation`, which is shown as it is and never sent on
-        /// to another provider; anything else that isn't a `GenerationError`
+        /// to another provider; a failure with no reason of its own
         /// is logged and reported as a generic failure, which the chat may
         /// hand to another provider.
         ///
@@ -684,14 +732,10 @@ final class AppleFoundationProvider: AIProvider {
         /// (`AppleWebSearchEscalation`) becomes `.needsWebSearch`
         /// (`webSearchEscalation(in:)`).
         @available(iOS 26, *)
-        private static func translate(_ error: Error) -> Error {
+        static func translate(_ error: Error) -> Error {
             if let partial = error as? FailedAfterOutput { return translate(partial.underlying) }
             if let escalation = webSearchEscalation(in: error) { return escalation }
-            guard let generationError = error as? LanguageModelSession.GenerationError else {
-                debugLog("[AppleFoundation] generation failed: \(error)", level: .warning)
-                return couldNotAnswer
-            }
-            return translate(generationError)
+            return message(for: AppleModelFailure(error), error: error)
         }
 
         /// `.needsWebSearch` when `error` is the escalation a `web_search`
@@ -707,19 +751,19 @@ final class AppleFoundationProvider: AIProvider {
         }
 
         @available(iOS 26, *)
-        private static func translate(_ generationError: LanguageModelSession.GenerationError) -> Error {
+        private static func message(for failure: AppleModelFailure, error: Error) -> AIProviderError {
             let bundle = LanguageManager.appBundle
-            switch generationError {
-            case .guardrailViolation, .refusal:
+            switch failure {
+            case .refused:
                 return AIProviderError.guardrailViolation
-            case .rateLimited, .concurrentRequests:
+            case .busy:
                 return AIProviderError.rateLimited
-            case .assetsUnavailable:
+            case .notReady:
                 return AIProviderError.modelUnavailable(String(localized: "Apple Intelligence isn't ready on this device yet. Try again later, or add another model in Settings → Flo.", bundle: bundle))
-            case .unsupportedLanguageOrLocale:
+            case .unsupportedLanguage:
                 return AIProviderError.modelUnavailable(String(localized: "Apple Intelligence doesn't support this language yet. Add another model in Settings → Flo.", bundle: bundle))
-            default:
-                debugLog("[AppleFoundation] generation failed: \(generationError)", level: .warning)
+            case .contextOverflow, .unexplained:
+                debugLog("[AppleFoundation] generation failed: \(error)", level: .warning)
                 return couldNotAnswer
             }
         }

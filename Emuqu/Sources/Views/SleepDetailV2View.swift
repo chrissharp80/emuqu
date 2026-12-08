@@ -542,7 +542,7 @@ struct SleepDetailV2View: View {
                 .font(.system(size: dt15, weight: .medium))
                 .foregroundStyle(AppTheme.textPrimary)
             // The night alone: a nap falls outside this window.
-            Text(verbatim: LocalizedDuration.hoursMinutes(minutes: sleep.nightSleepMinutes))
+            Text(String(localized: "\(LocalizedDuration.hoursMinutes(minutes: sleep.nightSleepMinutes)) asleep", bundle: LanguageManager.appBundle))
                 .font(.system(size: dt13))
                 .foregroundStyle(AppTheme.textTertiary)
         }
@@ -584,20 +584,17 @@ struct SleepDetailV2View: View {
                 hypnogramScrubMarks(intervals: intervals)
             }
             .chartXSelection(value: $hypnogramScrubbedAt)
-            .chartYScale(domain: 0...4)
+            // Half a row under Deep keeps its bars off the hour labels.
+            .chartYScale(domain: -0.6...3.6)
             .chartYAxis { hypnogramStageAxis }
-            .chartXAxis { hypnogramTimeAxis }
+            .modifier(OvernightTimeAxis(domain: Self.nightSpan(of: intervals)))
             hypnogramScrubPill(intervals: intervals)
         }
     }
 
-    /// Hour ticks. Without this the default axis printed the DATE on a chart
-    /// that spans one night — "Sep 2 a…", "Sep 3 a…".
-    private var hypnogramTimeAxis: some AxisContent {
-        AxisMarks(values: .stride(by: .hour)) { _ in
-            AxisGridLine()
-            AxisValueLabel(format: .dateTime.hour())
-        }
+    private static func nightSpan(of intervals: [HealthKitManager.SleepStageInterval]) -> ClosedRange<Date> {
+        let start = intervals.map(\.start).min() ?? Date()
+        return start ... max(start, intervals.map(\.end).max() ?? start)
     }
 
     /// Four stage rows, labelled by name rather than the numeric position the

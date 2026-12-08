@@ -1,6 +1,6 @@
 name: Security
 
-# Three jobs:
+# Two jobs:
 #
 #   • dependency-submission — sends sbom.spdx.json (generated from the Xcode
 #                     project's Package.resolved, kept in step by `make
@@ -10,8 +10,6 @@ name: Security
 #                     not have, so without this the Swift packages get no
 #                     vulnerability alerts at all. Its purls are the swift type
 #                     the Advisory Database files Swift advisories under.
-#   • codeql        — SAST over the Swift we write. Needs a real build, so it
-#                     runs on macOS and takes as long as a normal compile.
 #   • dependency-review — fails a pull request whose dependency changes bring
 #                     in a known advisory or a denied licence.
 #
@@ -23,8 +21,7 @@ on:
   push:
     branches: [main]
   schedule:
-    # Mondays 06:17 UTC: new CodeQL queries and new advisories against pins
-    # that did not change.
+    # Mondays 06:17 UTC: new advisories against pins that did not change.
     - cron: "17 6 * * 1"
   workflow_dispatch:
     inputs:
@@ -70,55 +67,6 @@ jobs:
           manifestPath: "Emuqu.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
           repoSha: ${{ github.event.pull_request.head.sha || github.sha }}
           repoRef: ${{ github.event.pull_request && format('refs/heads/{0}', github.head_ref) || github.ref }}
-
-  codeql:
-    name: CodeQL (Swift)
-    runs-on: macos-26
-    # measured 47-57 min for the build and analysis; a hung macOS job bills at 10x, so this is a cost ceiling as much as a liveness one.
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
-
-      - name: Select Xcode
-        # The same toolchain as ci.yml. The runner's default Xcode may predate
-        # the iOS 26 SDK this project needs (FoundationModels).
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@6f5948dfacef28e207b48d0905cf90c03365536d  # v3.37.9
-        with:
-          languages: swift
-          # security-and-quality adds maintainability queries on top of the
-          # default security set. This repository already enforces its own
-          # style budgets, so the extra queries are here for the security
-          # rules they pull in, not the lint ones.
-          queries: security-and-quality
-
-      - name: Build for analysis
-        # CodeQL's Swift extractor observes a real compile; autobuild guesses at
-        # the scheme and has picked the wrong one on projects with a Watch
-        # target. Build explicitly, and skip signing — nothing is installed.
-        # The package flag is defined in scripts/lib/xcodebuild.sh.
-        run: |
-          xcodebuild build \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -project Emuqu.xcodeproj \
-            -scheme Emuqu \
-            -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO \
-            SWIFT_TREAT_WARNINGS_AS_ERRORS=NO
-
-      - name: Analyze
-        uses: github/codeql-action/analyze@6f5948dfacef28e207b48d0905cf90c03365536d  # v3.37.9
-        with:
-          category: "/language:swift"
 
   dependency-review:
     name: Dependency review

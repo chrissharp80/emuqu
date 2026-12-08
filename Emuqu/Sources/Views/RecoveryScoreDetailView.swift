@@ -48,6 +48,9 @@ struct RecoveryScoreDetailView: View {
     let recentSessions: [HRVSession]
     let baselineStats: BaselineTracker.RecoveryBaselineStats?
     let totalSessionCount: Int
+    /// The live load read for `session` (`TrainingLoadRegistry.live(from:reading:)`),
+    /// used when advice about it goes by the live load, as in Morning Results.
+    let liveLoad: TrainingLoadRegistry.TrainingLoad?
     /// Optional Re-analyze hook. When supplied the Analysis Window picker
     /// becomes interactive; nil hides the picker (e.g. for read-only
     /// History views). Both hooks return true when a new result was stored.
@@ -133,6 +136,7 @@ struct RecoveryScoreDetailView: View {
         recentSessions: [HRVSession],
         baselineStats: BaselineTracker.RecoveryBaselineStats?,
         totalSessionCount: Int,
+        liveLoad: TrainingLoadRegistry.TrainingLoad? = nil,
         onReanalyze: ((WindowSelectionMethod) async -> Bool)? = nil,
         onReanalyzeAt: ((Int64) async -> Bool)? = nil
     ) {
@@ -141,6 +145,7 @@ struct RecoveryScoreDetailView: View {
         self.recentSessions = recentSessions
         self.baselineStats = baselineStats
         self.totalSessionCount = totalSessionCount
+        self.liveLoad = liveLoad
         self.onReanalyze = onReanalyze
         self.onReanalyzeAt = onReanalyzeAt
         _selectedWindowSegment = State(initialValue: RecoveryDetailCopy.initialSegment(forWindowReason: result.windowSelectionReason))
@@ -241,10 +246,11 @@ struct RecoveryScoreDetailView: View {
         session.strapSleepHeartRate(in: result)
     }
 
+    /// Names HRV: under the score ring, a bare percentage reads as the score's.
     var deltaText: String? {
         guard let pct = hrvPercentVsBaseline else { return nil }
         let sign = pct >= 0 ? "+" : ""
-        return String(localized: "\(sign)\(Int(pct.rounded()))% vs your average", bundle: LanguageManager.appBundle)
+        return String(localized: "HRV \(rmssdText), \(sign)\(Int(pct.rounded()))% vs your average", bundle: LanguageManager.appBundle)
     }
 
     var rmssdText: String { String(localized: "\(Int(result.timeDomain.rmssd.rounded())) ms", bundle: LanguageManager.appBundle) }

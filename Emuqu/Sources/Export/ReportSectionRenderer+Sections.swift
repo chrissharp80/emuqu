@@ -110,9 +110,8 @@ extension ReportSectionRenderer {
         drawHeroRMSSDValue(result: result, color: heroColor(rating), y: y)
         drawHeroAssessment(rating, y: y)
         // Readiness gauge on the right side — prefer composite score (includes sleep/training/vitals)
-        let gaugeScore: Double? = compositeScore.map { $0 / 10.0 } ?? ans?.readinessScore
-        if let readiness = gaugeScore {
-            drawReadinessGauge(score: readiness, centerX: heroRect.maxX - 70, centerY: y + 45, radius: 35, in: context)
+        if let gauge = HeroGauge(compositeScore: compositeScore, readiness: ans?.readinessScore) {
+            drawHeroGauge(gauge, centerX: heroRect.maxX - 70, centerY: y + 45, radius: 35, in: context)
         }
 
         y += heroHeight + 10
@@ -225,23 +224,24 @@ extension ReportSectionRenderer {
         }
     }
 
-    func drawReadinessGauge(score: Double, centerX: CGFloat, centerY: CGFloat, radius: CGFloat, in context: UIGraphicsPDFRendererContext) {
-        drawGaugeArcs(score: score, centerX: centerX, centerY: centerY, radius: radius, in: context)
-        drawGaugeScoreText(score: score, centerX: centerX, centerY: centerY)
-        drawGaugeLabel(centerX: centerX, centerY: centerY, radius: radius)
+    func drawHeroGauge(_ gauge: HeroGauge, centerX: CGFloat, centerY: CGFloat, radius: CGFloat, in context: UIGraphicsPDFRendererContext) {
+        drawGaugeArcs(gauge, centerX: centerX, centerY: centerY, radius: radius, in: context)
+        drawGaugeScoreText(gauge, centerX: centerX, centerY: centerY)
+        drawGaugeLabel(gauge.label, centerX: centerX, centerY: centerY, radius: radius)
     }
 
     /// Grey track plus the coloured sweep proportional to the score.
-    private func drawGaugeArcs(score: Double, centerX: CGFloat, centerY: CGFloat, radius: CGFloat, in context: UIGraphicsPDFRendererContext) {
+    private func drawGaugeArcs(_ gauge: HeroGauge, centerX: CGFloat, centerY: CGFloat, radius: CGFloat, in context: UIGraphicsPDFRendererContext) {
         let ctx = context.cgContext
         ctx.saveGState()
         strokeGaugeTrack(centerX: centerX, centerY: centerY, radius: radius)
-        strokeGaugeSweep(score: score, centerX: centerX, centerY: centerY, radius: radius)
+        strokeGaugeSweep(gauge, centerX: centerX, centerY: centerY, radius: radius)
         ctx.restoreGState()
     }
 
-    private func strokeGaugeSweep(score: Double, centerX: CGFloat, centerY: CGFloat, radius: CGFloat) {
-        readinessColor(score).setStroke()
+    private func strokeGaugeSweep(_ gauge: HeroGauge, centerX: CGFloat, centerY: CGFloat, radius: CGFloat) {
+        gaugeColor(gauge).setStroke()
+        let score = gauge.score
         let scoreAngle = .pi * 0.75 + (.pi * 1.5 * CGFloat(score / 10.0))
         let scorePath = UIBezierPath(
             arcCenter: CGPoint(x: centerX, y: centerY),
@@ -255,8 +255,8 @@ extension ReportSectionRenderer {
         scorePath.stroke()
     }
 
-    private func drawGaugeScoreText(score: Double, centerX: CGFloat, centerY: CGFloat) {
-        let scoreColor = readinessColor(score)
+    private func drawGaugeScoreText(_ gauge: HeroGauge, centerX: CGFloat, centerY: CGFloat) {
+        let (score, scoreColor) = (gauge.score, gaugeColor(gauge))
         // Score text in center
         let scoreText = String(format: "%.1f", locale: LanguageManager.appLocale, score)
         let scoreAttr: [NSAttributedString.Key: Any] = [
@@ -335,6 +335,14 @@ extension ReportSectionRenderer {
         case .fair: UIColor(red: 0.85, green: 0.65, blue: 0.2, alpha: 1)
         case .reduced: UIColor.orange
         case .low: config.accentColor
+        }
+    }
+
+    /// A recovery score is coloured by its verdict, as in the app.
+    private func gaugeColor(_ gauge: HeroGauge) -> UIColor {
+        switch gauge {
+        case let .recovery(score): UIColor(ScoreVerdict(score: score * 10).color)
+        case let .readiness(score): readinessColor(score)
         }
     }
 
@@ -583,10 +591,10 @@ extension ReportSectionRenderer {
     }
 
     /// Draw the recovery score breakdown showing each factor's contribution and vitals penalties.
-    /// `loadLevel` is the advice gate's read of the report's training load, so the
+    /// `advice` is the advice gate's read of the report's training load, so the
     /// message under the badge words the same advice as the report's steps.
     func drawScoreBreakdownSection(
-        breakdown: RecoveryScoreCalculator.ScoreBreakdown, loadLevel: TrainingAdviceGate.LoadLevel?,
+        breakdown: RecoveryScoreCalculator.ScoreBreakdown, advice: TrainingAdviceGate.Assessment?,
         yPosition: CGFloat, in _: UIGraphicsPDFRendererContext, pageRect: CGRect
     ) -> CGFloat {
         let contentWidth = pageRect.width - config.margins.left - config.margins.right
@@ -594,7 +602,7 @@ extension ReportSectionRenderer {
 
         y = drawSectionHeading(String(localized: "Recovery Score Breakdown", bundle: LanguageManager.appBundle), yPosition: y, pageRect: pageRect)
         y = drawCompositeScoreBadge(breakdown: breakdown, y: y, contentWidth: contentWidth)
-        y = drawCompositeMessage(breakdown: breakdown, loadLevel: loadLevel, y: y, contentWidth: contentWidth)
+        y = drawCompositeMessage(breakdown: breakdown, advice: advice, y: y, contentWidth: contentWidth)
         y = drawFactorBars(breakdown: breakdown, y: y, contentWidth: contentWidth)
         y = drawVitalsPenalties(breakdown: breakdown, y: y, contentWidth: contentWidth)
         return drawWeightedAverageNote(breakdown: breakdown, y: y, contentWidth: contentWidth)
@@ -633,10 +641,10 @@ extension ReportSectionRenderer {
     /// long message (the baseline-drift note runs to ~170 characters) drawn
     /// on one right-aligned line ran over the score and off the page.
     private func drawCompositeMessage(
-        breakdown: RecoveryScoreCalculator.ScoreBreakdown, loadLevel: TrainingAdviceGate.LoadLevel?,
+        breakdown: RecoveryScoreCalculator.ScoreBreakdown, advice: TrainingAdviceGate.Assessment?,
         y: CGFloat, contentWidth: CGFloat
     ) -> CGFloat {
-        let layout = compositeMessageLayout(breakdown: breakdown, loadLevel: loadLevel, contentWidth: contentWidth)
+        let layout = compositeMessageLayout(breakdown: breakdown, advice: advice, contentWidth: contentWidth)
         let top = y + Self.compositeBadgeHeight + 4
         layout.message.pdfDraw(in: CGRect(x: config.margins.left + 8, y: top, width: contentWidth - 16, height: layout.height), withAttributes: layout.attributes)
         return top + layout.height + 8
@@ -645,13 +653,13 @@ extension ReportSectionRenderer {
     /// The verdict message, its style and its wrapped height at the width
     /// drawCompositeMessage draws it.
     private func compositeMessageLayout(
-        breakdown: RecoveryScoreCalculator.ScoreBreakdown, loadLevel: TrainingAdviceGate.LoadLevel?, contentWidth: CGFloat
+        breakdown: RecoveryScoreCalculator.ScoreBreakdown, advice: TrainingAdviceGate.Assessment?, contentWidth: CGFloat
     ) -> (message: String, attributes: [NSAttributedString.Key: Any], height: CGFloat) {
         let msgAttr: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 9),
             .foregroundColor: UIColor.darkGray
         ]
-        let message = ScoreBreakdownCopy.message(for: breakdown, loadLevel: loadLevel)
+        let message = ScoreBreakdownCopy.message(for: breakdown, advice: advice)
         let bounds = message.boundingRect(
             with: CGSize(width: contentWidth - 16, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: msgAttr, context: nil
@@ -664,9 +672,9 @@ extension ReportSectionRenderer {
     /// rows over the footer. Mirrors each block's advance: heading 20, badge
     /// and message, one row per factor, the penalty block, the math line, 8.
     func scoreBreakdownHeight(
-        breakdown: RecoveryScoreCalculator.ScoreBreakdown, loadLevel: TrainingAdviceGate.LoadLevel?, contentWidth: CGFloat
+        breakdown: RecoveryScoreCalculator.ScoreBreakdown, advice: TrainingAdviceGate.Assessment?, contentWidth: CGFloat
     ) -> CGFloat {
-        let message = compositeMessageLayout(breakdown: breakdown, loadLevel: loadLevel, contentWidth: contentWidth).height
+        let message = compositeMessageLayout(breakdown: breakdown, advice: advice, contentWidth: contentWidth).height
         let factors = CGFloat(breakdown.factors.count) * (Self.factorRowHeight + 4)
         let penalties: CGFloat = breakdown.penalties.isEmpty ? 0 : 18 + CGFloat(breakdown.penalties.count) * 12 + 28
         let mathLine: CGFloat = showsWeightedAverageNote(breakdown) ? 14 : 0
@@ -860,13 +868,12 @@ private func strokeGaugeTrack(centerX: CGFloat, centerY: CGFloat, radius: CGFloa
     bgPath.stroke()
 }
 
-private func drawGaugeLabel(centerX: CGFloat, centerY: CGFloat, radius: CGFloat) {
-    // "Recovery" label below gauge
+private func drawGaugeLabel(_ label: String, centerX: CGFloat, centerY: CGFloat, radius: CGFloat) {
     let labelAttr: [NSAttributedString.Key: Any] = [
         .font: UIFont.systemFont(ofSize: 7, weight: .medium),
         .foregroundColor: UIColor.gray
     ]
-    String(localized: "Recovery", bundle: LanguageManager.appBundle).pdfDraw(at: CGPoint(x: centerX - 16, y: centerY + radius + 2), withAttributes: labelAttr)
+    label.pdfDraw(at: CGPoint(x: centerX - 16, y: centerY + radius + 2), withAttributes: labelAttr)
 }
 
 /// The grid rows, as data. Which rows appear depends on what the analysis

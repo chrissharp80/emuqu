@@ -20,7 +20,7 @@ extension SessionNamespace {
         "load", "load_source", "trimp", "hr_tss", "power_tss", "intensity_factor", "variability_index", "decoupling_percent", "efficiency_factor",
         "average_power_w", "normalized_power_w", "peak_power_w", "power_hr_ratio",
         "alpha1_mean", "alpha1_max", "alpha1_min", "seconds_below_at1", "seconds_between_at1_at2", "seconds_above_at2",
-        "first_at1_crossing_offset_sec", "first_at1_crossing_hr", "dominant_alpha1_band", "hr_zone_seconds", "dominant_hr_zone", "dominant_hr_zone_percent",
+        "first_at1_crossing_offset_sec", "first_at1_crossing_hr", "dominant_alpha1_band", "session_effort", "hr_zone_seconds", "dominant_hr_zone", "dominant_hr_zone_percent",
         "relative_effort_label", "fastest_split_index", "fastest_split_pace_sec_per_km", "slowest_split_index", "slowest_split_pace_sec_per_km",
         "moving_time_sec", "moving_percent", "vam_m_per_hr", "calorie_rate_per_hr", "estimated_total_calories", "stride_length_m",
         "grade_adjusted_pace_sec_per_km", "how_you_did_narrative", "hero_narrative",

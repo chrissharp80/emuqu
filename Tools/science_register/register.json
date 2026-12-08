@@ -22,7 +22,7 @@
     "lowBloodOxygenPenalty": "The localized text of the SpO2 penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score; the penalty itself is spo2-flat-penalty.",
     "missingSleepPenalty": "The localized text of the missing-sleep penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score."
   },
-  "scoring_version": "v3.19.dec2026",
+  "scoring_version": "v3.20.dec2026",
   "entries": [
     {
       "id": "hrv-time-domain-arithmetic",
@@ -331,6 +331,19 @@
       ],
       "symbols": [],
       "allowed_language": "Baseline is out of date; the score is discounted. Never a claim about physiology."
+    },
+    {
+      "id": "session-effort-from-alpha1",
+      "status": "awaiting-validation",
+      "affects": [
+        "What a finished workout is called (easy, threshold, very hard) on the summary, the PDFs, the coach report and the daily report"
+      ],
+      "evidence": "Product rule, not literature. The α1 bands are the app's existing 0.75 and 0.50 thresholds. Naming a session for its hard part rather than its longest band follows the session-goal approach (Seiler & Kjerland 2006), but the minimum times and shares (5 min and 10% under 0.50, 10 min and 25% under 0.75, or a majority) are design choices, as are the heart-rate bands (75% and 85% of max) timed the same way without α1. Adjusts no score.",
+      "tests": [
+        "EmuquTests/SessionEffortTests.swift"
+      ],
+      "symbols": [],
+      "allowed_language": "Names the session's effort. Never a claim about a measured lactate or ventilatory threshold."
     }
   ]
 }

@@ -867,7 +867,7 @@ extension WorkoutTriggerEngine {
         let atl = ctx.todayATL ?? 0
         let ctl = ctx.todayCTL ?? 1
         let acwr = atl / ctl
-        let descriptor = acwr >= 1.5 ? "noticeably above the user's usual range" : "above the user's usual range"
+        let descriptor = ACWRBand(ratio: acwr) == .sharpIncrease ? "noticeably above the user's usual range" : "above the user's usual range"
         return "Training-load context: recent training is \(descriptor) compared to the user's longer-term fitness base. Speak ONE short, conversational sentence acknowledging the heavier-than-usual recent load and offering an optional 'consider an easy day tomorrow.' Do NOT name a specific ACWR number to the user — the ratio is sports-science jargon, not user-friendly. If todayRecoveryScore is high (≥75), soften the message — the user's autonomic state says they're recovering well even though recent load is elevated."
     }
 }

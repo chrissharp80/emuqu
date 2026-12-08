@@ -692,14 +692,14 @@ extension HelpContent {
                 sections: [
                     .text("The Dashboard is your daily starting point: this morning's score, what it means, and a tap into every part of it."),
                     .heading("Recovery Score Ring"),
-                    .text("The large circular gauge (0-100) is your composite recovery score. It uses ln(RMSSD) z-score normalization against your personal 60-day baseline and picks the best available scoring tier (HRV-only, HRV + Sleep at 70/30, or HRV + Sleep + Vitals at 60/25/15)."),
+                    .text("The large circular gauge (0-100) is your composite recovery score. It uses ln(RMSSD) z-score normalization against your personal 60-night baseline and picks the best available scoring tier (HRV-only, HRV + Sleep at 70/30, or HRV + Sleep + Vitals at 60/25/15)."),
                     .keyValue([
-                        (label: "90-100 · Excellent", value: "Well above your usual range"),
-                        (label: "75-89 · Good", value: "Above your usual range"),
-                        (label: "60-74 · Fair", value: "Your normal range — the most common"),
-                        (label: "45-59 · Pay attention", value: "Below your usual range — an easy day is worth considering"),
-                        (label: "30-44 · Low", value: "Well below your usual range"),
-                        (label: "0-29 · Very low", value: "Far below your usual range — worth looking at sleep, illness and recent load")
+                        (label: "90-100 · Excellent", value: "Score well above your usual range"),
+                        (label: "75-89 · Good", value: "Score above your usual range"),
+                        (label: "60-74 · Fair", value: "Score in your normal range — the most common"),
+                        (label: "45-59 · Pay attention", value: "Score below your usual range — an easy day is worth considering"),
+                        (label: "30-44 · Low", value: "Score well below your usual range"),
+                        (label: "0-29 · Very low", value: "Score far below your usual range — worth looking at sleep, illness and recent load")
                     ]),
                     .text("""
                         Tap the ring to open this morning's Recovery Report. Touch and hold the ring to share a recovery card, re-analyze, or copy the data. \

@@ -18,13 +18,16 @@ struct StoredRecordNamespace: FactNamespaceResolver {
     /// The moment periods are read back from, read on each resolve.
     let now: @Sendable () -> Date
 
+    /// How long a nap's recording ran, beside its stored fields.
+    nonisolated static let napLengthField = "nap_length_minutes"
+
     var entries: [FactEntry] { [storedByDateEntry, storedByIdEntry, storedInPeriodEntry] }
 
     /// What every stored record holds and how the archive writes it. The
     /// scales are the stored ones; the named lookups convert some of them.
     static let storedRecordEncodingNote = """
         The fields the app saved for that session, under their stored camelCase keys (startDate, endDate, sessionType, state, tags, notes, analysisResult, importedMetrics, deviceProvenance, dataSourceSummary, \
-        sleepSnapshot, vitalsSnapshot, trainingSnapshot, scoreBreakdown, autoWindowResult, linkedSessionIds, morningFeelingTags, workoutMetadata and the rest), plus date (the day it is filed under) and session_type. \
+        sleepSnapshot, vitalsSnapshot, trainingSnapshot, scoreBreakdown, autoWindowResult, linkedSessionIds, morningFeelingTags, workoutMetadata and the rest), plus date (the day it is filed under), session_type and, for a nap, nap_length_minutes. \
         Stored scales: recoveryScore, autoWindowScore and frozenReadiness are 0-10 (the app shows the recovery score as 0-100, so multiply by 10 as recovery.score.by_date does); analysisResult.ansMetrics.readinessScore is 1-10; \
         scoreBreakdown.compositeScore and each factor score are already 0-100, factor weight 0-1; perceivedReadiness is 0-1; morningFeeling and workoutMetadata.workoutFeeling are 1-5 (1 terrible, 5 great). \
         Fields ending in Ms are milliseconds from startDate; a workout's offsetSec and OffsetSec fields are seconds from its start, except hrrSamples, which count seconds after Stop. trainingSnapshot figures are on its loadScale (trimp or tss). \
@@ -142,6 +145,7 @@ struct StoredRecordNamespace: FactNamespaceResolver {
         }
         fields["date"] = .string(FactLocalDay.formatter().string(from: Self.storedFilingMoment(of: entry)))
         fields["session_type"] = .string(session.sessionType.rawValue)
+        if session.sessionType == .nap, let end = session.endDate { fields[Self.napLengthField] = .integer(Int((end.timeIntervalSince(session.startDate) / 60).rounded())) }
         return .record(fields)
     }
 

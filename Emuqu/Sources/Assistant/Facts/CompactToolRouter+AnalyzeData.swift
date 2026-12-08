@@ -6,6 +6,10 @@ struct AnalyzeDataRequest: Sendable {
     let analyzeSource: AnalyzeDataSource
     /// Kept only for workout metrics, where list_workouts takes it.
     let analyzeSport: String?
+    /// What summary and trend count the values against, in the metric's unit.
+    var analyzeLimit: Double?
+
+    var analyzeIsClock: Bool { AnalyzeDataClock.analyzeClockMetrics.contains(analyzeMetric) }
 }
 
 /// One day of compare_dates: the day, the by-date lookup read, its value and,
@@ -27,6 +31,24 @@ struct AnalyzeDataDateSide: Sendable {
 // by-date twins), so the data each figure comes from is the data the user
 // would see from those tools.
 extension CompactToolRouter {
+    static let analyzeDataDescription = """
+        Averages, lowest/highest with dates, trends, compare two days or two periods, computed by the app: use this instead of computing yourself from listed records. `metric` is a field name from the \
+        get_hrv, get_sleep, get_vitals, get_recovery or list_workouts records (overnight metrics give one value per night, naps and quick readings left out unless the period has no overnight; workout metrics one value per workout, `sport` keeps one sport). Bedtime (in_bed_start_iso), \
+        falling asleep (sleep_start_iso) and wake time (sleep_end_iso) are averaged and compared as clock times, as is when the heart rate was lowest \
+        (overnight_nadir_at_iso, the latest 14 nights of a period): min is the earliest, max the latest. nap_length_minutes gives one value per recorded nap ('my longest nap' is its max over all_time). \
+        With `limit`, summary and trend also return how many values lie on each side of it ('how many nights over 7 hours', 'how many nights in bed before 11'): n_above_limit, n_at_or_above_limit, n_below_limit, \
+        n_at_or_below_limit, or for clock times n_after_limit, n_at_or_after_limit, n_before_limit, n_at_or_before_limit. \
+        `op`: 'summary' over `period` returns n, mean, median, min, min_date, max, max_date, sum, stdev, first_date, last_date, normal_range_low and normal_range_high \
+        (mean ±1 SD, in log space for HRV: over last_60d, the band the Trends screen shades, for 'what's normal for me'); 'trend' over `period` returns n, mean, slope_per_day, slope_per_week \
+        (least squares), first_date, first_value, last_date, last_value, change; 'compare_dates' with `date_a` and `date_b` ('tonight vs February 20') returns date_a, value_a, date_b, value_b, session_type_a / \
+        session_type_b (only for a nap or quick reading), source_lookup_a, source_lookup_b, difference (b minus a), percent_change; 'compare_periods' with `period_a` and `period_b` ('this month vs last February') \
+        returns period_a and period_b (each: period, n, mean, min, min_date, max, max_date, first_date, last_date, source_lookup) plus difference (mean b minus mean a) and percent_change; 'compare_tag' with `tag` over `period` (default last_90d; 'is my HRV lower after alcohol') \
+        returns with_tag and without_tag (each: n, mean, min, max and their dates) plus difference (mean with minus mean without) and percent_change (with against without): the way to answer any with-versus-without tag question. Every answer also has \
+        metric, op, unit, sport, period and source_lookup (the lookup the values came from), values (date and value pairs, with session_type for a nap or quick reading, up to 31), dates_without_value (days \
+        with a recording but no value) and dates_without_recording (days of a short period with no overnight). A pace metric adds a *_pace_display beside each figure, and a distance, elevation or temperature metric a *_display, in the user's units: say that one. \
+        Quote these numbers as given; a missing figure says why.
+        """
+
     func resolveAnalyzeData(args: [String: String]) async -> FactValue {
         guard let metric = Self.analyzeDataArg(args["metric"]) else {
             return Self.analyzeDataInvalid("analyze_data requires 'metric', a field name from the records (e.g. rmssd_ms, total_sleep_minutes, resting_heart_rate_bpm, score, distance_m)")
@@ -35,8 +57,15 @@ extension CompactToolRouter {
             return Self.analyzeDataInvalid("unknown metric '\(metric)': pass a numeric field name from a get_hrv, get_sleep, get_vitals, get_recovery or list_workouts record")
         }
         let sport = source == .workout ? Self.analyzeDataArg(args["sport"]) : nil
-        let request = AnalyzeDataRequest(analyzeMetric: metric, analyzeSource: source, analyzeSport: sport)
+        var request = AnalyzeDataRequest(analyzeMetric: metric, analyzeSource: source, analyzeSport: sport)
+        if let text = Self.analyzeDataArg(args["limit"]) {
+            guard let limit = AnalyzeDataReport.analyzeDataLimit(text, metric: metric) else {
+                return Self.analyzeDataInvalid("'limit' must be \(request.analyzeIsClock ? "a 24-hour time like 23:00" : "a plain number in \(AnalyzeDataSource.analyzeDataUnit(forMetric: metric) ?? "the metric's unit")")")
+            }
+            request.analyzeLimit = limit
+        }
         let value = await analyzeDataRun(Self.analyzeDataArg(args["op"]) ?? "summary", request: request, args: args)
+        if request.analyzeIsClock { return AnalyzeDataClock.analyzeClockDisplay(value) }
         return AnalyzeDataReport.analyzeDataWithUnitDisplay(value, metric: metric, units: await UnitDisplay.Units.current(from: registry))
     }
 
@@ -66,12 +95,22 @@ extension CompactToolRouter {
         fields["source_lookup"] = .string(series.analyzeSourceKey)
         var stats = op == "trend" ? AnalyzeDataReport.analyzeDataTrendFields(series) : AnalyzeDataReport.analyzeDataSummaryFields(series)
         if op == "summary" { stats.merge(Self.analyzeDataNormalRange(series, metric: request.analyzeMetric)) { current, _ in current } }
+        if let limit = request.analyzeLimit {
+            fields["limit"] = request.analyzeIsClock ? .string(AnalyzeDataClock.analyzeClockText(limit)) : .double(limit)
+            stats.merge(AnalyzeDataReport.analyzeDataLimitFields(series.analyzePoints, limit: limit, metric: request.analyzeMetric)) { current, _ in current }
+        }
         return .record(fields.merging(stats) { current, _ in current })
+    }
+
+    /// `second` as far from `first` as the clock goes the short way round.
+    private static func analyzeDataSecondSide(_ request: AnalyzeDataRequest, _ first: Double?, _ second: Double?) -> Double? {
+        guard request.analyzeIsClock, let first, let second else { return second }
+        return AnalyzeDataClock.analyzeClockNear(first, second)
     }
 
     /// The normal range the Trends screen shades: mean ±1 SD, in log space
     /// for HRV, which is log-normal. Over last_60d it is the Trends band.
-    private static func analyzeDataNormalRange(_ series: AnalyzeDataSeries, metric: String) -> [String: FactValue] {
+    static func analyzeDataNormalRange(_ series: AnalyzeDataSeries, metric: String) -> [String: FactValue] {
         let logScale = ["rmssd", "sdnn", "power"].contains(where: metric.contains)
         let band = TrendsV2View.BaselineStats.from(series.analyzePoints.map(\.analyzeAmount), logScale: logScale)
         guard band.hasData else { return [:] }
@@ -95,7 +134,7 @@ extension CompactToolRouter {
         var fields = Self.analyzeDataHeader(request, op: "compare_periods")
         fields["period_a"] = Self.analyzeDataPeriodSide(periodA, series: seriesA)
         fields["period_b"] = Self.analyzeDataPeriodSide(periodB, series: seriesB)
-        return .record(fields.merging(AnalyzeDataReport.analyzeDataDifferenceFields(meanA, meanB, places: places)) { current, _ in current })
+        return .record(fields.merging(AnalyzeDataReport.analyzeDataDifferenceFields(meanA, Self.analyzeDataSecondSide(request, meanA, meanB), places: places)) { current, _ in current })
     }
 
     /// The metric on days carrying `tag` against the period's other days,
@@ -149,38 +188,85 @@ extension CompactToolRouter {
         var fields = Self.analyzeDataHeader(request, op: "compare_dates")
         fields.merge(Self.analyzeDataSideFields(sideA, suffix: "a")) { current, _ in current }
         fields.merge(Self.analyzeDataSideFields(sideB, suffix: "b")) { current, _ in current }
+        let secondAmount = Self.analyzeDataSecondSide(request, sideA.analyzeSideAmount, sideB.analyzeSideAmount)
         let without = [sideA, sideB].filter { $0.analyzeSideAmount == nil }.map(\.analyzeSideDay)
         if !without.isEmpty { fields["dates_without_value"] = .list(without.map(FactValue.string)) }
         let places = AnalyzeDataMath.analyzeDataStatPlaces([sideA.analyzeSideAmount, sideB.analyzeSideAmount].compactMap { $0 })
-        return .record(fields.merging(AnalyzeDataReport.analyzeDataDifferenceFields(sideA.analyzeSideAmount, sideB.analyzeSideAmount, places: places)) { current, _ in current })
+        return .record(fields.merging(AnalyzeDataReport.analyzeDataDifferenceFields(sideA.analyzeSideAmount, secondAmount, places: places)) { current, _ in current })
     }
 
     // MARK: - Reading the lookups
 
-    /// The metric over `period`, one value per day for overnight metrics and
-    /// one per workout for workout metrics.
+    /// Last night's sleep or vitals, read live while it isn't in the
+    /// per-period list: they are saved only when the night is accepted.
+    /// Nil once today's night is in `listed`, or when the period leaves it out.
+    func analyzeDataUnsavedNight(_ source: AnalyzeDataSource, period: String, listed: [[String: FactValue]]) async -> [String: FactValue]? {
+        let now = registry.now()
+        let formatter = FactLocalDay.formatter()
+        let nights = listed.filter(Self.analyzeDataIsOvernight)
+        guard [.sleep, .vitals].contains(source), let interval = PeriodParser.interval(for: period, now: now), interval.end > Calendar.current.startOfDay(for: now),
+              !nights.contains(where: { Self.analyzeDataText($0["woke_on"]) == formatter.string(from: now) }),
+              let latest = AnalyzeDataReport.analyzeDataRecords(await registry.resolveAsync("\(source.rawValue).latest")).first(where: Self.analyzeDataIsOvernight),
+              let day = Self.analyzeDataText(latest["day"]), day >= formatter.string(from: interval.start),
+              !nights.contains(where: { Self.analyzeDataText($0["day"]) == day }) else { return nil }
+        return latest
+    }
+
+    static func analyzeDataIsOvernight(_ fields: [String: FactValue]) -> Bool { analyzeDataText(fields["session_type"]) == SessionType.overnight.rawValue }
+
+    private static func analyzeDataText(_ value: FactValue?) -> String? {
+        if case let .string(text)? = value { return text }
+        return nil
+    }
+
+    /// When the heart rate was lowest on each of the period's latest nights.
+    private func analyzeDataNadirSeries(_ series: AnalyzeDataSeries, period: String) async -> AnalyzeDataSeries {
+        let request = AnalyzeDataRequest(analyzeMetric: "overnight_nadir_hr_bpm", analyzeSource: .hrv, analyzeSport: nil)
+        let nights = await analyzeDataSeries(request, period: period).analyzePoints.suffix(AnalyzeDataClock.analyzeNadirNights)
+        var items: [AnalyzeDataItem] = []
+        for night in nights {
+            guard let fields = AnalyzeDataReport.analyzeDataRecords(await registry.resolveAsync("hrv.by_date(\(night.analyzeDay))")).first, case let .date(start)? = fields["date"] else { continue }
+            items.append(AnalyzeDataItem(analyzeDay: night.analyzeDay, analyzeStart: start, analyzeKind: night.analyzeKind, analyzeDuration: 0, analyzeFields: fields))
+        }
+        return AnalyzeDataReport.analyzeDataFilled(series, items: items, metric: AnalyzeDataClock.analyzeNadirMetric, recordedDays: [])
+    }
+
+    /// One value per nap, on the day it is filed under.
+    private static func analyzeDataNapSeries(_ series: AnalyzeDataSeries, records: [[String: FactValue]], metric: String) -> AnalyzeDataSeries {
+        var out = series
+        out.analyzePoints = records.reversed().compactMap { nap in
+            guard let day = analyzeDataText(nap["date"]), let length = AnalyzeDataReport.analyzeDataNumber(nap[metric]) else { return nil }
+            return AnalyzeDataPoint(analyzeDay: day, analyzeAmount: length)
+        }
+        return out
+    }
+
+    /// The metric over `period`, one value per night for overnight metrics
+    /// and one per workout or nap for theirs.
     private func analyzeDataSeries(_ request: AnalyzeDataRequest, period: String) async -> AnalyzeDataSeries {
         let source = request.analyzeSource
         var series = AnalyzeDataSeries(analyzeSourceKey: source.analyzeDataPeriodKey(period, sport: request.analyzeSport))
-        if let invalid = PeriodParser.invalidPeriod(period, now: registry.now()) {
-            series.analyzeFailure = invalid
-            return series
-        }
-        let listed = await registry.resolveAsync(series.analyzeSourceKey)
-        if let failure = Self.analyzeDataFailure(listed) {
+        let invalid = PeriodParser.invalidPeriod(period, now: registry.now())
+        let listed = if let invalid { invalid } else { await registry.resolveAsync(series.analyzeSourceKey) }
+        if let failure = invalid ?? Self.analyzeDataFailure(listed) {
             series.analyzeFailure = failure
             return series
         }
+        series.analyzeUnreadable = AnalyzeDataReport.analyzeDataUnreadable(listed)
+        if source == .nap { return Self.analyzeDataNapSeries(series, records: AnalyzeDataReport.analyzeDataRecords(listed), metric: request.analyzeMetric) }
         guard source.analyzeDataIsOvernight else {
             let items = AnalyzeDataReport.analyzeDataRecords(listed).compactMap { AnalyzeDataReport.analyzeDataItem($0, nights: [:]) }
             return AnalyzeDataReport.analyzeDataFilled(series, items: items.sorted { $0.analyzeStart < $1.analyzeStart }, metric: request.analyzeMetric, recordedDays: [])
         }
-        return await analyzeDataOvernightSeries(series, listed: listed, metric: request.analyzeMetric, period: period)
+        if request.analyzeMetric == AnalyzeDataClock.analyzeNadirMetric { return await analyzeDataNadirSeries(series, period: period) }
+        let saved = AnalyzeDataReport.analyzeDataRecords(listed)
+        let nights = saved + [await analyzeDataUnsavedNight(source, period: period, listed: saved)].compactMap { $0 }
+        return await analyzeDataOvernightSeries(series, listed: nights, metric: request.analyzeMetric, period: period)
     }
 
     /// Overnight records placed on their filed day (from session.recent),
     /// one per day, with the period's days that had no recording.
-    private func analyzeDataOvernightSeries(_ series: AnalyzeDataSeries, listed: FactValue, metric: String, period: String) async -> AnalyzeDataSeries {
+    private func analyzeDataOvernightSeries(_ series: AnalyzeDataSeries, listed: [[String: FactValue]], metric: String, period: String) async -> AnalyzeDataSeries {
         let recent = await registry.resolveAsync("session.recent(\(period))")
         if let failure = Self.analyzeDataFailure(recent) {
             var failed = series
@@ -188,9 +274,9 @@ extension CompactToolRouter {
             return failed
         }
         let nights = Self.analyzeDataNights(recent)
-        let items = AnalyzeDataReport.analyzeDataRecords(listed).compactMap { AnalyzeDataReport.analyzeDataItem($0, nights: nights) }
+        let items = AnalyzeDataReport.analyzeDataOnePerDay(listed.compactMap { AnalyzeDataReport.analyzeDataItem($0, nights: nights) })
         let recorded = Set(nights.values.map(\.analyzeNightDay))
-        var out = AnalyzeDataReport.analyzeDataFilled(series, items: AnalyzeDataReport.analyzeDataOnePerDay(items), metric: metric, recordedDays: recorded)
+        var out = AnalyzeDataReport.analyzeDataFilled(series, items: items, metric: metric, recordedDays: recorded)
         let seen = recorded.union(items.map(\.analyzeDay))
         out.analyzeDaysWithoutRecording = AnalyzeDataReport.analyzeDataDays(in: period, now: registry.now())?.filter { !seen.contains($0) }
         return out
@@ -206,7 +292,7 @@ extension CompactToolRouter {
 
     /// Every overnight recording in `recent` (the period's `session.recent`)
     /// by start second: its filed day and length.
-    private static func analyzeDataNights(_ recent: FactValue) -> [Int: AnalyzeDataNight] {
+    static func analyzeDataNights(_ recent: FactValue) -> [Int: AnalyzeDataNight] {
         var nights: [Int: AnalyzeDataNight] = [:]
         for fields in AnalyzeDataReport.analyzeDataRecords(recent) {
             guard case let .date(start)? = fields["date"], case let .string(day)? = fields["day"] else { continue }
@@ -220,11 +306,14 @@ extension CompactToolRouter {
     private func analyzeDataDateSide(_ request: AnalyzeDataRequest, day: String) async -> AnalyzeDataDateSide {
         let key = request.analyzeSource.analyzeDataDateKey(day, sport: request.analyzeSport)
         let value = await registry.resolveAsync(key)
-        let record = AnalyzeDataReport.analyzeDataRecords(value).first ?? [:]
+        let found = AnalyzeDataReport.analyzeDataRecords(value)
+        var record = found.first ?? [:]
+        if !Self.analyzeDataIsOvernight(record), let unsaved = await analyzeDataUnsavedNight(request.analyzeSource, period: day, listed: []) { record = unsaved }
+        let amounts = (request.analyzeSource == .nap ? found : [record]).compactMap { AnalyzeDataReport.analyzeDataAmount($0[request.analyzeMetric], metric: request.analyzeMetric) }
         var kind: String?
         if case let .string(type)? = record["session_type"], type != SessionType.overnight.rawValue { kind = type }
         return AnalyzeDataDateSide(
-            analyzeSideDay: day, analyzeSideKey: key, analyzeSideAmount: AnalyzeDataReport.analyzeDataNumber(record[request.analyzeMetric]),
+            analyzeSideDay: day, analyzeSideKey: key, analyzeSideAmount: amounts.isEmpty ? nil : amounts.reduce(0, +),
             analyzeSideKind: kind, analyzeSideFailure: Self.analyzeDataFailure(value)
         )
     }
@@ -252,7 +341,7 @@ extension CompactToolRouter {
     /// days, first and last day, and the days without a value.
     private static func analyzeDataPeriodSide(_ period: String, series: AnalyzeDataSeries) -> FactValue {
         let summary = AnalyzeDataReport.analyzeDataSummaryFields(series)
-        var fields = summary.filter { ["n", "mean", "min", "min_date", "max", "max_date", "first_date", "last_date", "dates_without_value", "dates_without_recording"].contains($0.key) }
+        var fields = summary.filter { ["n", "mean", "min", "min_date", "max", "max_date", "first_date", "last_date", "dates_without_value", "dates_without_recording", "session_types", "unreadable_sessions"].contains($0.key) }
         fields["period"] = .string(period)
         fields["source_lookup"] = .string(series.analyzeSourceKey)
         return .record(fields)

@@ -375,17 +375,13 @@ final class MorningNotificationScheduler {
         return nil
     }
 
-    /// Whether the push may say to train hard: the training advice gate
-    /// allows a hard day on the morning's score and the load frozen with it
-    /// (`TrainingAdviceGate.allowsPush`), and the score's own breakdown says
-    /// "Go hard" (`HolisticDailyReport.allowsGoHard`, the rule the score
-    /// detail and the report follow), so the lock screen never says to train
-    /// hard on a morning the app's other surfaces hold back.
+    /// Whether the push may say to train hard (`TrainingAdviceGate.allowsHardDay`),
+    /// on the load frozen with the morning.
     nonisolated static func goHardAllowed(for session: HRVSession) -> Bool {
         guard let score10 = session.recoveryScore else { return false }
-        let load = (session.trainingSnapshot ?? session.analysisResult?.trainingContext).map { TrainingAdviceGate.Load(context: $0) }
-        guard TrainingAdviceGate.allowsPush(recoveryScore: score10 * 10, load: load) else { return false }
-        return session.scoreBreakdown.map(HolisticDailyReport.allowsGoHard) ?? true
+        return TrainingAdviceGate.allowsHardDay(
+            recoveryScore: score10 * 10, breakdown: session.scoreBreakdown, load: .about(session, live: nil)
+        )
     }
 
     private static func recordedSeconds(_ entry: SessionArchiveEntry) -> TimeInterval {
@@ -428,7 +424,7 @@ final class MorningNotificationScheduler {
         case .fair:
             return String(localized: "A middling score — see how you feel.", bundle: bundle)
         case .payAttention:
-            return String(localized: "Below your usual — consider an easy day.", bundle: bundle)
+            return String(localized: "A lowish score — consider an easy day.", bundle: bundle)
         case .low:
             return String(localized: "A low score — consider skipping intensity.", bundle: bundle)
         case .veryLow:

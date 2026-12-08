@@ -130,13 +130,13 @@ enum UnitDisplay {
         case .unitElevation: units.length.formatElevation(meters: number)
         case .unitTemperature: unitTemperatureText(units.temperature == .fahrenheit ? number * 9 / 5 + 32 : number, units.temperature, signed: false)
         case .unitTemperatureDeviation: unitTemperatureText(units.temperature.convert(number), units.temperature, signed: true)
-        case .unitSpeed: unitSpeedText(number, units: units)
+        case .unitSpeed: unitSpeedText(number, length: units.length)
         }
     }
 
     /// A speed in metres per second as mph or km/h.
-    private static func unitSpeedText(_ metersPerSecond: Double, units: Units) -> String {
-        units.length.resolved == .imperial
+    static func unitSpeedText(_ metersPerSecond: Double, length: UnitsPreference) -> String {
+        length.resolved == .imperial
             ? String(format: "%.1f mph", metersPerSecond * 3_600 / UnitConstants.metersPerMile)
             : String(format: "%.1f km/h", metersPerSecond * 3.6)
     }
