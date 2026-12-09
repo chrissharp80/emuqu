@@ -33,7 +33,7 @@ struct RecordInsights {
     /// (`TrainingAdviceGate`) has already held back where the load asks for it.
     private func advice() async -> String? {
         if let reading = readingFromToday, let message = reading.scoreMessage {
-            return join([reading.recoveryScore.map { "Your recovery score is \(Int($0.rounded()))" }, message])
+            return join([reading.recoveryScore.map { "Your recovery score is \(RecoveryScoreCalculator.displayScore($0 * 10))" }, message])
         }
         let score = await latestNight(nil) == records.today ? await records.answer(RecordQuestion(measure: .recovery, work: .one), days: []) : "There's no reading from this morning yet"
         return join([score, await trajectory() ?? Self.noLoadYet])
