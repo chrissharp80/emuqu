@@ -109,16 +109,17 @@ enum AssistantCitationResolver {
         return out
     }
 
-    /// Times with no day ("7 am", "at 18:30", "noon"): the detector dates
-    /// them today, which would link a time of day to today's session.
+    /// Times with no day ("7 am", "at 18:30", "noon") and lengths of time
+    /// ("7 h 18 min"): the detector dates them today, which would link them
+    /// to today's session.
     private static let timeOnlyPattern: NSRegularExpression? = attempt("AssistantCitationResolver.timeOnly") {
         try NSRegularExpression(
-            pattern: #"\b\d{1,2}(:\d{2})?\s*[ap]\.?m\.?|\b\d{1,2}:\d{2}\b|\bnoon\b|\bmidnight\b|\bat\b"#,
+            pattern: #"\b\d{1,2}(:\d{2})?\s*[ap]\.?m\.?|\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*h(ours?|rs?)?\b(\s*\d{1,2}\b)?(\s*m(in(ute)?s?)?\b)?|\bnoon\b|\bmidnight\b|\bat\b"#,
             options: [.caseInsensitive]
         )
     }
 
-    /// True when the match is nothing but a time of day.
+    /// True when the match is nothing but a time of day or a length of time.
     private static func isTimeOnly(_ matched: Substring) -> Bool {
         guard let pattern = timeOnlyPattern else { return false }
         let text = String(matched)
@@ -128,8 +129,8 @@ enum AssistantCitationResolver {
         return !stripped.contains { $0.isLetter || $0.isNumber }
     }
 
-    /// A match the detector dates that names no day: a time of day, or a
-    /// fraction.
+    /// A match the detector dates that names no day: a time of day, a
+    /// length of time, or a fraction.
     private static func isNotADay(_ text: String, range: Range<String.Index>) -> Bool {
         isTimeOnly(text[range]) || isBareFraction(text, range: range)
     }

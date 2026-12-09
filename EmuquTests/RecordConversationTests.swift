@@ -50,6 +50,51 @@ final class RecordConversationTests: XCTestCase {
         return session
     }
 
+    /// The stored score is 0–10; the reply says the 0–100 one the Dashboard shows.
+    func testTrainingAdviceSaysTheScoreTheDashboardShows() async throws {
+        let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(9 * 3_600)
+        let snapshot = AssistantContext.SessionSnapshot(
+            id: UUID(), startDate: now.addingTimeInterval(-10 * 3_600), endDate: now.addingTimeInterval(-2 * 3_600), sessionType: SessionType.overnight.rawValue,
+            recoveryScore: 9.4, scoreTier: 1, scoreFactors: [], scorePenalties: [], scoreMessage: "Go hard.", timeDomain: nil, frequencyDomain: nil, nonlinear: nil,
+            ansMetrics: nil, overnightHR: nil, sleep: nil, vitals: nil, training: nil, tags: [], notes: nil, morningFeeling: nil, morningFeelingTags: [],
+            hrvDataQuality: nil, perceivedReadiness: nil, artifactPercentage: nil
+        )
+        let context = AssistantContext(
+            generatedAt: now,
+            userProfile: AssistantContext.UserProfileSnapshot(
+                age: 44, biologicalSex: "Male",
+                fitnessLevel: "intermediate", vo2Max: 48.5, typicalSleepHours: 7.5, customTagNames: ["late caffeine", "travel"],
+                maxHR: 178, maxHRIsUserOverride: true, unitsPreference: "imperial",
+                onTrainingBreak: false, trainingBreakReason: nil, sleepIntegrationEnabled: true,
+                trainingLoadIntegrationEnabled: true, comebackModeActive: false, comebackModeDayInWindow: nil,
+                scoreAlgorithmVersion: "v3", scoreHistoryRecomputed: true
+            ),
+            today: snapshot,
+            yesterday: nil,
+            yesterdayDiagnostic: nil,
+            recent: [],
+            baselines: nil,
+            trends7Day: nil,
+            trends30Day: nil,
+            analysisSummary: nil,
+            recentWorkouts: []
+        )
+        let insights = RecordInsights(records: try await records([], now: now), context: context)
+        let advice = await insights.answer(RecordQuestion(measure: .advice, work: .one), days: [])
+        XCTAssertEqual(advice, "Your recovery score is 94. Go hard.")
+    }
+
+    /// "7 h 18 min" is how long, not a day, so it opens no session.
+    func testALengthOfTimeIsNotLinkedToASession() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("RecordConversationTests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { attempt("RecordConversationTests.cleanUp") { try FileManager.default.removeItem(at: directory) } }
+        let archive = SessionArchive(directory: directory)
+        _ = try archive.archive(session(.quick, at: Date(), hours: 0.05), skipSameNightMerge: true)
+        let sleep = "Sleep was 7 h 18 min, above your usual 6 h 46 min to 7 h 8 min."
+        XCTAssertEqual(AssistantCitationResolver.annotate(sleep, archive: archive), sleep)
+        XCTAssertTrue(AssistantCitationResolver.annotate("Your HRV today was 45 ms.", archive: archive).contains("[today]("))
+    }
+
     func testEveryKindOfRunIsARunAndADaytimeReadingIsNotANight() async throws {
         let midnight = Calendar.current.startOfDay(for: Date())
         let now = midnight.addingTimeInterval(20 * 3_600)
