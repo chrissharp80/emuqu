@@ -881,6 +881,25 @@ mutate "strap_kept_in_background_outside_a_session" "EmuquTests/StrapBackgroundR
     "Emuqu/Sources/Collection/PolarManager+Discovery.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/PolarManager+Discovery.swift');s=p.read_text();o='              deviceRecording.recordingState == .idle, deviceRecording.activeTransfer == nil else { return false }';assert s.count(o)==1;p.write_text(s.replace(o,'              deviceRecording.recordingState == .idle, deviceRecording.activeTransfer == nil, false else { return false }'))"
 
+# A connect that drops before the link is asked for again after a wait that
+# grows. Asked for at once, the SDK's cutoff of each connect made a new
+# connect every three seconds all night.
+mutate "pre_link_reconnect_at_once" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Utilities/Constants.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Constants.swift');s=p.read_text();o='return drops < delays.count ? delays[max(drops, 0)] : last';assert s.count(o)==1;p.write_text(s.replace(o,'return drops < delays.count ? 0 : last * 0'))"
+
+# A link already open in another app is told to the user when its setup
+# shows nothing. Never recognised, the user waits in silence.
+mutate "shared_link_never_called_out" "EmuquTests/StrapConnectHeartRateTests" \
+    "Emuqu/Sources/Collection/StrapLinkCoordinator.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapLinkCoordinator.swift');s=p.read_text();o='guard seconds < StrapLinkConstants.sharedLinkMaxSec else { return false }';assert s.count(o)==1;p.write_text(s.replace(o,'guard seconds < 0 else { return false }'))"
+
+# Discard on a strap still setting up says so at once instead of sending
+# commands the strap cannot answer yet.
+mutate "discard_asks_a_strap_still_setting_up" "EmuquTests/StrapArmingTests" \
+    "Emuqu/Sources/Collection/StrapRecordingCoordinator+Recording.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/StrapRecordingCoordinator+Recording.swift');s=p.read_text();o='            try link.requireUsable(linkState.connectedDeviceType == .veritySense ? .offlineRecording : .h10Recording)\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+
 # A beat from the standard Heart Rate Service arrives before the SDK's link.
 # Showing "Connecting" over it is the bpm the user waited minutes for.
 mutate "badge_hides_a_beat_while_connecting" "EmuquTests/StrapConnectionBadgeTests" \

@@ -117,6 +117,7 @@ struct StrapDiscoveryCoordinator {
             state.hasReceivedSoftwareRevision = false
             state.pendingDeviceId = deviceId
             state.connectionState = .connecting
+            link.runtime.resetPreLinkRetries()
             preLink.start(deviceId: deviceId)
             connectRadio(deviceId)
         #else
@@ -143,6 +144,7 @@ struct StrapDiscoveryCoordinator {
         }
 
         private func connectRadio(_ deviceId: String) {
+            link.noteConnectRequest(deviceId: deviceId)
             do {
                 try link.radio.strapAPI?.connectToDevice(deviceId)
             } catch {

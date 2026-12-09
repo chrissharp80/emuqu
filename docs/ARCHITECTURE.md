@@ -109,7 +109,17 @@ never be applied after the reconnect that followed it.
    (`StrapLinkLoss.deviceCommand`). A pairing negotiation the strap turned down
    (`retryPairing`, `StrapLinkLoss.pairingRejected`) is connected to again, up to
    `PolarReconnectPolicy.pairingRejectionLimit` times, without asking the user to forget the
-   strap. A connection attempt that never became a link is left to the SDK.
+   strap. A connect the user started that drops before the link stays connecting: the SDK
+   keeps reconnecting on its own, and the app asks for the connect again after a wait that
+   grows with each such drop (`StrapLinkConstants.preLinkReconnectDelays`, 2 s to 30 s), a
+   later drop replacing the wait rather than adding a connect.
+   A link that comes up within `StrapLinkConstants.sharedLinkMaxSec` of the user's connect,
+   which the app's own Heart Rate Service connection did not hold and which was not asked
+   for within `StrapLinkConstants.ownLinkSettleSec` of the app's own link ending, was
+   already open in another app on the phone (iOS shares one link per strap). When such a link shows no beat
+   and no ready feature for `StrapLinkConstants.sharedLinkNoticeSec`, the connection
+   surfaces say another app is slowing the strap's setup
+   (`StrapLinkState.setupSlowedByAnotherApp`); the first beat, feature or drop clears it.
 5. On reconnect the session keeps every prior point and `streamingReconnectCount` increments.
 
 ### Pause & Resume (Split Sleep)

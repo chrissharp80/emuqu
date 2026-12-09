@@ -673,19 +673,17 @@ extension RecordPanels {
         sessionState.lastError = error
     }
 
-    /// The Recover card's Discard. Asked again at the tap: a session may
-    /// have taken the strap's recording since the card was drawn
-    /// (`RRCollector.offersStrapRecovery`).
-    func discardAndStartFresh() {
+    /// The Recover card's Discard, returning once the strap has answered.
+    /// Asked again at the tap: a session may have taken the strap's recording
+    /// since the card was drawn (`RRCollector.offersStrapRecovery`).
+    func discardStrapCopy() async {
         guard collector.offersStrapRecovery else { return }
-        Task {
-            do {
-                try await collector.polarManager.recording.discardStoredExercises()
-            } catch {
-                // `discardStoredExercises` doesn't set lastError itself.
-                debugLog("[RecordView] ⚠️ Failed to discard stored recordings: \(error)")
-                sessionState.lastError = error
-            }
+        do {
+            try await collector.polarManager.recording.discardStoredExercises()
+        } catch {
+            // `discardStoredExercises` doesn't set lastError itself.
+            debugLog("[RecordView] ⚠️ Failed to discard stored recordings: \(error)")
+            sessionState.lastError = error
         }
     }
 

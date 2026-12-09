@@ -101,12 +101,41 @@ final class StrapLinkRuntime {
     /// Pairing negotiations the strap has turned down since it last linked.
     var consecutivePairingRejections = 0
 
+    /// Asks for a connect that dropped before the link came up again, after
+    /// `StrapLinkConstants.preLinkReconnectDelay`.
+    var preLinkRetryTask: Task<Void, Never>?
+    /// Such drops since the last link or the user's connect.
+    var preLinkDrops = 0
+    /// The waits between them; a test shortens them.
+    var preLinkReconnectDelays = StrapLinkConstants.preLinkReconnectDelays
+
+    /// When the app last asked the SDK to connect, and whether the app's own
+    /// Heart Rate Service connection already held the strap then. A link that
+    /// follows within `StrapLinkConstants.sharedLinkMaxSec` of a request the
+    /// app's own connection could not have answered was already open.
+    var connectRequestedAt: Date?
+    var heartRateLinkHeldAtRequest = false
+    /// When the app's own last link ended (a drop, the user's disconnect, a
+    /// reset). A connect asked for within
+    /// `StrapLinkConstants.ownLinkSettleSec` of it is not judged.
+    var ownLinkEndedAt: Date?
+    /// The current link was already open when the app asked: another app on
+    /// the phone holds the strap.
+    var linkWasAlreadyOpen = false
+
+    /// Forgets pending re-asks; a link or the user's own connect starts over.
+    func resetPreLinkRetries() {
+        preLinkRetryTask?.cancel()
+        preLinkRetryTask = nil
+        preLinkDrops = 0
+    }
+
     /// Nonisolated: it reads only `Sendable` stored properties (the tasks and
     /// the pump). An `isolated deinit` crashes the process ("pointer being
     /// freed was not allocated") when the owner is released on the main
     /// actor under XCTest.
     deinit {
-        [deliveryTask, feedTask, healthTask, settleTask, statusCheckTask, reconnectDeadlineTask, backgroundReleaseTask]
+        [deliveryTask, feedTask, healthTask, settleTask, statusCheckTask, reconnectDeadlineTask, backgroundReleaseTask, preLinkRetryTask]
             .forEach { $0?.cancel() }
         pump.finish()
     }
@@ -122,5 +151,6 @@ final class StrapLinkRuntime {
         settledAt = nil
         lastSampleAt = nil
         lastResubscribeAt = nil
+        linkWasAlreadyOpen = false
     }
 }

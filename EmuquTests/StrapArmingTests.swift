@@ -221,6 +221,27 @@ final class StrapArmingTests: XCTestCase {
         XCTAssertFalse(radio.calls.contains(.stopRecording), "a running recording was stopped unasked")
     }
 
+    /// A strap still setting up cannot be asked anything: Discard says so at
+    /// once and sends nothing, rather than waiting on commands it cannot
+    /// answer yet.
+    func testDiscardRefusesAStrapStillSettingUp() async {
+        let radio = FakeStrapRadio()
+        let lastNight = Date().addingTimeInterval(-20 * 3600)
+        radio.addExercise(entryId: exerciseId(lastNight), date: lastNight, rrMs: Array(repeating: 900, count: 700))
+        let manager = PolarManager()
+        manager.radio.radioForTesting = radio
+        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        manager.linkState.readiness.linkEstablished()
+        do {
+            try await manager.recording.discardStoredExercises()
+            XCTFail("the strap was asked to discard before it finished setting up")
+        } catch {
+            guard case PolarManager.PolarError.featureNotReady = error else { return XCTFail("unexpected \(error)") }
+        }
+        XCTAssertFalse(radio.calls.contains { if case .removeExercise = $0 { true } else { false } })
+        XCTAssertFalse(radio.calls.contains(.requestRecordingStatus), "the strap was asked while still setting up")
+    }
+
     /// Discard refuses while a download is taking recordings off the strap,
     /// which would lose the ones it has not saved yet.
     func testDiscardRefusesDuringADownload() async {

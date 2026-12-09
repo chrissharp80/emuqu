@@ -34,6 +34,11 @@ final class StrapLinkState {
 
     /// Whether heart rate is actually arriving, as opposed to merely connected.
     var feedStatus: StrapFeedHealth.Status = .waitingForStrap
+    /// The link was already open in another app, and the strap's setup has
+    /// had nothing to show for `StrapLinkConstants.sharedLinkNoticeSec`
+    /// (`StrapLinkCoordinator.noteSetupSlowedByAnotherApp`). The connection
+    /// surfaces say so.
+    var setupSlowedByAnotherApp = false
 
     /// The strap's own heart-rate reading, live whenever a strap is linked —
     /// with or without a recording session.

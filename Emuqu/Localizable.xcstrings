@@ -6086,6 +6086,107 @@
         }
       }
     },
+    "Deleting from %@…" : {
+      "comment" : "Shown on the card offering a recording found on the strap while its delete waits on the strap. The argument is the strap's name, e.g. Polar H10.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ الحذف من %@…"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sletter fra %@…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird von %@ gelöscht …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminando de %@…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poistetaan laitteesta %@…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suppression sur %@…"
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eyði af %@…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminazione da %@…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ から削除しています…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 삭제하는 중…"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sletter fra %@…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijderen van %@…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagando do %@…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удаление с %@…"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raderar från %@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在从 %@ 删除…"
+          }
+        }
+      }
+    },
     "Delete the recording on %@?" : {
       "comment" : "Title of the confirmation before deleting a recording the app never saved from the strap. The argument is the strap's name.",
       "localizations" : {
@@ -491483,6 +491584,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待心率带的第一次心跳..."
+          }
+        }
+      }
+    },
+    "Another app on this iPhone is using your strap, which slows its setup. If no heart rate appears, close other heart-rate apps or turn off their Bluetooth access in Settings." : {
+      "comment" : "Shown on the connection surfaces when another app on the phone already holds the heart-rate strap and the strap's setup has shown nothing for ten seconds. iOS does not say which app.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم تطبيق آخر على هذا الـ iPhone حزامك، مما يبطئ إعداده. إذا لم يظهر معدل نبضات القلب، فأغلق تطبيقات نبض القلب الأخرى أو أوقف وصولها إلى البلوتوث في الإعدادات."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En anden app på denne iPhone bruger dit pulsbælte, så opsætningen går langsomt. Hvis der ikke vises nogen puls, så luk andre pulsapps, eller slå deres Bluetooth-adgang fra i Indstillinger."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine andere App auf diesem iPhone verwendet deinen Gurt, was seine Einrichtung verlangsamt. Wenn keine Herzfrequenz erscheint, schließe andere Herzfrequenz-Apps oder schalte ihren Bluetooth-Zugriff in den Einstellungen aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otra app de este iPhone está usando tu banda, lo que ralentiza su configuración. Si no aparece la frecuencia cardíaca, cierra otras apps de frecuencia cardíaca o desactiva su acceso a Bluetooth en Ajustes."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toinen app tässä iPhonessa käyttää vyötäsi, mikä hidastaa sen määritystä. Jos syke ei näy, sulje muut sykettä käyttävät apit tai poista niiden Bluetooth-käyttöoikeus Asetuksissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une autre app de cet iPhone utilise votre ceinture, ce qui ralentit sa configuration. Si aucune fréquence cardiaque n’apparaît, fermez les autres apps de fréquence cardiaque ou désactivez leur accès Bluetooth dans Réglages."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annað forrit á þessum iPhone notar ólina þína, sem hægir á uppsetningu hennar. Ef enginn hjartsláttur birtist skaltu loka öðrum hjartsláttarforritum eða slökkva á Bluetooth-aðgangi þeirra í Stillingum."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un’altra app su questo iPhone sta usando la tua fascia e ne rallenta la configurazione. Se la frequenza cardiaca non compare, chiudi le altre app per la frequenza cardiaca o disattiva il loro accesso Bluetooth in Impostazioni."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この iPhone の別のアプリがストラップを使用しているため、セットアップに時間がかかっています。心拍数が表示されない場合は、ほかの心拍アプリを閉じるか、設定でそれらの Bluetooth アクセスをオフにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 iPhone의 다른 앱이 스트랩을 사용하고 있어 설정이 느려지고 있습니다. 심박수가 표시되지 않으면 다른 심박 앱을 닫거나 설정에서 해당 앱의 Bluetooth 접근을 끄세요."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En annen app på denne iPhonen bruker beltet ditt, noe som gjør oppsettet tregt. Hvis det ikke vises noen puls, lukk andre pulsapper eller slå av Bluetooth-tilgangen deres i Innstillinger."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een andere app op deze iPhone gebruikt je band, waardoor het instellen traag gaat. Verschijnt er geen hartslag, sluit dan andere hartslagapps of zet hun Bluetooth-toegang uit in Instellingen."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro app neste iPhone está usando sua cinta, o que deixa a configuração lenta. Se a frequência cardíaca não aparecer, feche outros apps de frequência cardíaca ou desative o acesso deles ao Bluetooth em Ajustes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Другое приложение на этом iPhone использует ваш датчик, поэтому настройка идёт медленно. Если пульс не появляется, закройте другие приложения для пульса или отключите им доступ к Bluetooth в Настройках."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En annan app på den här iPhonen använder ditt band, vilket gör konfigureringen långsam. Om ingen puls visas stänger du andra pulsappar eller stänger av deras Bluetooth-åtkomst i Inställningar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台 iPhone 上的另一个 App 正在使用你的心率带，导致设置变慢。如果心率没有显示，请关闭其他心率 App，或在“设置”中关闭它们的蓝牙访问权限。"
           }
         }
       }

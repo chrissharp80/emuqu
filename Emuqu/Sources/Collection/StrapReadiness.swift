@@ -68,6 +68,9 @@ struct StrapReadiness: Equatable, Sendable {
 
     func isReady(_ feature: StrapFeature) -> Bool { state(of: feature) == .ready }
 
+    /// The strap has reported at least one feature ready on this link.
+    var anyFeatureReady: Bool { isLinked && states.values.contains(.ready) }
+
     /// The answer for a waiter right now, or nil while it should keep waiting.
     func waitOutcome(for feature: StrapFeature) -> StrapFeatureWait? {
         guard isLinked else { return nil }
