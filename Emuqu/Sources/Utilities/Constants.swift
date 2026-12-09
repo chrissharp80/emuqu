@@ -184,6 +184,35 @@ enum StrapLinkConstants {
     /// Silent attempts on a saved identifier before the strap is looked up
     /// by name instead: iOS can know a strap paired again by a new one.
     static let preLinkAttemptsOnSavedId = 2
+    /// How long a connect that dropped before the link came up waits before
+    /// it is asked for again, by how many such drops came before it since the
+    /// last link or the user's connect. The SDK keeps reconnecting on its own
+    /// in the meantime; asking again only matters when it stops. Asked for at
+    /// once, the SDK's few-second cutoff of each connect turned a strap out of
+    /// reach into a new connect every three seconds all night.
+    static let preLinkReconnectDelays: [TimeInterval] = [2, 5, 10, 20, 30]
+    /// A link that comes up within this long of the app asking for it was
+    /// already open: another app on the phone holds the strap, and iOS hands
+    /// its link over. In the phone logs behind this, every link iOS handed
+    /// over came within 20 ms of the request, and every link the app made
+    /// itself took 0.8 s or more.
+    static let sharedLinkMaxSec: TimeInterval = 0.25
+    /// A connect asked for this soon after the app's own link ended is not
+    /// judged: iOS may not have taken that link down yet. In the same logs a
+    /// reconnect 0.9 s after the app's own drop already had to build a new
+    /// link.
+    static let ownLinkSettleSec: TimeInterval = 5
+    /// How long a shared link may go without a beat or a ready feature
+    /// before the user is told another app is slowing the strap's setup. A
+    /// strap the app connects itself shows one of the two within ten seconds.
+    static let sharedLinkNoticeSec: TimeInterval = 10
+
+    /// The wait before the connect is asked for again after `drops` earlier
+    /// drops before the link; the last delay repeats.
+    static func preLinkReconnectDelay(afterDrops drops: Int, delays: [TimeInterval] = preLinkReconnectDelays) -> TimeInterval {
+        guard let last = delays.last else { return 0 }
+        return drops < delays.count ? delays[max(drops, 0)] : last
+    }
 }
 
 enum LedgerConstants {

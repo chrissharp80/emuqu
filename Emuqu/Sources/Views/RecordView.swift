@@ -38,6 +38,8 @@ struct RecordView: View {
     /// The acceptance card's Discard waiting for confirmation.
     @State var confirmingReadingDiscard = false
     @State var isDiscarding = false
+    /// The Recover card's delete is waiting on the strap.
+    @State var isDeletingStrapCopy = false
     /// Sleep timeline edit failed to persist (see
     /// DashboardV2View.sleepEditSaveFailed).
     @State var sleepEditSaveFailed = false

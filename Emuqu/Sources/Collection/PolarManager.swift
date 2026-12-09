@@ -135,6 +135,7 @@ final class PolarManager: NSObject {
 
     /// Whether heart rate is actually arriving, as opposed to merely connected.
     var feedStatus: StrapFeedHealth.Status { linkState.feedStatus }
+    var setupSlowedByAnotherApp: Bool { linkState.setupSlowedByAnotherApp }
 
     /// True while the strap is linked but has stopped delivering heart rate.
     var connectionHealthWarning: Bool { feedStatus == .stalled }

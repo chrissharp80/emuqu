@@ -242,11 +242,13 @@ final class StandardHeartRateLink: NSObject {
     private func connect(to subscription: Subscription) {
         releaseHeldPeripheral()
         guard let peripheral = central.retrievePeripherals(withIdentifiers: [subscription.peripheralId]).first else {
+            Self.log("iOS does not know strap \(Self.short(subscription.peripheralId)); no connect")
             finish(subscription, throwing: LinkError.strapNotConnected)
             return
         }
         peripheral.delegate = self
         held = peripheral
+        Self.log("connecting to \(Self.short(peripheral.identifier))")
         central.connect(peripheral)
     }
 
@@ -260,9 +262,11 @@ final class StandardHeartRateLink: NSObject {
 
     private func subscribe(on peripheral: CBPeripheral) {
         guard let measurement else {
+            Self.log("looking up the Heart Rate Service on \(Self.short(peripheral.identifier))")
             peripheral.discoverServices([Self.heartRateService])
             return
         }
+        Self.log("turning heart-rate notifications on for \(Self.short(peripheral.identifier))")
         peripheral.setNotifyValue(true, for: measurement)
     }
 
@@ -287,6 +291,11 @@ final class StandardHeartRateLink: NSObject {
         peripheral.setNotifyValue(false, for: measurement)
     }
 
+    /// This central is connected to the strap `peripheralId`.
+    func holdsConnection(to peripheralId: UUID) -> Bool {
+        held?.identifier == peripheralId && held?.state == .connected
+    }
+
     private func isHeld(_ peripheral: CBPeripheral) -> Bool {
         held?.identifier == peripheral.identifier
     }
@@ -302,11 +311,13 @@ final class StandardHeartRateLink: NSObject {
 
     fileprivate func connected(_ peripheral: CBPeripheral) {
         guard isHeld(peripheral), active != nil else { return }
+        Self.log("connected to \(Self.short(peripheral.identifier))")
         subscribe(on: peripheral)
     }
 
     fileprivate func lost(_ peripheral: CBPeripheral, error: Error?) {
         guard isHeld(peripheral), peripheral.state == .disconnected else { return }
+        Self.log("lost \(Self.short(peripheral.identifier))\(error.map { ": \($0.localizedDescription)" } ?? "")")
         held = nil
         measurement = nil
         if let active { finish(active, throwing: error ?? LinkError.disconnected) }
@@ -315,29 +326,46 @@ final class StandardHeartRateLink: NSObject {
     fileprivate func discoveredServices(on peripheral: CBPeripheral, error: Error?) {
         guard isHeld(peripheral), let subscription = active else { return }
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.heartRateService }) else {
+            Self.log("no Heart Rate Service on \(Self.short(peripheral.identifier))\(error.map { ": \($0.localizedDescription)" } ?? "")")
             finish(subscription, throwing: error ?? LinkError.serviceNotFound)
             return
         }
+        Self.log("found the Heart Rate Service on \(Self.short(peripheral.identifier)); looking up its measurement")
         peripheral.discoverCharacteristics([Self.heartRateMeasurement], for: service)
     }
 
     fileprivate func discoveredCharacteristics(of service: CBService, on peripheral: CBPeripheral, error: Error?) {
         guard isHeld(peripheral), let subscription = active else { return }
         guard let characteristic = service.characteristics?.first(where: { $0.uuid == Self.heartRateMeasurement }) else {
+            Self.log("no heart-rate measurement on \(Self.short(peripheral.identifier))\(error.map { ": \($0.localizedDescription)" } ?? "")")
             finish(subscription, throwing: error ?? LinkError.serviceNotFound)
             return
         }
         measurement = characteristic
+        Self.log("turning heart-rate notifications on for \(Self.short(peripheral.identifier))")
         peripheral.setNotifyValue(true, for: characteristic)
     }
 
     /// Turning notifications on is the step the strap can refuse; a refusal
     /// ends the subscription so the feed tries again rather than waiting on
     /// beats that will not come.
-    fileprivate func notificationStateChanged(on peripheral: CBPeripheral, error: Error?) {
-        guard let error, isHeld(peripheral), let subscription = active else { return }
+    fileprivate func notificationStateChanged(on peripheral: CBPeripheral, isNotifying: Bool, error: Error?) {
+        guard isHeld(peripheral), let subscription = active else { return }
+        guard let error else {
+            if isNotifying { Self.log("heart-rate notifications on for \(Self.short(peripheral.identifier)); waiting for a beat") }
+            return
+        }
+        Self.log("the strap refused heart-rate notifications: \(error.localizedDescription)")
         finish(subscription, throwing: error)
     }
+
+    /// One line per step of a subscription, so a feed that goes silent shows
+    /// in the log which step it stopped at. Beats are not logged.
+    private static func log(_ step: String) {
+        debugLog("[PolarManager] Heart Rate Service: \(step)")
+    }
+
+    private static func short(_ id: UUID) -> String { String(id.uuidString.prefix(8)) }
 
     fileprivate func received(_ data: Data, from peripheral: CBPeripheral) {
         guard isHeld(peripheral), var subscription = active, let sample = HeartRateMeasurement.parse(data) else { return }
@@ -405,7 +433,8 @@ extension StandardHeartRateLink: CBPeripheralDelegate {
     nonisolated func peripheral(
         _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?
     ) {
-        MainActor.assumeIsolated { notificationStateChanged(on: peripheral, error: error) }
+        let isNotifying = characteristic.isNotifying
+        MainActor.assumeIsolated { notificationStateChanged(on: peripheral, isNotifying: isNotifying, error: error) }
     }
 
     nonisolated func peripheral(

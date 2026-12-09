@@ -8,6 +8,9 @@ struct RecoverableDataCard: View {
     let deviceName: String
     let onRecover: () -> Void
     let onDiscard: () -> Void
+    /// The delete is waiting on the strap: the card says so and takes no
+    /// second tap.
+    var isDeleting = false
     @State private var confirmingDiscard = false
 
     var body: some View {
@@ -18,8 +21,7 @@ struct RecoverableDataCard: View {
                 .font(.subheadline)
                 .foregroundColor(AppTheme.textSecondary)
                 .multilineTextAlignment(.leading)
-            recoverDataButton
-            discardStartFreshButton
+            cardActions
         }
         .padding()
         .background(
@@ -47,6 +49,28 @@ struct RecoverableDataCard: View {
             }
             Spacer()
         }
+    }
+
+    /// While the delete runs the card shows it working in place of the two
+    /// buttons, so it takes no second tap.
+    @ViewBuilder private var cardActions: some View {
+        if isDeleting {
+            deletingRow
+        } else {
+            recoverDataButton
+            discardStartFreshButton
+        }
+    }
+
+    private var deletingRow: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text(String(localized: "Deleting from \(deviceName)…", bundle: LanguageManager.appBundle))
+                .font(.subheadline)
+                .foregroundColor(AppTheme.textSecondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 
     private var recoverDataButton: some View {

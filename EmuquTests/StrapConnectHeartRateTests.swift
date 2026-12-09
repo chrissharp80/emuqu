@@ -41,6 +41,10 @@ final class StrapConnectHeartRateTests: XCTestCase {
         radio.calls.filter { $0 == .startHrStreaming }.count
     }
 
+    private func connects(_ radio: FakeStrapRadio, _ deviceId: String) -> Int {
+        radio.calls.filter { $0 == .connect(deviceId) }.count
+    }
+
     /// The pairings a link writes, put back afterwards.
     private func keepingPairings(_ body: @MainActor () async -> Void) async {
         let defaults = SharedUserDefaults.appGroup
@@ -162,23 +166,120 @@ final class StrapConnectHeartRateTests: XCTestCase {
 
     // MARK: - A drop before the link
 
-    /// Out of range or still waking: the connect stays a connect, asserted
-    /// again, and heart rate keeps being tried.
+    /// Out of range or still waking: the connect stays a connect, asked for
+    /// again after its wait, and heart rate keeps being tried.
     func testADropBeforeTheLinkKeepsTheConnectGoing() async {
         let deviceId = "CONNECT7"
         StrapPairingStore.savePeripheralId(UUID(), for: deviceId)
         defer { StrapPairingStore.removePeripheralId(for: deviceId) }
         let radio = FakeStrapRadio()
         let (manager, discovery) = connecting(radio)
+        manager.linkRuntime.preLinkReconnectDelays = [0.2]
         discovery.connect(deviceId: deviceId)
 
         manager.linkEvents.apply(.disconnected(deviceId: deviceId, loss: .connectionLost))
 
         XCTAssertEqual(manager.connectionState, .connecting)
         XCTAssertEqual(manager.pendingDeviceId, deviceId)
-        XCTAssertEqual(radio.calls.filter { $0 == .connect(deviceId) }.count, 2, "the connect was not asserted again")
+        XCTAssertEqual(connects(radio, deviceId), 1, "the connect was asked for again before its wait")
+        let reasked = await waitUntil { self.connects(radio, deviceId) == 2 }
+        XCTAssertTrue(reasked, "the connect was not asked for again")
         let retried = await waitUntil { self.subscriptions(radio) >= 2 }
         XCTAssertTrue(retried, "heart rate was abandoned with the drop")
+        discovery.cancelConnection()
+    }
+
+    /// Drops that come faster than the wait never pile up connects: each one
+    /// replaces the wait with a longer one. Asked for at once, the SDK's
+    /// few-second cutoff of each connect made a new connect every three
+    /// seconds all night.
+    func testDropsBeforeTheLinkDoNotPileUpConnects() async {
+        let deviceId = "CONNECT7B"
+        let radio = FakeStrapRadio()
+        let (manager, discovery) = connecting(radio)
+        manager.linkRuntime.preLinkReconnectDelays = [1, 1.5]
+        discovery.connect(deviceId: deviceId)
+
+        for _ in 0 ..< 3 {
+            manager.linkEvents.apply(.disconnected(deviceId: deviceId, loss: .connectionLost))
+        }
+        await sleepQuietly(300_000_000, context: "test: inside the wait")
+        XCTAssertEqual(connects(radio, deviceId), 1, "a drop asked for the connect again before its wait")
+        let reasked = await waitUntil { self.connects(radio, deviceId) == 2 }
+        XCTAssertTrue(reasked, "the connect was not asked for again after the wait")
+        await sleepQuietly(1_000_000_000, context: "test: no further drop")
+        XCTAssertEqual(connects(radio, deviceId), 2, "three drops asked for more than one connect")
+        discovery.cancelConnection()
+    }
+
+    func testTheWaitBeforeAskingAgainGrowsAndThenHolds() {
+        let delays: [TimeInterval] = [2, 5, 10]
+        XCTAssertEqual(StrapLinkConstants.preLinkReconnectDelay(afterDrops: 0, delays: delays), 2)
+        XCTAssertEqual(StrapLinkConstants.preLinkReconnectDelay(afterDrops: 2, delays: delays), 10)
+        XCTAssertEqual(StrapLinkConstants.preLinkReconnectDelay(afterDrops: 7, delays: delays), 10)
+    }
+
+    // MARK: - Another app holding the strap
+
+    /// A link that comes up the moment the app asks was already open in
+    /// another app. With no beat and no ready feature ten seconds in, the
+    /// user is told; the first beat takes it back.
+    func testALinkAlreadyOpenInAnotherAppIsCalledOutWhenSetupShowsNothing() async throws {
+        let deviceId = "CONNECT20"
+        let radio = FakeStrapRadio()
+        let (manager, discovery) = connecting(radio)
+        discovery.connect(deviceId: deviceId)
+        XCTAssertNotNil(manager.linkRuntime.connectRequestedAt, "the user's connect was not recorded")
+        manager.linkRuntime.connectRequestedAt = Date()
+        await keepingPairings {
+            manager.linkEvents.apply(.connected(deviceId: deviceId, name: "Polar H10 \(deviceId)"))
+        }
+        let linkedAt = try XCTUnwrap(manager.linkRuntime.linkedAt)
+
+        manager.linkEvents.evaluateFeedHealth(now: linkedAt.addingTimeInterval(5))
+        XCTAssertFalse(manager.setupSlowedByAnotherApp, "called out before the setup had its ten seconds")
+        manager.linkEvents.evaluateFeedHealth(now: linkedAt.addingTimeInterval(11))
+        XCTAssertTrue(manager.setupSlowedByAnotherApp, "a shared link showing nothing was not called out")
+        manager.link.noteSample()
+        XCTAssertFalse(manager.setupSlowedByAnotherApp, "a beat did not take the notice back")
+        manager.linkRuntime.cancelLinkTasks()
+        discovery.cancelConnection()
+    }
+
+    /// A connect right after the app's own link ended may land on that link
+    /// before iOS takes it down; it is not blamed on another app.
+    func testAReconnectRightAfterTheAppsOwnLinkIsNotJudged() async throws {
+        let deviceId = "CONNECT22"
+        let radio = FakeStrapRadio()
+        let (manager, discovery) = connecting(radio)
+        manager.linkRuntime.ownLinkEndedAt = Date()
+        discovery.connect(deviceId: deviceId)
+        XCTAssertNil(manager.linkRuntime.connectRequestedAt, "a connect on the heels of the app's own link was judged")
+        await keepingPairings {
+            manager.linkEvents.apply(.connected(deviceId: deviceId, name: "Polar H10 \(deviceId)"))
+        }
+        let linkedAt = try XCTUnwrap(manager.linkRuntime.linkedAt)
+        manager.linkEvents.evaluateFeedHealth(now: linkedAt.addingTimeInterval(30))
+        XCTAssertFalse(manager.setupSlowedByAnotherApp)
+        manager.linkRuntime.cancelLinkTasks()
+        discovery.cancelConnection()
+    }
+
+    /// A link the app had to wait for is its own, however slow its setup.
+    func testALinkTheAppMadeIsNotBlamedOnAnotherApp() async throws {
+        let deviceId = "CONNECT21"
+        let radio = FakeStrapRadio()
+        let (manager, discovery) = connecting(radio)
+        discovery.connect(deviceId: deviceId)
+        manager.linkRuntime.connectRequestedAt = Date().addingTimeInterval(-2)
+        await keepingPairings {
+            manager.linkEvents.apply(.connected(deviceId: deviceId, name: "Polar H10 \(deviceId)"))
+        }
+        let linkedAt = try XCTUnwrap(manager.linkRuntime.linkedAt)
+
+        manager.linkEvents.evaluateFeedHealth(now: linkedAt.addingTimeInterval(30))
+        XCTAssertFalse(manager.setupSlowedByAnotherApp)
+        manager.linkRuntime.cancelLinkTasks()
         discovery.cancelConnection()
     }
 

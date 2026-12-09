@@ -402,7 +402,10 @@ After recording completes, shows:
 - **"Recover Data"**: Downloads and analyzes the stored session
 - **"Delete from [Device Name]"**: Deletes the recording from the device, after
   you confirm. The app never saved it, so this removes the only copy; a
-  recording still running is stopped first.
+  recording still running is stopped first. The card shows the delete working
+  until the strap answers. A strap that hasn't finished setting up is not
+  asked: Emuqu says so. Heart rate can show before setup finishes, so wait a
+  minute and try again.
 
 **If fetch fails:**
 - "Data Fetch Failed" alert
@@ -1822,6 +1825,7 @@ Recover sessions that have raw backups but aren't in the main archive.
 - **Removing a device**: Long press or swipe left on a known device to remove it
 - **Heart rate on Connect**: Emuqu shows your heart rate as soon as the strap sends it, while the rest of the strap's setup is still finishing. A strap Emuqu has not connected before is found by its name.
 - **Using the strap with another app**: When Emuqu goes to the background with no session running, it keeps a strap that is sending heart rate for up to two and a half minutes, so a quick trip to Settings or another app needs no reconnect. A strap that is still connecting or sends nothing is let go straight away. After that it lets go of the strap, so Polar Flow or another app can connect to it, and connects again when you come back. During a session Emuqu keeps the strap.
+- **"Another app on this iPhone is using your strap"**: Another app on your phone, such as a heart-rate or workout app, was already connected to the strap when Emuqu connected. iOS shares the strap between apps, and an app that keeps it busy can make the strap's setup take minutes. Close other heart-rate apps, or turn off their access in Settings → Privacy & Security → Bluetooth. iOS does not tell Emuqu which app it is.
 - **"The strap's Bluetooth pairing was lost"**: The phone and the strap no longer share a working pairing, and Emuqu stops reconnecting. In iOS Settings → Bluetooth, forget the Polar strap, then connect it again from Emuqu.
 - **"The strap didn't accept the connection"**: The strap turned down pairing a few times in a row, so Emuqu stopped trying. The phone's pairing is not affected: keep the strap on and close to the phone, then tap Connect again. There is no need to forget it in iOS Settings.
 

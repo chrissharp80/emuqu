@@ -146,7 +146,8 @@ extension RecordView {
             RecoverableDataCard(
                 deviceName: deviceStatus.connectedDeviceType?.displayName ?? String(localized: "Device", bundle: LanguageManager.appBundle),
                 onRecover: panels.recoverStoredData,
-                onDiscard: panels.discardAndStartFresh
+                onDiscard: deleteStrapCopy,
+                isDeleting: isDeletingStrapCopy
             )
         }
     }

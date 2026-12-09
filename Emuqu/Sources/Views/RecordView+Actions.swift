@@ -100,6 +100,16 @@ extension RecordView {
         }
     }
 
+    /// The Recover card's Delete. The card shows it working until the strap
+    /// answers, which on a busy link takes a while.
+    func deleteStrapCopy() {
+        Task { @MainActor in
+            isDeletingStrapCopy = true
+            defer { isDeletingStrapCopy = false }
+            await panels.discardStrapCopy()
+        }
+    }
+
     func discardPausedNight() {
         Task { @MainActor in
             isDiscarding = true

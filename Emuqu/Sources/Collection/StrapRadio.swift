@@ -186,5 +186,15 @@ final class StrapRadioSource {
             #endif
             return api.map { StrapAPI(sdk: $0, heartRate: standardHeartRate) }
         }
+
+        /// Whether the app's own Heart Rate Service connection holds the strap
+        /// `peripheralId` now. A test's radio never does.
+        func heartRateLinkHolds(_ peripheralId: UUID?) -> Bool {
+            #if DEBUG
+                if radioForTesting != nil { return false }
+            #endif
+            guard let peripheralId else { return false }
+            return standardHeartRate.holdsConnection(to: peripheralId)
+        }
     #endif
 }

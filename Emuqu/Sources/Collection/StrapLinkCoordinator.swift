@@ -114,23 +114,27 @@ final class StrapLinkCoordinator {
     private func linkEstablished(deviceId: String, name: String, peripheralId: UUID?) {
         let deviceType = PolarDeviceType.from(deviceName: name)
         let restoredDuringSession = runtime.reconnectTargetId != nil && stream.isStreaming
+        let wasAlreadyOpen = linkWasAlreadyOpen(at: Date())
         clearPreviousLink()
         adoptConnectedDevice(deviceId: deviceId, name: name, deviceType: deviceType)
         state.readiness.linkEstablished()
         runtime.linkedAt = Date()
+        runtime.linkWasAlreadyOpen = wasAlreadyOpen
         runtime.linkedPeripheralId = peripheralId
         if let peripheralId { StrapPairingStore.savePeripheralId(peripheralId, for: deviceId) }
         state.feedStatus = .settingUp
-        if restoredDuringSession {
-            stream.streamingReconnectCount += 1
-            debugLog("[PolarManager] Strap link restored during session (\(stream.streamingReconnectCount) this session)")
-        }
+        if restoredDuringSession { countSessionRestore() }
         runtime.signal.fire()
         let generation = state.readiness.generation
         feed.start(generation: generation)
         startHealthWatch(generation: generation)
         scheduleReadinessSettle(generation: generation)
         startRecordingStatusCheck(generation: generation, deviceId: deviceId, deviceType: deviceType)
+    }
+
+    private func countSessionRestore() {
+        stream.streamingReconnectCount += 1
+        debugLog("[PolarManager] Strap link restored during session (\(stream.streamingReconnectCount) this session)")
     }
 
     /// A link from one strap while the user's connect to another is pending
@@ -152,10 +156,29 @@ final class StrapLinkCoordinator {
         return true
     }
 
+    /// Whether the link arriving now was already open when the app asked for
+    /// it: it came within `StrapLinkConstants.sharedLinkMaxSec` of the user's
+    /// connect, and the app's own Heart Rate Service connection did not hold
+    /// the strap then. Another app holds the strap, and iOS shares its link;
+    /// setup over a link another app keeps busy can take minutes. Only the
+    /// user's connect (`StrapDiscoveryCoordinator.connect`) is judged, and
+    /// not within `StrapLinkConstants.ownLinkSettleSec` of the app's own link
+    /// ending: a reconnect after a drop or reset, and a link the SDK made on
+    /// its own, could land on the app's own link before iOS took it down.
+    private func linkWasAlreadyOpen(at now: Date) -> Bool {
+        defer { runtime.connectRequestedAt = nil }
+        guard let requestedAt = runtime.connectRequestedAt, !runtime.heartRateLinkHeldAtRequest else { return false }
+        let seconds = now.timeIntervalSince(requestedAt)
+        guard seconds < StrapLinkConstants.sharedLinkMaxSec else { return false }
+        debugLog("[PolarManager] The strap was already connected to this phone when the app asked (link up \(Int(seconds * 1000)) ms after the request): another app holds it")
+        return true
+    }
+
     /// A new link supersedes everything the previous one was doing, and ends
     /// any wait for the strap to come back.
     private func clearPreviousLink() {
         runtime.cancelLinkTasks()
+        runtime.resetPreLinkRetries()
         runtime.reconnectDeadlineTask?.cancel()
         runtime.reconnectDeadlineTask = nil
         runtime.reconnectTargetId = nil
@@ -199,6 +222,7 @@ final class StrapLinkCoordinator {
             return
         }
         guard !dropBeforeTheLink(deviceId: deviceId, loss: loss, wasLinked: wasLinked) else { return }
+        if wasLinked { runtime.ownLinkEndedAt = Date() }
         let wasStreaming = stream.isStreaming
         runtime.cancelLinkTasks()
         link.releaseStandardHeartRate()
@@ -230,15 +254,28 @@ final class StrapLinkCoordinator {
         return runtime.consecutivePairingRejections < StrapLinkConstants.pairingRejectionLimit
     }
 
-    /// Out of range, or the strap still waking: the SDK retries the connect,
-    /// which is asserted again here, and the heart rate from the strap's
-    /// standard Heart Rate Service keeps coming, or keeps being retried
-    /// (`StrapPreLinkHeartRate`). The state stays `.connecting` with the
-    /// pending strap, so the SDK's link, whenever it comes, is the one the UI
-    /// is waiting for.
+    /// Out of range, or the strap still waking: the SDK retries the connect
+    /// on its own, the connect is asked for again after
+    /// `StrapLinkConstants.preLinkReconnectDelay`, and the heart rate from the
+    /// strap's standard Heart Rate Service keeps coming, or keeps being
+    /// retried (`StrapPreLinkHeartRate`). The state stays `.connecting` with
+    /// the pending strap, so the SDK's link, whenever it comes, is the one the
+    /// UI is waiting for. A later drop before the wait ends replaces the wait
+    /// with a longer one, so drops never pile up connects.
     private func keepConnecting(to deviceId: String) {
-        debugLog("[PolarManager] The connect to \(deviceId) dropped before the link came up; still connecting")
-        requestReconnect(to: deviceId)
+        let delay = StrapLinkConstants.preLinkReconnectDelay(
+            afterDrops: runtime.preLinkDrops, delays: runtime.preLinkReconnectDelays
+        )
+        runtime.preLinkDrops += 1
+        debugLog("[PolarManager] The connect to \(deviceId) dropped before the link came up; still connecting, asking again in \(Int(delay)) s")
+        runtime.preLinkRetryTask?.cancel()
+        runtime.preLinkRetryTask = Task { [weak self] in
+            guard await pauseUnlessCancelled(seconds: delay), let self,
+                  self.state.connectionState == .connecting, self.state.pendingDeviceId == deviceId
+            else { return }
+            self.runtime.preLinkRetryTask = nil
+            self.requestReconnect(to: deviceId)
+        }
     }
 
     private func respondToDrop(deviceId: String, loss: StrapLinkLoss, wasLinked: Bool, wasStreaming: Bool) {
@@ -330,6 +367,7 @@ final class StrapLinkCoordinator {
         state.clearHeartRate()
         state.firmwareVersion = nil
         state.hasReceivedSoftwareRevision = false
+        state.setupSlowedByAnotherApp = false
     }
 
     /// Re-assert the connect to a strap that dropped unexpectedly. The SDK
@@ -382,6 +420,7 @@ final class StrapLinkCoordinator {
     private func featureReported(deviceId: String, feature: StrapFeature) {
         guard deviceId == state.connectedDeviceId, state.readiness.isLinked else { return }
         state.readiness.markReady(feature)
+        state.setupSlowedByAnotherApp = false
         debugLog("[PolarManager] Strap feature ready: \(feature)")
         runtime.signal.fire()
     }
@@ -466,6 +505,7 @@ final class StrapLinkCoordinator {
     }
 
     func evaluateFeedHealth(now: Date = Date()) {
+        noteSetupSlowedByAnotherApp(now: now)
         let decision = StrapFeedHealth.decide(feedHealthInputs(now: now))
         if state.feedStatus != decision.status {
             debugLog("[PolarManager] Heart-rate feed: \(state.feedStatus) → \(decision.status)")
@@ -493,6 +533,19 @@ final class StrapLinkCoordinator {
             lastLinkResetAt: runtime.lastLinkResetAt,
             sessionActive: stream.isStreaming
         )
+    }
+
+    /// On a link another app already held, a setup with nothing to show after
+    /// `StrapLinkConstants.sharedLinkNoticeSec` (no beat, no ready feature) is
+    /// put to the user as that: the setup is slow because another app keeps
+    /// the strap busy. It clears with the first beat, the first ready feature
+    /// or the link's end.
+    private func noteSetupSlowedByAnotherApp(now: Date) {
+        let slowed = runtime.linkWasAlreadyOpen && runtime.lastSampleAt == nil && !state.readiness.anyFeatureReady
+            && (runtime.linkedAt.map { now.timeIntervalSince($0) >= StrapLinkConstants.sharedLinkNoticeSec } ?? false)
+        guard slowed != state.setupSlowedByAnotherApp else { return }
+        state.setupSlowedByAnotherApp = slowed
+        if slowed { debugLog("[PolarManager] Setup still has nothing to show on a link another app holds; telling the user") }
     }
 
     /// Drop and re-establish the link so the strap sets its services up again.

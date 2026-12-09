@@ -71,11 +71,17 @@ private struct ConnectionPanelHeader: View {
     var polarManager: PolarManager
 
     var body: some View {
-        HStack {
-            Text(polarManager.connectedDeviceType?.displayName ?? String(localized: "Polar device", bundle: LanguageManager.appBundle))
-                .font(.headline)
-            Spacer()
-            connectionStatusBadge
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(polarManager.connectedDeviceType?.displayName ?? String(localized: "Polar device", bundle: LanguageManager.appBundle))
+                    .font(.headline)
+                Spacer()
+                connectionStatusBadge
+            }
+            if polarManager.setupSlowedByAnotherApp {
+                Text(StrapSetupNotice.anotherAppHoldsTheStrap)
+                    .font(.caption).foregroundColor(.orange)
+            }
         }
     }
 
@@ -96,6 +102,15 @@ private struct ConnectionPanelHeader: View {
         .clipShape(Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "Connection status: \(text)", bundle: LanguageManager.appBundle))
+    }
+}
+
+/// What the connection surfaces say while another app on the phone holds the
+/// strap and its setup has nothing to show yet
+/// (`StrapLinkState.setupSlowedByAnotherApp`). iOS does not say which app.
+enum StrapSetupNotice {
+    static var anotherAppHoldsTheStrap: String {
+        String(localized: "Another app on this iPhone is using your strap, which slows its setup. If no heart rate appears, close other heart-rate apps or turn off their Bluetooth access in Settings.", bundle: LanguageManager.appBundle)
     }
 }
 

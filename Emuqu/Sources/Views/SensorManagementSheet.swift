@@ -374,6 +374,7 @@ struct SensorManagementSheet: View {
         case .stalled: return String(localized: "No heart rate from strap", bundle: LanguageManager.appBundle)
         case .settingUp, .waitingForStrap:
             guard polarManager.freshHeartRate == nil else { return String(localized: "Setting up", bundle: LanguageManager.appBundle) }
+            if polarManager.setupSlowedByAnotherApp { return StrapSetupNotice.anotherAppHoldsTheStrap }
             return String(localized: "Waiting for the strap's first heartbeat...", bundle: LanguageManager.appBundle)
         }
     }

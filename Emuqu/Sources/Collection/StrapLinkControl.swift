@@ -142,16 +142,39 @@ struct StrapLinkControl {
     /// caller clears the device identity immediately and the callback then no
     /// longer matches a device; the flag covers a callback that still does.
     func noteUserDisconnect() {
+        if state.readiness.isLinked { runtime.ownLinkEndedAt = Date() }
         runtime.userDisconnectRequested = true
         runtime.reconnectTargetId = nil
         runtime.reconnectDeadlineTask?.cancel()
         runtime.reconnectDeadlineTask = nil
         runtime.cancelLinkTasks()
+        runtime.resetPreLinkRetries()
         releaseStandardHeartRate()
         state.readiness.linkLost()
         state.feedStatus = .waitingForStrap
+        state.setupSlowedByAnotherApp = false
         state.clearHeartRate()
         runtime.signal.fire()
+    }
+
+    /// The user's connect is about to ask the SDK for `deviceId`. Recorded so
+    /// the link that follows can be told apart from one already open in
+    /// another app (`StrapLinkCoordinator`): the moment, and whether the app's
+    /// own Heart Rate Service connection already held the strap. A connect
+    /// within `StrapLinkConstants.ownLinkSettleSec` of the app's own link
+    /// ending is not recorded.
+    func noteConnectRequest(deviceId: String) {
+        let now = Date()
+        if let ended = runtime.ownLinkEndedAt, now.timeIntervalSince(ended) < StrapLinkConstants.ownLinkSettleSec {
+            runtime.connectRequestedAt = nil
+            return
+        }
+        runtime.connectRequestedAt = now
+        #if canImport(PolarBleSdk)
+            runtime.heartRateLinkHeldAtRequest = radio.heartRateLinkHolds(StrapPairingStore.peripheralId(for: deviceId))
+        #else
+            runtime.heartRateLinkHeldAtRequest = false
+        #endif
     }
 
     /// The standard Heart Rate Service subscription holds its own connection to
@@ -173,6 +196,7 @@ struct StrapLinkControl {
                 return false
             }
             runtime.linkResetInProgress = true
+            runtime.ownLinkEndedAt = Date()
             releaseStandardHeartRate()
             do {
                 try api.disconnectFromDevice(deviceId)
@@ -195,6 +219,7 @@ struct StrapLinkControl {
     /// A beat past the end of a background hold wakes the hold to let go.
     func noteSample(at date: Date = Date()) {
         runtime.lastSampleAt = date
+        state.setupSlowedByAnotherApp = false
         if let releaseAt = runtime.backgroundReleaseAt, date >= releaseAt { runtime.signal.fire() }
         guard state.feedStatus != .live else { return }
         let wasSettingUp = state.feedStatus == .settingUp

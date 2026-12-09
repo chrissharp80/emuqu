@@ -586,6 +586,7 @@ extension StrapRecordingCoordinator {
             guard let api = strapAPI, let deviceId = linkState.connectedDeviceId else {
                 throw PolarManager.PolarError.notConnected
             }
+            try requireReadyToDiscard()
             let model = linkState.connectedDeviceType?.displayName ?? "device"
             debugLog("[PolarManager] User requested discard of stored data on \(model)...")
             try await stopBeforeDiscarding(api: api, deviceId: deviceId)
@@ -596,6 +597,14 @@ extension StrapRecordingCoordinator {
             throw PolarManager.PolarError.sdkNotAvailable
         #endif
     }
+
+    #if canImport(PolarBleSdk)
+        /// A strap still setting up cannot be asked; Discard says so at once
+        /// rather than waiting on commands it cannot answer yet.
+        private func requireReadyToDiscard() throws {
+            try link.requireUsable(linkState.connectedDeviceType == .veritySense ? .offlineRecording : .h10Recording)
+        }
+    #endif
 
     /// The strap is asked whether it is recording (`deviceIsRecording`): the
     /// app's own flag is false after a relaunch while the strap still records,
