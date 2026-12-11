@@ -400,9 +400,9 @@ private final class NapCreditingHealthKit: HealthKitServiceProtocol {
         night
     }
 
-    func fetchDaytimeNapMinutes(nightAnchoredAt nightAnchor: Date) async -> Int {
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit {
         napAnchors.append(nightAnchor)
-        return napMinutes
+        return NapCredit(minutes: napMinutes, episodes: [])
     }
 
     func fetchDaytimeRestingHR(for _: Date) async throws -> Double? { nil }

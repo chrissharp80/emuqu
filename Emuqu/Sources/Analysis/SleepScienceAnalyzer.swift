@@ -643,6 +643,7 @@ enum SleepScienceAnalyzer {
             deepSleepMinutes: original.deepSleepMinutes != nil ? total.deep : nil,
             remSleepMinutes: original.remSleepMinutes != nil ? total.rem : nil,
             napSleepMinutes: original.napSleepMinutes,
+            napEpisodes: original.napEpisodes,
             awakeMinutes: total.awake,
             sleepEfficiency: inBedMinutes > 0
                 ? SleepData.efficiencyPercent(sleep: totalSleepMinutes, inBed: inBedMinutes) : original.sleepEfficiency,

@@ -102,8 +102,10 @@ extension DashboardV2View {
     /// report: "sleep looks fine in the sleep section but the
     /// dashboard doesn't reflect that."
     var sleepVariant: ContributorChip.Variant {
-        if let snap = sleepChipSession?.sleepSnapshot, snap.totalSleepIncludingNapMinutes > 0 {
-            return .sleep(duration: LocalizedDuration.hoursMinutes(minutes: snap.totalSleepIncludingNapMinutes), efficiency: nil)
+        // The night alone, as the Sleep page's headline shows it; the page
+        // names any nap separately.
+        if let snap = sleepChipSession?.sleepSnapshot, snap.nightSleepMinutes > 0 {
+            return .sleep(duration: LocalizedDuration.hoursMinutes(minutes: snap.nightSleepMinutes), efficiency: nil)
         }
         // Cold-start seed: full sessions not decrypted yet — show the latest
         // overnight's sleep duration from the index (stage-sum; nil → "—").
@@ -124,7 +126,7 @@ extension DashboardV2View {
     var sleepState: ContributorChip.DisplayState {
         // Same rule as `sleepVariant` above: a snapshot with no sleep minutes
         // renders "—", so it is the no-data state, not a default-styled dash.
-        if let snap = sleepChipSession?.sleepSnapshot, snap.totalSleepIncludingNapMinutes > 0 { return .default }
+        if let snap = sleepChipSession?.sleepSnapshot, snap.nightSleepMinutes > 0 { return .default }
         if sessions.isEmpty,
            (cachedDashboard?.sleepMinutes ?? seedSummary?.sleepMinutes) != nil { return .default }
         return .noData

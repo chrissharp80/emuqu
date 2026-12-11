@@ -172,7 +172,7 @@ extension MainTabView {
         // Same legacy fallback as the hero (`DashboardV2View.displayedScore`).
         let hero = (overnight?.recoveryScore ?? overnight?.readinessScore).map { ScoreVerdict.safeDisplayScore($0 * 10) }
         let hrv = overnight?.analysisResult.map { Int($0.timeDomain.rmssd.rounded()) }
-        let sleepMin = (overnight?.sleepSnapshot ?? DashboardSessionPolicy.latestWithSleep(in: sessions)?.sleepSnapshot)?.totalSleepIncludingNapMinutes
+        let sleepMin = (overnight?.sleepSnapshot ?? DashboardSessionPolicy.latestWithSleep(in: sessions)?.sleepSnapshot)?.nightSleepMinutes
         let recent = DashboardSessionPolicy.recentDays(from: sessions, today: Date(), calendar: cal)
             .map { UIStateCache.RecentDaySnapshot(date: $0.date, score: $0.score) }
         let vitals = DashboardSessionPolicy.latestWithVitals(in: sessions)?.vitalsSnapshot

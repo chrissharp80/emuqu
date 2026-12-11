@@ -34,11 +34,11 @@ protocol HealthKitServiceProtocol: Sendable {
         rrStart: Date?
     ) async throws -> SleepData
 
-    /// Total qualifying daytime-nap sleep (minutes) for the waking day leading
-    /// into the night anchored at `nightAnchor`. Credited toward the recovery
-    /// score's 24-hour sleep duration. Conformers without nap support return 0
-    /// via the default implementation below.
-    func fetchDaytimeNapMinutes(nightAnchoredAt nightAnchor: Date) async -> Int
+    /// The qualifying daytime nap for the waking day leading into the night
+    /// anchored at `nightAnchor`: its minutes, credited toward the recovery
+    /// score's 24-hour sleep duration, and when each nap ran. Conformers
+    /// without nap support return `.none` via the default implementation below.
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit
 
     // MARK: - Heart Rate
 
@@ -85,7 +85,7 @@ protocol HealthKitServiceProtocol: Sendable {
 extension HealthKitServiceProtocol {
     /// Conformers without daytime-nap support (e.g. test mocks) contribute no
     /// nap credit. `HealthKitService` overrides this with the real query.
-    func fetchDaytimeNapMinutes(nightAnchoredAt nightAnchor: Date) async -> Int { 0 }
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit { .none }
 
     func fetchSleepData(
         for recordingStart: Date,
@@ -150,7 +150,7 @@ extension HealthKitServiceProtocol {
             for: searchStart, recordingEnd: recordingEnd,
             rrPoints: rrPoints, autoSleepExtension: nil, rrStart: rrStart
         )
-        return fetched.creditingNap(await fetchDaytimeNapMinutes(nightAnchoredAt: nightAnchor))
+        return fetched.creditingNap(await fetchDaytimeNap(nightAnchoredAt: nightAnchor))
     }
 
     func calculateTrainingLoad() async -> HealthKitManager.TrainingLoad {
@@ -200,8 +200,8 @@ struct HealthKitService: HealthKitServiceProtocol {
         )
     }
 
-    func fetchDaytimeNapMinutes(nightAnchoredAt nightAnchor: Date) async -> Int {
-        await sleepQueries.fetchDaytimeNapMinutes(nightAnchoredAt: nightAnchor)
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit {
+        await sleepQueries.fetchDaytimeNap(nightAnchoredAt: nightAnchor)
     }
 
     func estimateSleepFromHealthKitHR(
