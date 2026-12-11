@@ -474,6 +474,17 @@ jobs:
       - name: Unit suite under Thread Sanitizer
         run: ./scripts/check_thread_sanitizer.sh
 
+      # A test host that goes down leaves its crash report only in the
+      # result bundle; without it the log names the test that was running
+      # and nothing about why.
+      - name: Upload the sanitized result bundle
+        if: failure()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: thread-sanitizer-xcresult
+          path: build/DD-tsan/Logs/Test
+          if-no-files-found: ignore
+
       - name: Write the result to the run summary
         if: always()
         run: |

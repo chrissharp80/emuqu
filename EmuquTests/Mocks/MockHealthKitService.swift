@@ -10,7 +10,7 @@ import Foundation
 /// load, no vitals, and exports that succeed. `daytimeRestingHR`,
 /// `trainingLoadMetrics`, `workoutQueryAnswers` and `recoveryVitals` are the answers a test sets. A test that needs another answer (a HealthKit error,
 /// real sleep, vitals) adds a settable property here and uses it, rather than
-/// the mock carrying knobs no test drives. `fetchDaytimeNapMinutes` and
+/// the mock carrying knobs no test drives. `fetchDaytimeNap` and
 /// `estimateSleepFromRR` come from the protocol's extension (no naps; the
 /// strap's own RR estimate).
 @MainActor
