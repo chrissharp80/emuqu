@@ -57,6 +57,12 @@ final class MorningNotificationScheduler {
     /// language change reschedules it in the new language.
     private var languageObserver: NSObjectProtocol?
 
+    /// The last removal handed to iOS's notification service. Removing is a
+    /// synchronous message to that service, so it runs off the main thread;
+    /// each removal waits for the one before it, and an add waits for the
+    /// last, so a cancel never removes a request scheduled after it.
+    private var removal: Task<Void, Never>?
+
     init(settingsManager: SettingsManager, archive: SessionArchive) {
         self.settingsManager = settingsManager
         self.archive = archive
@@ -112,7 +118,9 @@ final class MorningNotificationScheduler {
             content: morningContent(),
             trigger: UNCalendarNotificationTrigger(dateMatching: time, repeats: true)
         )
-        center.removePendingNotificationRequests(withIdentifiers: [Self.notificationIdentifier])
+        // A request added under the same identifier replaces the pending one.
+        await removal?.value
+        guard settingsManager.settings.dailyReportEnabled else { return }
         do {
             try await center.add(request)
             debugLog("[MorningScheduler] scheduled morning push for \(time.hour ?? 0):\(time.minute ?? 0)")
@@ -134,13 +142,19 @@ final class MorningNotificationScheduler {
         return content
     }
 
-    /// Cancel any pending morning report. Called when the toggle goes
-    /// off or auth is revoked.
-    func cancelAll() {
-        center.removePendingNotificationRequests(withIdentifiers: [
-            Self.notificationIdentifier,
-            Self.wakeTriggeredIdentifier
-        ])
+    /// Cancel any pending morning report, and with `includingDelivered`
+    /// clear the ones already shown. Called when the toggle goes off, auth
+    /// is revoked or the user's data is deleted. Returns at once; the
+    /// removal runs in order behind any earlier one (`removal`).
+    func cancelAll(includingDelivered: Bool = false) {
+        let identifiers = [Self.notificationIdentifier, Self.wakeTriggeredIdentifier]
+        let previous = removal
+        removal = Task.detached(priority: .utility) {
+            await previous?.value
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: identifiers)
+            if includingDelivered { center.removeAllDeliveredNotifications() }
+        }
     }
 
     // MARK: - Wake-triggered push
@@ -262,6 +276,8 @@ final class MorningNotificationScheduler {
             content: content,
             trigger: nil // deliver immediately
         )
+        await removal?.value
+        guard Self.sendsWakePush(settingsManager.settings) else { return }
         do {
             try await center.add(request)
             debugLog("[MorningScheduler] wake-triggered push delivered for sleepEnd=\(sleepEnd)")

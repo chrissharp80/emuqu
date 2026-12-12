@@ -1,5 +1,4 @@
 import Foundation
-import UserNotifications
 
 /// Fans out a "Delete All My Data" request across every store the app writes
 /// to: remote CloudKit records (the app's private-DB zones), local archive,
@@ -717,8 +716,7 @@ enum DataPurgeService {
     /// iOS holds stays scheduled until it is removed, and a delivered
     /// morning push can still show a score on the lock screen.
     private static func cancelMorningNotifications(_ scheduler: @MainActor () -> MorningNotificationScheduler) {
-        scheduler().cancelAll()
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        scheduler().cancelAll(includingDelivered: true)
     }
 
     /// Their files went with the sweep; without this the routes, contacts,
