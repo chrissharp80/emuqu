@@ -284,13 +284,7 @@ extension SleepDetailV2View {
 
     func buildInsights(sleep: SleepData) -> [String] {
         var out: [String] = []
-        let target = typicalSleepHours
-        let actualHours = Double(sleep.totalSleepIncludingNapMinutes) / 60
-        if actualHours < target * 0.85 {
-            out.append(String(localized: "Your sleep was significantly shorter than your goal. Try to get to bed earlier tonight to recover.", bundle: LanguageManager.appBundle))
-        } else if actualHours > target * 1.1 {
-            out.append(String(localized: "You slept more than your usual target — likely catching up on accumulated debt.", bundle: LanguageManager.appBundle))
-        }
+        if let line = durationInsight(sleep) { out.append(line) }
         if let efficiency = sleep.measuredSleepEfficiency, efficiency >= 95 {
             out.append(String(localized: "Excellent sleep efficiency. You're sleeping well for the time spent in bed.", bundle: LanguageManager.appBundle))
         } else if let efficiency = sleep.measuredSleepEfficiency, efficiency < 80 {
@@ -298,6 +292,28 @@ extension SleepDetailV2View {
         }
         if let line = deepShareInsight(sleep) { out.append(line) }
         return Array(out.prefix(3))
+    }
+
+    /// Sleep against the goal, night plus any credited nap, the sum the goal
+    /// bar and the score use; a nap that changes the verdict is named.
+    private func durationInsight(_ sleep: SleepData) -> String? {
+        let target = typicalSleepHours
+        let actualHours = Double(sleep.totalSleepIncludingNapMinutes) / 60
+        let napped = sleep.napSleepFormatted != nil
+        if actualHours < target * 0.85 {
+            return napped
+                ? String(localized: "Even with your nap, your sleep was significantly shorter than your goal. Try to get to bed earlier tonight to recover.", bundle: LanguageManager.appBundle)
+                : String(localized: "Your sleep was significantly shorter than your goal. Try to get to bed earlier tonight to recover.", bundle: LanguageManager.appBundle)
+        }
+        if actualHours > target * 1.1 {
+            return napped
+                ? String(localized: "With your nap, you slept more than your usual target — likely catching up on accumulated debt.", bundle: LanguageManager.appBundle)
+                : String(localized: "You slept more than your usual target — likely catching up on accumulated debt.", bundle: LanguageManager.appBundle)
+        }
+        if napped, Double(sleep.nightSleepMinutes) / 60 < target * 0.85 {
+            return String(localized: "Your night was short, but your nap brought your sleep close to your goal.", bundle: LanguageManager.appBundle)
+        }
+        return nil
     }
 
     /// The deep-sleep share this screen calls typical: the Ohayon range for

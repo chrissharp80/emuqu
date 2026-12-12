@@ -119,7 +119,9 @@ final class SilentWriteFailureTests: XCTestCase {
         XCTAssertTrue(store.routes.isEmpty)
     }
 
-    func testARouteAddedToAReadableLibraryIsSaved() {
+    /// The write runs on the store's own queue, so the test waits for the
+    /// file before reading it back and before teardown removes the folder.
+    func testARouteAddedToAReadableLibraryIsSaved() async {
         let url = directory.appendingPathComponent("saved_routes.json")
         let store = SavedRouteStore(storeURL: url)
         let loop = route()
@@ -127,6 +129,18 @@ final class SilentWriteFailureTests: XCTestCase {
         XCTAssertTrue(store.add(loop))
 
         XCTAssertEqual(store.routes.map(\.id), [loop.id])
+        let written = await waitUntil { FileManager.default.fileExists(atPath: url.path) }
+        XCTAssertTrue(written, "the added route was never written")
+        XCTAssertEqual(SavedRouteStore(storeURL: url).routes.map(\.id), [loop.id])
+    }
+
+    private func waitUntil(_ timeout: TimeInterval = 3, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
+        while !condition() {
+            guard Date() < deadline else { return false }
+            await sleepQuietly(20_000_000, context: "test wait")
+        }
+        return true
     }
 
     // MARK: - Heart-rate recovery on a saved workout

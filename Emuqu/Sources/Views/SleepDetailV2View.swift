@@ -348,18 +348,7 @@ struct SleepDetailV2View: View {
     private var noSleepDataSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let sleep = sleepData {
-                Text(verbatim: verdict.localizedWord)
-                    .font(.system(size: dt17, weight: .semibold))
-                    .foregroundStyle(verdict.textColor)
-                // Hero shows the 24h total the score is graded on (night +
-                // any qualifying nap). With no nap this is just the night, so
-                // nap-free readings are unchanged. The night alone is still
-                // shown by the Sleep Window card, the stage breakdown, and the
-                // In-bed/Nap stats below.
-                Text(verbatim: sleep.totalSleepFormatted)
-                    .font(.system(size: dt22, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(AppTheme.textPrimary)
-                goalProgressBar(sleep: sleep)
+                sleepHero(sleep)
             } else {
                 Text(String(localized: "No sleep data", bundle: LanguageManager.appBundle))
                     .font(.system(size: dt14))
@@ -368,10 +357,30 @@ struct SleepDetailV2View: View {
         }
     }
 
+    /// The hero is the night alone, the sleep the strap and the Watch
+    /// measured. A qualifying nap is named on its own line with when it ran
+    /// and where it came from, never folded into this number.
+    @ViewBuilder
+    private func sleepHero(_ sleep: SleepData) -> some View {
+        Text(verbatim: verdict.localizedWord)
+            .font(.system(size: dt17, weight: .semibold))
+            .foregroundStyle(verdict.textColor)
+        Text(verbatim: sleep.nightSleepFormatted)
+            .font(.system(size: dt22, weight: .semibold, design: .rounded).monospacedDigit())
+            .foregroundStyle(AppTheme.textPrimary)
+        goalProgressBar(sleep: sleep)
+        if let napLine = sleep.napSourceLine {
+            Text(verbatim: napLine)
+                .font(.system(size: dt11))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private func goalProgressBar(sleep: SleepData) -> some View {
         let target = typicalSleepHours * 60
         // Include any qualifying nap so the goal bar matches what the score
-        // grades (24h sleep), not the night alone.
+        // grades (24h sleep); the nap line under it names the nap.
         let actual = Double(sleep.totalSleepIncludingNapMinutes)
         let pct = min(actual / target, 1.2)
         let color = pct >= 1.0 ? AppTheme.wongOptimal : (pct >= 0.85 ? AppTheme.wongGood : AppTheme.wongCaution)

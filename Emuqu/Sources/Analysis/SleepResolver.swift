@@ -100,6 +100,7 @@ enum SleepResolver {
             let minutes: [Int?]
             let efficiency: Double
             let source: HealthKitManager.SleepBoundarySource
+            let naps: [DateInterval]?
 
             init(_ night: SleepData) {
                 dates = [night.date, night.inBedStart, night.sleepStart, night.sleepEnd]
@@ -109,6 +110,7 @@ enum SleepResolver {
                 ]
                 efficiency = night.sleepEfficiency
                 source = night.boundarySource
+                naps = night.napEpisodes
             }
         }
 

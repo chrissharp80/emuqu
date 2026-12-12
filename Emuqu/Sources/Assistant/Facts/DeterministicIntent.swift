@@ -283,17 +283,20 @@ enum DeterministicIntent {
                       let session = ctx.archive.retrieveLightweightOrLog(entry.sessionId),
                       let sleep = session.sleepSnapshot
                 else { return nil }
-                // "Total" is the Sleep page's total: the night plus any
-                // qualifying daytime nap. The stages below are the night's.
-                let total = spokenDuration(minutes: sleep.totalSleepIncludingNapMinutes)
+                // The night alone, as the Sleep page's headline shows it; a
+                // qualifying nap is said on its own. The stages are the night's.
+                let total = spokenDuration(minutes: sleep.nightSleepMinutes)
+                let napLine = sleep.napSleepMinutes
+                    .flatMap { sleep.napSpokenLine(duration: spokenDuration(minutes: $0)) }
+                    .map { " " + $0 } ?? ""
                 // A night estimated from heart rate has no stages. Saying
                 // "deep 0.0" would report a measurement that never happened.
                 guard let deepMin = sleep.deepSleepMinutes, let remMin = sleep.remSleepMinutes else {
-                    return String(localized: "Total sleep \(total). No sleep stage data for that night.", bundle: LanguageManager.appBundle)
+                    return String(localized: "Total sleep \(total). No sleep stage data for that night.", bundle: LanguageManager.appBundle) + napLine
                 }
                 let deep = spokenDuration(minutes: deepMin)
                 let rem = spokenDuration(minutes: remMin)
-                return String(localized: "Total sleep \(total): deep \(deep), REM \(rem).", bundle: LanguageManager.appBundle)
+                return String(localized: "Total sleep \(total): deep \(deep), REM \(rem).", bundle: LanguageManager.appBundle) + napLine
             }
         ),
 

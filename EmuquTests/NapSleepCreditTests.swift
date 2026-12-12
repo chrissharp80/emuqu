@@ -131,6 +131,82 @@ final class NapSleepCreditTests: XCTestCase {
         XCTAssertEqual(aggregate([iv(30, 30)]), 0) // zero-length dropped
     }
 
+    // MARK: - Nap episode times
+
+    private func episodes(_ intervals: [(start: Date, end: Date)]) -> [DateInterval] {
+        SleepHealthQueries.qualifyingNapEpisodes(
+            asleepIntervals: intervals,
+            episodeGapSeconds: TimeInterval(SleepConstants.napEpisodeGapMinutes * 60),
+            floorSeconds: TimeInterval(SleepConstants.napMinimumMinutesToCount * 60)
+        )
+    }
+
+    /// Each qualifying episode runs from its first asleep moment to its last;
+    /// an episode under the floor gets no time, as it gets no minutes.
+    func testEpisodesSpanFirstToLastAsleepAndSkipShortOnes() {
+        let found = episodes([iv(0, 15), iv(25, 40), iv(200, 210)])
+        XCTAssertEqual(found, [DateInterval(start: iv(0, 0).start, end: iv(40, 40).start)])
+    }
+
+    func testEpisodesMatchTheMinutesTheyCount() {
+        XCTAssertEqual(episodes([iv(0, 40), iv(200, 260)]).count, 2)
+        XCTAssertEqual(aggregate([iv(0, 40), iv(200, 260)]), 100)
+        XCTAssertTrue(episodes([]).isEmpty)
+    }
+
+    /// The nap's times ride with its minutes through crediting, a later write
+    /// that keeps the credit, and the archive's encoding.
+    func testNapTimesTravelWithTheCredit() throws {
+        let napTime = DateInterval(start: baseDate, duration: 110 * 60)
+        let night = SleepData(
+            date: baseDate, totalSleepMinutes: 240, inBedMinutes: 260,
+            awakeMinutes: 20, sleepEfficiency: 92, boundarySource: .healthKit
+        )
+        let credited = night.creditingNap(NapCredit(minutes: 110, episodes: [napTime]))
+        XCTAssertEqual(credited.napEpisodes, [napTime])
+        XCTAssertEqual(night.keepingNapCredit(of: credited).napEpisodes, [napTime])
+        let decoded = try JSONDecoder().decode(SleepData.self, from: JSONEncoder().encode(credited))
+        XCTAssertEqual(decoded.napEpisodes, [napTime])
+        XCTAssertNil(night.creditingNap(.none).napEpisodes)
+    }
+
+    /// Every screen's headline is the night; the nap is named on its own line,
+    /// with its time when stored and without it for older nights.
+    func testHeadlineIsTheNightAndTheNapIsNamedApart() {
+        let night = SleepData(
+            date: baseDate, totalSleepMinutes: 240, inBedMinutes: 260,
+            awakeMinutes: 20, sleepEfficiency: 92, boundarySource: .healthKit
+        )
+        XCTAssertNil(night.napSourceLine)
+        let timed = night.withNapSleepMinutes(110, episodes: [DateInterval(start: baseDate, duration: 110 * 60)])
+        let untimed = night.withNapSleepMinutes(110)
+        XCTAssertEqual(timed.nightSleepFormatted, night.nightSleepFormatted)
+        XCTAssertNotNil(timed.napTimesFormatted)
+        XCTAssertNil(untimed.napTimesFormatted)
+        XCTAssertNotNil(timed.napSourceLine)
+        XCTAssertNotNil(untimed.napSourceLine)
+        XCTAssertNotEqual(timed.napSourceLine, untimed.napSourceLine)
+        XCTAssertNil(night.napShortLine)
+        XCTAssertNil(night.napSpokenLine(duration: "1 hour"))
+        let times = timed.napTimesFormatted ?? "missing times"
+        XCTAssertTrue(timed.napShortLine?.contains(times) == true)
+        XCTAssertTrue(timed.napSpokenLine(duration: "1 hour")?.contains(times) == true)
+        XCTAssertNotNil(untimed.napShortLine)
+        XCTAssertNotNil(untimed.napSpokenLine(duration: "1 hour"))
+    }
+
+    /// The score breakdown quotes the night and names a credited nap after it.
+    func testSleepSentenceNamesTheNap() {
+        let napped = ScoreDetailBuilder.SleepDetailInputs(hours: 4, creditedHours: 5.8, eff: 92, target: 8)
+        let plain = ScoreDetailBuilder.SleepDetailInputs(hours: 4, creditedHours: 4, eff: 92, target: 8)
+        XCTAssertEqual(napped.napHoursText, NarrativeLanguage.number(1.8, decimals: 1))
+        XCTAssertNil(plain.napHoursText)
+        let withNap = ScoreDetailBuilder.sleepSentence(score: 50, napped)
+        let without = ScoreDetailBuilder.sleepSentence(score: 50, plain)
+        XCTAssertTrue(withNap.contains(NarrativeLanguage.number(1.8, decimals: 1)))
+        XCTAssertFalse(without.contains(NarrativeLanguage.number(1.8, decimals: 1)))
+    }
+
     // MARK: - Nap window
 
     func testNapWindowIsTheGapBetweenNights() {

@@ -12,7 +12,7 @@ struct SleepData: Codable, Sendable {
     /// the night when they mean the 24-hour total. Read `nightSleepMinutes`
     /// (architecture/quality) or `totalSleepIncludingNapMinutes` (display/adequacy).
     private let totalSleepMinutes: Int
-    let inBedMinutes: Int
+    private(set) var inBedMinutes: Int
     let deepSleepMinutes: Int? // From Apple Watch or HRV-based classification
     let remSleepMinutes: Int? // From Apple Watch or HRV-based classification
     /// Qualifying daytime-nap sleep (minutes) for the waking day that led into
@@ -24,9 +24,13 @@ struct SleepData: Codable, Sendable {
     /// fragmentation, cycles, stage %) stay computed on the consolidated night
     /// alone and are never blended with a separate daytime episode. `nil` for data
     /// encoded before this field existed and for nights with no qualifying nap.
-    let napSleepMinutes: Int?
+    private(set) var napSleepMinutes: Int?
+    /// When each qualifying nap episode ran, first asleep moment to last, so
+    /// the screens can say where the nap minutes came from. Nil for nights
+    /// stored before the times were kept and for nights with no nap.
+    private(set) var napEpisodes: [DateInterval]?
     let awakeMinutes: Int
-    let sleepEfficiency: Double // % of in-segment time actually asleep (gaps between segments excluded)
+    private(set) var sleepEfficiency: Double // % of in-segment time actually asleep (gaps between segments excluded)
     let boundarySource: HealthKitManager.SleepBoundarySource // Where sleep boundaries came from
     let segments: [HealthKitManager.SleepSegment] // Per-segment breakdown: one per sleep segment the resolver found (one for an unsplit night); empty for legacy archives and nights with no stage timeline
     let stageIntervals: [HealthKitManager.SleepStageInterval] // Individual stage periods for timeline visualization
@@ -83,16 +87,60 @@ struct SleepData: Codable, Sendable {
         inBed > 0 ? Double(sleep) / Double(inBed) * 100 : 0
     }
 
-    /// "Xh Ym" (in the app's language) for the full 24-hour total (night +
-    /// any qualifying nap) — the number shown to the user as "total sleep".
-    var totalSleepFormatted: String {
-        Self.hoursMinutes(totalSleepIncludingNapMinutes)
-    }
-
     /// "Xh Ym" for the qualifying daytime nap, or nil when there is no nap credit.
     var napSleepFormatted: String? {
         guard let nap = napSleepMinutes, nap > 0 else { return nil }
         return Self.hoursMinutes(nap)
+    }
+
+    /// "Xh Ym" for the night alone, the figure every headline shows.
+    var nightSleepFormatted: String {
+        Self.hoursMinutes(nightSleepMinutes)
+    }
+
+    /// The nap's clock times in the app's language ("11:20 AM–1:10 PM"),
+    /// episodes joined by commas; nil when there is no nap or its times
+    /// were not stored.
+    var napTimesFormatted: String? {
+        guard napSleepFormatted != nil, let episodes = napEpisodes, !episodes.isEmpty else { return nil }
+        let formatter = DateIntervalFormatter()
+        formatter.locale = LanguageManager.appLocale
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return episodes.map { formatter.string(from: $0.start, to: $0.end) }.joined(separator: ", ")
+    }
+
+    /// The nap in a few words, for a card with little room: "+ 1h 50m nap
+    /// (11:20 AM–1:10 PM, Apple Health)". Nil when there is no nap.
+    var napShortLine: String? {
+        guard let nap = napSleepFormatted else { return nil }
+        if let times = napTimesFormatted {
+            return String(localized: "+ \(nap) nap (\(times), Apple Health)", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "+ \(nap) nap (earlier that day, Apple Health)", bundle: LanguageManager.appBundle)
+    }
+
+    /// The nap as Flo says it after the night: "Plus a 1 hour 50 minute nap,
+    /// 11:20 AM–1:10 PM, from Apple Health, which counts toward the score."
+    /// `duration` is the nap already put into spoken words. Nil when there is
+    /// no nap.
+    func napSpokenLine(duration: String) -> String? {
+        guard napSleepFormatted != nil else { return nil }
+        if let times = napTimesFormatted {
+            return String(localized: "Plus a \(duration) nap, \(times), from Apple Health, which counts toward the score.", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "Plus a \(duration) nap earlier that day, from Apple Health, which counts toward the score.", bundle: LanguageManager.appBundle)
+    }
+
+    /// The line that says where the nap minutes came from, for every screen
+    /// that shows the night: "Nap 1h 50m, 11:20 AM–1:10 PM, from Apple Health.
+    /// Counted toward this night's score." Nil when there is no nap.
+    var napSourceLine: String? {
+        guard let nap = napSleepFormatted else { return nil }
+        if let times = napTimesFormatted {
+            return String(localized: "Nap \(nap), \(times), from Apple Health. Counted toward this night's score.", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "Nap \(nap) earlier that day, from Apple Health. Counted toward this night's score.", bundle: LanguageManager.appBundle)
     }
 
     /// Abbreviated hours and minutes in the app's language ("7h 32m", "7 Std.
@@ -153,33 +201,17 @@ struct SleepData: Codable, Sendable {
     /// Returns a copy with the daytime-nap contribution attached. Every night-only
     /// field (boundaries, stages, efficiency, intervals) is preserved unchanged —
     /// only the separate `napSleepMinutes` is set. A non-positive value clears it.
-    func withNapSleepMinutes(_ minutes: Int) -> SleepData {
-        SleepData(
-            date: date,
-            inBedStart: inBedStart,
-            sleepStart: sleepStart,
-            sleepEnd: sleepEnd,
-            totalSleepMinutes: totalSleepMinutes,
-            inBedMinutes: inBedMinutes,
-            deepSleepMinutes: deepSleepMinutes,
-            remSleepMinutes: remSleepMinutes,
-            napSleepMinutes: minutes > 0 ? minutes : nil,
-            awakeMinutes: awakeMinutes,
-            sleepEfficiency: sleepEfficiency,
-            boundarySource: boundarySource,
-            segments: segments,
-            stageIntervals: stageIntervals,
-            boundaryValidation: boundaryValidation,
-            hrSleepQuality: hrSleepQuality,
-            splitGapMinutes: splitGapMinutes,
-            edits: edits
-        )
+    func withNapSleepMinutes(_ minutes: Int, episodes: [DateInterval]? = nil) -> SleepData {
+        var copy = self
+        copy.napSleepMinutes = minutes > 0 ? minutes : nil
+        copy.napEpisodes = minutes > 0 ? episodes : nil
+        return copy
     }
 
     /// The copy a fetch hands on: the nap credit added when there is one,
     /// otherwise the night as fetched.
-    func creditingNap(_ minutes: Int) -> SleepData {
-        minutes > 0 ? withNapSleepMinutes(minutes) : self
+    func creditingNap(_ nap: NapCredit) -> SleepData {
+        nap.minutes > 0 ? withNapSleepMinutes(nap.minutes, episodes: nap.episodes) : self
     }
 
     /// The copy a snapshot write stores over `prior`. The nap credit is part
@@ -189,7 +221,7 @@ struct SleepData: Codable, Sendable {
     /// of dropping it and lowering the stored 24 h duration.
     func keepingNapCredit(of prior: SleepData?) -> SleepData {
         guard napSleepMinutes == nil, let priorNap = prior?.napSleepMinutes, priorNap > 0 else { return self }
-        return withNapSleepMinutes(priorNap)
+        return withNapSleepMinutes(priorNap, episodes: prior?.napEpisodes)
     }
 
     /// Whether time in bed is the night's sleep plus awake: true for a night
@@ -210,26 +242,10 @@ struct SleepData: Codable, Sendable {
     /// A copy whose time in bed is sleep plus awake and whose efficiency
     /// matches it; every other field is unchanged.
     func withTimeInBedFromSleepAndAwake() -> SleepData {
-        SleepData(
-            date: date,
-            inBedStart: inBedStart,
-            sleepStart: sleepStart,
-            sleepEnd: sleepEnd,
-            totalSleepMinutes: totalSleepMinutes,
-            inBedMinutes: sleepPlusAwakeMinutes,
-            deepSleepMinutes: deepSleepMinutes,
-            remSleepMinutes: remSleepMinutes,
-            napSleepMinutes: napSleepMinutes,
-            awakeMinutes: awakeMinutes,
-            sleepEfficiency: Self.efficiencyPercent(sleep: nightSleepMinutes, inBed: sleepPlusAwakeMinutes),
-            boundarySource: boundarySource,
-            segments: segments,
-            stageIntervals: stageIntervals,
-            boundaryValidation: boundaryValidation,
-            hrSleepQuality: hrSleepQuality,
-            splitGapMinutes: splitGapMinutes,
-            edits: edits
-        )
+        var copy = self
+        copy.inBedMinutes = sleepPlusAwakeMinutes
+        copy.sleepEfficiency = Self.efficiencyPercent(sleep: nightSleepMinutes, inBed: sleepPlusAwakeMinutes)
+        return copy
     }
 
     // MARK: - Legacy Segment Derivation
@@ -267,6 +283,7 @@ struct SleepData: Codable, Sendable {
         deepSleepMinutes: Int? = nil,
         remSleepMinutes: Int? = nil,
         napSleepMinutes: Int? = nil,
+        napEpisodes: [DateInterval]? = nil,
         awakeMinutes: Int,
         sleepEfficiency: Double,
         boundarySource: HealthKitManager.SleepBoundarySource,
@@ -286,6 +303,7 @@ struct SleepData: Codable, Sendable {
         self.deepSleepMinutes = deepSleepMinutes
         self.remSleepMinutes = remSleepMinutes
         self.napSleepMinutes = napSleepMinutes
+        self.napEpisodes = napEpisodes
         self.awakeMinutes = awakeMinutes
         self.sleepEfficiency = sleepEfficiency
         self.boundarySource = boundarySource
@@ -338,7 +356,7 @@ struct SleepData: Codable, Sendable {
             sleepEnd: sleepEnd, totalSleepMinutes: stages.totalSleep, inBedMinutes: inBed,
             deepSleepMinutes: stages.hasDetailed ? stages.deep : nil,
             remSleepMinutes: stages.hasDetailed ? stages.rem : nil,
-            napSleepMinutes: napSleepMinutes, awakeMinutes: stages.awake,
+            napSleepMinutes: napSleepMinutes, napEpisodes: napEpisodes, awakeMinutes: stages.awake,
             sleepEfficiency: Self.efficiencyPercent(sleep: stages.totalSleep, inBed: inBed),
             boundarySource: boundarySource,
             segments: Self.segments(fromStages: trimmed, splitGapMinutes: splitGapMinutes),
@@ -361,7 +379,7 @@ struct SleepData: Codable, Sendable {
             date: date, inBedStart: recordingStart, sleepStart: recordingStart, sleepEnd: sleepEnd,
             totalSleepMinutes: newTotal, inBedMinutes: inBed,
             deepSleepMinutes: stagesFit ? deepSleepMinutes : nil, remSleepMinutes: stagesFit ? remSleepMinutes : nil,
-            napSleepMinutes: napSleepMinutes, awakeMinutes: awakeMinutes,
+            napSleepMinutes: napSleepMinutes, napEpisodes: napEpisodes, awakeMinutes: awakeMinutes,
             sleepEfficiency: Self.efficiencyPercent(sleep: newTotal, inBed: inBed),
             boundarySource: boundarySource, segments: [], stageIntervals: [],
             boundaryValidation: boundaryValidation, hrSleepQuality: hrSleepQuality,
@@ -437,6 +455,8 @@ struct SleepData: Codable, Sendable {
 
     // MARK: - Backward-Compatible Decoding
 
+    /// Fields added after the first release (the nap fields, the split gap,
+    /// the edits) decode to their defaults from data encoded before them.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         date = try container.decode(Date.self, forKey: .date)
@@ -448,6 +468,7 @@ struct SleepData: Codable, Sendable {
         deepSleepMinutes = try container.decodeIfPresent(Int.self, forKey: .deepSleepMinutes)
         remSleepMinutes = try container.decodeIfPresent(Int.self, forKey: .remSleepMinutes)
         napSleepMinutes = try container.decodeIfPresent(Int.self, forKey: .napSleepMinutes)
+        napEpisodes = try container.decodeIfPresent([DateInterval].self, forKey: .napEpisodes)
         awakeMinutes = try container.decode(Int.self, forKey: .awakeMinutes)
         sleepEfficiency = try container.decode(Double.self, forKey: .sleepEfficiency)
         boundarySource = try container.decode(HealthKitManager.SleepBoundarySource.self, forKey: .boundarySource)
@@ -455,10 +476,18 @@ struct SleepData: Codable, Sendable {
         stageIntervals = try container.decode([HealthKitManager.SleepStageInterval].self, forKey: .stageIntervals)
         boundaryValidation = try container.decodeIfPresent(HealthKitManager.SleepBoundaryValidation.self, forKey: .boundaryValidation)
         hrSleepQuality = try container.decodeIfPresent(HealthKitManager.HRSleepQuality.self, forKey: .hrSleepQuality)
-        // New field — falls back to default for data encoded before it existed
         splitGapMinutes = container.value(Int.self, .splitGapMinutes, or: SleepConstants.defaultSplitGapMinutes)
         edits = container.value([SleepEditRecord].self, .edits, or: [])
     }
+}
+
+/// A day's qualifying nap sleep: the minutes credited to the night and when
+/// each nap episode ran.
+struct NapCredit: Equatable, Sendable {
+    let minutes: Int
+    let episodes: [DateInterval]
+
+    static let none = NapCredit(minutes: 0, episodes: [])
 }
 
 /// Lightweight audit record for a single user edit applied to sleep data.

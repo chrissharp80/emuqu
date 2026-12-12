@@ -15,7 +15,7 @@ extension SessionDataMigrations {
     /// counted toward sleep duration.
     ///
     /// For each recent overnight session it pulls the day-before's *qualifying*
-    /// daytime-nap sleep from HealthKit (`fetchDaytimeNapMinutes`) and, when a nap
+    /// daytime-nap sleep from HealthKit (`fetchDaytimeNapIfReadable`) and, when a nap
     /// exists, folds it into the session's sleep snapshot — DURATION only, via
     /// `SleepData.withNapSleepMinutes`, leaving the night's architecture untouched
     /// — then recomputes the recovery score through the normal
@@ -127,9 +127,10 @@ extension SessionDataMigrations {
             markChecked(session.id)
             return .unchanged
         }
-        guard let napMinutes = await sleepQueries.fetchDaytimeNapMinutesIfReadable(nightAnchoredAt: session.startDate) else {
+        guard let nap = await sleepQueries.fetchDaytimeNapIfReadable(nightAnchoredAt: session.startDate) else {
             return .unreadable
         }
+        let napMinutes = nap.minutes
         guard napMinutes > 0 else {
             // Checked — no qualifying nap. Mark and move on (no score change).
             markChecked(session.id)
@@ -137,15 +138,15 @@ extension SessionDataMigrations {
         }
         // Fold the nap into the snapshot (duration only) + flag, persist, then
         // recompute the score from the updated snapshot via the normal path.
-        guard persistNap(napMinutes, entry: entry) else { return .notWritten }
+        guard persistNap(nap, entry: entry) else { return .notWritten }
         _ = await reanalysisService.recomputeScoreOnly(sessionId: entry.sessionId)
         return .folded(napMinutes)
     }
 
-    private func persistNap(_ napMinutes: Int, entry: SessionArchiveEntry) -> Bool {
+    private func persistNap(_ nap: NapCredit, entry: SessionArchiveEntry) -> Bool {
         do {
             try archive.update(entry.sessionId, requestingReupload: false) { stored in
-                stored.sleepSnapshot = stored.sleepSnapshot?.withNapSleepMinutes(napMinutes)
+                stored.sleepSnapshot = stored.sleepSnapshot?.withNapSleepMinutes(nap.minutes, episodes: nap.episodes)
                 stored.napRepaired = true
             }
             return true

@@ -200,36 +200,41 @@ extension SleepHealthQueries {
         )
     }
 
-    /// Total qualifying daytime-nap sleep (minutes) for the waking day that led
-    /// into the night anchored at `nightAnchor` (the overnight recording start /
-    /// bedtime). Reads HealthKit `sleepAnalysis` over the daytime nap window
-    /// (`SleepSchedule.daytimeNapWindow`), excludes the app's own HR-estimated
-    /// writes, groups samples into nap episodes, unions each episode's intervals
-    /// (so overlapping stage samples aren't double-counted), and sums only
-    /// episodes at least `napMinimumMinutesToCount` long.
+    /// The qualifying daytime nap for the waking day that led into the night
+    /// anchored at `nightAnchor` (the overnight recording start / bedtime):
+    /// its minutes and when each episode ran, so the screens can show where
+    /// the nap minutes came from. Reads HealthKit `sleepAnalysis` over the
+    /// daytime nap window (`SleepSchedule.daytimeNapWindow`), excludes the
+    /// app's own HR-estimated writes, groups samples into nap episodes, unions
+    /// each episode's intervals (so overlapping stage samples aren't
+    /// double-counted), and counts only episodes at least
+    /// `napMinimumMinutesToCount` long.
     ///
-    /// Best-effort: returns 0 when HealthKit is unavailable, the query fails, or
-    /// there is no qualifying nap. Deliberately separate from the overnight query
-    /// — nap minutes feed the recovery score's DURATION component only, never the
-    /// night's architecture (efficiency / fragmentation / cycles / stage %).
-    func fetchDaytimeNapMinutes(nightAnchoredAt nightAnchor: Date) async -> Int {
-        await fetchDaytimeNapMinutesIfReadable(nightAnchoredAt: nightAnchor) ?? 0
+    /// Deliberately separate from the overnight query: nap minutes feed the
+    /// recovery score's DURATION component only, never the night's
+    /// architecture (efficiency / fragmentation / cycles / stage %). `.none`
+    /// when HealthKit is unavailable, the query fails, or there is no
+    /// qualifying nap.
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit {
+        await fetchDaytimeNapIfReadable(nightAnchoredAt: nightAnchor) ?? NapCredit.none
     }
 
-    /// The same nap minutes, but nil when they could not be read (HealthKit
+    /// The same nap, but nil when it could not be read (HealthKit
     /// unavailable, or the query failed), so a caller that records "checked"
-    /// can tell "no nap" (0) from "don't know".
-    func fetchDaytimeNapMinutesIfReadable(nightAnchoredAt nightAnchor: Date) async -> Int? {
+    /// can tell "no nap" (`.none`) from "don't know".
+    func fetchDaytimeNapIfReadable(nightAnchoredAt nightAnchor: Date) async -> NapCredit? {
         guard access.isAvailable, let sleepType = HKTypes.category(.sleepAnalysis) else { return nil }
         let window = access.sleepSchedule.daytimeNapWindow(relativeTo: nightAnchor)
-        guard window.end > window.start else { return 0 }
+        guard window.end > window.start else { return NapCredit.none }
         guard let samples = await napSamples(sleepType: sleepType, window: window) else { return nil }
         let intervals = Self.asleepIntervals(samples, clippedTo: window)
-        guard !intervals.isEmpty else { return 0 }
-        return Self.qualifyingNapMinutes(
-            asleepIntervals: intervals,
-            episodeGapSeconds: TimeInterval(SleepConstants.napEpisodeGapMinutes * 60),
-            floorSeconds: TimeInterval(SleepConstants.napMinimumMinutesToCount * 60)
+        let gap = TimeInterval(SleepConstants.napEpisodeGapMinutes * 60)
+        let floor = TimeInterval(SleepConstants.napMinimumMinutesToCount * 60)
+        let minutes = Self.qualifyingNapMinutes(asleepIntervals: intervals, episodeGapSeconds: gap, floorSeconds: floor)
+        guard minutes > 0 else { return NapCredit.none }
+        return NapCredit(
+            minutes: minutes,
+            episodes: Self.qualifyingNapEpisodes(asleepIntervals: intervals, episodeGapSeconds: gap, floorSeconds: floor)
         )
     }
 
@@ -261,7 +266,7 @@ extension SleepHealthQueries {
             .sorted { $0.start < $1.start }
     }
 
-    /// Pure episode-aware nap aggregation, factored out of `fetchDaytimeNapMinutes`
+    /// Pure episode-aware nap aggregation, factored out of `fetchDaytimeNap`
     /// for testability. Groups asleep intervals into episodes separated by gaps
     /// longer than `episodeGapSeconds`, unions each episode's intervals so
     /// overlapping stage samples count once, and returns the total minutes across
@@ -288,6 +293,35 @@ extension SleepHealthQueries {
         }
         totalSeconds += episodeSeconds(episode, floorSeconds: floorSeconds)
         return Int(totalSeconds / 60)
+    }
+
+    /// When each qualifying nap episode ran: the first asleep moment to the
+    /// last, for every episode `qualifyingNapMinutes` counts, grouped and
+    /// floored the same way.
+    nonisolated static func qualifyingNapEpisodes(
+        asleepIntervals: [(start: Date, end: Date)],
+        episodeGapSeconds: TimeInterval,
+        floorSeconds: TimeInterval
+    ) -> [DateInterval] {
+        let intervals = asleepIntervals
+            .filter { $0.end > $0.start }
+            .sorted { $0.start < $1.start }
+        var episodes: [[(start: Date, end: Date)]] = []
+        var lastEnd: Date?
+        for iv in intervals {
+            if let prevEnd = lastEnd, iv.start.timeIntervalSince(prevEnd) <= episodeGapSeconds {
+                episodes[episodes.count - 1].append(iv)
+            } else {
+                episodes.append([iv])
+            }
+            lastEnd = max(lastEnd ?? iv.end, iv.end)
+        }
+        return episodes.compactMap { episode in
+            guard episodeSeconds(episode, floorSeconds: floorSeconds) > 0,
+                  let start = episode.first?.start,
+                  let end = episode.map(\.end).max() else { return nil }
+            return DateInterval(start: start, end: end)
+        }
     }
 
     /// One episode's contribution: union its (already start-sorted) intervals so

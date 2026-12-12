@@ -431,7 +431,8 @@ extension MorningDetailCards {
     private func sleepDurationReadout(_ sleep: SleepData) -> some View {
         VStack(spacing: 4) {
             HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(String(format: "%.1f", locale: LanguageManager.appLocale, Double(sleep.totalSleepIncludingNapMinutes) / 60.0))
+                // The night alone; a nap is named under the verdict.
+                Text(String(format: "%.1f", locale: LanguageManager.appLocale, Double(sleep.nightSleepMinutes) / 60.0))
                     // Dynamic Type via @ScaledMetric.
                     .font(.system(size: metricValueFontSize, weight: .bold))
                 Text(String(localized: "hrs", bundle: LanguageManager.appBundle))
@@ -441,8 +442,18 @@ extension MorningDetailCards {
             Text(sleepVerdict(sleep).localizedWord)
                 .font(.caption.weight(.medium))
                 .foregroundColor(sleepVerdict(sleep).color)
+            if let nap = sleep.napShortLine { napCaption(nap) }
         }
         .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    /// A credited nap, named apart from the night with its times and source.
+    private func napCaption(_ line: String) -> some View {
+        Text(verbatim: line)
+            .font(.caption2)
+            .foregroundColor(AppTheme.textTertiary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var loadingSection: some View {

@@ -284,10 +284,18 @@ enum ScoreDetailBuilder {
     /// shows (`ScoreVerdict`).
     static func sleepSentence(score rawScore: Double, _ detail: SleepDetailInputs) -> String {
         let score = rawScore.rounded()
-        if score >= 90 { return lockedInSleepDetail(detail) }
-        if score >= 60 { return decentSleepDetail(detail) }
-        if score >= 45 { return mediocreSleepDetail(detail) }
-        return poorSleepDetail(detail)
+        let sentence: String
+        if score >= 90 {
+            sentence = lockedInSleepDetail(detail)
+        } else if score >= 60 {
+            sentence = decentSleepDetail(detail)
+        } else if score >= 45 {
+            sentence = mediocreSleepDetail(detail)
+        } else {
+            sentence = poorSleepDetail(detail)
+        }
+        guard let nap = detail.napHoursText else { return sentence }
+        return sentence + ". " + String(localized: "A \(nap)h nap that day also counts", bundle: NarrativeLanguage.bundle)
     }
 
     /// What the sleep sentences read. `hours` is the night, which the
@@ -310,6 +318,13 @@ enum ScoreDetailBuilder {
 
         /// The night's hours to one decimal.
         var hoursText: String { NarrativeLanguage.number(hours, decimals: 1) }
+
+        /// The credited nap's hours to one decimal; nil with no nap, or one
+        /// that rounds to 0.0.
+        var napHoursText: String? {
+            let nap = creditedHours - hours
+            return nap >= 0.05 ? NarrativeLanguage.number(nap, decimals: 1) : nil
+        }
     }
 
     /// Duration-debt override. "Only 5h 5m of
