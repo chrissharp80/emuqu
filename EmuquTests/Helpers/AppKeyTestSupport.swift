@@ -39,8 +39,12 @@ extension RawRRBackup {
         self.init(directory: directory, notificationCenter: .default)
     }
 
+    /// Returns once the reconcile and re-seal `init` queues have run, so
+    /// neither writes into the folder while the test does or while its
+    /// teardown removes it.
     convenience init(directory: URL, notificationCenter: NotificationCenter) {
         self.init(directory: directory, notificationCenter: notificationCenter, encryption: .shared)
+        waitForQueuedWork()
     }
 
     static func decodeLegacyBackup(at filePath: URL) throws -> BackupEntry {
@@ -57,8 +61,11 @@ extension WorkoutTrackBackup {
         self.init(directory: directory, notificationCenter: .default)
     }
 
+    /// Returns once the re-seal `init` queues has run, so it does not write
+    /// into the folder while the test does or while its teardown removes it.
     convenience init(directory: URL, notificationCenter: NotificationCenter) {
         self.init(directory: directory, notificationCenter: notificationCenter, encryption: .shared)
+        waitForQueuedWork()
     }
 }
 
