@@ -210,6 +210,13 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         unlockObservers.removeAll(from: notificationCenter)
     }
 
+    /// Blocks until everything queued on `appendQueue` before the call has
+    /// run: the re-seal `init` queues, and any append. For tests that remove
+    /// or inspect the folder.
+    func waitForQueuedWork() {
+        appendQueue.sync {}
+    }
+
     /// Runs `reencryptPendingTracks` once the tracks may be readable.
     private func observeUnlock() {
         unlockObservers.observeProtectedDataMayBeAvailable(on: notificationCenter) { [weak self] in self?.reencryptPendingTracks() }
