@@ -115,6 +115,7 @@ extension Alpha1ReportCards {
             AxisMarks(position: .leading)
         }
         .frame(height: 150)
+        .summaryChartAccessibility(String(localized: "DFA α1 — aerobic-threshold story", bundle: LanguageManager.appBundle))
     }
 
     @ChartContentBuilder

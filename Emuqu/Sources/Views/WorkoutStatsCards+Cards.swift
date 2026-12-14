@@ -124,6 +124,7 @@ extension WorkoutStatsCards {
         .chartYScale(domain: hrChartDomain(points: points.map(\.1), userMax: userMax))
         .chartXScale(domain: chartXDomain(samples: samples))
         .frame(height: 150)
+        .summaryChartAccessibility(String(localized: "Heart Rate", bundle: LanguageManager.appBundle))
     }
 
     /// Zone backgrounds, clamped to the Y domain so a walk that never touched
@@ -161,14 +162,14 @@ extension WorkoutStatsCards {
     func paceChartCard(samples: [WorkoutSample]) -> some View {
         let points = paceChartPoints(samples: samples)
         return chartShell(title: String(localized: "Pace (\(units.paceSuffix))", bundle: LanguageManager.appBundle)) {
-            paceChartBody(points: points, samples: samples)
+            paceChartBody(points: points, samples: samples, label: String(localized: "Pace (\(units.paceSuffix))", bundle: LanguageManager.appBundle))
         }
     }
 
     @ViewBuilder
-    private func paceChartBody(points: [(Double, Double)], samples: [WorkoutSample]) -> some View {
+    private func paceChartBody(points: [(Double, Double)], samples: [WorkoutSample], label: String) -> some View {
         if points.count >= 2 {
-            simpleLineChart(points: points, tint: AppTheme.primary, samples: samples, height: 140)
+            simpleLineChart(points: points, tint: AppTheme.primary, samples: samples, height: 140, label: label)
                 .chartYScale(domain: paceDomain(points: points.map(\.1)))
                 .chartYAxis { Self.leadingGridAxis }
         } else {
@@ -200,7 +201,7 @@ extension WorkoutStatsCards {
 
     /// One monotone line over minutes-from-start, x-scaled to the session.
     /// Shared by the pace, cadence and power cards.
-    func simpleLineChart(points: [(Double, Double)], tint: Color, samples: [WorkoutSample], height: CGFloat) -> some View {
+    func simpleLineChart(points: [(Double, Double)], tint: Color, samples: [WorkoutSample], height: CGFloat, label: String) -> some View {
         Chart(points, id: \.0) { pt in
             LineMark(
                 x: .value("Minutes", pt.0),
@@ -211,6 +212,7 @@ extension WorkoutStatsCards {
         }
         .chartXScale(domain: chartXDomain(samples: samples))
         .frame(height: height)
+        .summaryChartAccessibility(label)
     }
 
     /// Power (watts) over time, from whatever filled `powerWatts`: a running
@@ -221,7 +223,7 @@ extension WorkoutStatsCards {
         let points = Self.powerChartPoints(samples)
         return chartShell(title: powerChartTitle) {
             if points.count >= 2 {
-                simpleLineChart(points: points, tint: .yellow, samples: samples, height: 140)
+                simpleLineChart(points: points, tint: .yellow, samples: samples, height: 140, label: powerChartTitle)
             } else {
                 emptyChartText(String(localized: "No power data.", bundle: LanguageManager.appBundle))
             }
@@ -257,7 +259,7 @@ extension WorkoutStatsCards {
         let points = filterCadence(raw, sport: session.sport ?? .walk)
         return chartShell(title: String(localized: "Cadence (spm)", bundle: LanguageManager.appBundle)) {
             if points.count >= 2 {
-                simpleLineChart(points: points, tint: .purple, samples: samples, height: 140)
+                simpleLineChart(points: points, tint: .purple, samples: samples, height: 140, label: String(localized: "Cadence (spm)", bundle: LanguageManager.appBundle))
             } else {
                 emptyChartText(String(localized: "No cadence data.", bundle: LanguageManager.appBundle))
             }
@@ -405,6 +407,7 @@ extension WorkoutStatsCards {
             .chartXScale(domain: 0 ... max(0.1, maxX))
             .chartYAxis { Self.leadingGridAxis }
             .frame(height: 140)
+            .summaryChartAccessibility(String(localized: "Elevation (\(yLabel))", bundle: LanguageManager.appBundle))
         } else {
             Text(String(localized: "Not enough GPS fixes for an elevation chart.", bundle: LanguageManager.appBundle))
                 .font(.caption)

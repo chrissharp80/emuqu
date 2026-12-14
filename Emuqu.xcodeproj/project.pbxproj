@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CK676101000 /* SummaryChartAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2630514000 /* SummaryChartAccessibility.swift */; };
 		CK199313001 /* AppleFoundationProvider+Budget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK870986001 /* AppleFoundationProvider+Budget.swift */; };
 		A1622337000 /* AppleModelLimitNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB528517000 /* AppleModelLimitNotice.swift */; };
 		UC572874000 /* AppleModelPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC249475000 /* AppleModelPause.swift */; };
@@ -1436,6 +1437,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		P2630514000 /* SummaryChartAccessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SummaryChartAccessibility.swift"; sourceTree = "<group>"; };
 		CK870986001 /* AppleFoundationProvider+Budget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleFoundationProvider+Budget.swift"; sourceTree = "<group>"; };
 		OB528517000 /* AppleModelLimitNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleModelLimitNotice.swift"; sourceTree = "<group>"; };
 		UC249475000 /* AppleModelPause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleModelPause.swift"; sourceTree = "<group>"; };
@@ -3946,7 +3948,8 @@ CK256290001 /* ExportFile.swift */,
 		A0000000012 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-								OB279603000 /* DataSettingsPage+SyncStatus.swift */,
+												P2630514000 /* SummaryChartAccessibility.swift */,
+OB279603000 /* DataSettingsPage+SyncStatus.swift */,
 EF673811001 /* OpenSourceLicenseTexts.swift */,
 				OB879159000 /* HelpLocalization.swift */,
 				A1906576001 /* SampleDataViews.swift */,
@@ -4714,7 +4717,8 @@ UC487394001 /* PurgeGate.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																																																																																																																																																								CK199313001 /* AppleFoundationProvider+Budget.swift in Sources */,
+																																																																																																																																																																																																																																																																																																																																																																																																												CK676101000 /* SummaryChartAccessibility.swift in Sources */,
+CK199313001 /* AppleFoundationProvider+Budget.swift in Sources */,
 A1622337000 /* AppleModelLimitNotice.swift in Sources */,
 UC572874000 /* AppleModelPause.swift in Sources */,
 P2944924001 /* AnalyzeDataClock.swift in Sources */,
