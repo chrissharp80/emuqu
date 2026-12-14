@@ -45,10 +45,14 @@ final class RecordConversation {
     /// question is forgotten once it isn't in the chat before this one (a new
     /// chat, or this one asked again), or another model has answered since:
     /// "and yesterday?" then follows that answer.
-    func reply(to message: String, in conversation: [ChatTurn], records: RecordAnswerer) async -> RecordReply? {
+    ///
+    /// During a workout only a question about a measure that can't mean the
+    /// workout under way is answered (`outsideTheWorkout`).
+    func reply(to message: String, in conversation: [ChatTurn], records: RecordAnswerer, duringWorkout: Bool = false) async -> RecordReply? {
         while let latest = topics.last, !Self.isTopic(latest, in: conversation) { topics.removeLast() }
         asking = conversation.last?.id
         guard QuestionSubjectModel.isEnglish(message.replacingOccurrences(of: "—", with: "-").replacingOccurrences(of: "α", with: "a")) else { return nil }
+        if duringWorkout { return await outsideTheWorkout(message, records: records) }
         if let chip = PrefabQuestion.allCases.first(where: { $0.prompt == message }) {
             return await RecordInsights(records: records, context: records.context).answer(chip).map { RecordReply(text: $0) }
         }
@@ -64,6 +68,19 @@ final class RecordConversation {
         guard let asked = conversation.dropLast().lastIndex(where: { $0.id == topic.turnID }) else { return false }
         return conversation[asked...].allSatisfy { $0.role == .user || $0.providerID == nil || $0.providerID == .apple }
     }
+
+    /// A question asked during a workout about what can't mean it ("my
+    /// recovery", "my HRV last night"), answered as any other; nil for the
+    /// rest ("my pace", "how am I doing", "my HRV right now"), which the
+    /// model answers with the live numbers.
+    private func outsideTheWorkout(_ message: String, records: RecordAnswerer) async -> RecordReply? {
+        guard !message.lowercased().contains(Self.rightNow),
+              case let .asks(question) = await sorter.sorting(of: message), !question.measure.mayMeanThisWorkout else { return nil }
+        return await single(message, records: records)
+    }
+
+    /// Words that put a question in the workout under way.
+    private static let rightNow = #/\b(right now|now|currently|at the moment|so far|this (run|ride|walk|hike|workout|session))\b/#
 
     private func single(_ message: String, records: RecordAnswerer) async -> RecordReply? {
         let now = records.registry.now()

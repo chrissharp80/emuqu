@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+    import UIKit
+#endif
 #if canImport(FoundationModels)
     import FoundationModels
 #endif
@@ -39,8 +42,19 @@ import Foundation
 /// (string math + array transforms), no shared state, so
 /// nonisolated access is safe.
 enum AppleContextCompactor {
-    /// Apple's hard ceiling per WWDC25 session 248.
+    /// Apple's hard ceiling per WWDC25 session 248, and the smallest window
+    /// a supported device has.
     static let contextWindow: Int = 4096
+
+    /// The window of the model on this device, which every budget here is
+    /// planned against: iOS 27's model reports its own (8,192 where
+    /// measured), iOS 26's is `contextWindow`.
+    static let deviceWindow: Int = {
+        #if canImport(FoundationModels)
+            if #available(iOS 27, *) { return max(contextWindow, SystemLanguageModel.default.contextSize) }
+        #endif
+        return contextWindow
+    }()
 
     /// Trip the compaction at 70% of the window. Leaves 30%
     /// headroom for the response generation itself plus tools
@@ -81,16 +95,17 @@ enum AppleContextCompactor {
     /// can't be trimmed: what the caller passes, which for
     /// `AppleFoundationProvider` is the `instructions:` text plus the tool
     /// descriptions. The remaining budget for the transcript is
-    /// `contextWindow * compactionThreshold − systemPromptTokens`.
+    /// `window * compactionThreshold − systemPromptTokens`.
     ///
     /// A non-positive budget means the system prompt alone exceeds the
     /// threshold — the caller is in trouble regardless, so we return an empty
     /// transcript apart from the latest turn, which at least has room.
     static func compact(
         _ messages: [ChatTurn],
-        systemPromptTokens: Int
+        systemPromptTokens: Int,
+        window: Int = deviceWindow
     ) -> (compacted: [ChatTurn], didCompact: Bool) {
-        let budget = Int(Double(contextWindow) * compactionThreshold) - systemPromptTokens
+        let budget = Int(Double(window) * compactionThreshold) - systemPromptTokens
         guard budget > 0 else {
             let latest = Array(messages.suffix(1))
             return (latest, latest.count < messages.count)
@@ -135,9 +150,10 @@ enum AppleContextCompactor {
     /// — caller is responsible for the actual session call.
     static func compactedPromptInput(
         messages: [ChatTurn],
-        systemPromptTokens: Int
+        systemPromptTokens: Int,
+        window: Int = deviceWindow
     ) -> [ChatTurn] {
-        compact(messages, systemPromptTokens: systemPromptTokens).compacted
+        compact(messages, systemPromptTokens: systemPromptTokens, window: window).compacted
     }
 }
 
@@ -163,7 +179,8 @@ extension AppleContextCompactor {
         /// Most one tool result may take.
         var toolOutputCap: Int { self == .full ? 600 : 250 }
 
-        /// Most the instructions may take. The data section sits at their
+        /// Most the instructions may take, before the device's window cuts
+        /// them further (`instructionRoom`). The data section sits at their
         /// end, so a cut drops the oldest data and keeps the rules.
         var instructionTokenCap: Int { self == .full ? Int.max : 1800 }
 
@@ -177,6 +194,17 @@ extension AppleContextCompactor {
     /// Tokens kept free for the reply, and the most a reply may take: the
     /// provider passes it to Apple as `maximumResponseTokens`.
     static let responseReserve = 512
+
+    /// Most the instructions of `attempt` may take so the turn fits
+    /// `window`: what is left after the tool descriptions, the question, the
+    /// least a tool result is given (`minToolOutputTokens`), the reply and
+    /// the estimate margin, and never more than the attempt's own cap.
+    static func instructionRoom(
+        for attempt: Attempt, toolTokens: Int, questionTokens: Int, window: Int = deviceWindow
+    ) -> Int {
+        let left = window - toolTokens - questionTokens - entryOverhead - minToolOutputTokens - responseReserve - estimateMargin
+        return min(attempt.instructionTokenCap, max(0, left))
+    }
 
     /// Headroom for the estimate running low: numbers and JSON tokenize
     /// denser than the four characters per token it assumes.
@@ -201,8 +229,8 @@ extension AppleContextCompactor {
     /// Tokens all tool results in one turn may take together: what the window
     /// has left after the fixed prefix, the transcript, the reply and the
     /// estimate margin, and never less than `minToolOutputTokens`.
-    static func toolOutputBudget(fixedTokens: Int, transcriptTokens: Int) -> Int {
-        let left = contextWindow - fixedTokens - transcriptTokens - responseReserve - estimateMargin
+    static func toolOutputBudget(fixedTokens: Int, transcriptTokens: Int, window: Int = deviceWindow) -> Int {
+        let left = window - fixedTokens - transcriptTokens - responseReserve - estimateMargin
         return max(minToolOutputTokens, left)
     }
 
@@ -301,10 +329,13 @@ extension AppleContextCompactor {
     struct SessionLedger: Equatable {
         /// Estimated tokens the session holds.
         private(set) var usedTokens: Int
+        /// The window the session has.
+        let window: Int
 
         /// A new session holding only its instructions and tool descriptions.
-        init(prefixTokens: Int) {
+        init(prefixTokens: Int, window: Int = AppleContextCompactor.deviceWindow) {
             usedTokens = prefixTokens
+            self.window = window
         }
 
         /// Charges one finished turn: the prompt, the tool calls and results
@@ -318,10 +349,35 @@ extension AppleContextCompactor {
         /// for one full tool result (`perCallCap`) and the reply, and the
         /// session has to be replaced.
         func followUpToolBudget(promptTokens: Int, perCallCap: Int) -> Int? {
-            let left = AppleContextCompactor.contextWindow - usedTokens
+            let left = window - usedTokens
                 - promptTokens - 2 * AppleContextCompactor.entryOverhead
                 - AppleContextCompactor.responseReserve - AppleContextCompactor.estimateMargin
             return left >= perCallCap ? left : nil
         }
+    }
+}
+
+// MARK: - Background allowance
+
+/// Apple's on-device model allows an app in the background far fewer
+/// requests than one on screen (`LanguageModelError.rateLimited`): a voice
+/// chat on a walk, phone in a pocket, ran out within a minute. Calls nobody
+/// is waiting on (a summary of older turns, fact suggestions, a re-ask, a
+/// rewording of the app's own answer) are skipped there, so the requests
+/// there are go to the user's questions.
+@MainActor
+enum AppleBackgroundAllowance {
+    /// Whether the app is in the background. Tests replace it.
+    static var appIsInBackground: () -> Bool = {
+        #if canImport(UIKit)
+            UIApplication.shared.applicationState == .background
+        #else
+            false
+        #endif
+    }
+
+    /// Whether a call nobody is waiting on may go to `provider` now.
+    static func allowsSpareCall(to provider: ProviderID) -> Bool {
+        provider != .apple || !appIsInBackground()
     }
 }

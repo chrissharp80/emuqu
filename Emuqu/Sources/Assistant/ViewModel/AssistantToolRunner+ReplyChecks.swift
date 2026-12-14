@@ -69,7 +69,9 @@ extension AssistantToolRunner {
     /// Numbers the reply states that the turn's data doesn't hold
     /// (`ReplyNumberGrounding`), read from the text shown and the text the
     /// buffer holds for this check: re-asked once naming them, when
-    /// `mayReask`; otherwise the sentences that state them are cut. Only
+    /// `mayReask` and the provider has a request to spare
+    /// (`AppleBackgroundAllowance`); otherwise the sentences that state them
+    /// are cut. Only
     /// then does the held text reach the turn (`releaseHeldText`,
     /// `replaceRoundText`).
     func ungroundedNumbersNudge(
@@ -83,7 +85,7 @@ extension AssistantToolRunner {
             return nil
         }
         debugLog("[Assistant] \(ungrounded.count) number(s) in the reply not found in the turn's data")
-        if mayReask, !state.reaskedUngrounded {
+        if mayReask, !state.reaskedUngrounded, AppleBackgroundAllowance.allowsSpareCall(to: round.provider.id) {
             state.reaskedUngrounded = true
             buffer.rewindToRoundStart()
             return ReplyGroundingCheck.reask(naming: ungrounded)
