@@ -158,6 +158,14 @@ extension RecordQuestion.Measure {
         }
     }
 
+    /// Whether, asked during a workout, it can mean the workout under way:
+    /// its measures, the heart rate now, the strap's signal, the lowest
+    /// heart rate, and "how am I doing" or "should I push". Nights, recovery
+    /// and the like can't.
+    var mayMeanThisWorkout: Bool {
+        isWorkout || [.heartRateNow, .signal, .lowestHR, .advice, .overview, .activity, .usual].contains(self)
+    }
+
     /// The app's judgement rather than a number, so there is nothing to average or count.
     var isInsight: Bool {
         switch self {

@@ -139,10 +139,10 @@ final class AppleToolDispatcher {
     /// The app's own reply to a message about the user's records
     /// (`RecordConversation`), or nil when it is the model's to answer. Its
     /// numbers count as the turn's data.
-    func recordReply(to message: String, in conversation: [ChatTurn]) async -> RecordReply? {
+    func recordReply(to message: String, in conversation: [ChatTurn], duringWorkout: Bool = false) async -> RecordReply? {
         guard let registry = currentRegistry else { return nil }
         let records = RecordAnswerer(registry: registry, units: await .current(from: registry), context: analysis)
-        recordReply = await recordConversation.reply(to: message, in: conversation, records: records)
+        recordReply = await recordConversation.reply(to: message, in: conversation, records: records, duringWorkout: duringWorkout)
         if let recordReply { _ = keptForGrounding(recordReply.text) }
         return recordReply
     }
@@ -153,7 +153,7 @@ final class AppleToolDispatcher {
     }
 
     private lazy var recordConversation = RecordConversation(sorter: .forAppleTools)
-    /// What `recordReply(to:in:)` gave this turn.
+    /// What `recordReply(to:in:duringWorkout:)` gave this turn.
     private(set) var recordReply: RecordReply?
     /// The app's analysis of the latest readings, set with Apple's render of it.
     var analysis: AssistantContext?

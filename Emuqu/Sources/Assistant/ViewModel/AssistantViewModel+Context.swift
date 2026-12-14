@@ -31,6 +31,10 @@ extension AssistantViewModel {
         model: ModelOption,
         contextRendered _: String
     ) async {
+        guard AppleBackgroundAllowance.allowsSpareCall(to: provider.id) else {
+            debugLog("[Assistant] summary update left for later — Apple's model is kept for questions while the app is in the background")
+            return
+        }
         let stream = provider.send(
             messages: [ChatTurn(role: .user, text: summarizationPrompt(droppedTurns))],
             model: model,
@@ -241,7 +245,7 @@ extension AssistantViewModel {
         let apple = registry.apple.isAvailable
         let provider: AIProvider = apple ? registry.apple : registry.activeProvider
         let model: ModelOption = apple ? AppleFoundationProvider.model : registry.activeModel
-        guard mayExtractFacts(with: provider) else { return }
+        guard mayExtractFacts(with: provider), AppleBackgroundAllowance.allowsSpareCall(to: provider.id) else { return }
         let epoch = factsStore.extractionEpoch
         let prompt = extractionPrompt(userText: userText, assistantText: assistantText)
         let stream = provider.send(

@@ -154,6 +154,34 @@ final class RecordConversationTests: XCTestCase {
         XCTAssertNotEqual(switched, same)
     }
 
+    /// During a workout the app answers what can't mean the workout under
+    /// way, and leaves the workout's own questions to the model, which has
+    /// the live numbers.
+    func testDuringAWorkoutOnlyQuestionsAboutOtherDaysAreAnswered() async throws {
+        let midnight = Calendar.current.startOfDay(for: Date())
+        let records = try await records([session(.overnight, at: midnight.addingTimeInterval(-2 * 3_600), hours: 8, rmssd: 52)], now: midnight.addingTimeInterval(9 * 3_600))
+        let sorter = QuestionSubjectModel()
+        await sorter.prepare()
+        func reply(_ message: String) async -> String? {
+            await RecordConversation(sorter: sorter).reply(to: message, in: [ChatTurn(role: .user, text: message)], records: records, duringWorkout: true)?.text
+        }
+        let night = await reply("what was my hrv last night")
+        XCTAssertTrue(night?.contains("52 ms") ?? false, night ?? "nil")
+        for message in ["what's my pace", "what's my heart rate right now", "what's my hrv right now"] {
+            let live = await reply(message)
+            XCTAssertNil(live, message)
+        }
+    }
+
+    func testOnlyTheWorkoutsOwnMeasuresCanMeanTheWorkoutUnderWay() {
+        for measure in [RecordQuestion.Measure.pace, .distance, .duration, .workoutHR, .heartRateNow, .signal, .lowestHR, .overview, .advice] {
+            XCTAssertTrue(measure.mayMeanThisWorkout, measure.rawValue)
+        }
+        for measure in [RecordQuestion.Measure.recovery, .rmssd, .sleepTime, .restingHR, .deep, .why, .vo2max] {
+            XCTAssertFalse(measure.mayMeanThisWorkout, measure.rawValue)
+        }
+    }
+
     /// "The night before" counts back from the night last asked about, and asking again doesn't count back twice.
     func testTheNightBeforeCountsBackFromTheLastAnswer() async throws {
         let midnight = Calendar.current.startOfDay(for: Date())

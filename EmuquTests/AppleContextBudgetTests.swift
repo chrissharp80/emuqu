@@ -47,7 +47,7 @@ final class AppleContextBudgetTests: XCTestCase {
     /// Tool results get what the window has left after the fixed prefix, the
     /// transcript, the reply's reserve and the estimate margin.
     func testToolOutputBudgetIsWhatTheWindowHasLeft() {
-        let budget = Compactor.toolOutputBudget(fixedTokens: 1500, transcriptTokens: 400)
+        let budget = Compactor.toolOutputBudget(fixedTokens: 1500, transcriptTokens: 400, window: Compactor.contextWindow)
         let expected = Compactor.contextWindow - 1500 - 400 - Compactor.responseReserve - Compactor.estimateMargin
         XCTAssertEqual(budget, expected)
         XCTAssertLessThanOrEqual(
@@ -60,7 +60,7 @@ final class AppleContextBudgetTests: XCTestCase {
     /// something readable rather than nothing.
     func testToolOutputBudgetNeverDropsBelowTheFloor() {
         XCTAssertEqual(
-            Compactor.toolOutputBudget(fixedTokens: 4000, transcriptTokens: 900),
+            Compactor.toolOutputBudget(fixedTokens: 4000, transcriptTokens: 900, window: Compactor.contextWindow),
             Compactor.minToolOutputTokens
         )
     }
@@ -74,9 +74,9 @@ final class AppleContextBudgetTests: XCTestCase {
                      text: String(repeating: "Recovery was steady and sleep was long. ", count: 8))
         }
         for fixed in [800, 1400, 2000] {
-            let kept = Compactor.compactedPromptInput(messages: turns, systemPromptTokens: fixed)
+            let kept = Compactor.compactedPromptInput(messages: turns, systemPromptTokens: fixed, window: Compactor.contextWindow)
             let transcript = Compactor.transcriptTokens(kept)
-            let tools = Compactor.toolOutputBudget(fixedTokens: fixed, transcriptTokens: transcript)
+            let tools = Compactor.toolOutputBudget(fixedTokens: fixed, transcriptTokens: transcript, window: Compactor.contextWindow)
             XCTAssertLessThanOrEqual(fixed + transcript + tools + Compactor.responseReserve, Compactor.contextWindow,
                                      "fixed \(fixed)")
         }
@@ -135,7 +135,7 @@ final class AppleContextBudgetTests: XCTestCase {
 
     /// A new session has room for a follow-up: only its prefix is held.
     func testFreshLedgerLeavesTheFollowUpWhatTheWindowHasLeft() {
-        let ledger = Compactor.SessionLedger(prefixTokens: 1500)
+        let ledger = Compactor.SessionLedger(prefixTokens: 1500, window: Compactor.contextWindow)
         let budget = ledger.followUpToolBudget(promptTokens: 40, perCallCap: 600)
         // 4096 window − 1500 prefix − 40 prompt − 2 × 8 role markers
         // − 512 reply reserve − 300 estimate margin = 1728.
@@ -148,7 +148,7 @@ final class AppleContextBudgetTests: XCTestCase {
     /// session instead of overflowing. The old budget assumed a fresh session
     /// on every turn and overflowed by the third.
     func testReusedSessionRollsOverBeforeItWouldOverflow() {
-        var ledger = Compactor.SessionLedger(prefixTokens: 1800)
+        var ledger = Compactor.SessionLedger(prefixTokens: 1800, window: Compactor.contextWindow)
         let cap = Compactor.Attempt.full.toolOutputCap
         var reusedTurns = 0
         while reusedTurns < 10, let budget = ledger.followUpToolBudget(promptTokens: 40, perCallCap: cap) {
@@ -166,11 +166,11 @@ final class AppleContextBudgetTests: XCTestCase {
     /// exchange keeps the session in use.
     func testRolloverDecisionFollowsWhatTheSessionHolds() {
         let cap = Compactor.Attempt.full.toolOutputCap
-        var light = Compactor.SessionLedger(prefixTokens: 1200)
+        var light = Compactor.SessionLedger(prefixTokens: 1200, window: Compactor.contextWindow)
         light.charge(promptTokens: 30, toolTokens: 120, replyTokens: 90)
         XCTAssertNotNil(light.followUpToolBudget(promptTokens: 30, perCallCap: cap))
 
-        var heavy = Compactor.SessionLedger(prefixTokens: 1200)
+        var heavy = Compactor.SessionLedger(prefixTokens: 1200, window: Compactor.contextWindow)
         heavy.charge(promptTokens: 30, toolTokens: 1100, replyTokens: Compactor.responseReserve)
         XCTAssertNil(heavy.followUpToolBudget(promptTokens: 30, perCallCap: cap))
     }
@@ -199,6 +199,44 @@ final class AppleContextBudgetTests: XCTestCase {
         XCTAssertEqual(AppleFoundationProvider.retryAfterOverflow(.full, ranMutatingTool: false), .trimmed)
         XCTAssertNil(AppleFoundationProvider.retryAfterOverflow(.full, ranMutatingTool: true))
         XCTAssertNil(AppleFoundationProvider.retryAfterOverflow(.trimmed, ranMutatingTool: false))
+    }
+
+    /// No attempt is sent larger than the device's window: the instructions
+    /// get what the tools, the question, one full tool result, the reply and
+    /// the margin leave. A larger window leaves them more.
+    func testEveryAttemptFitsTheDevicesWindow() {
+        for window in [Compactor.contextWindow, 8_192] {
+            for attempt in [Compactor.Attempt.full, .trimmed] {
+                let tools = attempt.toolTokenBudget, question = 30
+                let room = Compactor.instructionRoom(for: attempt, toolTokens: tools, questionTokens: question, window: window)
+                XCTAssertLessThanOrEqual(room, attempt.instructionTokenCap)
+                XCTAssertLessThanOrEqual(
+                    room + tools + question + Compactor.entryOverhead + Compactor.minToolOutputTokens + Compactor.responseReserve + Compactor.estimateMargin, window,
+                    "\(attempt) in \(window)"
+                )
+            }
+            let full = Compactor.instructionRoom(for: .full, toolTokens: Compactor.Attempt.full.toolTokenBudget, questionTokens: 30, window: window)
+            let trimmed = Compactor.instructionRoom(for: .trimmed, toolTokens: Compactor.Attempt.trimmed.toolTokenBudget, questionTokens: 30, window: window)
+            XCTAssertGreaterThanOrEqual(full, trimmed, "the retry asks for less, \(window)")
+        }
+        let small = Compactor.instructionRoom(for: .full, toolTokens: 1000, questionTokens: 30, window: 4_096)
+        let large = Compactor.instructionRoom(for: .full, toolTokens: 1000, questionTokens: 30, window: 8_192)
+        XCTAssertGreaterThan(large, small)
+        XCTAssertEqual(Compactor.instructionRoom(for: .trimmed, toolTokens: 500, questionTokens: 30, window: 4_096), Compactor.Attempt.trimmed.instructionTokenCap)
+    }
+
+    /// A call nobody is waiting on is skipped on Apple's model while the app
+    /// is in the background; other providers and an app on screen are not
+    /// held back.
+    @MainActor
+    func testSpareCallsWaitWhileTheAppIsInTheBackground() {
+        let original = AppleBackgroundAllowance.appIsInBackground
+        defer { AppleBackgroundAllowance.appIsInBackground = original }
+        AppleBackgroundAllowance.appIsInBackground = { true }
+        XCTAssertFalse(AppleBackgroundAllowance.allowsSpareCall(to: .apple))
+        XCTAssertTrue(AppleBackgroundAllowance.allowsSpareCall(to: .anthropic))
+        AppleBackgroundAllowance.appIsInBackground = { false }
+        XCTAssertTrue(AppleBackgroundAllowance.allowsSpareCall(to: .apple))
     }
 
     /// The retry asks for strictly less of the window on every axis.

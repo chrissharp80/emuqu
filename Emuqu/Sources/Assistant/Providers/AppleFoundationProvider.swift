@@ -303,16 +303,20 @@ final class AppleFoundationProvider: AIProvider {
 
     #if canImport(FoundationModels)
         /// The answer to a question about the user's records, which the app
-        /// looked up and the model words; nil for any other message, and while
-        /// a workout is live ("my pace" then means this workout).
+        /// looked up and the model words; nil for any other message. While a
+        /// workout is live only what can't mean it is answered here ("my
+        /// recovery", not "my pace"), and the Help Center is left out.
         @available(iOS 26, *)
         private static func recordReply(services: AIProviderServices, messages: [ChatTurn], systemPrompt: String) async -> String? {
-            guard systemPrompt.contains(AssistantSystemPrompt.Composed.cacheSplitMarker), services.liveWorkoutBroker.currentSnapshot() == nil,
+            guard systemPrompt.contains(AssistantSystemPrompt.Composed.cacheSplitMarker),
                   let asked = messages.lastIndex(where: { $0.role == .user }) else { return nil }
             let question = messages[asked].text
-            guard let reply = await services.appleToolDispatcher.recordReply(to: question, in: Array(messages[...asked])) else { return await helpReply(to: question, services: services) }
+            let duringWorkout = services.liveWorkoutBroker.currentSnapshot() != nil
+            guard let reply = await services.appleToolDispatcher.recordReply(to: question, in: Array(messages[...asked]), duringWorkout: duringWorkout) else {
+                return duringWorkout ? nil : await helpReply(to: question, services: services)
+            }
             let answer = reply.text
-            guard reply.mayBeReworded else { return answer }
+            guard reply.mayBeReworded, await MainActor.run(body: { AppleBackgroundAllowance.allowsSpareCall(to: .apple) }) else { return answer }
             let instructions = "Reword the answer as a direct reply to the question, in one or two plain sentences. Keep every number, unit and date exactly as written. Add nothing."
             let worded = await attemptAsync("AppleFoundationProvider.recordReply") {
                 try await LanguageModelSession(instructions: instructions).respond(to: "Question: \(question)\nAnswer: \(answer)", options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160)).content
@@ -424,7 +428,10 @@ final class AppleFoundationProvider: AIProvider {
         /// prompt alone overflows the 4K window. The composed prompt already
         /// carries the rendered data context under "# Current data", so
         /// `contextRendered` (the cloud live-state block, a subset of it) is
-        /// not appended again.
+        /// not appended again. They are cut to what the device's window has
+        /// left after the tools, the question, a tool result and the reply
+        /// (`AppleContextCompactor.instructionRoom`), so no attempt is sent
+        /// larger than the model can take.
         ///
         /// Verbatim compaction at 70% of Apple's 4K window. Without this,
         /// long voice sessions throw `.exceededContextWindowSize` on turn
@@ -447,9 +454,9 @@ final class AppleFoundationProvider: AIProvider {
             let composed = await MainActor.run {
                 AssistantSystemPrompt.appleInstructions(fromComposed: systemPrompt, settings: services.settingsManager.settings)
             }
-            let instructions = withLengthRule(composed, cap: attempt.instructionTokenCap)
             let isChatTurn = systemPrompt.contains(AssistantSystemPrompt.Composed.cacheSplitMarker)
             let (tools, toolTokens) = await fittingTools(isChatTurn ? allTools : [], for: messages, budget: attempt.toolTokenBudget, services: services)
+            let instructions = withLengthRule(composed, cap: instructionRoom(for: attempt, toolTokens: toolTokens, question: messages.last))
             let fixedTokens = AppleContextCompactor.estimateTokens(instructions) + toolTokens
             let transcript = attempt.keepsHistory
                 ? AppleContextCompactor.compactedPromptInput(messages: messages, systemPromptTokens: fixedTokens)
@@ -464,6 +471,12 @@ final class AppleFoundationProvider: AIProvider {
                 isChatTurn: isChatTurn, previousExchange: AppleExchange.before(latestQuestionIn: messages),
                 latestQuestionID: messages.last { $0.role == .user }?.id, services: services
             )
+        }
+
+        /// What the device's window leaves the instructions of `attempt`.
+        private static func instructionRoom(for attempt: AppleContextCompactor.Attempt, toolTokens: Int, question: ChatTurn?) -> Int {
+            let questionTokens = AppleContextCompactor.estimateTokens(question?.text ?? "")
+            return AppleContextCompactor.instructionRoom(for: attempt, toolTokens: toolTokens, questionTokens: questionTokens)
         }
 
         /// The composed instructions cut to `cap`, then the reply-length rule,
