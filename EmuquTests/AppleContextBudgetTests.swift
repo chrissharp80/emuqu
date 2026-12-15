@@ -225,18 +225,47 @@ final class AppleContextBudgetTests: XCTestCase {
         XCTAssertEqual(Compactor.instructionRoom(for: .trimmed, toolTokens: 500, questionTokens: 30, window: 4_096), Compactor.Attempt.trimmed.instructionTokenCap)
     }
 
-    /// A call nobody is waiting on is skipped on Apple's model while the app
-    /// is in the background; other providers and an app on screen are not
-    /// held back.
+    /// A call nobody is waiting on is skipped on Apple's model while Apple
+    /// holds the app to its request budget: off screen, or during a workout,
+    /// even with the app on screen. Other providers are not held back.
     @MainActor
-    func testSpareCallsWaitWhileTheAppIsInTheBackground() {
-        let original = AppleBackgroundAllowance.appIsInBackground
-        defer { AppleBackgroundAllowance.appIsInBackground = original }
-        AppleBackgroundAllowance.appIsInBackground = { true }
-        XCTAssertFalse(AppleBackgroundAllowance.allowsSpareCall(to: .apple))
-        XCTAssertTrue(AppleBackgroundAllowance.allowsSpareCall(to: .anthropic))
-        AppleBackgroundAllowance.appIsInBackground = { false }
-        XCTAssertTrue(AppleBackgroundAllowance.allowsSpareCall(to: .apple))
+    func testSpareCallsWaitWhileAppleHoldsTheAppToABudget() {
+        let original = AppleBackgroundAllowance.appIsOnScreen
+        defer { AppleBackgroundAllowance.appIsOnScreen = original }
+        AppleBackgroundAllowance.appIsOnScreen = { false }
+        XCTAssertFalse(AppleBackgroundAllowance.allowsSpareCall(to: .apple, duringWorkout: false))
+        XCTAssertTrue(AppleBackgroundAllowance.allowsSpareCall(to: .anthropic, duringWorkout: true))
+        AppleBackgroundAllowance.appIsOnScreen = { true }
+        XCTAssertTrue(AppleBackgroundAllowance.allowsSpareCall(to: .apple, duringWorkout: false))
+        XCTAssertFalse(AppleBackgroundAllowance.allowsSpareCall(to: .apple, duringWorkout: true))
+        XCTAssertTrue(AppleBackgroundAllowance.isBudgeted(duringWorkout: true))
+        XCTAssertFalse(AppleBackgroundAllowance.isBudgeted(duringWorkout: false))
+    }
+
+    /// A pause lasts until Apple's reset time, or `assumedPause` when Apple
+    /// gave none, and is over once that time has passed.
+    func testAPauseEndsAtItsResetTime() {
+        AppleModelPause.clear()
+        defer { AppleModelPause.clear() }
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(AppleModelPause.begin(resetDate: nil, now: now), now.addingTimeInterval(AppleModelPause.assumedPause))
+        XCTAssertNotNil(AppleModelPause.pausedUntil(now: now.addingTimeInterval(AppleModelPause.assumedPause - 1)))
+        XCTAssertNil(AppleModelPause.pausedUntil(now: now.addingTimeInterval(AppleModelPause.assumedPause)))
+        let reset = now.addingTimeInterval(30)
+        XCTAssertEqual(AppleModelPause.begin(resetDate: reset, now: now), reset)
+        XCTAssertEqual(AppleModelPause.begin(resetDate: now.addingTimeInterval(-5), now: now), now, "a reset time already past pauses nothing")
+    }
+
+    /// The limit notice is due each time Flo answers on Apple's model, until
+    /// the user picks "Don't show again"; never for another provider.
+    func testTheLimitNoticeIsDueOnAppleUntilHidden() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "AppleModelLimitNoticeTests"))
+        defer { defaults.removePersistentDomain(forName: "AppleModelLimitNoticeTests") }
+        XCTAssertTrue(AppleModelLimitNotice.isDue(for: .apple, defaults: defaults))
+        XCTAssertTrue(AppleModelLimitNotice.isDue(for: .apple, defaults: defaults), "dismissing it with OK keeps it coming")
+        XCTAssertFalse(AppleModelLimitNotice.isDue(for: .anthropic, defaults: defaults))
+        defaults.set(true, forKey: AppleModelLimitNotice.hiddenKey)
+        XCTAssertFalse(AppleModelLimitNotice.isDue(for: .apple, defaults: defaults))
     }
 
     /// The retry asks for strictly less of the window on every axis.
@@ -272,7 +301,7 @@ final class AppleContextBudgetTests: XCTestCase {
         let failures: [AIProviderError] = [
             .unknown("Apple Intelligence couldn't answer that."),
             .modelUnavailable("Apple Intelligence isn't ready on this device yet."),
-            .rateLimited, .network("offline"), .authFailed
+            .rateLimited, .applePaused(until: Date()), .network("offline"), .authFailed
         ]
         for failure in failures {
             XCTAssertTrue(failure.isFallbackable, "\(failure)")

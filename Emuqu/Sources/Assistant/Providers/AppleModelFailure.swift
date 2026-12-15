@@ -13,6 +13,10 @@
     enum AppleModelFailure: Equatable {
         case contextOverflow
         case refused
+        /// Apple rate limited the app; `resetDate` is when it expects to
+        /// take requests again, when it says.
+        case rateLimited(resetDate: Date?)
+        /// Another request was already running on the model.
         case busy
         case notReady
         case unsupportedLanguage
@@ -32,7 +36,8 @@
             switch generationError {
             case .exceededContextWindowSize: self = .contextOverflow
             case .guardrailViolation, .refusal: self = .refused
-            case .rateLimited, .concurrentRequests: self = .busy
+            case .rateLimited: self = .rateLimited(resetDate: nil)
+            case .concurrentRequests: self = .busy
             case .assetsUnavailable: self = .notReady
             case .unsupportedLanguageOrLocale: self = .unsupportedLanguage
             default: self = .unexplained
@@ -44,11 +49,25 @@
             switch currentError {
             case LanguageModelError.contextSizeExceeded: self = .contextOverflow
             case LanguageModelError.guardrailViolation, LanguageModelError.refusal: self = .refused
-            case LanguageModelError.rateLimited, LanguageModelSession.Error.concurrentRequests: self = .busy
+            case let LanguageModelError.rateLimited(info): self = .rateLimited(resetDate: info.resetDate)
+            case LanguageModelSession.Error.concurrentRequests: self = .busy
             case SystemLanguageModel.Error.assetsUnavailable: self = .notReady
             case LanguageModelError.unsupportedLanguageOrLocale: self = .unsupportedLanguage
             default: self = .unexplained
             }
+        }
+
+        /// What Apple said about a rate limit, for the log: its reset time,
+        /// its description and its metadata keys. Empty for any other error.
+        static func rateLimitDetail(of error: Error) -> String {
+            if #available(iOS 27, *), case let LanguageModelError.rateLimited(info) = error {
+                let reset = info.resetDate.map { "\(Int($0.timeIntervalSinceNow)) s" } ?? "none"
+                return "reset in \(reset), \(info.debugDescription), metadata keys \(info.metadata.keys.sorted())"
+            }
+            if let generationError = error as? LanguageModelSession.GenerationError, case .rateLimited = generationError {
+                return "reset none, \(generationError)"
+            }
+            return ""
         }
     }
 #endif

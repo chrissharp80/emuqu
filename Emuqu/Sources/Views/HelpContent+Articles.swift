@@ -244,6 +244,11 @@ extension HelpContent {
                     .bullets([
                         "Apple's safety filter may decline some health-adjacent questions.",
                         "First call after launch is slow (model cold-start). Subsequent calls are instant.",
+                        """
+                        Request limit — with the phone locked or a workout running, Apple limits how many questions its on-device model \
+                        answers in a row, then pauses it for a few minutes. Flo still answers from your own records and says when Apple's \
+                        model is back. With the app on screen there is no limit, and a model with your own key isn't held to Apple's.
+                        """,
                         "4K context window — very long conversations get oldest turns trimmed (verbatim, never summarized) once the transcript reaches 70% of budget. The most recent user turn is always preserved.",
                         "Reasoning depth is below cloud frontier models — for that reason Auto mode sends questions that need more of it, like multi-week trend analysis (\"compare this month to last month\"), to xAI Grok or DeepSeek once you've added its key and accepted its data-sharing notice."
                     ]),
@@ -264,6 +269,13 @@ extension HelpContent {
                 sections: [
                     .heading("Apple Intelligence is slow on the first call"),
                     .text("First call after a launch loads the on-device model — typically a few seconds. Subsequent calls are instant."),
+                    .heading("Flo says Apple paused its model"),
+                    .text("""
+                        With the phone locked or a workout running, Apple limits how many questions its on-device model answers in a row. \
+                        Flo then sends it nothing until the time it gives, answers what it can from your own records, and goes back to \
+                        Apple's model after that. To avoid the pause, keep the screen on during the workout, or add your own AI key in \
+                        Settings → Flo.
+                        """),
                     .heading("Apple refused to answer"),
                     .text("Apple's safety filter declines some health-adjacent questions. Asking about your own numbers, such as today's score or last night's HRV, usually works better than asking about symptoms or conditions."),
                     .heading("The answer cited wrong numbers"),

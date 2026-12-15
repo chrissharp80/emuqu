@@ -31,8 +31,8 @@ extension AssistantViewModel {
         model: ModelOption,
         contextRendered _: String
     ) async {
-        guard AppleBackgroundAllowance.allowsSpareCall(to: provider.id) else {
-            debugLog("[Assistant] summary update left for later — Apple's model is kept for questions while the app is in the background")
+        guard AppleBackgroundAllowance.allowsSpareCall(to: provider.id, duringWorkout: services.liveWorkoutBroker.currentSnapshot() != nil) else {
+            debugLog("[Assistant] summary update left for later — Apple's model is kept for questions while it holds the app to a budget")
             return
         }
         let stream = provider.send(
@@ -245,7 +245,9 @@ extension AssistantViewModel {
         let apple = registry.apple.isAvailable
         let provider: AIProvider = apple ? registry.apple : registry.activeProvider
         let model: ModelOption = apple ? AppleFoundationProvider.model : registry.activeModel
-        guard mayExtractFacts(with: provider), AppleBackgroundAllowance.allowsSpareCall(to: provider.id) else { return }
+        guard mayExtractFacts(with: provider),
+              AppleBackgroundAllowance.allowsSpareCall(to: provider.id, duringWorkout: services.liveWorkoutBroker.currentSnapshot() != nil)
+        else { return }
         let epoch = factsStore.extractionEpoch
         let prompt = extractionPrompt(userText: userText, assistantText: assistantText)
         let stream = provider.send(

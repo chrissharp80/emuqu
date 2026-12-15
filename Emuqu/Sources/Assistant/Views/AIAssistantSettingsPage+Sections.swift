@@ -128,7 +128,10 @@ extension AIAssistantSettingsPage {
 
     @ViewBuilder
     var onDeviceFooter: some View {
-        Text(String(localized: "Apple Intelligence runs entirely on this iPhone. No data leaves the device. Requires iOS 26 with Apple Intelligence enabled.", bundle: LanguageManager.appBundle))
+        VStack(alignment: .leading, spacing: 6) {
+            Text(String(localized: "Apple Intelligence runs entirely on this iPhone. No data leaves the device. Requires iOS 26 with Apple Intelligence enabled.", bundle: LanguageManager.appBundle))
+            Text(String(localized: "With the phone locked or a workout running, Apple limits how many questions it answers in a row, then pauses it for a few minutes.", bundle: LanguageManager.appBundle))
+        }
     }
 
     /// Three-mode routing picker (not a binary toggle).

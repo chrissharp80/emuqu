@@ -281,13 +281,14 @@ final class AppleFoundationProvider: AIProvider {
             tools: [ToolSpec],
             continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
         ) async throws {
+            if let reply = await recordReply(services: services, messages: messages, systemPrompt: systemPrompt) {
+                try Task.checkCancellation()
+                continuation.yield(.textDelta(reply))
+                continuation.yield(.done)
+                return
+            }
+            try throwIfPaused()
             do {
-                if let reply = await recordReply(services: services, messages: messages, systemPrompt: systemPrompt) {
-                    try Task.checkCancellation()
-                    continuation.yield(.textDelta(reply))
-                    continuation.yield(.done)
-                    return
-                }
                 try await runAttempts(
                     services: services, messages: messages, systemPrompt: systemPrompt, tools: tools, continuation: continuation
                 )
@@ -316,9 +317,11 @@ final class AppleFoundationProvider: AIProvider {
                 return duringWorkout ? nil : await helpReply(to: question, services: services)
             }
             let answer = reply.text
-            guard reply.mayBeReworded, await MainActor.run(body: { AppleBackgroundAllowance.allowsSpareCall(to: .apple) }) else { return answer }
+            guard reply.mayBeReworded, AppleModelPause.pausedUntil() == nil,
+                  await MainActor.run(body: { AppleBackgroundAllowance.allowsSpareCall(to: .apple, duringWorkout: duringWorkout) })
+            else { return answer }
             let instructions = "Reword the answer as a direct reply to the question, in one or two plain sentences. Keep every number, unit and date exactly as written. Add nothing."
-            let worded = await attemptAsync("AppleFoundationProvider.recordReply") {
+            let worded = await sparingCall("AppleFoundationProvider.recordReply") {
                 try await LanguageModelSession(instructions: instructions).respond(to: "Question: \(question)\nAnswer: \(answer)", options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160)).content
             }
             return worded.flatMap { RecordWording.keepsTheFacts($0, of: answer) ? $0 : nil } ?? answer
@@ -329,9 +332,9 @@ final class AppleFoundationProvider: AIProvider {
         private static func helpReply(to question: String, services: AIProviderServices) async -> String? {
             // iOS 27's model has twice the room, so it can weigh more articles.
             let articles = if #available(iOS 27, *) { SystemLanguageModel.default.contextSize >= 8_192 ? 4 : 2 } else { 2 }
-            guard let passage = await HelpPassage.passage(for: question, count: articles) else { return nil }
+            guard AppleModelPause.pausedUntil() == nil, let passage = await HelpPassage.passage(for: question, count: articles) else { return nil }
             let instructions = "Answer the question in one to three plain sentences, using only the Emuqu help text given with it. If the help text doesn't answer it, reply only: \(HelpPassage.notCovered)."
-            let answer = await attemptAsync("AppleFoundationProvider.helpReply") {
+            let answer = await sparingCall("AppleFoundationProvider.helpReply") {
                 try await LanguageModelSession(instructions: instructions).respond(to: "Help text:\n\(passage)\n\nQuestion: \(question)", options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 200)).content
             }
             guard let answer, HelpPassage.supports(answer, passage: passage) else { return nil }
@@ -505,9 +508,9 @@ final class AppleFoundationProvider: AIProvider {
                 AppleContextCompactor.ToolOutputAllowance(remaining: $0, perCallCap: plan.allowance.perCallCap)
             } ?? plan.allowance
             let tooling = await toolDispatcher(for: plan, allowance: allowance)
-            debugLog("[AppleFoundation] session: \(plan.tools.count)/\(plan.allToolCount) tools ~\(plan.toolTokens) tokens, prefix ~\(plan.prefixTokens), tool results ≤\(allowance.remaining), isFresh=\(lease.isFresh)")
-            let stream = lease.session.streamResponse(to: promptText, options: replyOptions)
-            let reply = try await relay(stream, to: continuation, gate: tooling?.gate)
+            let (budgeted, appState) = await budget(for: plan.services)
+            debugLog("[AppleFoundation] session: \(plan.tools.count)/\(plan.allToolCount) tools ~\(plan.toolTokens) tokens, prefix ~\(plan.prefixTokens), tool results ≤\(allowance.remaining), isFresh=\(lease.isFresh), app=\(appState), \(budgeted ? "whole reply" : "streamed")")
+            let reply = try await generate(lease.session, prompt: promptText, whole: budgeted, to: continuation, gate: tooling?.gate)
             let toolTokens = await tooling?.dispatcher.toolTokensSpent ?? 0
             await sharedCache.record(
                 lease.session, promptTokens: AppleContextCompactor.estimateTokens(promptText),
@@ -565,7 +568,7 @@ final class AppleFoundationProvider: AIProvider {
         /// (`AppleReplyTrimmer.lengthRule`); a reply that still reaches it
         /// ends at its last complete sentence (`AppleReplyRelay`).
         @available(iOS 26, *)
-        private static var replyOptions: GenerationOptions {
+        static var replyOptions: GenerationOptions {
             GenerationOptions(maximumResponseTokens: AppleContextCompactor.responseReserve)
         }
 
@@ -652,7 +655,7 @@ final class AppleFoundationProvider: AIProvider {
         /// escalated to another model (`AppleToolDispatcher`), no more of
         /// Apple's reply is shown.
         @available(iOS 26, *)
-        private static func relay(
+        static func relay(
             _ stream: some AsyncSequence<some Any, any Error>,
             to continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation,
             gate: AppleReplyGate?
@@ -747,6 +750,7 @@ final class AppleFoundationProvider: AIProvider {
         @available(iOS 26, *)
         static func translate(_ error: Error) -> Error {
             if let partial = error as? FailedAfterOutput { return translate(partial.underlying) }
+            if let shared = error as? AIProviderError { return shared }
             if let escalation = webSearchEscalation(in: error) { return escalation }
             return message(for: AppleModelFailure(error), error: error)
         }
@@ -769,6 +773,10 @@ final class AppleFoundationProvider: AIProvider {
             switch failure {
             case .refused:
                 return AIProviderError.guardrailViolation
+            case let .rateLimited(resetDate):
+                let until = AppleModelPause.begin(resetDate: resetDate)
+                debugLog("[AppleFoundation] rate limited by Apple (\(AppleModelFailure.rateLimitDetail(of: error))); no requests until \(Int(until.timeIntervalSinceNow)) s from now", level: .warning)
+                return AIProviderError.applePaused(until: until)
             case .busy:
                 return AIProviderError.rateLimited
             case .notReady:

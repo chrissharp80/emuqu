@@ -25,6 +25,8 @@ struct AssistantChatView: View {
     @State var floSettingsPresented = false
     @State private var showClearConfirm = false
     @State private var disclaimerPresented = false
+    /// `AppleModelLimitNotice`, shown each time Flo opens on Apple's model.
+    @State private var appleLimitNoticePresented = false
     @State private var reportMailUnavailable = false
     /// The system's URL opener. The chat overrides `openURL` for its content
     /// to filter model-written links; the report email is the app's own.
@@ -86,6 +88,8 @@ struct AssistantChatView: View {
             // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
             withChatSheets(withChatChrome(AnyView(chatStack)))
                 .onAppear { onChatAppear() }
+                .onChange(of: viewModel.activeProviderID) { showAppleLimitNoticeIfDue() }
+                .appleModelLimitNotice(isPresented: $appleLimitNoticePresented)
         }
     }
 
@@ -234,7 +238,7 @@ struct AssistantChatView: View {
     private func withChatSheets(_ content: some View) -> some View {
         content
             .sheet(item: $citationSession) { citationSheet($0) }
-            .sheet(isPresented: $disclaimerPresented) { disclaimerSheet }
+            .sheet(isPresented: $disclaimerPresented, onDismiss: showAppleLimitNoticeIfDue) { disclaimerSheet }
             .sheet(item: pendingConsentBinding) { consentSheet($0) }
             .sheet(item: $perMessageEmailItem) { perMessageEmailSheet(body: $0.body) }
             .sheet(item: $perMessageShareItem) { ShareSheet(activityItems: [$0.body]) }
@@ -360,8 +364,16 @@ struct AssistantChatView: View {
         if !viewModel.hasAcceptedDisclaimer {
             disclaimerPresented = true
         }
+        showAppleLimitNoticeIfDue()
         startAmbientLocation()
         prewarmAssistantContext()
+    }
+
+    /// Shows `AppleModelLimitNotice` when Flo answers on Apple's model, once
+    /// the notice above it (the disclaimer) has been accepted.
+    private func showAppleLimitNoticeIfDue() {
+        guard viewModel.hasAcceptedDisclaimer, AppleModelLimitNotice.isDue(for: viewModel.activeProviderID) else { return }
+        appleLimitNoticePresented = true
     }
 
     /// Start the ambient location stream

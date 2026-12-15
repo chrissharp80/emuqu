@@ -868,38 +868,31 @@ extension VoiceAudioPipeline {
         controller.spokenConfirmation = (utterance: line, turnID: turns[idx].id)
     }
 
-    /// Voice-mode network / API failure
-    /// recovery. Without it, a network error during voice chat shows the
-    /// error in the chat banner while the voice UI dies silently: the user
-    /// speaks, hears nothing back, and has to look at the phone and tap the
-    /// talk button again.
+    /// What voice says when a reply fails. Without it the voice UI dies
+    /// silently: the user speaks, hears nothing back, and has to look at the
+    /// phone and tap the talk button again.
     ///
-    /// If the stream ended with `errorMessage` set AND we
-    /// captured zero spoken text (so the synthesizer queue is
-    /// empty and `didFinish` will never fire on its own), speak a
-    /// short recovery line ourselves. That line drains through
-    /// the synth normally; its `didFinish` delegate then triggers
-    /// `scheduleListenAfterAudioDrain` → `beginUserTurn` and the
-    /// mic is hot for the user's next utterance — no tap required.
-    /// `errorMessage` is left set: the spoken line is generic, and the chat
-    /// banner keeps the real reason (auth, quota, network) until the user
-    /// dismisses it or the next send clears it.
-    ///
-    /// Only fires when we got NOTHING. Partial responses already
-    /// drain through the synth and re-arm listening through the
-    /// existing path; piling a recovery line on top of a
-    /// half-complete answer would be hostile UX.
+    /// With nothing said yet, a recovery line is spoken; its `didFinish`
+    /// delegate then triggers `scheduleListenAfterAudioDrain` →
+    /// `beginUserTurn`, so the mic is hot for the next question with no tap.
+    /// A reply cut off partway gets a line saying so, queued after what was
+    /// already said: otherwise the answer just stops mid-thought, which is
+    /// how a walk heard Apple's rate limit. When Apple's model has paused the
+    /// app (`AppleModelPause`), the line says until when; any other failure gets a generic
+    /// line, and the chat banner keeps the real reason (auth, quota,
+    /// network) until the user dismisses it or the next send clears it.
     @MainActor
     private func speakErrorRecoveryLineIfNeeded() {
-        guard controller.assistantViewModel.errorMessage != nil,
-              controller.currentResponseText.isEmpty,
-              !controller.synthesizer.isSpeaking else { return }
-        debugLog("[VoiceConv] AI stream errored with no text emitted — speaking recovery line + auto re-arming listening", level: .warning)
-        controller.speak(
-            String(localized: "Couldn't reach the AI. Try again.", bundle: LanguageManager.appBundle),
-            voice: WorkoutVoiceCoach.appLanguageVoice(),
-            scripted: true
-        )
+        guard controller.assistantViewModel.errorMessage != nil else { return }
+        let saidSomething = !controller.currentResponseText.isEmpty
+        guard saidSomething || !controller.synthesizer.isSpeaking else { return }
+        let bundle = LanguageManager.appBundle
+        let reason = AppleModelPause.pausedUntil().map {
+            String(localized: "Apple has paused its on-device model until \($0.formatted(date: .omitted, time: .shortened)). Ask again then.", bundle: bundle)
+        } ?? String(localized: "Couldn't reach the AI. Try again.", bundle: bundle)
+        let line = saidSomething ? String(localized: "I was cut off there.", bundle: bundle) + " " + reason : reason
+        debugLog("[VoiceConv] AI stream errored \(saidSomething ? "after part of the reply" : "with no text emitted") — speaking the recovery line + auto re-arming listening", level: .warning)
+        controller.speak(line, voice: WorkoutVoiceCoach.appLanguageVoice(), scripted: true, numbersVerified: true)
     }
 
     /// Speak a COMPLETE assistant turn that arrived without streaming
