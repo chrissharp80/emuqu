@@ -265,23 +265,27 @@ final class DataPurgeServiceTests: XCTestCase {
         let marker = "purge-marker-\(UUID().uuidString)"
         let store = conversationStore
         store.save(store.load() + [ChatTurn(role: .user, text: marker)])
-        try await waitUntil { store.load().contains { $0.text == marker } }
+        try await waitUntil(through: store) { store.load().contains { $0.text == marker } }
         XCTAssertTrue(store.load().contains { $0.text == marker },
                       "Sanity: the marker turn reached disk before the purge")
 
         _ = try await purge()
 
         // `clear()` runs on the store's queue; poll rather than assume it ran.
-        try await waitUntil { store.load().isEmpty }
+        try await waitUntil(through: store) { store.load().isEmpty }
         XCTAssertTrue(store.load().isEmpty,
                       "DataPurgeService should leave conversation history empty")
     }
 
     /// Polls `condition` every 50 ms until it holds or 10 s pass; the caller
-    /// asserts the condition afterwards, so a timeout fails there.
-    private func waitUntil(_ condition: () -> Bool) async throws {
+    /// asserts the condition afterwards, so a timeout fails there. Each pass
+    /// waits on the store's queue first, lending it this test's priority, so
+    /// a `.utility` write is not left behind other work on a busy runner.
+    private func waitUntil(through store: ConversationStore, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(TestTiming.s(10))
-        while !condition(), Date() < deadline {
+        while Date() < deadline {
+            store.waitForQueuedWrites()
+            if condition() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
     }

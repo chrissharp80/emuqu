@@ -148,6 +148,10 @@ enum UITestID {
     static let assistantComposer = "assistant.composer"
     static let assistantPrefabChips = "assistant.prefabChips"
     static let assistantDisclaimerAccept = "assistant.disclaimerAccept"
+    /// `AppleModelLimitNotice`'s title and its dismiss button, as an English
+    /// run shows them (a SwiftUI alert carries no identifier).
+    static let appleModelLimitNoticeTitle = "Apple limits Flo's on-device AI"
+    static let appleModelLimitNoticeOK = "OK"
     static let disclaimerScroll = "disclaimer.scroll"
 
     static let dashboardRoot = "dashboard.root"
@@ -347,6 +351,11 @@ enum UITestFind {
     /// 402pt screen: `tapWhenReady` tapped a coordinate off the bottom of the
     /// window, nothing happened, and the sheet stayed up over the tab bar. A
     /// user scrolls to it, so the test does too.
+    ///
+    /// Accepting it opens `AppleModelLimitNotice` when Flo answers on Apple's
+    /// on-device model, as it does on a simulator with Apple Intelligence; the
+    /// notice is dismissed here too (`dismissAppleModelLimitNotice`), so a
+    /// caller lands on Flo itself whichever model answers.
     @discardableResult
     static func acceptAssistantDisclaimer(_ app: XCUIApplication, timeout: TimeInterval = UITestTiming.s(5)) -> Bool {
         let accept = app.buttons[UITestID.assistantDisclaimerAccept]
@@ -356,7 +365,22 @@ enum UITestFind {
             app.swipeUp()
             swipes += 1
         }
-        return tapWhenReady(accept, timeout: timeout)
+        guard tapWhenReady(accept, timeout: timeout) else { return false }
+        dismissAppleModelLimitNotice(app)
+        return true
+    }
+
+    /// Dismisses `AppleModelLimitNotice` with OK, as a user who reads it
+    /// does, if it opens within `timeout`. Flo shows it each time it opens on
+    /// Apple's on-device model, and not on any other. True when it was shown.
+    /// A notice that stays up after OK is left on screen for the caller's
+    /// next assertion to fail on.
+    @discardableResult
+    static func dismissAppleModelLimitNotice(_ app: XCUIApplication, timeout: TimeInterval = UITestTiming.s(3)) -> Bool {
+        let notice = app.alerts[UITestID.appleModelLimitNoticeTitle]
+        guard notice.waitForExistence(timeout: timeout) else { return false }
+        _ = tapWhenReady(notice.buttons[UITestID.appleModelLimitNoticeOK], timeout: timeout)
+        return true
     }
 
     /// An element carrying `identifier`, whatever type SwiftUI rendered it as.

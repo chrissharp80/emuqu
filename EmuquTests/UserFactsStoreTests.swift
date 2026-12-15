@@ -188,11 +188,9 @@ final class UserFactsStoreTests: XCTestCase {
     // MARK: - Persistence
 
     func testPersistenceRoundTrip() {
-        do {
-            let store = UserFactsStore(fileURL: fileURL)
-            store.add("Persisted fact #1", origin: .user)
-            store.add("Persisted fact #2", origin: .user)
-        }
+        let store = UserFactsStore(fileURL: fileURL)
+        store.add("Persisted fact #1", origin: .user)
+        store.add("Persisted fact #2", origin: .user)
 
         // Wait for the async write.
         //
@@ -211,7 +209,7 @@ final class UserFactsStoreTests: XCTestCase {
         // is not the same thing: it appears after the FIRST fact is flushed,
         // so a reopen at that moment sees one fact and the assertion fails —
         // which is what happened when this waited on existence alone.
-        let reopened = waitForStore(at: fileURL, toHold: 2)
+        let reopened = waitForStore(writtenBy: store, toHold: 2)
         XCTAssertEqual(reopened.facts.count, 2)
         XCTAssertEqual(reopened.facts.map(\.text).sorted(), ["Persisted fact #1", "Persisted fact #2"])
     }
@@ -226,7 +224,7 @@ final class UserFactsStoreTests: XCTestCase {
 
         store.add("New fact", origin: .user)
 
-        let reopened = waitForStore(at: fileURL, toHold: 1)
+        let reopened = waitForStore(writtenBy: store, toHold: 1)
         XCTAssertEqual(reopened.facts.first?.text, "New fact")
         let kept = try FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.contains("undecodable") }
@@ -241,7 +239,7 @@ final class UserFactsStoreTests: XCTestCase {
         store.clear()
         store.add("Fresh start", origin: .user)
 
-        let reopened = waitForStore(at: fileURL, toHold: 1)
+        let reopened = waitForStore(writtenBy: store, toHold: 1)
         XCTAssertEqual(reopened.facts.first?.text, "Fresh start")
     }
 
@@ -265,7 +263,7 @@ final class UserFactsStoreTests: XCTestCase {
     func testClearReportsFailureAndKeepsFactsThatCouldNotBeErased() throws {
         let store = UserFactsStore(fileURL: fileURL)
         store.add("alpha", origin: .user)
-        _ = waitForStore(at: fileURL, toHold: 1)
+        _ = waitForStore(writtenBy: store, toHold: 1)
         try makeDirectoryReadOnly()
 
         XCTAssertFalse(store.clear())
@@ -277,7 +275,7 @@ final class UserFactsStoreTests: XCTestCase {
     func testRemoveReportsFailureAndKeepsTheFactListed() throws {
         let store = UserFactsStore(fileURL: fileURL)
         store.add("alpha", origin: .user)
-        _ = waitForStore(at: fileURL, toHold: 1)
+        _ = waitForStore(writtenBy: store, toHold: 1)
         let id = try XCTUnwrap(store.facts.first).id
         try makeDirectoryReadOnly()
 
@@ -293,7 +291,7 @@ final class UserFactsStoreTests: XCTestCase {
     func testAnAddThatCannotBeWrittenIsReportedAndNotListed() throws {
         let store = UserFactsStore(fileURL: fileURL)
         XCTAssertEqual(store.add("alpha", origin: .user), .added(evicted: []))
-        _ = waitForStore(at: fileURL, toHold: 1)
+        _ = waitForStore(writtenBy: store, toHold: 1)
         try makeDirectoryReadOnly()
 
         XCTAssertEqual(store.add("beta", origin: .user), .notSaved)
@@ -311,7 +309,7 @@ final class UserFactsStoreTests: XCTestCase {
     func testAnAddAfterALockedLaunchSeesTheSavedFacts() throws {
         let first = UserFactsStore(fileURL: fileURL)
         for index in 0 ..< UserFactsStore.maxFacts { first.add("fact \(index)", origin: .user) }
-        _ = waitForStore(at: fileURL, toHold: UserFactsStore.maxFacts)
+        _ = waitForStore(writtenBy: first, toHold: UserFactsStore.maxFacts)
         let fm = FileManager.default
         try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: fileURL.path)
         let store = UserFactsStore(fileURL: fileURL)
@@ -344,7 +342,7 @@ final class UserFactsStoreTests: XCTestCase {
     func testFactsAreSealedAtRestAndRoundTrip() throws {
         let store = UserFactsStore(fileURL: fileURL)
         store.add("Training for a marathon", origin: .user)
-        let reopened = waitForStore(at: fileURL, toHold: 1)
+        let reopened = waitForStore(writtenBy: store, toHold: 1)
 
         XCTAssertEqual(reopened.facts.first?.text, "Training for a marathon")
         XCTAssertNil(try Data(contentsOf: fileURL).range(of: Data("marathon".utf8)), "Facts must not be readable on disk")
@@ -412,11 +410,9 @@ final class UserFactsStoreTests: XCTestCase {
 
     /// The origin survives the file.
     func testOriginSurvivesStorage() {
-        do {
-            let store = UserFactsStore(fileURL: fileURL)
-            store.add("Prefers short answers", origin: .inferred)
-        }
-        XCTAssertEqual(waitForStore(at: fileURL, toHold: 1).facts.map(\.origin), [.inferred])
+        let store = UserFactsStore(fileURL: fileURL)
+        store.add("Prefers short answers", origin: .inferred)
+        XCTAssertEqual(waitForStore(writtenBy: store, toHold: 1).facts.map(\.origin), [.inferred])
     }
 
     /// Re-open the store until it hydrates `expected` facts from disk.
@@ -431,18 +427,26 @@ final class UserFactsStoreTests: XCTestCase {
     /// nothing and only bounds how long a real failure takes to report. It was
     /// a single check scheduled 0.5 s out, which reported a pass only if the
     /// write happened to have landed at that exact moment.
+    ///
+    /// Each pass first reads through `writer`'s queue (`persistedFacts`),
+    /// which waits for every write already queued and lends that queue this
+    /// test's priority. Re-opening the file alone never waits on the queue,
+    /// so on a busy runner the `.utility` write can sit behind other work
+    /// past the deadline.
     private func waitForStore(
-        at url: URL,
+        writtenBy writer: UserFactsStore,
         toHold expected: Int,
         timeout: TimeInterval = 30,
         file: StaticString = #filePath,
         line: UInt = #line
     ) -> UserFactsStore {
         let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
-        var store = UserFactsStore(fileURL: url)
+        _ = writer.persistedFacts()
+        var store = UserFactsStore(fileURL: fileURL)
         while store.facts.count != expected, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.02)
-            store = UserFactsStore(fileURL: url)
+            _ = writer.persistedFacts()
+            store = UserFactsStore(fileURL: fileURL)
         }
         XCTAssertEqual(store.facts.count, expected,
                        "Store never hydrated \(expected) facts within \(timeout)s", file: file, line: line)

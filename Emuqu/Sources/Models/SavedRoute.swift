@@ -131,7 +131,8 @@ final class SavedRouteStore {
     /// a rename followed by a delete cannot leave the deleted route on disk.
     /// The routes trace where the user runs from, so the file is sealed and
     /// gets an explicit protection class, as the contacts file does.
-    private let writer: LatestWinsFileWriter<[SavedRoute]>
+    /// Not private, so a test can wait on its queue.
+    let writer: LatestWinsFileWriter<[SavedRoute]>
 
     /// Retries a load that file protection blocked (a background launch
     /// before first unlock) once the device is unlocked.
@@ -493,6 +494,14 @@ final class LatestWinsFileWriter<Value: Encodable & Sendable>: Sendable {
             state.withLock { $0.supersede(with: nil) }
             return true
         }
+    }
+
+    /// Returns once every write, removal and retry already on the writer's
+    /// queue has run. A retry still waiting out its delay is not on the queue
+    /// yet, so a caller waiting for one calls this again until the file shows
+    /// it. The wait lends the caller's priority to the `.utility` queue.
+    func waitForQueuedWrites() {
+        queue.sync {}
     }
 
     private func removeFile() {

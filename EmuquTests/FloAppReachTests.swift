@@ -219,6 +219,13 @@ final class FloAppReachTests: XCTestCase {
     /// itself: nights without a beat stream yield no features, so only the
     /// walk's end can release it, and it returns then rather than at the
     /// wait's deadline.
+    ///
+    /// The check is that the deadline did not release the reader, not that
+    /// the walk was quick. The deadline is a sleep of
+    /// `BeatConsistencyPriorsWait.maxWaitSec` that starts after `startedAt`,
+    /// so a return any sooner than that is one the deadline cannot have
+    /// made. How long the walk itself takes depends on the runner's load: it
+    /// decodes each night at `.utility` under the archive's lock.
     func testPriorsReturnWhenTheWarmUpEnds() async throws {
         let world = world()
         for days in 1 ... 3 {
@@ -234,7 +241,7 @@ final class FloAppReachTests: XCTestCase {
         let priors = await cache.priors(for: ids, archive: world.archive)
         XCTAssertTrue(priors.isEmpty, "nights without a beat stream feed no baseline")
         XCTAssertFalse(cache.isWarming, "the reader waited for the walk to end")
-        XCTAssertLessThan(Date().timeIntervalSince(startedAt), BeatConsistencyPriorsWait.maxWaitSec / 2, "the walk's end resumed the reader, not its deadline")
+        XCTAssertLessThan(Date().timeIntervalSince(startedAt), BeatConsistencyPriorsWait.maxWaitSec, "the walk's end resumed the reader, not its deadline")
     }
 
     // MARK: - Every new read is reachable

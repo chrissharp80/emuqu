@@ -70,26 +70,24 @@ final class ConversationStoreTests: XCTestCase {
         }
     }
 
-    /// Do not wait for writes by calling `load()` as if it were a `queue.sync`
-    /// barrier: load is a direct file read and `save` has a trailing-edge
-    /// debounce, so such a "wait" returns before any byte hits disk and every
-    /// subsequent load reads the pre-write (empty) file. Poll the
-    /// observable condition instead of assuming synchronization.
     /// Poll until `predicate` holds, then fail if it never did.
     ///
-    /// `ConversationStore.save` hands off to a serial queue and debounces, so
-    /// nothing is on disk when it returns — that is the behaviour, not a bug,
-    /// and it is why these tests poll rather than assert straight away.
+    /// `ConversationStore.save` hands off to a serial `.utility` queue and
+    /// debounces, so nothing is on disk when it returns: that is the
+    /// behaviour, and it is why these tests poll rather than assert straight
+    /// away. Do not wait by calling `load()` as if it were a barrier: it is a
+    /// direct file read and returns before any byte is written.
     ///
-    /// A 3 s deadline is generous on a developer Mac
-    /// and not generous on a CI runner driving three simulator clones. Run
-    /// 33191820285 failed four tests here with "have 0", i.e. the debounced
-    /// write had not landed yet. A polling deadline is a safety net, not a
-    /// pace: this loop returns the instant the predicate holds, so a larger
-    /// number costs a passing test nothing and only bounds how long a genuine
-    /// failure takes to report.
+    /// Each pass first waits on the store's own queue
+    /// (`waitForQueuedWrites`). A loop that only sleeps and reads the file
+    /// never waits on that queue, so nothing raises its priority, and on a
+    /// busy CI runner the write can sit behind other work past any deadline,
+    /// landing only once something does wait on the queue (`clear()`'s
+    /// `queue.sync`). The deadline is a safety net, not a pace: the loop
+    /// returns the instant the predicate holds.
     private func waitUntil(
-        _ what: String,
+        _ what: @autoclosure () -> String,
+        through store: ConversationStore,
         timeout: TimeInterval = 30.0,
         file: StaticString = #filePath,
         line: UInt = #line,
@@ -97,20 +95,22 @@ final class ConversationStoreTests: XCTestCase {
     ) {
         let deadline = Date().addingTimeInterval(TestTiming.s(timeout))
         while Date() < deadline {
+            store.waitForQueuedWrites()
             if predicate() { return }
             Thread.sleep(forTimeInterval: 0.02)
         }
-        XCTFail("Timed out waiting for \(what)", file: file, line: line)
+        XCTFail("Timed out waiting for \(what())", file: file, line: line)
     }
 
-    /// Wait until the persisted file decodes to exactly `expected` turns.
+    /// Wait until the persisted file decodes to exactly `expected` turns; a
+    /// timeout reports the count on disk then.
     private func waitForPersistedCount(
         _ store: ConversationStore,
         _ expected: Int,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        waitUntil("\(expected) persisted turns (have \(store.load().count))", file: file, line: line) {
+        waitUntil("\(expected) persisted turns (have \(store.load().count))", through: store, file: file, line: line) {
             store.load().count == expected
         }
     }
@@ -231,7 +231,7 @@ final class ConversationStoreTests: XCTestCase {
         let defaults = try makeDefaults()
         let store = makeStore()
         store.saveSummary("Runner with a sore left knee, taking ibuprofen.")
-        waitUntil("the summary to be written") { FileManager.default.fileExists(atPath: summaryFileURL.path) }
+        waitUntil("the summary to be written", through: store) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
 
         let raw = try Data(contentsOf: summaryFileURL)
         XCTAssertNil(raw.range(of: Data("ibuprofen".utf8)), "The summary must not be readable on disk")
@@ -258,7 +258,7 @@ final class ConversationStoreTests: XCTestCase {
         let defaults = try makeDefaults()
         let store = makeStore()
         store.saveSummary("Sealed summary.")
-        waitUntil("the summary to be written") { FileManager.default.fileExists(atPath: summaryFileURL.path) }
+        waitUntil("the summary to be written", through: store) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
         defaults.set("Plain summary, taking ibuprofen.", forKey: "summary")
 
         XCTAssertEqual(makeStore().loadSummary(migratingFrom: defaults, key: "summary"), "Sealed summary.")
@@ -278,7 +278,7 @@ final class ConversationStoreTests: XCTestCase {
 
         try FileManager.default.removeItem(at: summaryFileURL)
         store.saveSummary("Later summary.")
-        waitUntil("the summary to be written") { !store.summaryNeedsReload }
+        waitUntil("the summary to be written", through: store) { !store.summaryNeedsReload }
         XCTAssertEqual(store.loadSummary(migratingFrom: defaults, key: "summary"), "Later summary.")
         XCTAssertFalse(store.summaryNeedsReload)
     }
@@ -299,7 +299,7 @@ final class ConversationStoreTests: XCTestCase {
         try FileManager.default.removeItem(at: summaryFileURL)
         let writer = makeStore()
         writer.saveSummary("Runner with a sore left knee.")
-        waitUntil("the summary to be written") { FileManager.default.fileExists(atPath: summaryFileURL.path) }
+        waitUntil("the summary to be written", through: writer) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
         NotificationCenter.default.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
         for _ in 0 ..< Int(TestTiming.s(300)) where viewModel.priorSummary == nil {
             try await Task.sleep(for: .milliseconds(10))
@@ -314,7 +314,7 @@ final class ConversationStoreTests: XCTestCase {
         let defaults = try makeDefaults()
         let store = makeStore()
         store.saveSummary("Summary text.")
-        waitUntil("the summary to be written") { FileManager.default.fileExists(atPath: summaryFileURL.path) }
+        waitUntil("the summary to be written", through: store) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
         XCTAssertFalse(store.isEmptyOnDisk(), "A stored summary still holds the conversation")
 
         XCTAssertTrue(store.clear())
@@ -399,7 +399,7 @@ final class ConversationStoreTests: XCTestCase {
         // lands just before the save moves the file aside raises that flag
         // again after the save has cleared it, so the check below would see
         // a stale flag on a file that already holds the new turns.
-        waitUntil("the undecodable history to be set aside") { (try? setAsideCopies().count) == 1 }
+        waitUntil("the undecodable history to be set aside", through: store) { (try? setAsideCopies().count) == 1 }
         waitForPersistedCount(store, 2)
 
         let kept = try setAsideCopies()

@@ -121,6 +121,9 @@ final class SilentWriteFailureTests: XCTestCase {
 
     /// The write runs on the store's own queue, so the test waits for the
     /// file before reading it back and before teardown removes the folder.
+    /// Each pass waits on that queue first (`waitForQueuedWrites`), lending
+    /// it this test's priority, so the `.utility` write is not left behind
+    /// other work on a busy runner.
     func testARouteAddedToAReadableLibraryIsSaved() async {
         let url = directory.appendingPathComponent("saved_routes.json")
         let store = SavedRouteStore(storeURL: url)
@@ -129,7 +132,10 @@ final class SilentWriteFailureTests: XCTestCase {
         XCTAssertTrue(store.add(loop))
 
         XCTAssertEqual(store.routes.map(\.id), [loop.id])
-        let written = await waitUntil { FileManager.default.fileExists(atPath: url.path) }
+        let written = await waitUntil {
+            store.writer.waitForQueuedWrites()
+            return FileManager.default.fileExists(atPath: url.path)
+        }
         XCTAssertTrue(written, "the added route was never written")
         XCTAssertEqual(SavedRouteStore(storeURL: url).routes.map(\.id), [loop.id])
     }
