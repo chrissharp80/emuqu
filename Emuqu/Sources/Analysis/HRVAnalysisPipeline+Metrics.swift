@@ -245,7 +245,7 @@ extension HRVAnalysisPipeline {
     /// The beat's own HR when the strap reported a believable one, otherwise
     /// derived from RR. Nil rejects physiologically implausible artifact
     /// survivors.
-    private static func plausibleHR(of point: RRPoint) -> Double? {
+    static func plausibleHR(of point: RRPoint) -> Double? {
         let hrValue: Double
         if let stored = point.hr, stored > 20, stored < 220 {
             hrValue = Double(stored)

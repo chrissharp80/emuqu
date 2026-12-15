@@ -209,14 +209,16 @@ struct OvernightChartsView<InterChartContent: View>: View {
     /// window (beat indices and its ms bounds, so any reanalysis restarts the
     /// task), whether the result carries organized zones, the number of beats,
     /// the stored sleep period, and the HealthKit sleep bounds and segment
-    /// count quantised to the minute. HealthKit can nudge sleep boundaries by
-    /// a few seconds after the fact; the quantisation keeps those nudges from
-    /// re-running the stats pipeline, while sleep arriving for the first time
-    /// or a changed split still does.
+    /// count quantised to the minute, and the number of stage intervals, so
+    /// an awake stretch carved into the night re-runs the asleep average.
+    /// HealthKit can nudge sleep boundaries by a few seconds after the fact;
+    /// the quantisation keeps those nudges from re-running the stats
+    /// pipeline, while sleep arriving for the first time or a changed split
+    /// still does.
     private var statsTaskKey: String {
         let sleepStart = healthKitSleep?.sleepStart.map { Int($0.timeIntervalSince1970 / 60) } ?? -1
         let sleepEnd = healthKitSleep?.sleepEnd.map { Int($0.timeIntervalSince1970 / 60) } ?? -1
-        let segments = healthKitSleep?.effectiveSegments.count ?? -1
+        let segments = "\(healthKitSleep?.effectiveSegments.count ?? -1)-\(healthKitSleep?.stageIntervals.count ?? -1)"
         let beats = session.rrSeries?.points.count ?? 0
         let window = "\(result.windowStart)-\(result.windowEnd)-\(result.windowStartMs ?? -1)-\(result.windowEndMs ?? -1)"
         let stored = "\(session.sleepStartMs ?? -1)-\(session.sleepEndMs ?? -1)-\(result.organizedRecoveryZones?.count ?? -1)"
@@ -437,13 +439,29 @@ struct OvernightChartsView<InterChartContent: View>: View {
 
     /// Row 1: core metrics.
     private var coreMetricsRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: overnightStats.asleepMeanHR == nil ? 12 : 8) {
             hrNadirCard
 
             peakHRVCard
 
             avgHRCard
+
+            if let asleep = overnightStats.asleepMeanHR {
+                asleepHRCard(asleep)
+            }
         }
+    }
+
+    /// The average over the asleep stages only (`AsleepHeartRate`), beside
+    /// the whole-recording average, which also counts time awake.
+    private func asleepHRCard(_ asleepHR: Double) -> some View {
+        OvernightStatCard(
+            title: String(localized: "Asleep RHR", bundle: LanguageManager.appBundle),
+            value: String(format: "%.0f", locale: LanguageManager.appLocale, asleepHR),
+            unit: String(localized: "bpm", bundle: LanguageManager.appBundle),
+            subtitle: String(localized: "awake excluded", bundle: LanguageManager.appBundle),
+            color: AppTheme.terracotta
+        )
     }
 
     /// The night's average, the same whole-recording mean the report's

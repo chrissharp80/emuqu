@@ -63,6 +63,10 @@ struct OvernightStats {
     /// no known sleep boundaries (no markers then).
     var peakSearchBandMs: (earlyMs: Int64, lateMs: Int64)?
 
+    /// The mean HR over the asleep stretches only (`AsleepHeartRate`); nil
+    /// when the night has no known sleep or too few asleep beats.
+    var asleepMeanHR: Double?
+
     /// Return a copy with HealthKit HR data and updated chart bounds.
     ///
     /// Updates the summary fields too, not just the chart payload. If
@@ -95,7 +99,8 @@ struct OvernightStats {
             deepSleepMinutes: deepSleepMinutes, awakeningsCount: awakeningsCount,
             sleepEfficiency: sleepEfficiency, isHealthKitData: isHealthKitData,
             sleepSegmentRanges: sleepSegmentRanges, chartStartMs: chartStartMs, chartEndMs: chartEndMs,
-            healthKitHR: hr, organizedRecoveryZones: organizedRecoveryZones, peakSearchBandMs: peakSearchBandMs
+            healthKitHR: hr, organizedRecoveryZones: organizedRecoveryZones, peakSearchBandMs: peakSearchBandMs,
+            asleepMeanHR: asleepMeanHR
         )
     }
 

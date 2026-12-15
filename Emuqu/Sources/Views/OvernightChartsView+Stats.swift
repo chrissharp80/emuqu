@@ -90,8 +90,26 @@ struct OvernightStatsComputer: Sendable {
             isHealthKitData: sleep.isFromHealthKit, sleepSegmentRanges: inputs.segmentRanges, chartStartMs: Self.chartStart(firstPoint: inputs.firstPoint, segmentRanges: inputs.segmentRanges),
             chartEndMs: Self.chartEnd(lastPoint: inputs.lastPoint, segmentRanges: inputs.segmentRanges), healthKitHR: [],
             organizedRecoveryZones: organizedZones(series: inputs.series, flags: inputs.flags),
-            peakSearchBandMs: hasKnownSleepBoundaries ? band : nil
+            peakSearchBandMs: hasKnownSleepBoundaries ? band : nil, asleepMeanHR: asleepMeanHR(inputs)
         )
+    }
+
+    /// The asleep stretches: every stage interval that is not awake, mapped
+    /// onto the beats' axis by `toBeatMs`. Empty when there are no stages.
+    static func asleepStretches(in intervals: [SleepStageInterval], onBeatAxis toBeatMs: (Date) -> Int64) -> [AsleepHeartRate.RangeMs] {
+        intervals
+            .filter { $0.stage != .awake && $0.end > $0.start }
+            .map { (startMs: toBeatMs($0.start), endMs: toBeatMs($0.end)) }
+    }
+
+    /// The mean HR over the night's non-awake sleep stages
+    /// (`AsleepHeartRate`). Nil on a night without stages: its sleep start
+    /// and end still hold the time awake between them.
+    private func asleepMeanHR(_ inputs: StatsInputs) -> Double? {
+        let stages = Self.asleepStretches(in: healthKitSleep?.stageIntervals ?? []) { date in
+            onBeatClock(MillisecondOffset.between(date, and: session.startDate, fallback: 0), inputs.series)
+        }
+        return AsleepHeartRate.meanOverRanges(points: inputs.points, flags: inputs.flags, ranges: stages)
     }
 
     /// The analysis window's bounds and their formatted clock labels.
