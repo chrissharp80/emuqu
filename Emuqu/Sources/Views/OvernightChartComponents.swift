@@ -21,6 +21,7 @@ struct OvernightStatCard: View {
                 .font(.caption2)
                 .foregroundColor(AppTheme.textTertiary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)

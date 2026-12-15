@@ -1752,6 +1752,7 @@ Recover sessions that have raw backups but aren't in the main archive.
 | **SDNN** | Standard Deviation of NN intervals. Overall variability measure. | 50-100+ ms |
 | **pNN50** | Percentage of successive intervals differing >50ms. | >20% |
 | **Avg HR** | Average heart rate over the whole recording, beats the artifact filter rejected left out. This is the Avg HR at the top of the report, on the overnight chart and in the session details. | Varies by fitness |
+| **Asleep RHR** | Average heart rate over the time you were asleep only, the same clean beats as Avg HR. Only the night's sleep stages count, and time marked awake is left out, so waking up and lying awake don't raise it. Shown beside Avg HR on the overnight chart on nights with sleep stages, once the strap recorded about five minutes of them. It is not the resting heart rate the score, your baseline and Apple Health use: that is Mean HR, below. | Varies by fitness |
 | **Min/Max HR** | Lowest and highest heart rate over the whole recording, each taken as a 30-second average (the lowest and the highest), so one long or one fast beat can't set it. | -- |
 | **Mean HR** (time-domain metrics) | Average heart rate in the analysis window the score is taken from: about five and a half minutes of calm sleep. Sleep HR, resting heart rate and your heart-rate baseline use this number, so nights compare like with like. | Varies by fitness |
 

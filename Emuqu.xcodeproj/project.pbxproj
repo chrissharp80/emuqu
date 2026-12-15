@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1759524000 /* AsleepHeartRateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF740748001 /* AsleepHeartRateTests.swift */; };
+		P2840466001 /* AsleepHeartRate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1265405000 /* AsleepHeartRate.swift */; };
 		CK676101000 /* SummaryChartAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2630514000 /* SummaryChartAccessibility.swift */; };
 		CK199313001 /* AppleFoundationProvider+Budget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK870986001 /* AppleFoundationProvider+Budget.swift */; };
 		A1622337000 /* AppleModelLimitNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB528517000 /* AppleModelLimitNotice.swift */; };
@@ -1437,6 +1439,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		EF740748001 /* AsleepHeartRateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AsleepHeartRateTests.swift"; sourceTree = "<group>"; };
+		A1265405000 /* AsleepHeartRate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AsleepHeartRate.swift"; sourceTree = "<group>"; };
 		P2630514000 /* SummaryChartAccessibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SummaryChartAccessibility.swift"; sourceTree = "<group>"; };
 		CK870986001 /* AppleFoundationProvider+Budget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleFoundationProvider+Budget.swift"; sourceTree = "<group>"; };
 		OB528517000 /* AppleModelLimitNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleModelLimitNotice.swift"; sourceTree = "<group>"; };
@@ -3053,6 +3057,7 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
+				EF740748001 /* AsleepHeartRateTests.swift */,
 P2726625000 /* HelpPassageTests.swift */,
 EF947306000 /* RecordConversationTests.swift */,
 A1739862001 /* RecordQuestionTests.swift */,
@@ -3544,6 +3549,7 @@ UC409478001 /* TolerantDecoding.swift */,
 		A0000000008 /* Analysis */ = {
 			isa = PBXGroup;
 			children = (
+				A1265405000 /* AsleepHeartRate.swift */,
 																												CK833783000 /* SessionEffort.swift */,
 CK377046000 /* ArchivedWorkoutChanges.swift */,
 EF160878000 /* WorkoutEnergy.swift */,
@@ -4717,6 +4723,7 @@ UC487394001 /* PurgeGate.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				P2840466001 /* AsleepHeartRate.swift in Sources */,
 																																																																																																																																																																																																																																																																																																																																																																																																												CK676101000 /* SummaryChartAccessibility.swift in Sources */,
 CK199313001 /* AppleFoundationProvider+Budget.swift in Sources */,
 A1622337000 /* AppleModelLimitNotice.swift in Sources */,
@@ -5672,6 +5679,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1759524000 /* AsleepHeartRateTests.swift in Sources */,
 P2795971001 /* HelpPassageTests.swift in Sources */,
 RF176891001 /* RecordConversationTests.swift in Sources */,
 P2929997000 /* RecordQuestionTests.swift in Sources */,
