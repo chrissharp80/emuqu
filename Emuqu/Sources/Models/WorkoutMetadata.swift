@@ -304,6 +304,14 @@ struct WorkoutMetadata: Codable, Equatable {
     /// (Apple Watch wrist HR) rather than the strap. The iCloud upload drops
     /// those rows' heart rate; this device keeps it. Nil when no row did.
     var healthKitHROffsets: [Int]?
+    /// Every GPS fix with its chip speed, and every barometer reading, as
+    /// recorded: what the VO2max estimate reads grade and speed from. App-
+    /// recorded like `gpsPolyline`, so it travels to iCloud as the route does.
+    /// Nil for indoor sports and for workouts saved before it was kept.
+    var sensorTrace: WorkoutSensorTrace?
+    /// The surface, pack and poles the user gave for a walk, hike or run, at
+    /// the start or later. Nil when never answered.
+    var effortTags: WorkoutEffortTags?
 
     // MARK: Post-session physiology
     /// Heart-rate recovery samples captured opportunistically in the post-stop
@@ -738,7 +746,7 @@ struct WorkoutMetadata: Codable, Equatable {
         case sport
         case gpsPolyline, gpsFixTimes, gpsSegmentStarts, distanceMeters, elevationGainMeters, elevationLossMeters
         case splits, laps, liveMarkers, pauseSpans, activeSeconds
-        case samples, healthKitHROffsets
+        case samples, healthKitHROffsets, sensorTrace, effortTags
         case hrrSamples, decouplingPercent, efficiencyFactor, luciaTRIMP, hrTSS
         case averagePowerWatts, normalizedPowerWatts, peakPowerWatts
         case powerTSS, intensityFactor, variabilityIndex, ftpAtTimeOfSession
@@ -776,6 +784,8 @@ struct WorkoutMetadata: Codable, Equatable {
         activeSeconds = try c.decodeIfPresent(Double.self, forKey: .activeSeconds)
         samples = try c.decodeIfPresent([WorkoutSample].self, forKey: .samples)
         healthKitHROffsets = try c.decodeIfPresent([Int].self, forKey: .healthKitHROffsets)
+        sensorTrace = c.optionalValue(WorkoutSensorTrace.self, .sensorTrace)
+        effortTags = c.optionalValue(WorkoutEffortTags.self, .effortTags)
         hrrSamples = c.optionalValue([HRRSample].self, .hrrSamples)
         decouplingPercent = try c.decodeIfPresent(Double.self, forKey: .decouplingPercent)
         efficiencyFactor = try c.decodeIfPresent(Double.self, forKey: .efficiencyFactor)
@@ -847,6 +857,7 @@ struct WorkoutMetadata: Codable, Equatable {
         try c.encodeIfPresent(activeSeconds, forKey: .activeSeconds)
         try c.encodeIfPresent(samples, forKey: .samples)
         try c.encodeIfPresent(healthKitHROffsets, forKey: .healthKitHROffsets)
+        try c.encodeIfPresent(sensorTrace, forKey: .sensorTrace)
     }
 
     /// Cardiac drift, efficiency and the HR-based load scores.
@@ -877,6 +888,7 @@ struct WorkoutMetadata: Codable, Equatable {
         try c.encodeIfPresent(dragFactor, forKey: .dragFactor)
         try c.encodeIfPresent(workoutFeeling, forKey: .workoutFeeling)
         try c.encodeIfPresent(workoutFeelingNote, forKey: .workoutFeelingNote)
+        try c.encodeIfPresent(effortTags, forKey: .effortTags)
         try c.encodeIfPresent(analysisSnapshot, forKey: .analysisSnapshot)
         try c.encodeIfPresent(partialDataReason, forKey: .partialDataReason)
         try c.encodeIfPresent(recoveredAt, forKey: .recoveredAt)

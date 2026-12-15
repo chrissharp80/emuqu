@@ -327,19 +327,22 @@ extension WorkoutTicker {
     /// array every tick (`.map` materializes a new array of the
     /// SAME size, not the delta) is wasted CPU + memory.
     ///
-    /// While recording, a sample row lands every unpaused second, so the
-    /// watermark skips mostly while paused; the track and barometer rows are
-    /// therefore extended incrementally rather than re-mapped each tick.
+    /// While recording, a sample row lands every unpaused second, and the
+    /// sensor trace keeps growing while paused, so the watermark rarely
+    /// skips; the track and barometer rows are therefore extended
+    /// incrementally rather than re-mapped each tick.
     ///
     /// The samples mark is the newest row's `offsetSec`, not the row count:
     /// past 12 h `capWorkoutSampleMemory` drops a row for each one added, so
     /// the count stops changing while new rows still need backing up.
     private func persistWorkoutTrackIfChanged(session: HRVSession, sessionId: UUID) {
         persistPauseEventsIfChanged(sessionId: sessionId)
+        let location = sensors.startedLocation
         guard capture.trackBackupWatermark.advanceIfChanged(
-            trackCount: sensors.startedLocation?.track.count ?? 0,
-            baroCount: sensors.startedLocation?.barometricSamples.count ?? 0,
-            samplesCount: capture.workoutSamples.last?.offsetSec ?? 0
+            trackCount: location?.track.count ?? 0,
+            baroCount: location?.barometricSamples.count ?? 0,
+            samplesCount: capture.workoutSamples.last?.offsetSec ?? 0,
+            sensorCount: (location?.sensorFixes.count ?? 0) + (location?.sensorBarometer.count ?? 0)
         ) else { return }
         appendTrackSnapshot(session: session, sessionId: sessionId)
     }
@@ -359,17 +362,16 @@ extension WorkoutTicker {
         let baroSnapshot = capture.trackBackupRows.baro
         let samplesSnapshot = capture.workoutSamples
         let wristOffsetsSnapshot = capture.wristHROffsets
+        let sensorFixes = location?.sensorFixes ?? []
+        let sensorBarometer = location?.sensorBarometer ?? []
         let trackBackup = services.workoutTrackBackup
         Task.detached(priority: .utility) {
             trackBackup.appendIncremental(
-                sessionId: sessionId,
-                sport: sport,
-                startDate: startDate,
-                track: fixSnapshot,
-                samples: samplesSnapshot,
-                healthKitHROffsets: wristOffsetsSnapshot,
-                barometricSamples: baroSnapshot
+                sessionId: sessionId, sport: sport, startDate: startDate,
+                track: fixSnapshot, samples: samplesSnapshot,
+                healthKitHROffsets: wristOffsetsSnapshot, barometricSamples: baroSnapshot
             )
+            trackBackup.appendSensorStreams(sessionId: sessionId, fixes: sensorFixes, barometer: sensorBarometer)
         }
     }
 

@@ -216,7 +216,18 @@ final class ViewSizeTests: XCTestCase {
         ("WorkoutFeelingPrompt", MemoryLayout<WorkoutFeelingPrompt>.size, MemoryLayout<WorkoutFeelingPrompt.Body>.size),
         ("WorkoutHeroCard", MemoryLayout<WorkoutHeroCard>.size, MemoryLayout<WorkoutHeroCard.Body>.size),
         ("WorkoutKeyStatsCard", MemoryLayout<WorkoutKeyStatsCard>.size, MemoryLayout<WorkoutKeyStatsCard.Body>.size),
-        ("WorkoutPreflightView", MemoryLayout<WorkoutPreflightView>.size, MemoryLayout<WorkoutPreflightView.Body>.size)
+        ("WorkoutPreflightView", MemoryLayout<WorkoutPreflightView>.size, MemoryLayout<WorkoutPreflightView.Body>.size),
+        ("EffortTagChip", MemoryLayout<EffortTagChip>.size, MemoryLayout<EffortTagChip.Body>.size),
+        ("VO2MaxCard", MemoryLayout<VO2MaxCard>.size, MemoryLayout<VO2MaxCard.Body>.size),
+        ("VO2MaxDetailSheet", MemoryLayout<VO2MaxDetailSheet>.size, MemoryLayout<VO2MaxDetailSheet.Body>.size),
+        ("VO2MaxQuestionView", MemoryLayout<VO2MaxQuestionView>.size, MemoryLayout<VO2MaxQuestionView.Body>.size),
+        ("VO2MaxSetupSheet", MemoryLayout<VO2MaxSetupSheet>.size, MemoryLayout<VO2MaxSetupSheet.Body>.size),
+        ("VO2MaxTestEntrySheet", MemoryLayout<VO2MaxTestEntrySheet>.size, MemoryLayout<VO2MaxTestEntrySheet.Body>.size),
+        ("VO2MaxTrendView", MemoryLayout<VO2MaxTrendView>.size, MemoryLayout<VO2MaxTrendView.Body>.size),
+        ("VO2MaxValueView", MemoryLayout<VO2MaxValueView>.size, MemoryLayout<VO2MaxValueView.Body>.size),
+        ("WorkoutEffortTagsCard", MemoryLayout<WorkoutEffortTagsCard>.size, MemoryLayout<WorkoutEffortTagsCard.Body>.size),
+        ("WorkoutEffortTagsPicker", MemoryLayout<WorkoutEffortTagsPicker>.size, MemoryLayout<WorkoutEffortTagsPicker.Body>.size),
+        ("WorkoutEffortTagsRow", MemoryLayout<WorkoutEffortTagsRow>.size, MemoryLayout<WorkoutEffortTagsRow.Body>.size)
     ]
 
     func testEveryViewAndItsBodyStaysUnderTheLimit() {

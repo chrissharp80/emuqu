@@ -55,6 +55,7 @@ struct WorkoutPreflightView: View {
         // chips dominates the screen for sessions that don't use it.
         VStack(alignment: .leading, spacing: 14) {
             sportRow
+            if plan.selectedSport.takesEffortTags { WorkoutEffortTagsRow(plan: plan) }
             startButton
             routeDisclosure
             coachingDisclosure
@@ -309,7 +310,7 @@ struct WorkoutPreflightView: View {
     /// the phase to `.recording`, so a second tap — or a tap while a workout
     /// is already mid-flight — exits silently; we never throw
     /// `alreadyRecording` to the user from a mis-timed tap. Once the workout
-    /// is recording, the plan's per-workout picks are cleared for the next.
+    /// is recording, it takes its effort tags and the picks are cleared.
     private func runStartSequence() async {
         guard plan.canStart(recorderPhase: recorder.lifecycle.phase) else { return }
         let source = resolveSourceAndReconnect()
@@ -323,7 +324,7 @@ struct WorkoutPreflightView: View {
             plan.selectedThresholds,
             plan.selectedRoute
         )
-        if recorder.lifecycle.phase == .recording { plan.clearPerWorkoutPicks() }
+        if recorder.lifecycle.phase == .recording { plan.handOffPicks(to: recorder) }
     }
 
     /// No connect-poll. Apple Fitness

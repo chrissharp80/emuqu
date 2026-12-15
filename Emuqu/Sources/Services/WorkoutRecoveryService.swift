@@ -480,6 +480,7 @@ enum WorkoutRecoveryService {
         metadata.healthKitHROffsets = Self.healthKitHROffsets(recovered.backupHealthKitHROffsets, in: recovered.liveSamples)
         metadata.pauseSpans = WorkoutPauseSpan.spans(of: recovered.pauses)
         metadata.activeSeconds = recovered.durationSec
+        Self.attachSensorTrace(to: &metadata, prepared: prepared, recovered: recovered)
         if recovered.baroSamples.isEmpty {
             Self.applyGPSElevation(to: &metadata, track: recovered.track, starts: recovered.trackSegmentStarts)
         }

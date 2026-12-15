@@ -56,6 +56,7 @@ extension WorkoutFinalizer {
         hrrSamples: [HRRSample]
     ) async {
         applyElevationMetrics(to: &metadata)
+        attachSensorTrace(to: &metadata, sport: analysis.sport, startDate: startDate, stopDate: stopDate)
         applyAnalyzerMetrics(to: &metadata, computed: analysis.computed, hrrSamples: hrrSamples)
         await backfillHRAndAttachSamples(metadata: &metadata, startDate: startDate, stopDate: stopDate)
         metadata.pauseSpans = WorkoutPauseSpan.spans(of: recording.pauseTimeline)

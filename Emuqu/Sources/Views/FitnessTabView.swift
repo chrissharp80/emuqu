@@ -405,6 +405,7 @@ struct FitnessTabView: View {
         AnyView(trajectoryLinkCard)
         AnyView(summaryTileGrid(entries: entries))
         AnyView(heatAcclimationCard)
+        AnyView(VO2MaxCard())
         AnyView(dailyActivitySurfaces)
         AnyView(recentWorkoutsList(entries: entries))
     }

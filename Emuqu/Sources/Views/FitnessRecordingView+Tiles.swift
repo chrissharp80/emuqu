@@ -116,6 +116,17 @@ extension FitnessRecordingView {
             )
         }
         decouplingTile
+        vo2MaxLiveTile
+    }
+
+    /// The live VO2max estimate (section 10), for sports the estimate reads.
+    @ViewBuilder
+    private var vo2MaxLiveTile: some View {
+        if recorder.lifecycle.currentSession?.workoutMetadata.flatMap(VO2ArchiveInput.activity) != nil {
+            VO2LiveTile(recorder: recorder) { reading in
+                metricTile(icon: "lungs", label: VO2MaxCopy.liveLabel, value: VO2MaxCopy.liveValue(reading), caption: VO2MaxCopy.liveCaption(reading))
+            }
+        }
     }
 
     @ViewBuilder

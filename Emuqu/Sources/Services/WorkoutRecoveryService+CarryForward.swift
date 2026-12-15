@@ -77,6 +77,9 @@ extension WorkoutRecoveryService {
     /// span of the workout. Kept only where the rebuild had nothing.
     private static func carryUserFields(from old: WorkoutMetadata, into new: inout WorkoutMetadata) {
         new.weatherSnapshot = new.weatherSnapshot ?? old.weatherSnapshot
+        // The archived copy's tags win: the user edits them there, after the
+        // start the rebuild's own come from.
+        new.effortTags = old.effortTags ?? new.effortTags
         new.workoutFeeling = new.workoutFeeling ?? old.workoutFeeling
         new.workoutFeelingNote = new.workoutFeelingNote ?? old.workoutFeelingNote
         new.recognizedRouteName = new.recognizedRouteName ?? old.recognizedRouteName
@@ -89,6 +92,7 @@ extension WorkoutRecoveryService {
     private static func carryMeasuredFields(from old: WorkoutMetadata, into new: inout WorkoutMetadata) {
         backfillRouteFields(into: &new, from: old)
         new.hrrSamples = new.hrrSamples ?? old.hrrSamples
+        new.sensorTrace = new.sensorTrace ?? old.sensorTrace
         new.liveMarkers = new.liveMarkers ?? old.liveMarkers
         new.laps = new.laps ?? old.laps
         new.strokeCount = new.strokeCount ?? old.strokeCount

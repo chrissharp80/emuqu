@@ -22,7 +22,7 @@
     "lowBloodOxygenPenalty": "The localized text of the SpO2 penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score; the penalty itself is spo2-flat-penalty.",
     "missingSleepPenalty": "The localized text of the missing-sleep penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score."
   },
-  "scoring_version": "v3.26.dec2026",
+  "scoring_version": "v3.27.dec2026",
   "entries": [
     {
       "id": "hrv-time-domain-arithmetic",
@@ -344,6 +344,21 @@
       ],
       "symbols": [],
       "allowed_language": "Names the session's effort. Never a claim about a measured lactate or ventilatory threshold."
+    },
+    {
+      "id": "vo2max-from-terrain-corrected-heart-rate",
+      "status": "supported-transfer",
+      "affects": [
+        "The VO2max number, its range, its label and its 12- and 26-week trend on the Fitness tab VO2max card and its detail view"
+      ],
+      "evidence": "Each piece is published, the combination is not. Oxygen cost from LCDA (Looney et al. 2019, MSSE) blended with Minimum Mechanics (Weyand et al. 2021, J Appl Physiol) for walking, RE3 for running (Looney, Hoogkamer & Kram 2025, Eur J Appl Physiol, with its 2026 correction), and the ACSM cycling form; heart-rate reserve equal to oxygen reserve (Swain et al. 1998); heart-rate lag of about 57 s (PMC4687158); body-data starting estimates (Myers et al. 2017; Nes et al. 2011); FRIEND ramp-test equation (Kokkinos et al. 2018) with its 12.9 percent error (Boulay et al. 2025). Applied to free-living outdoor workouts, which none of these sources validated. Never compared with laboratory gas analysis; accuracy is claimed only for the simulated people of the design's acceptance tests.",
+      "tests": [
+        "EmuquTests/VO2EquationTests.swift"
+      ],
+      "symbols": [
+        "priorPenalty"
+      ],
+      "allowed_language": "A fitness estimate from your workouts, with a range, labeled as estimated, still learning, a starting estimate or anchored by a test. Never a medical measurement, never lab-equivalent, never a diagnosis."
     }
   ]
 }

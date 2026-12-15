@@ -142,7 +142,9 @@ enum CloudSessionPayload {
 
     /// Put back into `merged`, a newer iCloud copy, the HealthKit readings this
     /// device holds and the upload left out. A field the iCloud copy does carry
-    /// (a record written before these were stripped) is kept as it came.
+    /// (a record written before these were stripped) is kept as it came. A
+    /// workout's sensor trace and effort tags travel, but a copy saved by a
+    /// build that does not know them has none, so this device's stay.
     ///
     /// The vitals snapshot's sleep HR follows the iCloud copy's analysis and
     /// quality (`HRVSession.refreshSleepHeartRate`) when that gives another
@@ -338,6 +340,10 @@ enum CloudSessionPayload {
         metadata.splits = restoringHR(remote.splits, from: local?.splits)
         metadata.laps = restoringHR(remote.laps, from: local?.laps)
         metadata.analysisSnapshot = remote.analysisSnapshot.map { restoringCrossingHR($0, from: local?.analysisSnapshot) }
+        // Uploaded like the route, but a build that does not know them drops
+        // them when it saves the session again: this device's copies stay.
+        metadata.sensorTrace = remote.sensorTrace ?? local?.sensorTrace
+        metadata.effortTags = remote.effortTags ?? local?.effortTags
         return metadata
     }
 

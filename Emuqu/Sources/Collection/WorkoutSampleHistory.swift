@@ -53,6 +53,8 @@ enum WorkoutBackupCoverage {
     /// - track: as many fixes as the backup took up to the workout's end,
     ///   unless the track was replaced on purpose (`trackReplaced`, an Apple
     ///   Watch route recovered in its place).
+    /// - sensor trace: every delivered fix and raw barometer reading up to
+    ///   the workout's end.
     static func missingStreams(of backup: WorkoutTrackBackup.Recovered, in archived: HRVSession, trackReplaced: Bool) -> [String] {
         let metadata = archived.workoutMetadata
         let archivedOffsets = Set((metadata?.samples ?? []).map(\.offsetSec))
@@ -68,7 +70,24 @@ enum WorkoutBackupCoverage {
         if !trackReplaced, fixCount(of: backup, through: archived.endDate) > archivedFixCount(archived) {
             missing.append("track")
         }
+        if lacksSensorReadings(of: backup, in: archived) {
+            missing.append("sensor trace")
+        }
         return missing
+    }
+
+    /// Whether the backup holds more sensor-trace fixes or barometer readings
+    /// up to the workout's end than the archived trace keeps
+    /// (`WorkoutSensorTrace.recorded`, which leaves out a fix with no finite
+    /// position and a reading with no finite altitude).
+    private static func lacksSensorReadings(of backup: WorkoutTrackBackup.Recovered, in archived: HRVSession) -> Bool {
+        let end = archived.endDate ?? .distantFuture
+        let trace = archived.workoutMetadata?.sensorTrace
+        let backedUp = WorkoutSensorTrace.recorded(
+            fixes: backup.sensorFixes, barometer: backup.sensorBarometer, start: archived.startDate, end: end
+        )
+        return (backedUp?.fixes.count ?? 0) > (trace?.fixes.count ?? 0)
+            || (backedUp?.barometer.count ?? 0) > (trace?.barometer.count ?? 0)
     }
 
     /// The backed-up fixes taken at or before `end` (all of them without one).

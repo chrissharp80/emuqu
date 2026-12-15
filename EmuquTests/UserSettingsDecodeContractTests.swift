@@ -82,6 +82,7 @@ final class UserSettingsDecodeContractTests: XCTestCase {
         s.defaultWindowSelectionMethod = .peakRMSSD
         s.vo2MaxOverride = 52.5
         s.useHealthKitVO2Max = true
+        s.vo2MaxEstimate.medicationAnswered = true
         s.bodyWeightKg = 70
         s.homeAddress = "1 Test Street"
         s.maxHR = 185

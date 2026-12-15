@@ -127,6 +127,17 @@ final class WorkoutLocationManager: NSObject {
     /// to the car during a pause adds no gain, live or at finalize.
     private var lastRawBarometricAltitude: Double?
     private var pausedAltitudeShift: Double = 0
+    /// Every altimeter reading as it came, paused ones included and the climb
+    /// made while paused kept, for the workout's sensor trace
+    /// (`WorkoutSensorTrace`): the VO2max estimate follows the person's real
+    /// altitude on the wall clock, where `barometricSamples` is the climb
+    /// counted as the workout's.
+    private(set) var sensorBarometer: [WorkoutTrackBackup.PersistedBaro] = []
+    /// Every fix Core Location delivered while tracking, before the accuracy
+    /// and movement gates `track` applies, with its chip speed and speed
+    /// accuracy: the sensor trace's fixes. About one a second; a three-hour
+    /// workout holds some ten thousand plain values.
+    private(set) var sensorFixes: [WorkoutTrackBackup.PersistedFix] = []
     /// The track's only point is a fix that failed the accuracy gate, kept so
     /// the map has somewhere to start. The first usable fix replaces it rather
     /// than being credited distance from it.
@@ -287,6 +298,7 @@ final class WorkoutLocationManager: NSObject {
     private func ingestBarometricAltitude(raw: Double) {
         let step = raw - (lastRawBarometricAltitude ?? raw)
         lastRawBarometricAltitude = raw
+        sensorBarometer.append(WorkoutTrackBackup.PersistedBaro(timestamp: Date(), altitudeMeters: raw))
         if isPaused {
             pausedAltitudeShift += step
             return
@@ -335,6 +347,8 @@ final class WorkoutLocationManager: NSObject {
     func endTrack(at stopDate: Date) {
         track = track.filter { $0.timestamp <= stopDate }
         barometricSamples = barometricSamples.filter { $0.timestamp <= stopDate }
+        sensorBarometer = sensorBarometer.filter { $0.timestamp <= stopDate }
+        sensorFixes = sensorFixes.filter { $0.timestamp <= stopDate }
         trackPauses.paused = trackPauses.paused.filter { $0 < track.count }
         trackPauses.gaps = trackPauses.gaps.filter { $0 < track.count }
         distanceMeters = 0
@@ -391,6 +405,8 @@ final class WorkoutLocationManager: NSObject {
         lastRawBarometricAltitude = nil
         pausedAltitudeShift = 0
         barometricSamples.removeAll()
+        sensorBarometer.removeAll()
+        sensorFixes.removeAll()
         track.removeAll()
         trackSeededByRejectedFix = false
     }
@@ -401,6 +417,7 @@ final class WorkoutLocationManager: NSObject {
     /// distance (or a reset one's).
     private func ingest(location: CLLocation) {
         guard isTracking else { return }
+        sensorFixes.append(WorkoutTrackBackup.PersistedFix(location))
         lastHorizontalAccuracy = location.horizontalAccuracy
         guard Self.isUsableFix(location, threshold: accuracyThresholdMeters) else {
             logDroppedFix(location)
