@@ -116,6 +116,11 @@ final class AssistantUITests: XCTestCase {
     /// available, the chat tab must not present a blocking alert, and once
     /// the disclosure is accepted the user can reach the input surface; a
     /// failed send surfaces inline as a turn, not as a modal.
+    ///
+    /// On Apple's model Flo opens `AppleModelLimitNotice` as an alert by
+    /// design. Accepting the disclosure dismisses it with OK
+    /// (`UITestFind.acceptAssistantDisclaimer`), so any alert still up here
+    /// is one that could not be dismissed or another one.
     func testNoAPIKeyDoesNotBlockChat() throws {
         navigateToAssistant()
         // The accept button sits at the end of a scrolling sheet; the helper

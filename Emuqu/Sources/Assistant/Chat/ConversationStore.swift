@@ -329,6 +329,16 @@ final class ConversationStore: @unchecked Sendable {
     private let saveDebounceMs: Int
     static let defaultSaveDebounceMs: Int = 750
 
+    /// Returns once every write already on the store's queue has run. A save
+    /// still inside its debounce is not on the queue yet, so a caller
+    /// waiting for one calls this again until the file shows it. The wait
+    /// lends the caller's priority to the `.utility` queue: a test that only
+    /// sleeps and reads the file leaves the write behind other work on a
+    /// busy machine for as long as that work lasts.
+    func waitForQueuedWrites() {
+        queue.sync {}
+    }
+
     /// Whether nothing of the history is left on disk once every change
     /// already queued (a `clear()` included) has run: true when the file is
     /// gone or decodes to an empty list, no set-aside copy remains and no
