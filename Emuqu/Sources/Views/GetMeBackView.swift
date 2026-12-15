@@ -49,6 +49,11 @@ struct GetMeBackView: View {
     /// Voice chat reaches a cloud AI like the chat tab does, so it is held
     /// behind the same disclaimer the chat tab shows on first open.
     @State private var showAIDisclaimer = false
+    /// `AppleModelLimitNotice`, shown before voice chat starts on Apple's model.
+    @State private var appleLimitNoticePresented = false
+    /// The disclaimer was accepted: voice chat starts once its sheet is gone,
+    /// so the limit notice, an alert, is not raised while a sheet is closing.
+    @State private var startVoiceAfterDisclaimer = false
     /// Shown when opening the `tel://` URL fails (e.g. iPad /
     /// non-cellular device): dialling silently no-ops otherwise, leaving
     /// the user in a stress moment thinking the call went through.
@@ -266,7 +271,23 @@ struct GetMeBackView: View {
         .accessibilityLabel(String(localized: "Settings", bundle: LanguageManager.appBundle))
     }
 
+    /// Starts voice chat, after `AppleModelLimitNotice` is dismissed when
+    /// Flo answers on Apple's model.
     private func startVoiceChat() {
+        guard !AppleModelLimitNotice.isDue(for: dependencies.assistant.assistantViewModel.activeProviderID) else {
+            appleLimitNoticePresented = true
+            return
+        }
+        startVoiceChatNow()
+    }
+
+    private func startVoiceChatIfAccepted() {
+        guard startVoiceAfterDisclaimer else { return }
+        startVoiceAfterDisclaimer = false
+        startVoiceChat()
+    }
+
+    private func startVoiceChatNow() {
         Task { @MainActor in
             await dependencies.assistant.voiceConversationController.start()
         }
@@ -277,7 +298,7 @@ struct GetMeBackView: View {
             isPresented: $showAIDisclaimer,
             onAccept: {
                 dependencies.assistant.assistantViewModel.hasAcceptedDisclaimer = true
-                startVoiceChat()
+                startVoiceAfterDisclaimer = true
             }
         )
         .interactiveDismissDisabled()
@@ -288,7 +309,8 @@ struct GetMeBackView: View {
     /// function; SOS and the dial-failure notice ride along.
     private func withAlerts(_ content: some View) -> some View {
         withEndTrailAlert(content)
-            .sheet(isPresented: $showAIDisclaimer) { aiDisclaimerSheet }
+            .sheet(isPresented: $showAIDisclaimer, onDismiss: startVoiceChatIfAccepted) { aiDisclaimerSheet }
+            .appleModelLimitNotice(isPresented: $appleLimitNoticePresented, onDismiss: startVoiceChatNow)
             .alert(String(localized: "Call emergency services?", bundle: LanguageManager.appBundle), isPresented: $showSOSConfirm) {
                 Button(String(localized: "Cancel", bundle: LanguageManager.appBundle), role: .cancel) {}
                 Button(String(localized: "Call emergency services", bundle: LanguageManager.appBundle), role: .destructive) { dialEmergencyServices() }

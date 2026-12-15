@@ -359,25 +359,46 @@ extension AppleContextCompactor {
 
 // MARK: - Background allowance
 
-/// Apple's on-device model allows an app in the background far fewer
-/// requests than one on screen (`LanguageModelError.rateLimited`): a voice
-/// chat on a walk, phone in a pocket, ran out within a minute. Calls nobody
-/// is waiting on (a summary of older turns, fact suggestions, a re-ask, a
-/// rewording of the app's own answer) are skipped there, so the requests
-/// there are go to the user's questions.
+/// Apple's on-device model holds an app that is not on screen to a budget of
+/// requests (`LanguageModelError.rateLimited`); on screen it has none. Voice
+/// chats on walks ran out on their eighth request while the app's spare calls
+/// still ran, so it was not reported as in the background; a live workout
+/// counts as held too: the phone is in a pocket and may lock mid-answer. While held, calls nobody is waiting on
+/// (a summary of older turns, fact suggestions, a re-ask, a rewording of the
+/// app's own answer) are skipped, so the requests there are go to the
+/// user's questions, and replies come whole (`respond`), not streamed.
 @MainActor
 enum AppleBackgroundAllowance {
-    /// Whether the app is in the background. Tests replace it.
-    static var appIsInBackground: () -> Bool = {
+    /// Whether the app is on screen and active. Tests replace it.
+    static var appIsOnScreen: () -> Bool = {
         #if canImport(UIKit)
-            UIApplication.shared.applicationState == .background
+            UIApplication.shared.applicationState == .active
         #else
-            false
+            true
         #endif
     }
 
+    /// Whether Apple may hold the app to its request budget now.
+    static func isBudgeted(duringWorkout: Bool) -> Bool {
+        duringWorkout || !appIsOnScreen()
+    }
+
     /// Whether a call nobody is waiting on may go to `provider` now.
-    static func allowsSpareCall(to provider: ProviderID) -> Bool {
-        provider != .apple || !appIsInBackground()
+    static func allowsSpareCall(to provider: ProviderID, duringWorkout: Bool) -> Bool {
+        provider != .apple || !isBudgeted(duringWorkout: duringWorkout)
+    }
+
+    /// The app's state, for the log: what Apple's budget depends on.
+    static var stateForLog: String {
+        #if canImport(UIKit)
+            switch UIApplication.shared.applicationState {
+            case .active: "active"
+            case .inactive: "inactive"
+            case .background: "background"
+            @unknown default: "unknown"
+            }
+        #else
+            "active"
+        #endif
     }
 }

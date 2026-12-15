@@ -85,7 +85,8 @@ extension AssistantToolRunner {
             return nil
         }
         debugLog("[Assistant] \(ungrounded.count) number(s) in the reply not found in the turn's data")
-        if mayReask, !state.reaskedUngrounded, AppleBackgroundAllowance.allowsSpareCall(to: round.provider.id) {
+        let duringWorkout = owner.services.liveWorkoutBroker.currentSnapshot() != nil
+        if mayReask, !state.reaskedUngrounded, AppleBackgroundAllowance.allowsSpareCall(to: round.provider.id, duringWorkout: duringWorkout) {
             state.reaskedUngrounded = true
             buffer.rewindToRoundStart()
             return ReplyGroundingCheck.reask(naming: ungrounded)

@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CK199313001 /* AppleFoundationProvider+Budget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK870986001 /* AppleFoundationProvider+Budget.swift */; };
+		A1622337000 /* AppleModelLimitNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB528517000 /* AppleModelLimitNotice.swift */; };
+		UC572874000 /* AppleModelPause.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC249475000 /* AppleModelPause.swift */; };
 		P2944924001 /* AnalyzeDataClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1291090001 /* AnalyzeDataClock.swift */; };
 		P2795971001 /* HelpPassageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2726625000 /* HelpPassageTests.swift */; };
 		P2192825000 /* HelpPassage.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF283589000 /* HelpPassage.swift */; };
@@ -1433,6 +1436,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		CK870986001 /* AppleFoundationProvider+Budget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleFoundationProvider+Budget.swift"; sourceTree = "<group>"; };
+		OB528517000 /* AppleModelLimitNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleModelLimitNotice.swift"; sourceTree = "<group>"; };
+		UC249475000 /* AppleModelPause.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppleModelPause.swift"; sourceTree = "<group>"; };
 		A1291090001 /* AnalyzeDataClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AnalyzeDataClock.swift"; sourceTree = "<group>"; };
 		P2726625000 /* HelpPassageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HelpPassageTests.swift"; sourceTree = "<group>"; };
 		RF283589000 /* HelpPassage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HelpPassage.swift"; sourceTree = "<group>"; };
@@ -2909,7 +2915,9 @@
 		48DB7E0E425B909D34498A58 /* Providers */ = {
 			isa = PBXGroup;
 			children = (
-																CK129637001 /* AppleModelFailure.swift */,
+																								CK870986001 /* AppleFoundationProvider+Budget.swift */,
+UC249475000 /* AppleModelPause.swift */,
+CK129637001 /* AppleModelFailure.swift */,
 CK373487001 /* SSELines.swift */,
 RF283278001 /* ProviderStream.swift */,
 				P2276580000 /* AssistantSystemPrompt.swift */,
@@ -4186,7 +4194,8 @@ UC891094000 /* PasteboardWriter.swift */,
 		DDC81248DA2E0A461997FE50 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				P2446789000 /* AIAssistantSettingsPage+Sections.swift */,
+								OB528517000 /* AppleModelLimitNotice.swift */,
+P2446789000 /* AIAssistantSettingsPage+Sections.swift */,
 				OB287620000 /* AssistantChatSupport.swift */,
 				52369955AB913EBFB5E3B7F8 /* AssistantChatView.swift */,
 				ACVSEC0771 /* AssistantChatView+Sections.swift */,
@@ -4705,7 +4714,10 @@ UC487394001 /* PurgeGate.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																																																																																																																																												P2944924001 /* AnalyzeDataClock.swift in Sources */,
+																																																																																																																																																																																																																																																																																																																																																																																																								CK199313001 /* AppleFoundationProvider+Budget.swift in Sources */,
+A1622337000 /* AppleModelLimitNotice.swift in Sources */,
+UC572874000 /* AppleModelPause.swift in Sources */,
+P2944924001 /* AnalyzeDataClock.swift in Sources */,
 P2192825000 /* HelpPassage.swift in Sources */,
 OB644014000 /* RecordConversation.swift in Sources */,
 EF171165001 /* RecordInsights.swift in Sources */,

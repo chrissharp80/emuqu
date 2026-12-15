@@ -436,6 +436,9 @@ enum AIProviderError: LocalizedError {
     case unsupportedOS(required: String)
     case guardrailViolation
     case rateLimited
+    /// Apple's on-device model rate limited the app and takes no request
+    /// before `until` (`AppleModelPause`).
+    case applePaused(until: Date)
     case authFailed
     case network(String)
     case invalidResponse(String)
@@ -489,7 +492,7 @@ enum AIProviderError: LocalizedError {
     /// generic fallback chain in `AssistantViewModel.send`.
     var isFallbackable: Bool {
         switch self {
-        case .missingKey, .authFailed, .rateLimited, .network, .modelUnavailable, .outOfCredit:
+        case .missingKey, .authFailed, .rateLimited, .applePaused, .network, .modelUnavailable, .outOfCredit:
             return true
         case .invalidResponse, .unsupportedOS, .unknown:
             // These could go either way; treat as fallbackable so
@@ -500,6 +503,16 @@ enum AIProviderError: LocalizedError {
         case .guardrailViolation, .blockedReply, .cancelled, .consentWithdrawn, .needsWebSearch:
             return false
         }
+    }
+
+    /// What Flo says when Apple's model has paused the app: when to ask
+    /// again, and how to avoid the pause.
+    static func applePausedMessage(until: Date) -> String {
+        let time = until.formatted(date: .omitted, time: .shortened)
+        return String(
+            localized: "Apple has paused its on-device model for Flo until \(time). With the phone locked or a workout running, Apple limits how many questions it answers in a row. Ask again then, keep the screen on, or add your own AI key in Settings → Flo.",
+            bundle: LanguageManager.appBundle
+        )
     }
 
     private static var guardrailMessage: String {
@@ -516,6 +529,7 @@ enum AIProviderError: LocalizedError {
         case let .unsupportedOS(req): String(localized: "This model requires \(req).", bundle: bundle)
         case .guardrailViolation: Self.guardrailMessage
         case .rateLimited: String(localized: "Rate limited. Wait a moment and try again.", bundle: bundle)
+        case let .applePaused(until): Self.applePausedMessage(until: until)
         case .authFailed: String(localized: "Authentication failed. Check your API key in Settings → Flo.", bundle: bundle)
         case let .network(msg): String(localized: "Network error: \(msg)", bundle: bundle)
         case let .invalidResponse(msg): Self.vendorText(msg) { String(localized: "Unexpected response: \(msg)", bundle: bundle) }
@@ -527,8 +541,7 @@ enum AIProviderError: LocalizedError {
         case let .unknown(msg): Self.vendorText(msg) { msg }
         case let .consentWithdrawn(provider):
             String(localized: "Sharing with \(provider.displayName) is off, so nothing more was sent to it.", bundle: bundle)
-        case .needsWebSearch:
-            String(localized: "Apple Intelligence couldn't answer that. Try again, or ask it another way.", bundle: bundle)
+        case .needsWebSearch: String(localized: "Apple Intelligence couldn't answer that. Try again, or ask it another way.", bundle: bundle)
         }
     }
 
