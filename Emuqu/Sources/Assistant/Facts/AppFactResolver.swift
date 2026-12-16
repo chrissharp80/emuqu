@@ -234,6 +234,7 @@ enum AppFactResolverFactory {
         registry.register(HRRNamespace(archive: archive, settings: settings, now: now))
         registry.register(TagsNamespace(archive: archive, now: now))
         registry.register(StoredRecordNamespace(archive: archive, now: now))
+        registry.register(DataQueryNamespace(archive: archive, settings: settings))
     }
 
     /// App state, device state, and the action-capable surfaces.

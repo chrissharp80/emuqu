@@ -4,8 +4,8 @@ import os
 /// Per-request BM25 tool retrieval.
 ///
 /// **Current state.** The tools handed to `retrieve` are the compact
-/// schema (`CompactToolRouter.schema`): 24 read tools plus up to 23 action
-/// tools, which is under the default `targetK` of 48, so
+/// schema (`CompactToolRouter.schema`): 24 read tools plus up to 24 action
+/// tools, which is at or under the default `targetK` of 48, so
 /// `retrieve` returns them unchanged, in the schema's name order, on every
 /// send. It filters only if that schema grows past `targetK`.
 ///
