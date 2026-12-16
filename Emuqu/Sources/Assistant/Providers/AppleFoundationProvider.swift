@@ -581,13 +581,15 @@ final class AppleFoundationProvider: AIProvider {
         /// none of its tool's words gets that tool from `QuestionSubjectModel`,
         /// when that is sure. Not while a workout is live: "what's my pace"
         /// then means this workout, and the model only knows finished ones.
+        /// Cloud-only tools (`CompactToolRouter.cloudOnlyToolNames`) are left out.
         @available(iOS 26, *)
         private static func fittingTools(
-            _ tools: [ToolSpec],
+            _ allTools: [ToolSpec],
             for messages: [ChatTurn],
             budget: Int,
             services: AIProviderServices
         ) async -> (tools: [ToolSpec], tokens: Int) {
+            let tools = allTools.filter { !CompactToolRouter.cloudOnlyToolNames.contains($0.name) }
             let fitting = { ToolRetriever.fitting($0, budget: budget, cost: AppleToolCatalog.estimatedTokens(for:)) }
             let byWords = ToolRetriever.ranked(for: relevanceQuery(from: messages), tools: tools)
             let question = messages.last { $0.role == .user }?.text ?? ""

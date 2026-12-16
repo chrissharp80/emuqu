@@ -25,12 +25,12 @@ import Foundation
 ///     `get_stored_record` returns any session as the app saved it, and
 ///     `analyze_data` computes averages, extremes, trends and comparisons
 ///     in the app instead of in the model's text)
-///   • up to 23 action tools (`allowedActionNames`, preserved verbatim —
+///   • up to 24 action tools (`allowedActionNames`, preserved verbatim —
 ///     write operations stay visible because their identity matters:
 ///     `assistant_email_compose` vs `assistant_contacts_add` are
 ///     different audit-trail events).
 ///
-/// Total: 47 at most, well inside every provider's tool cap.
+/// Total: 48 at most, well inside every provider's tool cap.
 @MainActor
 struct CompactToolRouter {
     let registry: FactResolverRegistry
@@ -622,8 +622,14 @@ struct CompactToolRouter {
         "directions_clear",
         "workout_control",
         "session_edit",
-        "app_task"
+        "app_task",
+        "data_query"
     ]
+
+    /// Tools only a cloud model is given. `data_query`'s description lists
+    /// every table and column, more than Apple's on-device window holds, and
+    /// writing SQL is beyond that model.
+    nonisolated static let cloudOnlyToolNames: Set<String> = ["data_query"]
 
     // MARK: - Read-tool dispatch
 
