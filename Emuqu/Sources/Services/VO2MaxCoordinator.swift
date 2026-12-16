@@ -16,6 +16,8 @@ struct VO2Readout: Equatable, Sendable {
     /// not used and needs checking (section 9.5).
     var appliedAnchorIDs: Set<String>
     var methodsDisagree: Bool
+    /// The weekly history, every workout read and the start, for the detail view.
+    var explanation: VO2Explanation
 }
 
 /// What the person still has to answer before a number can be shown.
@@ -32,6 +34,9 @@ enum VO2CoordinatorStatus: Equatable, Sendable {
     case ready(VO2Readout)
     case checkValue(VO2InputField)
     case hiddenForMedication
+    /// Setup is done but Apple Health did not answer (a failed or timed-out
+    /// read); the next refresh tries again.
+    case healthUnavailable
 }
 
 /// Section 18.1: gathers inputs, calls the engine off the main thread and
@@ -157,14 +162,37 @@ final class VO2MaxCoordinator {
             status = .needsSetup(needs)
             return
         }
-        guard let gathered = await gather(generation: generation, asksQuestions: true), isCurrent(generation) else { return }
+        markComputing()
+        guard let gathered = await gather(generation: generation, asksQuestions: true) else { return healthReadFailed(generation) }
+        guard isCurrent(generation) else { return }
         if let problem = gathered.startProblem {
+            debugLog("[VO2] compute stopped: a required value is missing (\(problem))")
             status = .checkValue(problem)
             return
         }
-        let next = await process(gathered, generation: generation)
-        guard isCurrent(generation), let next else { return }
+        guard let next = await process(gathered, generation: generation) else { return healthReadFailed(generation) }
+        guard isCurrent(generation) else { return }
+        debugLog("[VO2] compute finished")
         status = next
+    }
+
+    /// Setup is done: the card leaves the setup prompt (or a notice from the
+    /// last try) for "Working out" while Apple Health is read. A number
+    /// already shown stays until the new one lands.
+    private func markComputing() {
+        guard !status.showsEstimate else { return }
+        if case .needsSetup = status { debugLog("[VO2] setup complete; reading Apple Health") }
+        status = .computing
+    }
+
+    /// A read that did not answer while still current: an estimate already on
+    /// the card stays; otherwise the card says Apple Health could not be read.
+    /// The next refresh (the card appearing, a workout saved, a settings
+    /// change, the phone unlocking) tries again.
+    private func healthReadFailed(_ generation: Int) {
+        guard isCurrent(generation) else { return }
+        debugLog("[VO2] gave up for now: Apple Health did not answer; retrying on the next refresh", level: .warning)
+        if !status.showsEstimate { status = .healthUnavailable }
     }
 
     /// Section 2: medication, birthday and sex are required; weight is
@@ -176,6 +204,17 @@ final class VO2MaxCoordinator {
         if settings.birthday == nil { needs.append(.birthday) }
         if settings.biologicalSex == nil || settings.biologicalSex == .other { needs.append(.sex) }
         return needs
+    }
+}
+
+extension VO2CoordinatorStatus {
+    /// A number, or the medication notice, that a later compute replaces
+    /// without the card going back to "Working out".
+    var showsEstimate: Bool {
+        switch self {
+        case .ready, .hiddenForMedication: true
+        case .computing, .needsSetup, .checkValue, .healthUnavailable: false
+        }
     }
 }
 

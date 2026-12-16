@@ -29,8 +29,9 @@ extension VO2MaxCoordinator {
     /// `asksQuestions` false reads without writing a max heart rate question
     /// into settings, for a report that only looks.
     func gather(generation: Int, asksQuestions: Bool) async -> VO2Gathered? {
-        guard let weights = await health.bodyMassHistory(), let appleResting = await health.restingHeartRateHistory(),
-              let imported = await health.importedWorkouts(from: Self.historyStart, to: Date()) else { return nil }
+        guard let weights = logged("body mass", await health.bodyMassHistory()),
+              let appleResting = logged("resting heart rate", await health.restingHeartRateHistory()),
+              let imported = logged("workouts", await health.importedWorkouts(from: Self.historyStart, to: Date())) else { return nil }
         let stored = await Self.loadStored(store)
         let nightLows = await Self.nightLows(archive: archive, previous: stored?.nightLows ?? [:])
         let lows = nightLows.values.compactMap { night in night.lowest.map { VO2DatedValue(date: night.date, value: $0) } }
@@ -48,6 +49,17 @@ extension VO2MaxCoordinator {
             waitingWorkoutIDs: Set(estimate.pendingQuestion?.waitingWorkoutIDs ?? []),
             nightlyLnRMSSD: Self.nightlyLnRMSSD(archive.store.entries), nightLows: nightLows, startProblem: nil
         )
+    }
+
+    /// One Apple Health read's outcome in the log: whether it answered and
+    /// how many items, never a value.
+    private func logged<T: Collection>(_ name: String, _ result: T?) -> T? {
+        if let result {
+            debugLog("[VO2] Apple Health \(name) read: \(result.count) items")
+        } else {
+            debugLog("[VO2] Apple Health \(name) read failed or timed out", level: .warning)
+        }
+        return result
     }
 
     nonisolated static func loadStored(_ store: VO2EstimateStore) async -> VO2StoredEstimate? {
@@ -83,21 +95,34 @@ extension VO2MaxCoordinator {
         let watch = watchWorkout(covering: entry)
         let loadedKey = entry.fileHash + "|" + (watch?.uuid.uuidString ?? "")
         let retryKey = loadedKey + "|" + String(Int(Date().timeIntervalSince1970 / VO2State.secondsPerDay))
-        if let cached = known[source], [loadedKey, retryKey].contains(cached.fingerprint) { return VO2ReadWorkout(entry: cached, offeredReading: nil) }
-        var route: VO2ArchiveTrack.Track?
-        if let watch { route = await health.borrowedTrack(from: watch, start: entry.date) }
+        let isUnchanged = known[source].map { [loadedKey, retryKey].contains($0.fingerprint) } ?? false
+        if isUnchanged, let cached = known[source], !Self.needsSport(cached) { return VO2ReadWorkout(entry: cached, offeredReading: nil) }
+        let route = await borrowedRoute(watch, start: entry.date)
         // A route that did not load (not synced yet) is tried again tomorrow.
         let fingerprint = watch != nil && route == nil ? retryKey : loadedKey
-        switch await Self.readArchive(entry.sessionId, archive: archive, watchRoute: route) {
+        let (read, sport) = await Self.readArchiveWithSport(entry.sessionId, archive: archive, watchRoute: route)
+        switch read {
         case let .input(input, usesWatchRoute):
-            var read = VO2CatalogEntry(summary: input.summary, source: source, fingerprint: fingerprint)
-            read.watchRoute = usesWatchRoute ? watch?.uuid : nil
-            return VO2ReadWorkout(entry: read, offeredReading: offeredReading(input, person: person))
+            let read = VO2CatalogEntry(summary: input.summary, source: source, fingerprint: fingerprint, watchRoute: usesWatchRoute ? watch?.uuid : nil, sport: sport)
+            // An unchanged workout read again only for its sport asks nothing.
+            return VO2ReadWorkout(entry: read, offeredReading: isUnchanged ? nil : offeredReading(input, person: person))
         case let .notUsed(reason):
-            return VO2ReadWorkout(entry: Self.unusable(source, start: entry.date, fingerprint: fingerprint, reason: reason), offeredReading: nil)
+            return VO2ReadWorkout(entry: Self.unusable(source, start: entry.date, fingerprint: fingerprint, reason: reason, sport: sport), offeredReading: nil)
         case .unreadable:
             return known[source].map { VO2ReadWorkout(entry: $0, offeredReading: nil) }
         }
+    }
+
+    private func borrowedRoute(_ watch: HKWorkout?, start: Date) async -> VO2ArchiveTrack.Track? {
+        guard let watch else { return nil }
+        return await health.borrowedTrack(from: watch, start: start)
+    }
+
+    /// An entry stored before the sport was kept is read once more for it.
+    /// A workout left out as indoors may have saved no sport at all, so it
+    /// is not read again for one.
+    nonisolated static func needsSport(_ entry: VO2CatalogEntry) -> Bool {
+        entry.sport == nil && entry.notUsedReason != .indoor
     }
 
     /// The Apple Watch workout with a barometer that matches an archived
@@ -120,20 +145,22 @@ extension VO2MaxCoordinator {
         let source = VO2WorkoutSource.health(workout.uuid)
         let usableKey = String(workout.endDate.timeIntervalSinceReferenceDate)
         let unusableKey = usableKey + "|" + String(Int(Date().timeIntervalSince1970 / VO2State.secondsPerDay))
-        if let cached = known[source], cached.fingerprint == (cached.isUsable ? usableKey : unusableKey) {
+        let sport = VO2HealthReader.sport(workout)
+        if var cached = known[source], cached.fingerprint == (cached.isUsable ? usableKey : unusableKey) {
+            cached.sport = sport
             return VO2ReadWorkout(entry: cached, offeredReading: nil)
         }
         switch await health.input(for: workout) {
         case let .success(input):
-            return VO2ReadWorkout(entry: VO2CatalogEntry(summary: input.summary, source: source, fingerprint: usableKey), offeredReading: nil)
+            return VO2ReadWorkout(entry: VO2CatalogEntry(summary: input.summary, source: source, fingerprint: usableKey, sport: sport), offeredReading: nil)
         case let .failure(reason):
-            return VO2ReadWorkout(entry: Self.unusable(source, start: workout.startDate, fingerprint: unusableKey, reason: reason), offeredReading: nil)
+            return VO2ReadWorkout(entry: Self.unusable(source, start: workout.startDate, fingerprint: unusableKey, reason: reason, sport: sport), offeredReading: nil)
         }
     }
 
-    nonisolated static func unusable(_ source: VO2WorkoutSource, start: Date, fingerprint: String, reason: VO2NotUsedReason) -> VO2CatalogEntry {
+    nonisolated static func unusable(_ source: VO2WorkoutSource, start: Date, fingerprint: String, reason: VO2NotUsedReason, sport: Sport? = nil) -> VO2CatalogEntry {
         let summary = VO2WorkoutSummary(id: "", start: start, end: start, profile: .imported, validHeartRateBlocks: 0)
-        return VO2CatalogEntry(summary: summary, source: source, fingerprint: fingerprint, notUsedReason: reason)
+        return VO2CatalogEntry(summary: summary, source: source, fingerprint: fingerprint, notUsedReason: reason, sport: sport)
     }
 
     /// Decrypts and decodes the session off the main actor.
@@ -141,8 +168,20 @@ extension VO2MaxCoordinator {
         await Task.detached(priority: .utility) { readArchiveNow(id, archive: archive, watchRoute: watchRoute) }.value
     }
 
+    /// The read, with the sport the workout was recorded as, for the catalog.
+    nonisolated static func readArchiveWithSport(_ id: UUID, archive: SessionArchive, watchRoute: VO2ArchiveTrack.Track?) async -> (VO2ArchiveRead, Sport?) {
+        await Task.detached(priority: .utility) { () -> (VO2ArchiveRead, Sport?) in
+            guard let session = archive.retrieveOrLog(id, caller: "VO2MaxCoordinator") else { return (.unreadable, nil) }
+            return (interpret(session, watchRoute: watchRoute), session.workoutMetadata?.sport)
+        }.value
+    }
+
     nonisolated static func readArchiveNow(_ id: UUID, archive: SessionArchive, watchRoute: VO2ArchiveTrack.Track?) -> VO2ArchiveRead {
         guard let session = archive.retrieveOrLog(id, caller: "VO2MaxCoordinator") else { return .unreadable }
+        return interpret(session, watchRoute: watchRoute)
+    }
+
+    nonisolated static func interpret(_ session: HRVSession, watchRoute: VO2ArchiveTrack.Track?) -> VO2ArchiveRead {
         switch VO2ArchiveInput.input(session, watchRoute: watchRoute) {
         case let .success(input):
             let usesRoute = watchRoute != nil && session.workoutMetadata?.sensorTrace == nil && input.activity.isFoot

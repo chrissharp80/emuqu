@@ -16,6 +16,14 @@
 		OB393213001 /* DataQueryTables.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB501479000 /* DataQueryTables.swift */; };
 		RF490540001 /* DataQueryMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1356640000 /* DataQueryMath.swift */; };
 		UC855588000 /* DataQueryCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB305713001 /* DataQueryCell.swift */; };
+		CK958918000 /* VO2ExplanationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC602734000 /* VO2ExplanationTests.swift */; };
+		A1223680001 /* VO2WorkoutSummaryCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1380799001 /* VO2WorkoutSummaryCard.swift */; };
+		EF669864001 /* VO2MaxWorkoutList.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB734372000 /* VO2MaxWorkoutList.swift */; };
+		UC902857001 /* VO2MaxOriginSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF511304001 /* VO2MaxOriginSection.swift */; };
+		UC771618000 /* VO2MaxHistoryChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2474997000 /* VO2MaxHistoryChart.swift */; };
+		CK553680000 /* VO2MaxCopy+Explain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1515630001 /* VO2MaxCopy+Explain.swift */; };
+		EF931216000 /* VO2MaxCoordinator+Explain.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC693324001 /* VO2MaxCoordinator+Explain.swift */; };
+		OB782688000 /* VO2StartSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC526060000 /* VO2StartSummary.swift */; };
 		UC764320000 /* VO2ArchiveTrackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC870145000 /* VO2ArchiveTrackTests.swift */; };
 		RF136039001 /* DashboardV2View+Readiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF511040001 /* DashboardV2View+Readiness.swift */; };
 		CK789786000 /* VO2TestKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK749890000 /* VO2TestKind.swift */; };
@@ -1563,6 +1571,14 @@
 		OB501479000 /* DataQueryTables.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryTables.swift"; sourceTree = "<group>"; };
 		A1356640000 /* DataQueryMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryMath.swift"; sourceTree = "<group>"; };
 		OB305713001 /* DataQueryCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryCell.swift"; sourceTree = "<group>"; };
+		UC602734000 /* VO2ExplanationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2ExplanationTests.swift"; sourceTree = "<group>"; };
+		A1380799001 /* VO2WorkoutSummaryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2WorkoutSummaryCard.swift"; sourceTree = "<group>"; };
+		OB734372000 /* VO2MaxWorkoutList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxWorkoutList.swift"; sourceTree = "<group>"; };
+		EF511304001 /* VO2MaxOriginSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxOriginSection.swift"; sourceTree = "<group>"; };
+		P2474997000 /* VO2MaxHistoryChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxHistoryChart.swift"; sourceTree = "<group>"; };
+		A1515630001 /* VO2MaxCopy+Explain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxCopy+Explain.swift"; sourceTree = "<group>"; };
+		UC693324001 /* VO2MaxCoordinator+Explain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxCoordinator+Explain.swift"; sourceTree = "<group>"; };
+		UC526060000 /* VO2StartSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2StartSummary.swift"; sourceTree = "<group>"; };
 		UC870145000 /* VO2ArchiveTrackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2ArchiveTrackTests.swift"; sourceTree = "<group>"; };
 		EF511040001 /* DashboardV2View+Readiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DashboardV2View+Readiness.swift"; sourceTree = "<group>"; };
 		CK749890000 /* VO2TestKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2TestKind.swift"; sourceTree = "<group>"; };
@@ -3288,6 +3304,7 @@ OB194889000 /* CoachCueSpeech.swift */,
 			isa = PBXGroup;
 			children = (
 																																																																												CK769203000 /* DataQueryTests.swift */,
+																																																																												UC602734000 /* VO2ExplanationTests.swift */,
 UC870145000 /* VO2ArchiveTrackTests.swift */,
 UC292665001 /* WorkoutSurfaceMemoryTests.swift */,
 RF197771000 /* WorkoutSensorTraceTests.swift */,
@@ -3802,7 +3819,8 @@ UC409478001 /* TolerantDecoding.swift */,
 		A0000000008 /* Analysis */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																																																																																								A1983786001 /* VO2WorkoutUpdater.swift */,
+																																																																																																																																																												UC526060000 /* VO2StartSummary.swift */,
+A1983786001 /* VO2WorkoutUpdater.swift */,
 UC908093001 /* VO2WorkoutSolve.swift */,
 A1918372000 /* VO2WorkoutInput.swift */,
 A1819926001 /* VO2WorkoutFit.swift */,
@@ -4252,7 +4270,12 @@ CK256290001 /* ExportFile.swift */,
 		A0000000012 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-																																																																EF511040001 /* DashboardV2View+Readiness.swift */,
+																																																																																				A1380799001 /* VO2WorkoutSummaryCard.swift */,
+OB734372000 /* VO2MaxWorkoutList.swift */,
+EF511304001 /* VO2MaxOriginSection.swift */,
+P2474997000 /* VO2MaxHistoryChart.swift */,
+A1515630001 /* VO2MaxCopy+Explain.swift */,
+EF511040001 /* DashboardV2View+Readiness.swift */,
 EF599408000 /* WorkoutEffortTagsRow.swift */,
 CK650740001 /* WorkoutEffortTagsPicker.swift */,
 A1567842000 /* WorkoutEffortTagsCard.swift */,
@@ -4730,7 +4753,8 @@ A1491602000 /* AssistantConfirmationFacts.swift */,
 		P2000000002 /* Services */ = {
 			isa = PBXGroup;
 			children = (
-																																																																								UC855953000 /* VO2MaxCoordinator+Step.swift */,
+																																																																												UC693324001 /* VO2MaxCoordinator+Explain.swift */,
+UC855953000 /* VO2MaxCoordinator+Step.swift */,
 OB986408000 /* VO2MaxCoordinator+Nights.swift */,
 OB906960001 /* WorkoutRecoveryService+SensorTrace.swift */,
 CK540816000 /* VO2MaxCoordinator.swift */,
@@ -5076,6 +5100,13 @@ OB489782000 /* DataQueryConnection.swift in Sources */,
 OB393213001 /* DataQueryTables.swift in Sources */,
 RF490540001 /* DataQueryMath.swift in Sources */,
 UC855588000 /* DataQueryCell.swift in Sources */,
+																																																																																																																																																																																																																																																																																																																																																A1223680001 /* VO2WorkoutSummaryCard.swift in Sources */,
+EF669864001 /* VO2MaxWorkoutList.swift in Sources */,
+UC902857001 /* VO2MaxOriginSection.swift in Sources */,
+UC771618000 /* VO2MaxHistoryChart.swift in Sources */,
+CK553680000 /* VO2MaxCopy+Explain.swift in Sources */,
+EF931216000 /* VO2MaxCoordinator+Explain.swift in Sources */,
+OB782688000 /* VO2StartSummary.swift in Sources */,
 RF136039001 /* DashboardV2View+Readiness.swift in Sources */,
 CK789786000 /* VO2TestKind.swift in Sources */,
 P2345305000 /* VO2MaxCoordinator+Step.swift in Sources */,
@@ -6108,6 +6139,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 			buildActionMask = 2147483647;
 			files = (
 																																																																																																																																A1282692000 /* DataQueryTests.swift in Sources */,
+																																																																																																																																CK958918000 /* VO2ExplanationTests.swift in Sources */,
 UC764320000 /* VO2ArchiveTrackTests.swift in Sources */,
 CK267623000 /* WorkoutSurfaceMemoryTests.swift in Sources */,
 CK867114001 /* WorkoutSensorTraceTests.swift in Sources */,
