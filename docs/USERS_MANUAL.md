@@ -1045,14 +1045,34 @@ not lower the number: a climb counts as the work it is.
   no clear change. Change that came only from body weight is listed
   separately. With no used workout in each of the last two weeks it says
   so instead of calling fitness steady.
-- **Each workout.** The useful minutes it gave, or the plain reason it
-  was not used (too little steady effort, heart rate that did not match
-  the effort, missing altitude, trekking poles, indoors).
+- **Last workout.** The card shows the latest workout's useful minutes,
+  whether it counted or the plain reason it was not used (too little
+  steady effort, heart rate that did not match the effort, missing
+  altitude, trekking poles, indoors), and the estimate before and after
+  it, such as "Estimate 45.6 → 46.0 (+0.4)".
+- **History and details.** A chart of the estimate week by week with its
+  likely range, a dot at each workout that counted. **How it got here**
+  gives the starting value with its date and what it came from (age,
+  sex and weight, plus the waist and activity answers when the estimate
+  started from them, or a lab or ramp test on the first day), how many
+  workouts were used and not used with each reason counted, the max
+  heart rate in use and where it came from, and how much a climb costs
+  you compared with the average walker. **Workouts** lists every workout
+  the estimate read, newest first: sport and date, used or why not,
+  useful minutes, and the estimate before and after it. Tap one this app
+  recorded to open its summary; Apple Health workouts don't open there.
+- **On the workout summary.** A workout this app recorded shows a VO2max
+  card with the same lines: used or why not, useful minutes, and the
+  estimate before and after it.
+- **Apple Health not answering.** Once setup is done the card says it
+  is working out your VO2max. If Apple Health cannot be read (a read
+  fails or takes too long), it says so and tries again the next time the
+  tab opens, a workout is saved, a setting changes or the phone unlocks.
 - **Max heart rate.** When your strap reads above your max heart rate
   setting for about half a minute, the card asks whether to change the
   setting to that number. You decide; zones and training load use the
   new value only if you say yes.
-- **Tests.** In **Details** you can add a lab VO2max (treadmill or bike)
+- **Tests.** In **History and details** you can add a lab VO2max (treadmill or bike)
   or a ramp test on a trainer (15 W more each minute until you cannot
   continue; enter the average power of the last full 30 seconds).
   A treadmill lab test can start the estimate before Apple Health has a

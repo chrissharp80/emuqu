@@ -393,6 +393,7 @@ struct FitnessPostSummaryView: View {
         AnyView(thresholds.hrZoneDistributionCard)
         AnyView(thresholds.derivedMetricsCard)
         AnyView(summary.physiologyCard)
+        AnyView(VO2WorkoutSummaryCard(sessionID: session.id))
         AnyView(summary.environmentCard)
         AnyView(summarySplitsAndActions)
     }
