@@ -1,12 +1,18 @@
 import SwiftUI
 
-/// Section 13, detail view: the maximum heart rate in use and where it came
-/// from, the hill factor, the tests applied, and the way to add one.
+/// Section 13, detail view: the estimate's weekly history with its range,
+/// how it got to today's number (its start, the workouts used and not used,
+/// the maximum heart rate in use and the hill factor), every workout it read
+/// with its effect, the tests applied, and the way to add one.
 struct VO2MaxDetailSheet: View {
     @Environment(\.dependencies) var dependencies
     @Environment(\.dismiss) var dismiss
+    @Environment(RRCollector.self) var collector
     @State var isAddingTest = false
     @State var isEditingSetup = false
+    /// A listed workout's summary, open over the sheet; on the heap, as a
+    /// session is large (`ViewSizeTests`).
+    @HeapState var openedWorkout: HRVSession?
 
     var coordinator: VO2MaxCoordinator { dependencies.analysis.vo2MaxCoordinator }
     var settingsManager: SettingsManager { dependencies.app.settingsManager }
@@ -17,6 +23,9 @@ struct VO2MaxDetailSheet: View {
             // may take on the Debug stack (ViewSizeTests).
             List {
                 AnyView(summarySection)
+                AnyView(historySection)
+                AnyView(originSection)
+                AnyView(workoutsSection)
                 AnyView(testsSection)
                 AnyView(setupSection)
             }
@@ -24,6 +33,7 @@ struct VO2MaxDetailSheet: View {
             .toolbar { doneToolbar }
             .sheet(isPresented: $isAddingTest) { VO2MaxTestEntrySheet() }
             .sheet(isPresented: $isEditingSetup) { VO2MaxSetupSheet() }
+            .sheet(item: $openedWorkout, content: workoutSummary)
         }
     }
 
@@ -49,9 +59,34 @@ struct VO2MaxDetailSheet: View {
 
     @ViewBuilder
     private func summaryRows(_ readout: VO2Readout) -> some View {
-        if let maximum = readout.maxHeartRate { Text(VO2MaxCopy.maxHeartRate(maximum, source: readout.maxHeartRateSource)) }
-        Text(VO2MaxCopy.hillFactor(readout.hillFactor))
+        VO2MaxValueView(display: readout.display)
         if readout.methodsDisagree { Text(VO2MaxCopy.methodsDisagree).foregroundStyle(AppTheme.wongAttentionText) }
+    }
+
+    @ViewBuilder
+    private var historySection: some View {
+        if let readout, !readout.explanation.history.isEmpty {
+            Section(VO2MaxCopy.historyTitle) { VO2MaxHistoryChart(explanation: readout.explanation) }
+        }
+    }
+
+    @ViewBuilder
+    private var originSection: some View {
+        if let readout { VO2MaxOriginSection(readout: readout) }
+    }
+
+    @ViewBuilder
+    private var workoutsSection: some View {
+        if let readout { VO2MaxWorkoutList(workouts: readout.explanation.workouts, open: openWorkout) }
+    }
+
+    private func workoutSummary(_ session: HRVSession) -> some View {
+        NavigationStack { FitnessPostSummaryView(session: session) { openedWorkout = nil } }
+    }
+
+    /// Reads the whole session off the main thread, then opens its summary.
+    private func openWorkout(_ id: UUID) {
+        Task { openedWorkout = await collector.retrieveFullSessionAsync(id) }
     }
 
     private var testsSection: some View {

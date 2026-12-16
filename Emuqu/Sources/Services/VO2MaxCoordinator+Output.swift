@@ -76,7 +76,8 @@ extension VO2MaxCoordinator {
             maxHeartRate: VO2MaxHeartRatePolicy.value(person.maxHeartRate, birthday: person.birthday, on: now, calendar: calendar),
             maxHeartRateSource: person.maxHeartRate.value == nil ? .ageFormula : person.maxHeartRate.source,
             hillFactor: exp(state.belief.mean[.walkHill]), appliedAnchorIDs: state.anchors.appliedIDs,
-            methodsDisagree: VO2ConsistencyCheck.disagrees(state.consistencyDifferences)
+            methodsDisagree: VO2ConsistencyCheck.disagrees(state.consistencyDifferences),
+            explanation: Self.explanation(estimate, start: startSummary(gathered), now: now, calendar: calendar)
         ))
     }
 

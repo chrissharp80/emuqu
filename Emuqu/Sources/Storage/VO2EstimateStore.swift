@@ -4,7 +4,10 @@ import os
 /// Everything needed to reproduce the estimate, kept apart from the session
 /// archive in its own sealed file with a format number (sections 15, 18.4).
 struct VO2StoredEstimate: Codable, Equatable, Sendable {
-    static let currentFormat = 2
+    static let currentFormat = 3
+    /// Format 2 lacks only each catalog entry's sport, which decodes as nil
+    /// and is filled in when the workout is next read.
+    static let readableFormats = 2 ... currentFormat
 
     var format = Self.currentFormat
     var parameterSet = VO2State.parameterSet
@@ -71,12 +74,14 @@ struct VO2EstimateStore: Sendable {
     /// The generation a compute starting now writes under.
     var generation: Int { gate.withLock { $0 } }
 
-    /// The stored estimate, or nil when it is missing, unreadable, of another
-    /// format or another parameter set; the caller then rebuilds from workouts.
+    /// The stored estimate, or nil when it is missing, unreadable, of a format
+    /// it cannot read or another parameter set; the caller then rebuilds from
+    /// workouts. An older readable format comes back as the current one.
     func load() -> VO2StoredEstimate? {
         guard let data = FileManager.default.contents(atPath: estimateURL.path) else { return nil }
         let stored = attempt("vo2Estimate.load") { try seal.openJSON(VO2StoredEstimate.self, from: data, with: JSONDecoder()) }
-        guard let stored, stored.format == VO2StoredEstimate.currentFormat, stored.parameterSet == VO2State.parameterSet else { return nil }
+        guard var stored, VO2StoredEstimate.readableFormats.contains(stored.format), stored.parameterSet == VO2State.parameterSet else { return nil }
+        stored.format = VO2StoredEstimate.currentFormat
         return stored
     }
 

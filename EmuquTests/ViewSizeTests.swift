@@ -225,6 +225,11 @@ final class ViewSizeTests: XCTestCase {
         ("VO2MaxTestEntrySheet", MemoryLayout<VO2MaxTestEntrySheet>.size, MemoryLayout<VO2MaxTestEntrySheet.Body>.size),
         ("VO2MaxTrendView", MemoryLayout<VO2MaxTrendView>.size, MemoryLayout<VO2MaxTrendView.Body>.size),
         ("VO2MaxValueView", MemoryLayout<VO2MaxValueView>.size, MemoryLayout<VO2MaxValueView.Body>.size),
+        ("VO2MaxHistoryChart", MemoryLayout<VO2MaxHistoryChart>.size, MemoryLayout<VO2MaxHistoryChart.Body>.size),
+        ("VO2MaxOriginSection", MemoryLayout<VO2MaxOriginSection>.size, MemoryLayout<VO2MaxOriginSection.Body>.size),
+        ("VO2MaxWorkoutList", MemoryLayout<VO2MaxWorkoutList>.size, MemoryLayout<VO2MaxWorkoutList.Body>.size),
+        ("VO2WorkoutRowView", MemoryLayout<VO2WorkoutRowView>.size, MemoryLayout<VO2WorkoutRowView.Body>.size),
+        ("VO2WorkoutSummaryCard", MemoryLayout<VO2WorkoutSummaryCard>.size, MemoryLayout<VO2WorkoutSummaryCard.Body>.size),
         ("WorkoutEffortTagsCard", MemoryLayout<WorkoutEffortTagsCard>.size, MemoryLayout<WorkoutEffortTagsCard.Body>.size),
         ("WorkoutEffortTagsPicker", MemoryLayout<WorkoutEffortTagsPicker>.size, MemoryLayout<WorkoutEffortTagsPicker.Body>.size),
         ("WorkoutEffortTagsRow", MemoryLayout<WorkoutEffortTagsRow>.size, MemoryLayout<WorkoutEffortTagsRow.Body>.size)

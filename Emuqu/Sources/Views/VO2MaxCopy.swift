@@ -110,11 +110,6 @@ enum VO2MaxCopy {
         }
     }
 
-    static func hillFactor(_ factor: Double) -> String {
-        let percent = Int(((factor - 1) * 100).rounded())
-        return String(localized: "Your hill cost: \(percent)% compared with average", bundle: LanguageManager.appBundle)
-    }
-
     static var methodsDisagree: String { String(localized: "A simple walking formula disagrees with this estimate by more than 10 mL/kg/min. Treat the number with extra caution.", bundle: LanguageManager.appBundle) }
 
     static var liveLabel: String { String(localized: "VO2max now", bundle: LanguageManager.appBundle) }
