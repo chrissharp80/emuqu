@@ -44,7 +44,9 @@ extension CompactToolRouter {
         session_type_b (only for a nap or quick reading), source_lookup_a, source_lookup_b, difference (b minus a), percent_change; 'compare_periods' with `period_a` and `period_b` ('this month vs last February') \
         returns period_a and period_b (each: period, n, mean, min, min_date, max, max_date, first_date, last_date, source_lookup) plus difference (mean b minus mean a) and percent_change; 'compare_tag' with `tag` over `period` (default last_90d; 'is my HRV lower after alcohol') \
         returns with_tag and without_tag (each: n, mean, min, max and their dates) plus difference (mean with minus mean without) and percent_change (with against without): the way to answer any with-versus-without tag question. Every answer also has \
-        metric, op, unit, sport, period and source_lookup (the lookup the values came from), values (date and value pairs, with session_type for a nap or quick reading, up to 31), dates_without_value (days \
+        metric, op, unit, sport, period and source_lookup (the lookup the values came from), values (date and value pairs, with session_type for a nap or quick reading, up to 31; past 31, summary and trend give months instead: \
+        one record per calendar month, oldest first, with month, n, mean, median, min, min_date, max, max_date, first_date and last_date, \
+        so one call answers a month-by-month question over any period), dates_without_value (days \
         with a recording but no value) and dates_without_recording (days of a short period with no overnight). A pace metric adds a *_pace_display beside each figure, and a distance, elevation or temperature metric a *_display, in the user's units: say that one. \
         Quote these numbers as given; a missing figure says why.
         """

@@ -160,6 +160,38 @@ final class AnalyzeDataTests: XCTestCase {
         XCTAssertEqual(texts(fields["dates_without_recording"]), [day(12)], "nothing was recorded on the 12th")
     }
 
+    // MARK: - Months
+
+    /// Past 31 values the list stops; each calendar month the values fall in
+    /// comes back instead, so a month-by-month question is one call.
+    func testAPeriodTooLongToListGivesEachMonth() throws {
+        let march = (1 ... 20).map { AnalyzeDataPoint(analyzeDay: String(format: "2025-03-%02d", $0), analyzeAmount: Double(30 + $0)) }
+        let april = (1 ... 12).map { AnalyzeDataPoint(analyzeDay: String(format: "2025-04-%02d", $0), analyzeAmount: 60) }
+        guard case let .list(months)? = AnalyzeDataReport.analyzeDataMonthsList(march + april) else {
+            return XCTFail("32 values give months")
+        }
+        let records = months.compactMap { month -> [String: FactValue]? in
+            guard case let .record(fields) = month else { return nil }
+            return fields
+        }
+        XCTAssertEqual(records.compactMap { text($0["month"]) }, ["2025-03", "2025-04"])
+        // March: 31 ... 50, mean and median 40.5, lowest on the 1st, highest on the 20th.
+        XCTAssertEqual(number(records[0]["n"]), 20)
+        XCTAssertEqual(number(records[0]["mean"]), 40.5)
+        XCTAssertEqual(number(records[0]["median"]), 40.5)
+        XCTAssertEqual(text(records[0]["min_date"]), "2025-03-01")
+        XCTAssertEqual(text(records[0]["max_date"]), "2025-03-20")
+        XCTAssertEqual(number(records[1]["n"]), 12)
+        XCTAssertEqual(number(records[1]["mean"]), 60)
+        XCTAssertEqual(text(records[1]["last_date"]), "2025-04-12")
+    }
+
+    func testAPeriodShortEnoughToListHasNoMonths() {
+        let points = (1 ... 31).map { AnalyzeDataPoint(analyzeDay: String(format: "2025-03-%02d", $0), analyzeAmount: 50) }
+        XCTAssertNil(AnalyzeDataReport.analyzeDataMonthsList(points))
+        XCTAssertNotNil(AnalyzeDataReport.analyzeDataValuesList(points))
+    }
+
     // MARK: - Trend
 
     func testTrendIsTheLeastSquaresSlopeOverTheDays() async throws {
