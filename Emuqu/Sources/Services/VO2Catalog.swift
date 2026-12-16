@@ -19,6 +19,9 @@ struct VO2CatalogEntry: Codable, Equatable, Sendable {
     /// The Apple Watch workout whose route an older app workout uses
     /// (section 18.3); nil for every other workout.
     var watchRoute: UUID?
+    /// The sport as recorded, for the detail view's list; nil in an entry
+    /// stored before it was kept, until the workout is read again.
+    var sport: Sport?
 
     var isUsable: Bool { notUsedReason == nil }
 

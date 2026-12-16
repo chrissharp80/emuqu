@@ -45,6 +45,18 @@ struct VO2HealthReader {
         }
     }
 
+    /// The app's sport for an imported workout, for the detail view's list.
+    static func sport(_ workout: HKWorkout) -> Sport? {
+        switch activity(workout) {
+        case .walk: .walk
+        case .hike: .hike
+        case .run: .run
+        case .trailRun: .trailRun
+        case .ride: .bike
+        case nil: nil
+        }
+    }
+
     /// Every body-mass reading, kg; nil when Apple Health did not answer.
     func bodyMassHistory() async -> [VO2DatedValue]? {
         await quantityHistory(.bodyMass, unit: .gramUnit(with: .kilo))

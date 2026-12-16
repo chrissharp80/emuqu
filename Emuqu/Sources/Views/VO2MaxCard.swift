@@ -28,6 +28,7 @@ struct VO2MaxCard: View {
         case let .needsSetup(needs): setupPrompt(needs)
         case let .checkValue(field): message(VO2MaxCopy.checkValue(field))
         case .hiddenForMedication: message(VO2MaxCopy.medicationHidden)
+        case .healthUnavailable: message(VO2MaxCopy.healthUnavailable)
         case let .ready(readout): ready(readout)
         }
     }
@@ -64,8 +65,9 @@ struct VO2MaxCard: View {
             VO2MaxValueView(display: readout.display)
             VO2MaxTrendView(readout: readout)
             if let question = readout.question { VO2MaxQuestionView(question: question, readout: readout) }
-            Button(String(localized: "Details", bundle: LanguageManager.appBundle)) { isDetailPresented = true }
+            Button(VO2MaxCopy.detailsButton) { isDetailPresented = true }
                 .font(.footnote)
+                .accessibilityIdentifier("fitness.vo2MaxCard.details")
         }
     }
 }
@@ -87,7 +89,8 @@ struct VO2MaxValueView: View {
     }
 }
 
-/// The two trend windows, the weight line and the last workout's outcome.
+/// The two trend windows, the weight line and the last workout's outcome
+/// and how far it moved the estimate.
 struct VO2MaxTrendView: View {
     let readout: VO2Readout
 
@@ -110,6 +113,9 @@ struct VO2MaxTrendView: View {
         if let record = readout.lastWorkout {
             Text(VO2MaxCopy.usefulMinutes(record.usefulMinutes)).font(.caption).foregroundStyle(AppTheme.textSecondary)
             Text(VO2MaxCopy.outcome(record.outcome)).font(.caption).foregroundStyle(AppTheme.textSecondary)
+            if let movement = readout.explanation.workouts.first.flatMap(VO2MaxCopy.movement) {
+                Text(verbatim: movement).font(.caption.monospacedDigit()).foregroundStyle(AppTheme.textSecondary)
+            }
         }
     }
 }
