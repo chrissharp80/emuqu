@@ -474,6 +474,7 @@
 		OB112744000 /* MedicalTermLexicon+Injury.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF600008000 /* MedicalTermLexicon+Injury.swift */; };
 		RF566734000 /* FactNumericArguments.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF140840000 /* FactNumericArguments.swift */; };
 		CK671546001 /* ACWRBandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB173897001 /* ACWRBandTests.swift */; };
+		CK671546DD1 /* DeepDiveRangeReadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB173897DD1 /* DeepDiveRangeReadingTests.swift */; };
 		RF476397001 /* HelpContentAccuracyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF296057000 /* HelpContentAccuracyTests.swift */; };
 		CK551947000 /* CloudSessionPayloadHealthReadingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF455483000 /* CloudSessionPayloadHealthReadingsTests.swift */; };
 		OB117645001 /* CloudHealthScrubCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1344602001 /* CloudHealthScrubCoordinator.swift */; };
@@ -2011,6 +2012,7 @@
 		EF600008000 /* MedicalTermLexicon+Injury.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MedicalTermLexicon+Injury.swift"; sourceTree = "<group>"; };
 		EF140840000 /* FactNumericArguments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FactNumericArguments.swift; sourceTree = "<group>"; };
 		OB173897001 /* ACWRBandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ACWRBandTests.swift"; sourceTree = "<group>"; };
+		OB173897DD1 /* DeepDiveRangeReadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DeepDiveRangeReadingTests.swift"; sourceTree = "<group>"; };
 		EF296057000 /* HelpContentAccuracyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HelpContentAccuracyTests.swift"; sourceTree = "<group>"; };
 		RF455483000 /* CloudSessionPayloadHealthReadingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudSessionPayloadHealthReadingsTests.swift"; sourceTree = "<group>"; };
 		A1344602001 /* CloudHealthScrubCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudHealthScrubCoordinator.swift"; sourceTree = "<group>"; };
@@ -3452,6 +3454,7 @@ OB140542000 /* WorkoutMovingTimeTests.swift */,
 				CK405776001 /* FactNumericArgumentTests.swift */,
 				A1161651001 /* AssistantProviderReplyTests.swift */,
 				OB173897001 /* ACWRBandTests.swift */,
+				OB173897DD1 /* DeepDiveRangeReadingTests.swift */,
 				EF296057000 /* HelpContentAccuracyTests.swift */,
 				RF455483000 /* CloudSessionPayloadHealthReadingsTests.swift */,
 				A1724886001 /* ScoreFactorFactsTests.swift */,
@@ -6267,6 +6270,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				UC566805001 /* FactNumericArgumentTests.swift in Sources */,
 				OB470995001 /* AssistantProviderReplyTests.swift in Sources */,
 				CK671546001 /* ACWRBandTests.swift in Sources */,
+				CK671546DD1 /* DeepDiveRangeReadingTests.swift in Sources */,
 				RF476397001 /* HelpContentAccuracyTests.swift in Sources */,
 				CK551947000 /* CloudSessionPayloadHealthReadingsTests.swift in Sources */,
 				OB176608001 /* ScoreFactorFactsTests.swift in Sources */,

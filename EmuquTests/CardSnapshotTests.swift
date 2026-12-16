@@ -62,6 +62,7 @@ final class CardSnapshotTests: XCTestCase {
             of: hosted(
                 TrendComparisonCard(
                     result: SnapshotFixtures.analysisResult(),
+                    session: SnapshotFixtures.overnightSession(),
                     recentSessions: (1 ... 6).map { SnapshotFixtures.overnightSession(dayOffset: -$0) }
                 )
             ),
@@ -76,6 +77,7 @@ final class CardSnapshotTests: XCTestCase {
             of: hosted(
                 TrendComparisonCard(
                     result: SnapshotFixtures.analysisResult(),
+                    session: SnapshotFixtures.overnightSession(),
                     recentSessions: [SnapshotFixtures.overnightSession(dayOffset: -1)]
                 )
             ),

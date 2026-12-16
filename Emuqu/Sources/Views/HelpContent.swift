@@ -171,7 +171,7 @@ enum HelpContent {
                 icon: "moon.fill",
                 summary: "How overnight recordings work and how to get the best results",
                 sections: [
-                    .text("Extended recordings capture your entire night of sleep for the most comprehensive recovery analysis. The app finds the optimal 5-minute window from hours of data."),
+                    .text("Extended recordings capture your entire night of sleep for the most comprehensive recovery analysis. The app finds the optimal analysis window, at least 5 minutes and at least 400 beats, from hours of data."),
                     .heading("Starting a Recording"),
                     .steps([
                         "Connect your Polar device before bed",
@@ -183,7 +183,7 @@ enum HelpContent {
                     .heading("Getting Your Results"),
                     .text("""
                         When you're ready, tap I'm Up. With an H10, the app first downloads the night from the strap's memory and merges it with the streamed \
-                        data. It then finds the best 5-minute analysis window, and the full Recovery Report opens automatically once analysis completes — no extra tap required.
+                        data. It then finds the best analysis window, at least 5 minutes and at least 400 beats, and the full Recovery Report opens automatically once analysis completes — no extra tap required.
                         """),
                     .heading("How It Stays Alive"),
                     .bullets([
@@ -489,9 +489,9 @@ enum HelpContent {
                 id: "analysis-window",
                 title: "The Analysis Window",
                 icon: "scope",
-                summary: "How the app picks the best 5 minutes from your recording",
+                summary: "How the app picks the best stretch of your recording",
                 sections: [
-                    .text("An extended recording can be hours long, but HRV analysis works best on a short, clean segment. The app automatically finds the optimal ~5-minute window."),
+                    .text("An extended recording can be hours long, but HRV analysis works best on a short, clean segment. The app automatically finds the optimal window: at least 5 minutes and at least 400 beats, about 6.7 minutes at 60 bpm."),
                     .heading("Where It Looks"),
                     .text("The algorithm searches within the 30-70% band of your actual sleep — not your recording time. Sleep boundaries come from Apple Health when available, so if you started recording at 10 PM but didn't fall asleep until 11 PM, the search adjusts automatically."),
                     .heading("What It Looks For (Best Recovery Method)"),

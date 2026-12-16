@@ -88,8 +88,8 @@ final class AnalysisSummaryGenerator {
     /// Capped at the end of the session being read. It reaches the output
     /// only through the `daySpan` fallback in `trendStats(for:referenceDate:)`;
     /// the 7-day split is `TrendVerdict.weeklyRMSSDChange`, which reads the
-    /// sessions' own dates, and the recent sessions are already limited to
-    /// nights before this one (init).
+    /// sessions' own dates and this night at its own RMSSD, and the recent
+    /// sessions are already limited to nights before this one (init).
     private let referenceDate: Date
 
     /// Canonical HRV baseline the RECOVERY SCORE is computed against — the
@@ -184,10 +184,7 @@ final class AnalysisSummaryGenerator {
         // "+38% vs average" that contradicted the geometric-baseline "+2%".
         // Excludes untrustworthy-HRV sessions (`.insufficient` /
         // `.preSleep`) so this "vs average" block isn't skewed by awake partials.
-        let validSessions = recentSessions.filter {
-            $0.sessionType == .overnight && $0.state == .complete
-                && $0.analysisResult != nil && $0.isReliableForHRVAggregates
-        }
+        let validSessions = recentSessions.filter(TrendVerdict.isTrendNight)
         guard validSessions.count >= 2 else { return TrendStats.empty }
         return trendStats(for: validSessions, referenceDate: referenceDate)
     }
@@ -209,7 +206,7 @@ final class AnalysisSummaryGenerator {
             daySpan: Calendar.current.dateComponents(
                 [.day], from: dates.min() ?? referenceDate, to: dates.max() ?? referenceDate
             ).day ?? 0,
-            trend7Day: TrendVerdict.weeklyRMSSDChange(validSessions),
+            trend7Day: TrendVerdict.weeklyRMSSDChange(rmssd: result.timeDomain.rmssd, of: session, among: validSessions),
             trend30Day: nil
         )
     }

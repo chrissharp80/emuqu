@@ -230,13 +230,39 @@ extension TrendVerdict {
         sessions.compactMap { session in session.rmssd.map { Reading(date: session.startDate, value: $0) } }
     }
 
-    /// The "7-day HRV trend" the morning report, its PDF, Flo's summary and
-    /// the trend comparison card quote: the percentage by which the last
-    /// 7 days' geometric-mean RMSSD differs from the earlier readings. Nil
-    /// unless the shared verdict calls the series rising or falling, so a
-    /// surface that prints it never announces noise as a trend.
-    static func weeklyRMSSDChange(_ sessions: [HRVSession]) -> Double? {
-        let result = evaluate(rmssdReadings(sessions), scale: .logarithmic)
+    /// Whether `session` is a night a trend reads: overnight, complete,
+    /// analyzed and HRV-reliable. Workouts, quick readings and awake partials
+    /// would drag an overnight RMSSD trend.
+    static func isTrendNight(_ session: HRVSession) -> Bool {
+        session.sessionType == .overnight && session.state == .complete
+            && session.analysisResult != nil && session.isReliableForHRVAggregates
+    }
+
+    /// The readings one night's trend reads: the trend nights in `sessions`
+    /// recorded before `night`, then `night` itself at `rmssd`, the value its
+    /// analysis shows. The night is read at that value even before it is
+    /// saved, and left out only when its HRV is not reliable; a night
+    /// recorded after it never enters.
+    static func nightReadings(rmssd: Double, of night: HRVSession, among sessions: [HRVSession]) -> [Reading] {
+        let earlier = sessions.filter { isTrendNight($0) && $0.id != night.id && $0.startDate < night.startDate }
+        guard night.sessionType == .overnight, night.isReliableForHRVAggregates else { return rmssdReadings(earlier) }
+        return rmssdReadings(earlier) + [Reading(date: night.startDate, value: rmssd)]
+    }
+
+    /// The shared verdict on one night's RMSSD trend. The morning summary,
+    /// its PDF, Flo's summary, the trend comparison card and the Deep Dive
+    /// all read this one, so no two of them can call the same night's trend
+    /// in opposite directions.
+    static func nightVerdict(rmssd: Double, of night: HRVSession, among sessions: [HRVSession]) -> Result {
+        evaluate(nightReadings(rmssd: rmssd, of: night, among: sessions), scale: .logarithmic)
+    }
+
+    /// The "7-day HRV trend" those surfaces quote: the percentage by which
+    /// the last 7 days' geometric-mean RMSSD differs from the earlier
+    /// readings. Nil unless `nightVerdict` calls the series rising or
+    /// falling, so a surface that prints it never announces noise as a trend.
+    static func weeklyRMSSDChange(rmssd: Double, of night: HRVSession, among sessions: [HRVSession]) -> Double? {
+        let result = nightVerdict(rmssd: rmssd, of: night, among: sessions)
         guard result.movement == .up || result.movement == .down else { return nil }
         return result.recentChangePercent
     }

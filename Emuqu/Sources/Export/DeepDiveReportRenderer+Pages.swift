@@ -48,13 +48,8 @@ extension DeepDiveReportRenderer {
         y = drawFrequencyDomainMetrics(result: result, pageNumber: &pageNumber, yPosition: y, in: context, pageRect: pageRect)
         y = drawNonlinearMetrics(result: result, pageNumber: &pageNumber, yPosition: y, in: context, pageRect: pageRect)
         y = drawANSMetrics(result: result, pageNumber: &pageNumber, yPosition: y, in: context, pageRect: pageRect)
-        // The trend compares this night with the nights before it: never
-        // with itself, nor with nights recorded after it.
-        let earlier = recentSessions
-            .filter { $0.id != session.id && $0.startDate < session.startDate }
-            .sorted { $0.startDate > $1.startDate }
         return drawBaselineContext(
-            result: result, session: session, recentSessions: earlier,
+            result: result, session: session, recentSessions: recentSessions,
             pageNumber: &pageNumber, yPosition: y, in: context, pageRect: pageRect
         )
     }
@@ -185,13 +180,15 @@ extension DeepDiveReportRenderer {
         in context: UIGraphicsPDFRendererContext,
         pageRect: CGRect
     ) -> CGFloat {
-        // Overnight and reliable only, like every trend surface: a workout's
-        // crushed RMSSD or an awake partial would drag the "last-7" trend.
-        let earlier = Array(recentSessions.filter { $0.sessionType == .overnight && $0.isReliableForHRVAggregates }.prefix(7))
-        let recent = earlier.compactMap(\.rmssd)
+        // The direction is the summary's own verdict (`TrendVerdict.nightVerdict`
+        // over the same sessions), so the two sections cannot disagree. The
+        // millisecond comparison reads the 7 trend nights just before this one.
+        let earlier = recentSessions
+            .filter { TrendVerdict.isTrendNight($0) && $0.id != session.id && $0.startDate < session.startDate }
+            .sorted { $0.startDate > $1.startDate }
+        let recent = earlier.prefix(7).compactMap(\.rmssd)
         guard recent.count >= 3 else { return yPosition + 10 }
-        let tonight = TrendVerdict.Reading(date: session.startDate, value: result.timeDomain.rmssd)
-        let verdict = TrendVerdict.evaluate(TrendVerdict.rmssdReadings(earlier) + [tonight], scale: .logarithmic)
+        let verdict = TrendVerdict.nightVerdict(rmssd: result.timeDomain.rmssd, of: session, among: recentSessions)
         let contentWidth = pageRect.width - config.margins.left - config.margins.right
         let bundle = LanguageManager.appBundle
         var y = ensureSpace(needed: 60, y: yPosition, pageNumber: &pageNumber, context: context, pageRect: pageRect)
@@ -452,7 +449,7 @@ private func bandedAscending(_ value: Double, _ cases: [(Double, String)], else 
 private func timeDomainRows(result: HRVAnalysisResult, session: HRVSession, bundle: Bundle) -> [DeepDiveReportRenderer.DeepDiveMetric] {
     let td = result.timeDomain
     return [
-        rmssdRow(td: td, session: session, bundle: bundle),
+        rmssdRow(result: result, session: session, bundle: bundle),
         estimable(sdnnRow(td: td, session: session, bundle: bundle), as: .sdnn, in: result),
         estimable(meanRRRow(td: td, session: session, bundle: bundle), as: .meanRR, in: result),
         estimable(pnn50Row(td: td, session: session, bundle: bundle), as: .pnn50, in: result),
@@ -473,16 +470,34 @@ private func estimable(
     )
 }
 
-private func rmssdRow(td: TimeDomainMetrics, session: HRVSession, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
-    // A HealthKit summary import has no raw RR / no 5-min window.
-    let hasRawRR = !(session.rrSeries?.points.isEmpty ?? true)
+private func rmssdRow(result: HRVAnalysisResult, session: HRVSession, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
+    let td = result.timeDomain
     return DeepDiveReportRenderer.DeepDiveMetric(
         name: "RMSSD", value: String(format: "%.1f ms", locale: LanguageManager.appLocale, td.rmssd),
-        explanation: hasRawRR
-            ? String(localized: "Root mean square of successive RR differences — the most widely used time-domain measure of beat-to-beat (vagal) variation. Read it against your own baseline rather than other people's. Your reading reflects the 5-minute analysis window selected for optimal data quality.", bundle: bundle)
-            : String(localized: "Root mean square of successive RR differences — the most widely used time-domain measure of beat-to-beat (vagal) variation. Read it against your own baseline rather than other people's. This reading was imported as a summary value; the underlying beat-to-beat intervals aren't available for windowed re-analysis.", bundle: bundle),
+        explanation: rmssdExplanation(result: result, session: session, bundle: bundle),
         interpretation: interpretRMSSD(td.rmssd, session: session)
     )
+}
+
+/// Names the window the reading came from at its own length: a window is at
+/// least 5 minutes and 400 beats, so it is rarely exactly 5 minutes. A
+/// HealthKit summary import has no raw RR and no window.
+private func rmssdExplanation(result: HRVAnalysisResult, session: HRVSession, bundle: Bundle) -> String {
+    guard !(session.rrSeries?.points.isEmpty ?? true) else {
+        return String(localized: "Root mean square of successive RR differences — the most widely used time-domain measure of beat-to-beat (vagal) variation. Read it against your own baseline rather than other people's. This reading was imported as a summary value; the underlying beat-to-beat intervals aren't available for windowed re-analysis.", bundle: bundle)
+    }
+    guard let seconds = analysisWindowSeconds(result) else {
+        return String(localized: "Root mean square of successive RR differences — the most widely used time-domain measure of beat-to-beat (vagal) variation. Read it against your own baseline rather than other people's. Your reading reflects the analysis window selected for optimal data quality.", bundle: bundle)
+    }
+    let length = PDFDurationText.minutesSeconds(seconds)
+    return String(localized: "Root mean square of successive RR differences — the most widely used time-domain measure of beat-to-beat (vagal) variation. Read it against your own baseline rather than other people's. Your reading reflects the \(length) analysis window selected for optimal data quality.", bundle: bundle)
+}
+
+/// The analysis window's length in whole seconds, first beat to last; nil
+/// when the result does not hold both ends or they are out of order.
+func analysisWindowSeconds(_ result: HRVAnalysisResult) -> Int? {
+    guard let start = result.windowStartMs, let end = result.windowEndMs, end > start else { return nil }
+    return Int(clamping: (end - start) / 1_000)
 }
 
 private func sdnnRow(td: TimeDomainMetrics, session: HRVSession, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
@@ -627,8 +642,15 @@ private func sd1Sd2RatioRow(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveRep
     DeepDiveReportRenderer.DeepDiveMetric(
         name: String(localized: "SD1/SD2 Ratio", bundle: bundle), value: String(format: "%.3f", locale: LanguageManager.appLocale, nl.sd1Sd2Ratio),
         explanation: String(localized: "The balance between short-term and long-term variability. Higher ratios mean more beat-to-beat variation relative to slow trends. During sleep, ratios of 0.3–0.6 are typical.", bundle: bundle),
-        interpretation: nl.sd1Sd2Ratio >= 0.3 ? String(localized: "0.3 or higher", bundle: bundle) : String(localized: "Below 0.3 — lower than typical during sleep", bundle: bundle)
+        interpretation: interpretSD1SD2Ratio(nl.sd1Sd2Ratio, bundle: bundle)
     )
+}
+
+/// Bands on the 0.3–0.6 sleep range the row's explanation states.
+func interpretSD1SD2Ratio(_ ratio: Double, bundle: Bundle) -> String {
+    if ratio < 0.3 { return String(localized: "Below 0.3 — lower than typical during sleep", bundle: bundle) }
+    if ratio <= 0.6 { return String(localized: "0.3–0.6 — typical during sleep", bundle: bundle) }
+    return String(localized: "Above 0.6 — higher than typical during sleep", bundle: bundle)
 }
 
 private func dfaAlpha1Row(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
@@ -645,8 +667,15 @@ private func dfaAlpha2Row(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveRepor
     return DeepDiveReportRenderer.DeepDiveMetric(
         name: "DFA α2", value: String(format: "%.3f", locale: LanguageManager.appLocale, a2),
         explanation: String(localized: "Long-term fractal scaling (16–64 beats). Captures slower regulatory patterns including thermoregulation and hormonal cycles. Less frequently used in recovery monitoring but provides context for overall autonomic complexity. Healthy range: 0.85–1.15.", bundle: bundle),
-        interpretation: nil
+        interpretation: interpretDFAAlpha2(a2, bundle: bundle)
     )
+}
+
+/// Bands on the 0.85–1.15 healthy range the row's explanation states.
+func interpretDFAAlpha2(_ a2: Double, bundle: Bundle) -> String {
+    if a2 < 0.85 { return String(localized: "Below 0.85 — below the healthy range", bundle: bundle) }
+    if a2 <= 1.15 { return String(localized: "0.85–1.15 — within the healthy range", bundle: bundle) }
+    return String(localized: "Above 1.15 — above the healthy range", bundle: bundle)
 }
 
 private func approxEntropyRow(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
@@ -654,8 +683,15 @@ private func approxEntropyRow(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveR
     return DeepDiveReportRenderer.DeepDiveMetric(
         name: String(localized: "Approximate Entropy", bundle: bundle), value: String(format: "%.3f", locale: LanguageManager.appLocale, ae),
         explanation: String(localized: "Older entropy measure (Pincus 1991) — quantifies regularity in the RR time series. Similar interpretation to sample entropy but with known biases toward lower values in short datasets. Included for comparison with older literature. Healthy values typically >0.8.", bundle: bundle),
-        interpretation: nil
+        interpretation: interpretApproxEntropy(ae, bundle: bundle)
     )
+}
+
+/// Reads the ">0.8" healthy value the row's explanation states.
+func interpretApproxEntropy(_ ae: Double, bundle: Bundle) -> String {
+    ae > 0.8
+        ? String(localized: "Above 0.8 — within the typical healthy range", bundle: bundle)
+        : String(localized: "0.8 or below — below the typical healthy range", bundle: bundle)
 }
 
 private func ansRows(ans: ANSMetrics, bundle: Bundle) -> [DeepDiveReportRenderer.DeepDiveMetric] {

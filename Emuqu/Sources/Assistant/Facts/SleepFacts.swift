@@ -457,7 +457,7 @@ struct HRVNamespace: FactNamespaceResolver {
 
     /// Time-domain metrics plus the window-scoped HR summary.
     ///
-    /// Window-scoped HR (5-min recovery slice): the AI should treat these as
+    /// Window-scoped HR (the recovery window, at least 5 min and 400 beats): the AI should treat these as
     /// the recovery-window snapshot, not the whole-night numbers — the latter
     /// come from the `overnight_*` keys in `nonlinearFields`.
     ///
@@ -597,7 +597,7 @@ struct HRVNamespace: FactNamespaceResolver {
             key: "hrv.latest",
             description: """
             Latest HRV analysis as a record: the dashboard's reading (the night's overnight; a nap or quick reading only on a day with no reliable overnight — session_type says which). Window-scoped fields (window_mean_hr_bpm, window_min_hr_bpm, window_max_hr_bpm) \
-            come from the 5-min recovery analysis window. Whole-night fields (overnight_nadir_hr_bpm, overnight_nadir_at_iso, \
+            come from the recovery analysis window (at least 5 minutes and 400 beats; window_start_iso to window_end_iso). Whole-night fields (overnight_nadir_hr_bpm, overnight_nadir_at_iso, \
             overnight_min_hr_bpm, overnight_max_hr_bpm, overnight_mean_hr_bpm) span the entire recording — use these when the user asks about 'nadir' / 'lowest HR last night' / 'when did my HR bottom out'. Also: rmssd_ms, sdnn_ms, pnn50_percent, \
             lf/hf power, lf_hf_ratio, stress_index, readiness_score, the analysis window (window_start_iso, window_end_iso, window_selection_reason, window_classification) and peak capacity (peak_rmssd_ms). \
             For several nights use hrv.recent; for the heart rate at a time of night ('what was my heart rate at 3am') use hrv.timeline.by_date. \

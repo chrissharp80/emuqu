@@ -443,8 +443,15 @@ private func lightSleepRow(sleep: PDFReportGenerator.SleepData, bundle: Bundle) 
     return DeepDiveReportRenderer.DeepDiveMetric(
         name: String(localized: "Light Sleep (N1/N2)", bundle: bundle), value: "\(lightFormatted) (\(String(format: "%.0f%%", locale: LanguageManager.appLocale, lightPct)))",
         explanation: String(localized: "Stages N1 (light drowsiness) and N2 (true light sleep with sleep spindles and K-complexes). N2 sleep spindles are essential for memory consolidation and motor learning. Light sleep typically comprises 50–60% of total sleep and serves as the transition between wake, deep, and REM stages. It's not 'wasted' sleep — sleep spindles in N2 actively process and consolidate information.", bundle: bundle),
-        interpretation: nil
+        interpretation: interpretLightSleep(percent: lightPct, bundle: bundle)
     )
+}
+
+/// Bands on the 50–60% share the row's explanation calls typical.
+func interpretLightSleep(percent: Double, bundle: Bundle) -> String {
+    if percent < 50 { return String(localized: "Below 50% — less light sleep than typical", bundle: bundle) }
+    if percent <= 60 { return String(localized: "50–60% — the typical share of light sleep", bundle: bundle) }
+    return String(localized: "Above 60% — more light sleep than typical", bundle: bundle)
 }
 
 private func sleepTrendSummary(_ trend: PDFReportGenerator.SleepTrendData, bundle: Bundle) -> String {
