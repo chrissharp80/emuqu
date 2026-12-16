@@ -341,13 +341,13 @@ Discarding a resumed segment removes only that segment; the paused night it cont
 
 **Getting Results:**
 - When you're ready, tap **"Get Reading"**
-- The app analyzes your data and finds the best 5-minute analysis window
+- The app analyzes your data and finds the best analysis window, at least 5 minutes and at least 400 beats
 - The full Recovery Report opens automatically once analysis completes — no extra tap required
 - If using an H10, device data uploads in the background and silently refines the score if it's better
 - Verity Sense automatically disconnects after the session to prevent battery drain
 
 **Analysis Window:**
-- The app automatically selects the optimal 5-minute window for HRV analysis
+- The app automatically selects the optimal window for HRV analysis: at least 5 minutes and at least 400 beats, about 6.7 minutes at 60 bpm
 - Uses the window selection method set in Settings (default: "Best Recovery (Default)")
 
 ### Quick Reading Section (Spot Check)

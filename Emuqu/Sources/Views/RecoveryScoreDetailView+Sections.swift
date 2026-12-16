@@ -44,7 +44,7 @@ extension RecoveryScoreDetailView {
     var trendComparisonSection: some View {
         if recentSessions.count >= 2 {
             TrendComparisonCard(
-                result: result, recentSessions: recentSessions, baselineStats: baselineStats,
+                result: result, session: session, recentSessions: recentSessions, baselineStats: baselineStats,
                 hrvReplacedByBaseline: hrvReplacedByBaseline
             )
         }

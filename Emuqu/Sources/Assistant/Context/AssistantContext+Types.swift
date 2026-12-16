@@ -132,7 +132,7 @@ extension AssistantContext {
         let nonlinear: NonlinearSnapshot?
         let ansMetrics: ANSMetricsSnapshot?
         /// Whole-night HR summary: nadir + min/max/mean across the FULL session
-        /// (not the 5-min analysis window). Lets the AI answer "what was my
+        /// (not the analysis window). Lets the AI answer "what was my
         /// true nadir last night?" / "when did my HR bottom out?" without the
         /// app having to ship the raw RR series in every prompt.
         let overnightHR: OvernightHRSnapshot?

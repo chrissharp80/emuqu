@@ -4,6 +4,10 @@ import SwiftUI
 /// recent session averages and personal baselines.
 struct TrendComparisonCard: View {
     let result: HRVAnalysisResult
+    /// The night `result` analyzes; its trend reads the nights before it.
+    /// Kept on the heap: held inline it is several kilobytes, copied into
+    /// every Debug frame that builds the screen (`ViewSizeTests`).
+    private let sessionBox: HeapValue<HRVSession>
     let recentSessions: [HRVSession]
     /// The SAME baseline the recovery score + hero use (geometric ln(RMSSD)
     /// mean + resting-HR baseline). Passed in so this card's HRV/HR figures
@@ -15,6 +19,19 @@ struct TrendComparisonCard: View {
     /// reading. When set, the card neither rows nor grades the reading's HRV
     /// or heart rate (the score left both out).
     var hrvReplacedByBaseline: HRVReadingSetAside?
+
+    init(
+        result: HRVAnalysisResult, session: HRVSession, recentSessions: [HRVSession],
+        baselineStats: BaselineTracker.RecoveryBaselineStats? = nil, hrvReplacedByBaseline: HRVReadingSetAside? = nil
+    ) {
+        self.result = result
+        sessionBox = HeapValue(session)
+        self.recentSessions = recentSessions
+        self.baselineStats = baselineStats
+        self.hrvReplacedByBaseline = hrvReplacedByBaseline
+    }
+
+    private var session: HRVSession { sessionBox.value }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -174,9 +191,7 @@ struct TrendComparisonCard: View {
         // baseline).
         // Also exclude untrustworthy-HRV sessions (see
         // HRVSession.isReliableForHRVAggregates).
-        let validSessions = recentSessions.filter {
-            $0.sessionType == .overnight && $0.state == .complete && $0.analysisResult != nil && $0.isReliableForHRVAggregates
-        }
+        let validSessions = recentSessions.filter(TrendVerdict.isTrendNight)
         guard validSessions.count >= 2 else {
             return TrendStats(hasData: false, avgRMSSD: 0, baselineRMSSD: nil, avgHR: 0, baselineHR: nil, avgStress: nil, baselineStress: nil, avgReadiness: nil, sessionCount: 0, trend7Day: nil)
         }
@@ -221,7 +236,7 @@ struct TrendComparisonCard: View {
             baselineRMSSD: geomBaseline,
             baselineHR: baselineStats?.meanHRBaseline,
             baselineStress: nil,
-            trend7Day: TrendVerdict.weeklyRMSSDChange(validSessions)
+            trend7Day: TrendVerdict.weeklyRMSSDChange(rmssd: result.timeDomain.rmssd, of: session, among: validSessions)
         )
     }
 

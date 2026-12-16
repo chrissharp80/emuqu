@@ -182,9 +182,44 @@ final class TrendVerdictTests: XCTestCase {
     }
 
     func testWeeklyChangeIsReportedOnlyForATrend() throws {
-        XCTAssertNil(TrendVerdict.weeklyRMSSDChange(sessions(rmssd: Array(repeating: 50, count: 14))))
-        let halving = try XCTUnwrap(TrendVerdict.weeklyRMSSDChange(sessions(rmssd: stepAtMidpoint(count: 14))))
+        XCTAssertNil(weeklyChange(sessions(rmssd: Array(repeating: 50, count: 14))))
+        let halving = try XCTUnwrap(weeklyChange(sessions(rmssd: stepAtMidpoint(count: 14))))
         XCTAssertEqual(halving, -50, accuracy: 0.5)
+    }
+
+    /// The night is read at the value its analysis shows, after the nights
+    /// before it; its stored copy and the nights after it never enter.
+    func testANightsTrendReadsTheNightsBeforeItThenTheNight() {
+        let nights = sessions(rmssd: [40, 42, 44, 46, 48])
+        let night = nights[3]
+        let readings = TrendVerdict.nightReadings(rmssd: 70, of: night, among: nights)
+        XCTAssertEqual(readings.map(\.value), [40, 42, 44, 70])
+        XCTAssertEqual(readings.last?.date, night.startDate)
+    }
+
+    func testANightWhoseHRVIsNotReliableIsLeftOutOfItsOwnTrend() {
+        let nights = sessions(rmssd: [40, 42, 44, 46])
+        var awake = nights[3]
+        awake.hrvDataQuality = .preSleep
+        XCTAssertEqual(TrendVerdict.nightReadings(rmssd: 90, of: awake, among: nights).map(\.value), [40, 42, 44])
+    }
+
+    func testOnlyCompleteAnalyzedReliableOvernightsAreTrendNights() {
+        let night = sessions(rmssd: [50])[0]
+        XCTAssertTrue(TrendVerdict.isTrendNight(night))
+        var workout = night
+        workout.sessionType = .workout
+        var unanalyzed = night
+        unanalyzed.analysisResult = nil
+        var insufficient = night
+        insufficient.hrvDataQuality = .insufficient
+        XCTAssertFalse([workout, unanalyzed, insufficient].contains(where: TrendVerdict.isTrendNight))
+    }
+
+    /// `weeklyRMSSDChange` for the last of `nights`, read at its own RMSSD.
+    private func weeklyChange(_ nights: [HRVSession]) -> Double? {
+        guard let night = nights.last, let rmssd = night.rmssd else { return nil }
+        return TrendVerdict.weeklyRMSSDChange(rmssd: rmssd, of: night, among: nights)
     }
 
     func testStudentTCriticalValues() {
