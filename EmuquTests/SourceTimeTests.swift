@@ -17,14 +17,20 @@ final class SourceTimeTests: XCTestCase {
 
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("SourceTimeTests-\(UUID().uuidString)", isDirectory: true)
-    private lazy var collector = RRCollector(
-        polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
-        archive: SessionArchive(directory: directory),
-        settingsManager: AppDependencies.current.app.settingsManager,
-        services: CollectorServices(.current)
-    )
+    private let ownedCollector = TestOwned<RRCollector>()
+    private var collector: RRCollector {
+        ownedCollector {
+            RRCollector(
+                polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
+                archive: SessionArchive(directory: directory),
+                settingsManager: AppDependencies.current.app.settingsManager,
+                services: CollectorServices(.current)
+            )
+        }
+    }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         try? FileManager.default.removeItem(at: directory)
         try await super.tearDown()
     }

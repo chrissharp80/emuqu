@@ -23,15 +23,20 @@ final class RRCollectorObservableStateTests: XCTestCase {
     /// directory instead of the host app's App Group container. The settings manager is still the
     /// host's: `SettingsManager` cannot be made a second time, so the ANS tests
     /// restore what they change.
-    lazy var collector = RRCollector(
-        polarManager: PolarManager(),
-        healthKit: AppDependencies.current.collection.healthKitManager,
-        archive: SessionArchive(directory: storageDirectory),
-        rawBackup: RawRRBackup(directory: storageDirectory.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true)),
-        baselineTracker: BaselineTracker(baselineFile: storageDirectory.appendingPathComponent("HRVBaseline.json")),
-        settingsManager: AppDependencies.current.app.settingsManager,
-        services: CollectorServices(.current)
-    )
+    private let ownedCollector = TestOwned<RRCollector>()
+    var collector: RRCollector {
+        ownedCollector {
+            RRCollector(
+                polarManager: PolarManager(),
+                healthKit: AppDependencies.current.collection.healthKitManager,
+                archive: SessionArchive(directory: storageDirectory),
+                rawBackup: RawRRBackup(directory: storageDirectory.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true)),
+                baselineTracker: BaselineTracker(baselineFile: storageDirectory.appendingPathComponent("HRVBaseline.json")),
+                settingsManager: AppDependencies.current.app.settingsManager,
+                services: CollectorServices(.current)
+            )
+        }
+    }
     var cancellables: Set<AnyCancellable> = []
 
     nonisolated private let storageDirectory = FileManager.default.temporaryDirectory
@@ -50,6 +55,7 @@ final class RRCollectorObservableStateTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         cancellables.removeAll()
         if let session = collector.sessionState.currentSession {
             _ = try? collector.archive.delete(session.id)

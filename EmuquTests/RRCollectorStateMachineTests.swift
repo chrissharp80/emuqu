@@ -18,7 +18,12 @@ final class RRCollectorStateMachineTests: XCTestCase {
     /// Constructed on first use rather than assigned in `setUp` as an
     /// implicitly-unwrapped optional. XCTest builds the test class once per
     /// test method, so this is still fresh for every test.
-    lazy var collector = RRCollector(dependencies: .current)
+    private let ownedCollector = TestOwned<RRCollector>()
+    var collector: RRCollector {
+        ownedCollector {
+            RRCollector(dependencies: .current)
+        }
+    }
 
     /// Hermetic store for the session-archive tests below. `collector.archive`
     /// is a default-constructed `SessionArchive`, which resolves to the shared
@@ -68,6 +73,7 @@ final class RRCollectorStateMachineTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         // Clean up any sessions created
         if let session = collector.sessionState.currentSession {
             _ = try? collector.archive.delete(session.id)

@@ -34,9 +34,19 @@ import XCTest
 final class CloudKitSyncManagerTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("CloudKitSyncManagerTests-\(UUID().uuidString)", isDirectory: true)
-    private lazy var settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+    private let ownedSettings = TestOwned<SettingsManager>()
+    private var settings: SettingsManager {
+        ownedSettings {
+            SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+        }
+    }
     private lazy var archive = SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true))
-    private lazy var manager = CloudKitSyncManager.isolated(archive: archive, directory: directory, settings: settings)
+    private let ownedManager = TestOwned<CloudKitSyncManager>()
+    private var manager: CloudKitSyncManager {
+        ownedManager {
+            CloudKitSyncManager.isolated(archive: archive, directory: directory, settings: settings)
+        }
+    }
     private var hostSyncDefaults: HostDefaults?
 
     override func setUp() async throws {
@@ -49,6 +59,8 @@ final class CloudKitSyncManagerTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedSettings.release() }
+        defer { ownedManager.release() }
         hostSyncDefaults?.restore()
         // Settings are written on a background queue. Drain it first, or a
         // write landing in the folder while it is removed fails the removal.
@@ -688,9 +700,11 @@ final class CloudKitSyncManagerTests: XCTestCase {
         let outer = CKError(_nsError: outerNSError)
         XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(outer))
     }
+}
 
-    // MARK: - Which iCloud account the bookkeeping belongs to
+// MARK: - Which iCloud account the bookkeeping belongs to
 
+extension CloudKitSyncManagerTests {
     private func verdict(
         recorded: String?, current: String = "account-b", syncEnabled: Bool = true, stoppedByApp: Bool = false,
         accountChanged: Bool = false, hasBookkeeping: Bool = true

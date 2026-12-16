@@ -124,7 +124,7 @@ extension CloudKitSyncManager {
         var stopped = false
         for sessionId in batch {
             // Sync switched off mid-batch: nothing more goes up.
-            if schemaUnavailable || Task.isCancelled || !CloudAccountIdentity.isConfirmed || !cloudUploadsAllowed {
+            if schemaUnavailable || Task.isCancelled || !isAccountConfirmed || !cloudUploadsAllowed {
                 stopped = true
                 break
             }
@@ -191,7 +191,7 @@ extension CloudKitSyncManager {
         defer { cleanupTempAsset(for: prepared.record) }
         do {
             let saved = try await saveUpload(prepared.record)
-            guard !Task.isCancelled, CloudAccountIdentity.isConfirmed else { return true }
+            guard !Task.isCancelled, isAccountConfirmed else { return true }
             state.markUploaded(sessionId)
             state.noteRecordVersion(saved.recordChangeTag, of: sessionId)
             trashRestore.clear(sessionId)
@@ -348,7 +348,7 @@ extension CloudKitSyncManager {
     private func saveResolved(_ serverRecord: CKRecord, sessionId: UUID) async {
         do {
             let saved = try await saveUpload(serverRecord)
-            guard !Task.isCancelled, CloudAccountIdentity.isConfirmed else { return }
+            guard !Task.isCancelled, isAccountConfirmed else { return }
             state.markUploaded(sessionId)
             state.noteRecordVersion(saved.recordChangeTag, of: sessionId)
             trashRestore.clear(sessionId)
@@ -478,7 +478,7 @@ extension CloudKitSyncManager {
         guard let record = try fetched[recordID]?.get() else { throw CKError(.unknownItem) }
         record["isDeleted"] = Self.keptOnDeviceMarker as CKRecordValue
         record["sessionData"] = nil
-        guard CloudAccountIdentity.isConfirmed, !Task.isCancelled else { throw CloudUploadStopped() }
+        guard isAccountConfirmed, !Task.isCancelled else { throw CloudUploadStopped() }
         _ = try await privateDB.save(record)
     }
 
@@ -601,7 +601,7 @@ extension CloudKitSyncManager {
     /// `CloudAccountGuard.Halt.stopped`.
     func ensureZoneExists() async throws {
         guard !zoneCreated else { return }
-        guard CloudAccountIdentity.isConfirmed, cloudUploadsAllowed else { throw CloudAccountGuard.Halt.stopped }
+        guard isAccountConfirmed, cloudUploadsAllowed else { throw CloudAccountGuard.Halt.stopped }
 
         let zone = CKRecordZone(zoneID: zoneID)
         do {

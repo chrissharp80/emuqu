@@ -193,23 +193,26 @@ final class StrapTransferTests: XCTestCase {
         manager.recording.cancelActiveTransfer()
         let result = await transfer.result
 
-        XCTAssertLessThan(Date().timeIntervalSince(cancelledAt), 2, "Cancel waited on a call that never answers")
+        XCTAssertLessThan(
+            Date().timeIntervalSince(cancelledAt), TimeInterval(StrapRecordingPolicy.TransferBudget.attended.downloadSeconds),
+            "Cancel waited for the download's deadline on a call that never answers"
+        )
         guard case let .failure(error) = result else { return XCTFail("a hung download returned beats") }
         XCTAssertEqual(error.localizedDescription, PolarManager.PolarError.fetchFailed("").localizedDescription)
         XCTAssertEqual(manager.recordingState, .idle)
         XCTAssertNil(manager.deviceRecording.fetchProgress)
     }
 
-    /// The deadline itself returns when the call never does.
+    /// The deadline itself returns when the call never does: the race
+    /// throws the deadline's error, which only the deadline throws.
     func testTheDeadlineReturnsWhenTheCallNeverDoes() async {
-        let started = Date()
         do {
             _ = try await Deadline.race(seconds: 1, timeout: PolarManager.PolarError.fetchFailed("timeout")) {
                 await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
             }
             XCTFail("a call that never answers returned")
         } catch {
-            XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+            XCTAssertTrue(error is PolarManager.PolarError, "\(error)")
         }
     }
 

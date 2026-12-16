@@ -200,7 +200,10 @@ final class ReanalysisServiceTests: XCTestCase {
         try archive.update(read.id, requestingReupload: false) { $0.sleepSnapshot = savedMeanwhile }
         let modifiedBefore = try XCTUnwrap(try archive.retrieve(read.id)).modifiedAt
         let edit = try XCTUnwrap(SleepBoundaryWrite.Edit(sleepData: watchNight(minutes: 420), isUserAdjustment: true))
-        let reuploadRequested = expectation(forNotification: .flowRecoveryArchiveSessionsNeedReupload, object: nil)
+        let readId = read.id
+        let reuploadRequested = expectation(forNotification: .flowRecoveryArchiveSessionsNeedReupload, object: nil) { note in
+            (note.userInfo?["sessionIds"] as? Set<UUID>)?.contains(readId) == true
+        }
         reuploadRequested.isInverted = true
 
         let outcome = try SleepBoundaryWrite.write(edit, readFrom: read, inputs: sleepInputs(), to: archive)

@@ -18,7 +18,12 @@ final class RecoveryCompletenessTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("RecoveryCompletenessTests-\(UUID().uuidString)", isDirectory: true)
     private lazy var archive = SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true))
-    private lazy var collector = makeCollector()
+    private let ownedCollector = TestOwned<RRCollector>()
+    private var collector: RRCollector {
+        ownedCollector {
+            makeCollector()
+        }
+    }
     private var hostDefaults: HostDefaults?
     private let parentStart = Date(timeIntervalSince1970: 1_790_000_000)
 
@@ -34,6 +39,7 @@ final class RecoveryCompletenessTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         hostDefaults?.restore()
         try FileManager.default.removeItem(at: directory)
         try await super.tearDown()

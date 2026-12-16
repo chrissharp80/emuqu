@@ -20,6 +20,7 @@ final class WorkoutSaveStrapWaitTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        collectors = []
         try FileManager.default.removeItem(at: directory)
         try await super.tearDown()
     }

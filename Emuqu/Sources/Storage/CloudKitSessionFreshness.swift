@@ -450,7 +450,7 @@ extension CloudPullCoordinator {
     private func keepRemoteBeats(from fetched: (url: URL, record: CKRecord), sessionId: UUID) async -> RecordOutcome {
         do {
             let remote = try await Task.detached(priority: .utility) { [archiveKey = manager.archive.encryption, url = fetched.url] in try Self.decodeSessionAsset(at: url, archiveKey: archiveKey) }.value
-            guard !Task.isCancelled, CloudAccountIdentity.isConfirmed else { return RecordOutcome() }
+            guard !Task.isCancelled, manager.isAccountConfirmed else { return RecordOutcome() }
             let kept = try CloudKitSessionFreshness.keepBeatsOnlyThere(remote, in: sessionId, archive: manager.archive)
             manager.state.noteRecordVersion(fetched.record.recordChangeTag, of: sessionId)
             return RecordOutcome(refreshed: kept ? 1 : 0)
@@ -492,7 +492,7 @@ extension CloudPullCoordinator {
     private func replaceLocalCopy(from assetURL: URL, sessionId: UUID, remote copy: RemoteCopy) async -> RecordOutcome {
         do {
             var remote = try await Task.detached(priority: .utility) { [archiveKey = manager.archive.encryption] in try Self.decodeSessionAsset(at: assetURL, archiveKey: archiveKey) }.value
-            guard !Task.isCancelled, CloudAccountIdentity.isConfirmed else { return RecordOutcome() }
+            guard !Task.isCancelled, manager.isAccountConfirmed else { return RecordOutcome() }
             // The record's date is the one the next pull compares against.
             remote.modifiedAt = copy.modifiedAt
             guard let (replacement, keptLocalBeats) = try CloudKitSessionFreshness.replaceIfStillNewer(sessionId, with: remote, onTie: copy.onTie, in: manager.archive) else {

@@ -23,7 +23,12 @@ final class StrapRescueMergeTests: XCTestCase {
         .appendingPathComponent("StrapRescueMergeTests-\(UUID().uuidString)", isDirectory: true)
     private lazy var archive = SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true))
     private lazy var radio = FakeStrapRadio()
-    private lazy var collector = makeCollector()
+    private let ownedCollector = TestOwned<RRCollector>()
+    private var collector: RRCollector {
+        ownedCollector {
+            makeCollector()
+        }
+    }
     private var hostDefaults: HostDefaults?
 
     private static let cloudPullKey = "sessionRecoveryLastCloudPull"
@@ -53,6 +58,7 @@ final class StrapRescueMergeTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         await collector.recovery.strandedMerge?.value
         hostDefaults?.restore()
         try FileManager.default.removeItem(at: directory)

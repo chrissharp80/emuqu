@@ -1193,7 +1193,7 @@ mutate "leaked_recorder_claim_blocks_forever" "EmuquTests/RecorderClaimTests" "E
 
 # The injected clock and the priors wait.
 mutate "container_clock_reaches_facts" "EmuquTests/PeriodAndTagReachTests" "Emuqu/Sources/Assistant/Facts/AppFactResolver.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/AppFactResolver.swift');s=p.read_text();o='let now: @Sendable () -> Date = { services.now }';assert s.count(o)==1;p.write_text(s.replace(o,'let now: @Sendable () -> Date = { Date() }'))"
-mutate "priors_resumed_at_walk_end" "EmuquTests/FloAppReachTests" "Emuqu/Sources/Analysis/BeatConsistencyPriorsCache.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/BeatConsistencyPriorsCache.swift');s=p.read_text();o='        for token in waiters.keys { resumeWaiter(token) }\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
+mutate "priors_resumed_at_walk_end" "EmuquTests/FloAppReachTests" "Emuqu/Sources/Analysis/BeatConsistencyPriorsCache.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/BeatConsistencyPriorsCache.swift');s=p.read_text();o='        for token in waiters.keys { resumeWaiter(token, .walkEnded) }\n';assert s.count(o)==1;p.write_text(s.replace(o,''))"
 mutate "tool_result_stamped_as_of" "EmuquTests/FactValueTests" "Emuqu/Sources/Assistant/Facts/FactValue.swift" "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Facts/FactValue.swift');s=p.read_text();o='\"asOf\": Self.localISO8601(asOf),';assert s.count(o)==1;p.write_text(s.replace(o,'\"asOf\": Self.localISO8601(Date()),'))"
 
 # The unasked strap download leaves a recording strap alone, and Discard waits for it.

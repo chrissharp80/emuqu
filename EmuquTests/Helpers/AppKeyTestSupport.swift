@@ -102,10 +102,14 @@ extension CloudSettingsRecord {
 
 @MainActor
 extension CloudKitSyncManager {
-    convenience init(settingsManager: SettingsManager, archive: SessionArchive, syncStateURL: URL) {
+    convenience init(
+        settingsManager: SettingsManager, archive: SessionArchive, syncStateURL: URL,
+        accountConfirmation: @escaping @Sendable () -> Bool
+    ) {
         self.init(
             settingsManager: settingsManager, archive: archive,
-            settingsSync: AppDependencies.current.storage.cloudKitSettingsSync, syncStateURL: syncStateURL
+            settingsSync: AppDependencies.current.storage.cloudKitSettingsSync, syncStateURL: syncStateURL,
+            accountConfirmation: accountConfirmation
         )
     }
 }

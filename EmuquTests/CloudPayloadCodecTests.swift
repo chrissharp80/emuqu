@@ -664,15 +664,27 @@ final class CloudUploadRecordTests: XCTestCase {
 }
 
 extension XCTestCase {
+    /// The iCloud account a test stands in for.
+    static let standInICloudAccount = "emuqu-tests"
+
     /// `CloudPayloadCodec.sealForUpload` creates a cloud key only while the
     /// signed-in iCloud account is the one sync is enabled for
     /// (`CloudAccountIdentity.isConfirmed`), and a test host has none. A test
     /// that seals stands in for one; the recorded and last-synced accounts and
     /// any stop notice are put back when it ends.
+    ///
+    /// An account change the system announces while the stand-in is adopted
+    /// moves the check generation on, and the adoption is refused; it is made
+    /// again against the new generation. A test's sync manager reads the
+    /// recorded account (`CloudKitSyncManager.isolated`), which no such
+    /// announcement changes.
     func standInForConfirmedICloudAccount() {
         let keys = HostDefaults.cloudAccountIdentity
         let saved = keys.map { UserDefaults.standard.string(forKey: $0) }
-        XCTAssertTrue(CloudAccountIdentity.adopt("emuqu-tests", generation: CloudAccountIdentity.checkGeneration))
+        var adopted = false
+        while !adopted {
+            adopted = CloudAccountIdentity.adopt(Self.standInICloudAccount, generation: CloudAccountIdentity.checkGeneration)
+        }
         addTeardownBlock {
             for (key, value) in zip(keys, saved) {
                 if let value {

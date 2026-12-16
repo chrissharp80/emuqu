@@ -58,15 +58,20 @@ final class CollectorMigrationParityTests: XCTestCase {
     // The raw backups and the baseline are this test's too: the default
     // `BaselineTracker()` is the host's `HRVBaseline.json`, and whether the
     // insufficient-data migration runs at all depends on that baseline.
-    private lazy var collector = RRCollector(
-        polarManager: PolarManager(),
-        healthKit: HealthKitManager.forTests(),
-        archive: SessionArchive(directory: tempDir),
-        rawBackup: RawRRBackup(directory: tempDir.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true)),
-        baselineTracker: BaselineTracker(baselineFile: baselineFile),
-        settingsManager: AppDependencies.current.app.settingsManager,
-        services: CollectorServices(.current)
-    )
+    private let ownedCollector = TestOwned<RRCollector>()
+    private var collector: RRCollector {
+        ownedCollector {
+            RRCollector(
+                polarManager: PolarManager(),
+                healthKit: HealthKitManager.forTests(),
+                archive: SessionArchive(directory: tempDir),
+                rawBackup: RawRRBackup(directory: tempDir.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true)),
+                baselineTracker: BaselineTracker(baselineFile: baselineFile),
+                settingsManager: AppDependencies.current.app.settingsManager,
+                services: CollectorServices(.current)
+            )
+        }
+    }
     private lazy var baselineFile = tempDir.appendingPathComponent("HRVBaseline.json")
     /// What the TRIMP repair reads from HealthKit: a known training load, so
     /// a repair that ran shows in the session's snapshot.
@@ -136,6 +141,7 @@ final class CollectorMigrationParityTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         for id in seededIds {
             _ = try? collector.archive.delete(id)
         }
