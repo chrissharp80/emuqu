@@ -17,13 +17,16 @@
 		RF490540001 /* DataQueryMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1356640000 /* DataQueryMath.swift */; };
 		UC855588000 /* DataQueryCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB305713001 /* DataQueryCell.swift */; };
 		CK958918000 /* VO2ExplanationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC602734000 /* VO2ExplanationTests.swift */; };
+		A1315127001 /* VO2StreetHeightsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK274468000 /* VO2StreetHeightsTests.swift */; };
 		A1223680001 /* VO2WorkoutSummaryCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1380799001 /* VO2WorkoutSummaryCard.swift */; };
 		EF669864001 /* VO2MaxWorkoutList.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB734372000 /* VO2MaxWorkoutList.swift */; };
 		UC902857001 /* VO2MaxOriginSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF511304001 /* VO2MaxOriginSection.swift */; };
 		UC771618000 /* VO2MaxHistoryChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2474997000 /* VO2MaxHistoryChart.swift */; };
 		CK553680000 /* VO2MaxCopy+Explain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1515630001 /* VO2MaxCopy+Explain.swift */; };
 		EF931216000 /* VO2MaxCoordinator+Explain.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC693324001 /* VO2MaxCoordinator+Explain.swift */; };
+		P2980037001 /* VO2MaxCoordinator+Heights.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB112826000 /* VO2MaxCoordinator+Heights.swift */; };
 		OB782688000 /* VO2StartSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC526060000 /* VO2StartSummary.swift */; };
+		OB209975000 /* VO2StreetHeights.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1852598000 /* VO2StreetHeights.swift */; };
 		UC764320000 /* VO2ArchiveTrackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC870145000 /* VO2ArchiveTrackTests.swift */; };
 		RF136039001 /* DashboardV2View+Readiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF511040001 /* DashboardV2View+Readiness.swift */; };
 		CK789786000 /* VO2TestKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK749890000 /* VO2TestKind.swift */; };
@@ -1572,13 +1575,16 @@
 		A1356640000 /* DataQueryMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryMath.swift"; sourceTree = "<group>"; };
 		OB305713001 /* DataQueryCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryCell.swift"; sourceTree = "<group>"; };
 		UC602734000 /* VO2ExplanationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2ExplanationTests.swift"; sourceTree = "<group>"; };
+		CK274468000 /* VO2StreetHeightsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2StreetHeightsTests.swift"; sourceTree = "<group>"; };
 		A1380799001 /* VO2WorkoutSummaryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2WorkoutSummaryCard.swift"; sourceTree = "<group>"; };
 		OB734372000 /* VO2MaxWorkoutList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxWorkoutList.swift"; sourceTree = "<group>"; };
 		EF511304001 /* VO2MaxOriginSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxOriginSection.swift"; sourceTree = "<group>"; };
 		P2474997000 /* VO2MaxHistoryChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxHistoryChart.swift"; sourceTree = "<group>"; };
 		A1515630001 /* VO2MaxCopy+Explain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxCopy+Explain.swift"; sourceTree = "<group>"; };
 		UC693324001 /* VO2MaxCoordinator+Explain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxCoordinator+Explain.swift"; sourceTree = "<group>"; };
+		OB112826000 /* VO2MaxCoordinator+Heights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2MaxCoordinator+Heights.swift"; sourceTree = "<group>"; };
 		UC526060000 /* VO2StartSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2StartSummary.swift"; sourceTree = "<group>"; };
+		A1852598000 /* VO2StreetHeights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2StreetHeights.swift"; sourceTree = "<group>"; };
 		UC870145000 /* VO2ArchiveTrackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2ArchiveTrackTests.swift"; sourceTree = "<group>"; };
 		EF511040001 /* DashboardV2View+Readiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DashboardV2View+Readiness.swift"; sourceTree = "<group>"; };
 		CK749890000 /* VO2TestKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VO2TestKind.swift"; sourceTree = "<group>"; };
@@ -3305,6 +3311,7 @@ OB194889000 /* CoachCueSpeech.swift */,
 			children = (
 																																																																												CK769203000 /* DataQueryTests.swift */,
 																																																																												UC602734000 /* VO2ExplanationTests.swift */,
+																																																																												CK274468000 /* VO2StreetHeightsTests.swift */,
 UC870145000 /* VO2ArchiveTrackTests.swift */,
 UC292665001 /* WorkoutSurfaceMemoryTests.swift */,
 RF197771000 /* WorkoutSensorTraceTests.swift */,
@@ -3820,6 +3827,7 @@ UC409478001 /* TolerantDecoding.swift */,
 			isa = PBXGroup;
 			children = (
 																																																																																																																																																												UC526060000 /* VO2StartSummary.swift */,
+																																																																																																																																																												A1852598000 /* VO2StreetHeights.swift */,
 A1983786001 /* VO2WorkoutUpdater.swift */,
 UC908093001 /* VO2WorkoutSolve.swift */,
 A1918372000 /* VO2WorkoutInput.swift */,
@@ -4754,6 +4762,7 @@ A1491602000 /* AssistantConfirmationFacts.swift */,
 			isa = PBXGroup;
 			children = (
 																																																																												UC693324001 /* VO2MaxCoordinator+Explain.swift */,
+																																																																												OB112826000 /* VO2MaxCoordinator+Heights.swift */,
 UC855953000 /* VO2MaxCoordinator+Step.swift */,
 OB986408000 /* VO2MaxCoordinator+Nights.swift */,
 OB906960001 /* WorkoutRecoveryService+SensorTrace.swift */,
@@ -5106,7 +5115,9 @@ UC902857001 /* VO2MaxOriginSection.swift in Sources */,
 UC771618000 /* VO2MaxHistoryChart.swift in Sources */,
 CK553680000 /* VO2MaxCopy+Explain.swift in Sources */,
 EF931216000 /* VO2MaxCoordinator+Explain.swift in Sources */,
+P2980037001 /* VO2MaxCoordinator+Heights.swift in Sources */,
 OB782688000 /* VO2StartSummary.swift in Sources */,
+OB209975000 /* VO2StreetHeights.swift in Sources */,
 RF136039001 /* DashboardV2View+Readiness.swift in Sources */,
 CK789786000 /* VO2TestKind.swift in Sources */,
 P2345305000 /* VO2MaxCoordinator+Step.swift in Sources */,
@@ -6140,6 +6151,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 			files = (
 																																																																																																																																A1282692000 /* DataQueryTests.swift in Sources */,
 																																																																																																																																CK958918000 /* VO2ExplanationTests.swift in Sources */,
+																																																																																																																																A1315127001 /* VO2StreetHeightsTests.swift in Sources */,
 UC764320000 /* VO2ArchiveTrackTests.swift in Sources */,
 CK267623000 /* WorkoutSurfaceMemoryTests.swift in Sources */,
 CK867114001 /* WorkoutSensorTraceTests.swift in Sources */,

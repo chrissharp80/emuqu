@@ -58,7 +58,8 @@ struct VO2StepBuilder: Sendable {
         let altitudes = stepMeans(input.altitudes.map { VO2TimedValue(time: $0.time, value: $0.meters) })
         let distances = fixes.stepDistances(stepCount: stepCount)
         let grades = VO2GradeEstimator(
-            profile: input.profile, distances: distances, altitudes: altitudes, standing: speeds.standing, removed: speeds.removed
+            profile: input.profile, distances: distances, altitudes: altitudes, standing: speeds.standing, removed: speeds.removed,
+            altitudeGradeSD: input.altitudeGradeSD
         ).grades()
         let raw = VO2RawFootSteps(paused: paused, speeds: speeds, gaits: gaits, grades: grades, cadence: cadence, altitudes: altitudes)
         return assembleFoot(raw)

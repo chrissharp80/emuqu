@@ -61,7 +61,7 @@ final class VO2BatchLoader: Sendable {
         guard let source = sources[id] else { return nil }
         // One using an Apple Watch route is read ahead with it; missing from
         // there, its route did not load this time.
-        guard !source.needsWatchRoute, case .input(var input, _) = VO2MaxCoordinator.readArchiveNow(source.id, archive: archive, watchRoute: nil) else {
+        guard !source.needsWatchRoute, case .input(var input, _) = VO2MaxCoordinator.readArchiveNow(source.id, archive: archive, watchRoute: nil, streetHeights: gathered.streetHeights) else {
             failures.withLock { $0.append(source.start) }
             return nil
         }

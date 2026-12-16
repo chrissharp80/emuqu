@@ -32,7 +32,7 @@ struct VO2LiveSnapshot: Sendable {
         var session = session
         let trace = WorkoutSensorTrace.recorded(fixes: fixes, barometer: barometer, start: session.startDate, end: now)
         session.workoutMetadata?.sensorTrace = trace
-        guard case let .success(input) = VO2ArchiveInput.input(session, watchRoute: nil) else { return nil }
+        guard case let .success(input) = VO2ArchiveInput.input(session, watchRoute: nil, streetHeights: nil) else { return nil }
         return input
     }
 }

@@ -1061,6 +1061,12 @@ not lower the number: a climb counts as the work it is.
   the estimate read, newest first: sport and date, used or why not,
   useful minutes, and the estimate before and after it. Tap one this app
   recorded to open its summary; Apple Health workouts don't open there.
+- **Older walks.** Walks recorded before the app saved the barometer
+  readings have only GPS altitude, which is too rough for the grade
+  minute by minute. Every walk recorded now adds the heights of the
+  streets it covered to a map kept on your phone, and an older walk on
+  those streets takes its grade from that map instead. Walking a route
+  again brings in your older walks on it.
 - **On the workout summary.** A workout this app recorded shows a VO2max
   card with the same lines: used or why not, useful minutes, and the
   estimate before and after it.

@@ -113,6 +113,103 @@ final class VO2MaxCoordinatorTests: XCTestCase {
         XCTAssertEqual(after, Date(timeIntervalSince1970: 1_700_000_000))
     }
 
+    /// A workout found unusable again on a later day is the workout it was:
+    /// the day it was read on is not part of what a change is compared by,
+    /// so the run carries on rather than replaying from it (section 11).
+    func testARecheckThatFindsTheSameWorkoutStartsNoReplay() {
+        let source = VO2WorkoutSource.health(UUID())
+        let start = Date(timeIntervalSince1970: 1_701_000_000)
+        let yesterday = VO2MaxCoordinator.unusable(source, start: start, fingerprint: "e", reason: .noAltitude, checkedDay: 20_000)
+        let today = VO2MaxCoordinator.unusable(source, start: start, fingerprint: "e", reason: .noAltitude, checkedDay: 20_001)
+        let saved = stored(gathered(catalog: [yesterday]))
+        guard case let .carryOn(_, after) = VO2MaxCoordinator.plan(stored: saved, gathered: gathered(catalog: [today])) else {
+            return XCTFail("expected to carry on")
+        }
+        XCTAssertEqual(after, Self.processed)
+        XCTAssertFalse(yesterday.isCurrent(on: 20_001), "read again on a later day")
+        XCTAssertTrue(today.isCurrent(on: 20_001))
+    }
+
+    /// Formats 2 and 3 kept the day inside the fingerprint; loading splits
+    /// it out, so the first refresh after the update finds every workout
+    /// as it was. A fingerprint without a day is left alone.
+    func testAnOlderFileSplitsTheDayOutOfEachFingerprint() throws {
+        let store = try temporaryStore()
+        let start = Date(timeIntervalSince1970: 1_701_000_000)
+        let health = VO2MaxCoordinator.unusable(.health(UUID()), start: start, fingerprint: "787654321.5|20000", reason: .noAltitude)
+        let waiting = entry("waiting", at: 1_701_000_000, fingerprint: "hash|WATCH|20000")
+        let read = entry("read", at: 1_701_000_000, fingerprint: "hash|")
+        var old = stored(gathered(catalog: [health, waiting, read]))
+        old.format = 3
+        try store.save(old, generation: store.generation)
+        let loaded = try XCTUnwrap(store.load())
+        XCTAssertEqual(loaded.catalog.map(\.fingerprint), ["787654321.5", "hash|WATCH", "hash|"])
+        // App workouts also come back due for reading (format 7).
+        XCTAssertEqual(loaded.catalog.map(\.checkedDay), [20_000, 0, 0])
+    }
+
+    /// Before format 7 an app workout did not keep where its heights came
+    /// from; loading keeps every entry but makes each app workout due for
+    /// reading, so a read that finds it as it was starts no replay.
+    func testAFormatSixFileReadsEveryAppWorkoutAgain() throws {
+        let store = try temporaryStore()
+        let app = entry("app", at: 1_701_000_000, fingerprint: "hash|")
+        let health = VO2MaxCoordinator.unusable(.health(UUID()), start: Date(timeIntervalSince1970: 1_701_000_000), fingerprint: "1.5", reason: .noAltitude)
+        var old = stored(gathered(catalog: [app, health]))
+        old.format = 6
+        try store.save(old, generation: store.generation)
+        let loaded = try XCTUnwrap(store.load())
+        let today = VO2CatalogEntry.dayNumber(Date())
+        XCTAssertEqual(loaded.catalog.map { $0.isCurrent(on: today) }, [false, true])
+        XCTAssertEqual(loaded.catalog.map(\.changeKey), [app.changeKey, health.changeKey])
+    }
+
+    /// Section 18.3: a stored GPS track read against an older height map is
+    /// read again; a barometer workout is not.
+    func testAStoredTrackIsReadAgainWhenTheHeightMapGrows() {
+        var track = entry("track", at: 1_701_000_000, fingerprint: "a|")
+        track.heightSource = .storedTrack(mapKey: "3", digest: nil)
+        var barometer = entry("barometer", at: 1_701_000_000, fingerprint: "b|")
+        barometer.heightSource = .barometer
+        XCTAssertTrue(VO2MaxCoordinator.stands(track, fingerprint: "a|", on: 20_000, mapKey: "3"))
+        XCTAssertFalse(VO2MaxCoordinator.stands(track, fingerprint: "a|", on: 20_000, mapKey: "5"))
+        XCTAssertTrue(VO2MaxCoordinator.stands(barometer, fingerprint: "b|", on: 20_000, mapKey: "5"))
+    }
+
+    /// A track read again with the same heights starts no replay; new
+    /// heights replay from it (section 11).
+    func testOnlyChangedHeightsReplay() {
+        var before = entry("track", at: 1_701_000_000, fingerprint: "a|")
+        before.heightSource = .storedTrack(mapKey: "3", digest: "d1")
+        var same = before
+        same.heightSource = .storedTrack(mapKey: "5", digest: "d1")
+        var changed = before
+        changed.heightSource = .storedTrack(mapKey: "5", digest: "d2")
+        let saved = stored(gathered(catalog: [before]))
+        guard case let .carryOn(_, carried) = VO2MaxCoordinator.plan(stored: saved, gathered: gathered(catalog: [same])) else { return XCTFail("expected to carry on") }
+        XCTAssertEqual(carried, Self.processed)
+        guard case let .carryOn(_, replayed) = VO2MaxCoordinator.plan(stored: saved, gathered: gathered(catalog: [changed])) else { return XCTFail("expected a replay") }
+        XCTAssertEqual(replayed, Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    /// Before format 6 an app workout with no stored fix times was left out;
+    /// loading drops those entries, and app workouts left out for altitude,
+    /// so they are read again with their fixes placed on the samples. An
+    /// Apple Health workout left out for altitude stays as it was.
+    func testAFormatFiveFileReadsLeftOutAppTracksAgain() throws {
+        let store = try temporaryStore()
+        let start = Date(timeIntervalSince1970: 1_701_000_000)
+        let untimed = VO2MaxCoordinator.unusable(.archive(UUID()), start: start, fingerprint: "a|", reason: .noTimedTrack)
+        let noAltitude = VO2MaxCoordinator.unusable(.archive(UUID()), start: start, fingerprint: "b|", reason: .noAltitude)
+        let indoor = VO2MaxCoordinator.unusable(.archive(UUID()), start: start, fingerprint: "c|", reason: .indoor)
+        let health = VO2MaxCoordinator.unusable(.health(UUID()), start: start, fingerprint: "1.5", reason: .noAltitude, checkedDay: 20_000)
+        var old = stored(gathered(catalog: [untimed, noAltitude, indoor, health]))
+        old.format = 5
+        try store.save(old, generation: store.generation)
+        let loaded = try XCTUnwrap(store.load())
+        XCTAssertEqual(loaded.catalog.map(\.fingerprint), ["c|", "1.5"])
+    }
+
     /// A reading that arrives late for a processed day replays from the
     /// checkpoint before it, not from the beginning.
     func testALateWeightReadingReplaysFromItsWeek() {

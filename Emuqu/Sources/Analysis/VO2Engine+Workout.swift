@@ -12,6 +12,7 @@ extension VO2Engine {
     func processWorkout(_ summary: VO2WorkoutSummary, in run: VO2Run) -> VO2Run {
         var current = run
         guard let input = load(summary.id) else { return current }
+        let before = exp(current.state.logVO2max)
         let prepared = workoutContext(input, state: current.state)
         current.state = prepared.state
         let result: VO2WorkoutResult
@@ -23,7 +24,8 @@ extension VO2Engine {
             result = .notProcessed(box.outcome)
         }
         current.records.append(VO2WorkoutRecord(
-            id: summary.id, date: summary.start, outcome: result.outcome, usefulMinutes: result.usefulMinutes, vo2maxAfter: exp(current.state.logVO2max)
+            id: summary.id, date: summary.start, outcome: result.outcome, usefulMinutes: result.usefulMinutes, vo2maxAfter: exp(current.state.logVO2max),
+            vo2maxBefore: before
         ))
         return current
     }
