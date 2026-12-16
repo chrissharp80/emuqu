@@ -328,6 +328,7 @@ enum HelpContent {
                         Today's full report (it opens when you tap I'm Up, or View Full Report after a reading) shows a horizontal zone bar with your training readiness: Rest, Fatigued, Moderate, or Ready. This combines your recovery \
                         score with your current training load to answer the practical question: should I train hard today?
                         """),
+                    .text("The same card is on the Dashboard for today's night. There it moves through the day as training and rest change your readiness; tap it to see why."),
                     .note("""
                         Training load is shown apart from the score, for planning. Load & Trajectory (tap the Load chip on the Dashboard) shows the training load, CTL/ATL/TSB and the ramp rate; the Training Load screen (tap the training-load card in a \
                         recording's full report) adds the acute:chronic workload ratio (ACWR); both warn when your training has been unusually similar day to day (monotony). Training metrics don't feed the recovery score itself — research \

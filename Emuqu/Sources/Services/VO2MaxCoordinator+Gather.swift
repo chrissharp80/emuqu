@@ -1,0 +1,187 @@
+import Foundation
+@preconcurrency import HealthKit
+
+/// A workout read for the catalog: its entry, and the reading above the
+/// maximum it would ask about, if any.
+struct VO2ReadWorkout: Sendable {
+    var entry: VO2CatalogEntry
+    var offeredReading: Int?
+}
+
+/// How reading one archived workout went.
+enum VO2ArchiveRead: Sendable {
+    /// `usesWatchRoute` when the workout saved no sensor trace and an Apple
+    /// Watch route was given and used (section 18.3).
+    case input(VO2WorkoutInput, usesWatchRoute: Bool)
+    /// Read, and not usable for a reason that holds until the workout changes.
+    case notUsed(VO2NotUsedReason)
+    /// The read itself failed (a locked phone, a file not yet decryptable):
+    /// tried again on the next refresh, never cached.
+    case unreadable
+}
+
+extension VO2MaxCoordinator {
+    static let firstLaunchLookBackDays = 365.0
+    static let historyStart = Date(timeIntervalSince1970: 0)
+
+    /// Nil when Apple Health did not answer, or the work is no longer
+    /// current: the stored estimate then stands until the next refresh.
+    /// `asksQuestions` false reads without writing a max heart rate question
+    /// into settings, for a report that only looks.
+    func gather(generation: Int, asksQuestions: Bool) async -> VO2Gathered? {
+        guard let weights = await health.bodyMassHistory(), let appleResting = await health.restingHeartRateHistory(),
+              let imported = await health.importedWorkouts(from: Self.historyStart, to: Date()) else { return nil }
+        let stored = await Self.loadStored(store)
+        let nightLows = await Self.nightLows(archive: archive, previous: stored?.nightLows ?? [:])
+        let lows = nightLows.values.compactMap { night in night.lowest.map { VO2DatedValue(date: night.date, value: $0) } }
+        let person = person(weights: weights, appleResting: appleResting, overnightLows: lows.sorted { $0.date < $1.date })
+        let anchors = settingsManager.settings.vo2MaxEstimate.anchors
+        if let problem = VO2StartCheck.missing(person, anchors: anchors, on: Date(), calendar: calendar) {
+            return VO2Gathered(person: person, anchors: [], catalog: [], waitingWorkoutIDs: [], nightlyLnRMSSD: [], nightLows: nightLows, startProblem: problem)
+        }
+        let read = await catalog(previous: stored?.catalog ?? [], person: person, imported: imported)
+        guard isCurrent(generation) else { return nil }
+        if asksQuestions { updateQuestion(from: read.filter { $0.offeredReading != nil }, isFirstLaunch: stored == nil) }
+        let estimate = settingsManager.settings.vo2MaxEstimate
+        return VO2Gathered(
+            person: person, anchors: estimate.anchors, catalog: read.map(\.entry),
+            waitingWorkoutIDs: Set(estimate.pendingQuestion?.waitingWorkoutIDs ?? []),
+            nightlyLnRMSSD: Self.nightlyLnRMSSD(archive.store.entries), nightLows: nightLows, startProblem: nil
+        )
+    }
+
+    nonisolated static func loadStored(_ store: VO2EstimateStore) async -> VO2StoredEstimate? {
+        await Task.detached(priority: .utility) { store.load() }.value
+    }
+
+    nonisolated static func nightlyLnRMSSD(_ entries: [SessionArchiveEntry]) -> [VO2DatedValue] {
+        entries.filter { $0.sessionType == .overnight }.compactMap { entry in
+            entry.meanRMSSD.flatMap { $0 > 0 ? VO2DatedValue(date: entry.date, value: log($0)) : nil }
+        }
+    }
+
+    /// Every candidate workout, reusing the entry of one whose fingerprint
+    /// has not changed and reading the rest.
+    private func catalog(previous: [VO2CatalogEntry], person: VO2Person, imported: [HKWorkout]) async -> [VO2ReadWorkout] {
+        let known = Dictionary(previous.map { ($0.source, $0) }, uniquingKeysWith: { first, _ in first })
+        var result: [VO2ReadWorkout] = []
+        healthWorkouts = Dictionary(imported.map { ($0.uuid, $0) }, uniquingKeysWith: { first, _ in first })
+        for entry in archive.store.entries where entry.sessionType == .workout {
+            result += await archiveWorkout(entry, known: known, person: person).map { [$0] } ?? []
+        }
+        for workout in imported {
+            result.append(await healthWorkout(workout, known: known))
+        }
+        return result
+    }
+
+    /// Read again when the workout or the Apple Watch workout covering it
+    /// changes, since a workout saved before the sensor trace uses that
+    /// route first (section 18.3), and daily while that route does not load.
+    private func archiveWorkout(_ entry: SessionArchiveEntry, known: [VO2WorkoutSource: VO2CatalogEntry], person: VO2Person) async -> VO2ReadWorkout? {
+        let source = VO2WorkoutSource.archive(entry.sessionId)
+        let watch = watchWorkout(covering: entry)
+        let loadedKey = entry.fileHash + "|" + (watch?.uuid.uuidString ?? "")
+        let retryKey = loadedKey + "|" + String(Int(Date().timeIntervalSince1970 / VO2State.secondsPerDay))
+        if let cached = known[source], [loadedKey, retryKey].contains(cached.fingerprint) { return VO2ReadWorkout(entry: cached, offeredReading: nil) }
+        var route: VO2ArchiveTrack.Track?
+        if let watch { route = await health.borrowedTrack(from: watch, start: entry.date) }
+        // A route that did not load (not synced yet) is tried again tomorrow.
+        let fingerprint = watch != nil && route == nil ? retryKey : loadedKey
+        switch await Self.readArchive(entry.sessionId, archive: archive, watchRoute: route) {
+        case let .input(input, usesWatchRoute):
+            var read = VO2CatalogEntry(summary: input.summary, source: source, fingerprint: fingerprint)
+            read.watchRoute = usesWatchRoute ? watch?.uuid : nil
+            return VO2ReadWorkout(entry: read, offeredReading: offeredReading(input, person: person))
+        case let .notUsed(reason):
+            return VO2ReadWorkout(entry: Self.unusable(source, start: entry.date, fingerprint: fingerprint, reason: reason), offeredReading: nil)
+        case .unreadable:
+            return known[source].map { VO2ReadWorkout(entry: $0, offeredReading: nil) }
+        }
+    }
+
+    /// The Apple Watch workout with a barometer that matches an archived
+    /// workout by the duplicate rule (section 4.1), the one overlapping it
+    /// most when several do.
+    func watchWorkout(covering entry: SessionArchiveEntry) -> HKWorkout? {
+        let archived = VO2WorkoutSummary(id: "", start: entry.date, end: entry.endDate ?? entry.date, profile: .native, validHeartRateBlocks: 0)
+        func overlap(_ workout: HKWorkout) -> TimeInterval { min(workout.endDate, archived.end).timeIntervalSince(max(workout.startDate, archived.start)) }
+        return healthWorkouts.values
+            .filter { workout in
+                let summary = VO2WorkoutSummary(id: "", start: workout.startDate, end: workout.endDate, profile: .imported, validHeartRateBlocks: 0)
+                return VO2HealthReader.hasBarometer(workout.device) && VO2Duplicates.matches(archived, summary)
+            }
+            .max { (overlap($0), $1.uuid.uuidString) < (overlap($1), $0.uuid.uuidString) }
+    }
+
+    /// An Apple Health workout not used today is read again tomorrow, since
+    /// its route can sync after the workout itself.
+    private func healthWorkout(_ workout: HKWorkout, known: [VO2WorkoutSource: VO2CatalogEntry]) async -> VO2ReadWorkout {
+        let source = VO2WorkoutSource.health(workout.uuid)
+        let usableKey = String(workout.endDate.timeIntervalSinceReferenceDate)
+        let unusableKey = usableKey + "|" + String(Int(Date().timeIntervalSince1970 / VO2State.secondsPerDay))
+        if let cached = known[source], cached.fingerprint == (cached.isUsable ? usableKey : unusableKey) {
+            return VO2ReadWorkout(entry: cached, offeredReading: nil)
+        }
+        switch await health.input(for: workout) {
+        case let .success(input):
+            return VO2ReadWorkout(entry: VO2CatalogEntry(summary: input.summary, source: source, fingerprint: usableKey), offeredReading: nil)
+        case let .failure(reason):
+            return VO2ReadWorkout(entry: Self.unusable(source, start: workout.startDate, fingerprint: unusableKey, reason: reason), offeredReading: nil)
+        }
+    }
+
+    nonisolated static func unusable(_ source: VO2WorkoutSource, start: Date, fingerprint: String, reason: VO2NotUsedReason) -> VO2CatalogEntry {
+        let summary = VO2WorkoutSummary(id: "", start: start, end: start, profile: .imported, validHeartRateBlocks: 0)
+        return VO2CatalogEntry(summary: summary, source: source, fingerprint: fingerprint, notUsedReason: reason)
+    }
+
+    /// Decrypts and decodes the session off the main actor.
+    nonisolated static func readArchive(_ id: UUID, archive: SessionArchive, watchRoute: VO2ArchiveTrack.Track?) async -> VO2ArchiveRead {
+        await Task.detached(priority: .utility) { readArchiveNow(id, archive: archive, watchRoute: watchRoute) }.value
+    }
+
+    nonisolated static func readArchiveNow(_ id: UUID, archive: SessionArchive, watchRoute: VO2ArchiveTrack.Track?) -> VO2ArchiveRead {
+        guard let session = archive.retrieveOrLog(id, caller: "VO2MaxCoordinator") else { return .unreadable }
+        switch VO2ArchiveInput.input(session, watchRoute: watchRoute) {
+        case let .success(input):
+            let usesRoute = watchRoute != nil && session.workoutMetadata?.sensorTrace == nil && input.activity.isFoot
+            return .input(input, usesWatchRoute: usesRoute)
+        case let .failure(reason): return .notUsed(reason)
+        }
+    }
+
+    /// The reading above the maximum this workout would ask about: strap
+    /// seconds of good beat quality only, and never above the highest
+    /// maximum the estimate accepts.
+    func offeredReading(_ input: VO2WorkoutInput, person: VO2Person) -> Int? {
+        guard let maximum = VO2MaxHeartRatePolicy.value(person.maxHeartRate, birthday: person.birthday, on: input.start, calendar: calendar) else { return nil }
+        let clean = input.heartRates.filter { ($0.correctedBeatShare ?? 0) <= VO2BlockSelector.worstCorrectedBeatShare }
+        let offered = VO2MaxHeartRateQuestion.offeredReading(clean, maximum: maximum)
+        return offered.flatMap { Double($0) <= VO2InputLimits.maxHeartRate.upperBound ? $0 : nil }
+    }
+
+    /// Section 9.4: the highest reading above the maximum waits for an
+    /// answer, with every workout that holds one. On first launch only the
+    /// last 12 months are looked at, and the app asks at most once.
+    private func updateQuestion(from candidates: [VO2ReadWorkout], isFirstLaunch: Bool) {
+        var estimate = settingsManager.settings.vo2MaxEstimate
+        let lookBack = Date().addingTimeInterval(-Self.firstLaunchLookBackDays * VO2State.secondsPerDay)
+        let eligible = candidates.filter { candidate in
+            let isAboveRefused = Double(candidate.offeredReading ?? 0) > (estimate.highestRefusedReading ?? 0)
+            return isAboveRefused && (!isFirstLaunch || candidate.entry.summary.start >= lookBack)
+        }
+        guard !eligible.isEmpty, !(isFirstLaunch && estimate.askedFirstLaunchQuestion) else { return }
+        guard let best = eligible.max(by: { ($0.offeredReading ?? 0) < ($1.offeredReading ?? 0) }), let reading = best.offeredReading else { return }
+        let waiting = Set(estimate.pendingQuestion?.waitingWorkoutIDs ?? []).union(eligible.map(\.entry.summary.id)).sorted()
+        estimate.pendingQuestion = Self.question(keeping: estimate.pendingQuestion, offered: reading, at: best.entry.summary.start, waiting: waiting)
+        estimate.askedFirstLaunchQuestion = true
+        writeOwn(estimate)
+    }
+
+    /// One question at a time, about the highest reading so far.
+    static func question(keeping old: VO2PendingMaxHeartRateQuestion?, offered reading: Int, at date: Date, waiting: [String]) -> VO2PendingMaxHeartRateQuestion {
+        guard let old, old.reading >= reading else { return VO2PendingMaxHeartRateQuestion(reading: reading, recordedAt: date, waitingWorkoutIDs: waiting) }
+        return VO2PendingMaxHeartRateQuestion(reading: old.reading, recordedAt: old.recordedAt, waitingWorkoutIDs: waiting)
+    }
+}

@@ -71,8 +71,12 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
             "analysisSnapshot", "partialDataReason", "recoveredAt", "extrapolatedTRIMP", "extrapolationConfidence",
             "extrapolationRouteName", "recognizedRouteName", "weatherSnapshot", "workoutFeeling", "workoutFeelingNote",
             "averagePowerWatts", "normalizedPowerWatts", "peakPowerWatts", "powerTSS", "intensityFactor", "variabilityIndex",
-            "ftpAtTimeOfSession", "strokeCount", "averageSplitSecPer500m", "dragFactor"
+            "ftpAtTimeOfSession", "strokeCount", "averageSplitSecPer500m", "dragFactor", "sensorTrace", "effortTags"
         ],
+        "WorkoutSensorTrace": ["barometer", "fixes"],
+        "Barometer": ["seconds", "meters"],
+        "Fix": ["seconds", "latitude", "longitude", "horizontalAccuracy", "speed", "speedAccuracy"],
+        "WorkoutEffortTags": ["surface", "packKg", "usedPoles"],
         "Split": ["index", "distanceMeters", "durationSeconds", "averagePaceSecPerKm", "elevationGainMeters", "averageAlpha1"],
         "Lap": ["index", "startOffsetSec", "endOffsetSec", "distanceMeters", "averagePaceSecPerKm"],
         "LiveMarker": ["kind", "offsetSec", "note"],
@@ -217,6 +221,11 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         workout.weatherSnapshot = WorkoutWeatherSnapshot(
             temperatureC: 24, apparentTemperatureC: 26, relativeHumidityPercent: 60, windKMH: 12, conditions: "Clear", observedAt: earlier, backfilled: false
         )
+        workout.sensorTrace = WorkoutSensorTrace(
+            barometer: [.init(seconds: 1, meters: 2)],
+            fixes: [.init(seconds: 1, latitude: 47.6, longitude: -122.3, horizontalAccuracy: 5, speed: 1.3, speedAccuracy: 0.2)]
+        )
+        workout.effortTags = WorkoutEffortTags(surface: .trail, packKg: 5, usedPoles: false)
         return workout
     }
 }

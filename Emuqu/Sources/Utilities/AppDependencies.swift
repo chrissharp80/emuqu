@@ -98,6 +98,7 @@ struct AppDependencies: Sendable {
             var systemDiagnosticsManager: SystemDiagnosticsManager?
             var beatConsistencyPriorsCache: BeatConsistencyPriorsCache?
             var heatAcclimationCache: HeatAcclimationCache?
+            var vo2MaxCoordinator: VO2MaxCoordinator?
             var trainingMetricsCache: TrainingMetricsCache?
             var analysisSummaryCache: AnalysisSummaryCache?
             var assistantArtifactStore: AssistantArtifactStore?
@@ -225,6 +226,10 @@ struct AppDependencies: Sendable {
         var heatAcclimationCache: HeatAcclimationCache? {
             get { values.withLock { $0.heatAcclimationCache } }
             set { values.withLock { $0.heatAcclimationCache = newValue } }
+        }
+        var vo2MaxCoordinator: VO2MaxCoordinator? {
+            get { values.withLock { $0.vo2MaxCoordinator } }
+            set { values.withLock { $0.vo2MaxCoordinator = newValue } }
         }
         var trainingMetricsCache: TrainingMetricsCache? {
             get { values.withLock { $0.trainingMetricsCache } }
@@ -555,6 +560,11 @@ struct AnalysisServices: Sendable {
     var heatAcclimationCache: HeatAcclimationCache {
         if let substitute = overrides.heatAcclimationCache { return substitute }
         return HeatAcclimationCache.shared
+    }
+    @MainActor
+    var vo2MaxCoordinator: VO2MaxCoordinator {
+        if let substitute = overrides.vo2MaxCoordinator { return substitute }
+        return VO2MaxCoordinator.shared
     }
     @MainActor
     var trainingMetricsCache: TrainingMetricsCache {
@@ -940,61 +950,6 @@ extension AppDependencies {
             savedRouteStore: { location.savedRouteStore },
             crashLogManager: { app.crashLogManager },
             workoutTrackBackup: { storage.workoutTrackBackup }
-        )
-    }
-
-    /// What `DataPurgeService.purgeAllUserData` clears and reads back.
-    var purgeStores: DataPurgeService.Stores {
-        let app = self.app
-        return DataPurgeService.Stores(
-            recorderBox: { app.recorderBox },
-            collectorBox: { app.collectorBox },
-            assistant: purgeAssistantStores,
-            location: purgeLocationStores,
-            device: purgeDeviceStores
-        )
-    }
-
-    private var purgeAssistantStores: DataPurgeService.Stores.Assistant {
-        let (assistant, providers) = (self.assistant, self.providers)
-        return DataPurgeService.Stores.Assistant(
-            assistantViewModel: { assistant.assistantViewModel },
-            conversationStore: { assistant.conversationStore },
-            userFactsStore: { assistant.userFactsStore },
-            assistantArtifactStore: { assistant.assistantArtifactStore },
-            providerConsentTracker: { providers.providerConsentTracker },
-            apiKeyStore: { providers.apiKeyStore },
-            llmCacheTelemetry: { providers.llmCacheTelemetry },
-            llmRequestAudit: { providers.llmRequestAudit }
-        )
-    }
-
-    private var purgeLocationStores: DataPurgeService.Stores.Location {
-        let location = self.location
-        return DataPurgeService.Stores.Location(
-            breadcrumbStore: { location.breadcrumbStore },
-            breadcrumbRecorder: { location.breadcrumbRecorder },
-            activeRouteSession: { location.activeRouteSession },
-            savedRouteStore: { location.savedRouteStore },
-            ambientLocationService: { location.ambientLocationService },
-            roadGeocodingService: { location.roadGeocodingService },
-            weatherService: { location.weatherService },
-            surroundingsPOIService: { location.surroundingsPOIService }
-        )
-    }
-
-    private var purgeDeviceStores: DataPurgeService.Stores.Device {
-        let (app, analysis, services, storage) = (self.app, self.analysis, self.services, self.storage)
-        return DataPurgeService.Stores.Device(
-            workoutTrackBackup: { storage.workoutTrackBackup },
-            morningNotificationScheduler: { services.morningNotificationScheduler },
-            emailContactStore: { app.emailContactStore },
-            uiStateCache: { storage.uiStateCache },
-            trainingMetricsCache: { analysis.trainingMetricsCache },
-            heatAcclimationCache: { analysis.heatAcclimationCache },
-            recoveryScoreFeedbackStore: { services.recoveryScoreFeedbackStore },
-            debugLogger: { app.debugLogger },
-            crashLogManager: { app.crashLogManager }
         )
     }
 }

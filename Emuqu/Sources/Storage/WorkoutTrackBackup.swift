@@ -28,6 +28,11 @@ import UIKit
 ///   • `<uuid>_workout_baro.jsonl` — one `PersistedBaro` per line.
 ///   • `<uuid>_workout_hkhr.jsonl` — one sample `offsetSec` per line, for
 ///     each row whose heart rate is Apple Watch wrist HR from Apple Health.
+///   • `<uuid>_workout_sensorfix.jsonl` — one `PersistedFix` per line for
+///     every fix Core Location delivered, before any filtering, and
+///   • `<uuid>_workout_sensorbaro.jsonl` — one `PersistedBaro` per line for
+///     every barometer reading, the climb made while paused kept: the
+///     workout's sensor trace (`WorkoutSensorTrace`).
 ///
 /// Discovery scans the directory for `*_workout_header.json` files —
 /// no separate index file. Crash-safe: each stream is independent
@@ -42,76 +47,6 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     let encryption: EncryptionManager
 
     // MARK: - Public types
-
-    /// Compact, Codable, `Sendable` form of a `CLLocation`. Only the
-    /// fields `WorkoutAnalyzer` actually consumes survive the round-trip.
-    /// Speed and course are kept so auto-pause / GPS-derived pace can
-    /// be re-derived during recovery. The Sendable conformance lets the
-    /// caller hand a `[PersistedFix]` to a detached background task —
-    /// `CLLocation` itself is non-Sendable in Swift 6.
-    struct PersistedFix: Codable, Sendable {
-        let timestamp: Date
-        let latitude: Double
-        let longitude: Double
-        let altitude: Double
-        let horizontalAccuracy: Double
-        let verticalAccuracy: Double
-        let speed: Double
-        let course: Double
-
-        init(_ loc: CLLocation) {
-            timestamp = loc.timestamp
-            latitude = loc.coordinate.latitude
-            longitude = loc.coordinate.longitude
-            altitude = loc.altitude
-            horizontalAccuracy = loc.horizontalAccuracy
-            verticalAccuracy = loc.verticalAccuracy
-            speed = loc.speed
-            course = loc.course
-        }
-
-        var asCLLocation: CLLocation {
-            CLLocation(
-                coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
-                altitude: altitude,
-                horizontalAccuracy: horizontalAccuracy,
-                verticalAccuracy: verticalAccuracy,
-                course: course,
-                speed: speed,
-                timestamp: timestamp
-            )
-        }
-    }
-
-    struct PersistedBaro: Codable, Sendable {
-        let timestamp: Date
-        let altitudeMeters: Double
-    }
-
-    /// Header written once per session. Contains the bits not derivable
-    /// from the JSONL streams.
-    struct Header: Codable {
-        let sessionId: UUID
-        let sport: Sport
-        let startDate: Date
-        let createdAt: Date
-    }
-
-    /// Hydrated payload returned to a recovery caller. Track is
-    /// rehydrated to `CLLocation` so consumers (`WorkoutAnalyzer`,
-    /// `RouteLibrary`) get the same type they'd see live; the rest
-    /// stays in its persisted form.
-    struct Recovered {
-        let header: Header
-        let track: [CLLocation]
-        let samples: [WorkoutSample]
-        /// Offsets of the rows whose heart rate came from Apple Health.
-        let healthKitHROffsets: [Int]
-        let barometricSamples: [PersistedBaro]
-        /// The pauses and resumes, in the order they happened
-        /// (`PauseTimeline.Event`).
-        let pauseEvents: [PauseTimeline.Event]
-    }
 
     // MARK: - Internal state
 
@@ -148,6 +83,8 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     private var baroCursor: [UUID: Int] = [:]
     private var healthKitHRCursor: [UUID: Int] = [:]
     private var pauseCursor: [UUID: Int] = [:]
+    private var sensorFixCursor: [UUID: Int] = [:]
+    private var sensorBaroCursor: [UUID: Int] = [:]
     /// Key of the last row written for the two streams the recorder trims
     /// past 12 h (`WorkoutSample.offsetSec`, wrist-HR offsets). Once the
     /// oldest rows leave memory, an array index no longer says which rows are
@@ -158,6 +95,10 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     /// Header is written exactly once per session — additional calls are
     /// a fast set-membership check, no disk I/O.
     private var headerWritten: Set<UUID> = []
+
+    /// Tags chosen before the workout's header is on disk, written with it,
+    /// so no tags file is ever left without a header to recover it by.
+    private var pendingEffortTags: [UUID: WorkoutEffortTags] = [:]
 
     /// A value that is not a finite number (a NaN pace or an infinite
     /// speed, which a sensor can produce) is written as a string, and read
@@ -244,6 +185,8 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         directory.appendingPathComponent("\(id.uuidString)_workout_header.json")
     }
 
+    private func effortTagsURL(_ id: UUID) -> URL { directory.appendingPathComponent("\(id.uuidString)_workout_tags.json") }
+
     private func trackURL(_ id: UUID) -> URL {
         directory.appendingPathComponent("\(id.uuidString)_workout_track.jsonl")
     }
@@ -262,6 +205,19 @@ final class WorkoutTrackBackup: @unchecked Sendable {
 
     private func pausesURL(_ id: UUID) -> URL {
         directory.appendingPathComponent("\(id.uuidString)_workout_pauses.jsonl")
+    }
+
+    private func sensorFixesURL(_ id: UUID) -> URL {
+        directory.appendingPathComponent("\(id.uuidString)_workout_sensorfix.jsonl")
+    }
+
+    private func sensorBaroURL(_ id: UUID) -> URL {
+        directory.appendingPathComponent("\(id.uuidString)_workout_sensorbaro.jsonl")
+    }
+
+    /// Every stream file of a session, set-aside copies not included.
+    private func streamURLs(_ id: UUID) -> [URL] {
+        [trackURL(id), samplesURL(id), baroURL(id), healthKitHRURL(id), pausesURL(id), sensorFixesURL(id), sensorBaroURL(id)]
     }
 
     // MARK: - Append API
@@ -333,6 +289,24 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             lock.unlock()
             let offset = cached ?? persistedLineCount(pausesURL(sessionId))
             return appendStream(events, from: offset, url: pausesURL(sessionId), sessionId: sessionId, streamName: "pauses", cursor: \.pauseCursor)
+        }
+    }
+
+    /// Persist the sensor-trace rows not yet on disk: every delivered fix and
+    /// every raw barometer reading, the full lists each call and the new tail
+    /// appended, as the other streams are. Written beside the header
+    /// `appendIncremental` writes. Safe from any thread.
+    @discardableResult
+    func appendSensorStreams(sessionId: UUID, fixes: [PersistedFix], barometer: [PersistedBaro]) -> Bool {
+        appendQueue.sync {
+            lock.lock()
+            let cached = (fixes: sensorFixCursor[sessionId], baro: sensorBaroCursor[sessionId])
+            lock.unlock()
+            let fixOffset = cached.fixes ?? persistedLineCount(sensorFixesURL(sessionId))
+            let baroOffset = cached.baro ?? persistedLineCount(sensorBaroURL(sessionId))
+            let wroteFixes = appendStream(fixes, from: fixOffset, url: sensorFixesURL(sessionId), sessionId: sessionId, streamName: "sensorfix", cursor: \.sensorFixCursor)
+            let wroteBaro = appendStream(barometer, from: baroOffset, url: sensorBaroURL(sessionId), sessionId: sessionId, streamName: "sensorbaro", cursor: \.sensorBaroCursor)
+            return wroteFixes || wroteBaro
         }
     }
 
@@ -445,19 +419,16 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     /// is locked mid-workout (screen off).
     private func writeHeader(sessionId: UUID, sport: Sport, startDate: Date) -> Bool {
         do {
-            let header = Header(
-                sessionId: sessionId,
-                sport: sport,
-                startDate: startDate,
-                createdAt: Date()
-            )
+            let header = Header(sessionId: sessionId, sport: sport, startDate: startDate, createdAt: Date())
             try encoder.encode(header).write(
                 to: headerURL(sessionId),
                 options: [.atomic, BackupProtection.appendable]
             )
-            lock.lock()
-            headerWritten.insert(sessionId)
-            lock.unlock()
+            let pending = lock.withLock {
+                headerWritten.insert(sessionId)
+                return pendingEffortTags.removeValue(forKey: sessionId)
+            }
+            if let pending { writeEffortTags(pending, sessionId: sessionId) }
             return true
         } catch {
             debugLog("[WorkoutTrackBackup] Header write failed for \(sessionId.uuidString.prefix(8)): \(error)")
@@ -583,6 +554,21 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         appendQueue.sync { retrieveSerialized(sessionId) }
     }
 
+    /// Only the per-second rows and the Apple Health heart-rate offsets, for
+    /// a workout still recording whose oldest rows memory let go
+    /// (`WorkoutRecorder.fullSampleHistory`): the track and sensor streams,
+    /// the bulk of a long workout's backup, are not read. Nil without a
+    /// readable header, as `retrieve`.
+    func retrieveSamples(_ sessionId: UUID) -> (samples: [WorkoutSample], healthKitHROffsets: [Int])? {
+        appendQueue.sync {
+            guard fileManager.fileExists(atPath: headerURL(sessionId).path) else { return nil }
+            return (
+                decodeJSONL(url: samplesURL(sessionId), as: WorkoutSample.self).map(\.finiteValuesOnly),
+                decodeJSONL(url: healthKitHRURL(sessionId), as: Int.self)
+            )
+        }
+    }
+
     /// No header (its write failed) or an unreadable one means no recovery,
     /// since the sport and start live only there; when streams exist anyway
     /// that is logged rather than passed over in silence.
@@ -594,7 +580,6 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             logHeaderlessStreams(sessionId)
             return nil
         }
-
         return Recovered(
             header: header,
             track: recoveredTrack(sessionId),
@@ -603,8 +588,45 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             samples: decodeJSONL(url: samplesURL(sessionId), as: WorkoutSample.self).map(\.finiteValuesOnly),
             healthKitHROffsets: decodeJSONL(url: healthKitHRURL(sessionId), as: Int.self),
             barometricSamples: decodeJSONL(url: baroURL(sessionId), as: PersistedBaro.self).filter { $0.altitudeMeters.isFinite },
-            pauseEvents: decodeJSONL(url: pausesURL(sessionId), as: PauseTimeline.Event.self)
+            pauseEvents: decodeJSONL(url: pausesURL(sessionId), as: PauseTimeline.Event.self),
+            sensorFixes: decodeJSONL(url: sensorFixesURL(sessionId), as: PersistedFix.self),
+            sensorBarometer: decodeJSONL(url: sensorBaroURL(sessionId), as: PersistedBaro.self),
+            effortTags: recoveredEffortTags(sessionId)
         )
+    }
+
+    /// Nil when none were chosen or the file does not read: the tags are
+    /// worth keeping, never worth failing a recovery over.
+    private func recoveredEffortTags(_ sessionId: UUID) -> WorkoutEffortTags? {
+        let url = effortTagsURL(sessionId)
+        guard fileManager.fileExists(atPath: url.path) else { return nil }
+        return attempt("WorkoutTrackBackup.effortTags") { try decoder.decode(WorkoutEffortTags.self, from: Data(contentsOf: url)) }
+    }
+
+    /// Keeps the tags chosen for a workout being recorded beside its
+    /// streams, so a crash does not lose them; nil removes them. Plain, like
+    /// the header, and written with `BackupProtection.appendable` so it can be
+    /// written while the device is locked. On `appendQueue`, behind the
+    /// appends and before any discard queued after it.
+    func recordEffortTags(_ tags: WorkoutEffortTags?, sessionId: UUID) {
+        appendQueue.async { [self] in
+            guard holdUntilHeader(tags, sessionId: sessionId) else { return }
+            if let tags { writeEffortTags(tags, sessionId: sessionId) } else { _ = BackupFiles.remove([effortTagsURL(sessionId)], using: fileManager) }
+        }
+    }
+
+    /// True when the header is written; otherwise the tags wait for it.
+    private func holdUntilHeader(_ tags: WorkoutEffortTags?, sessionId: UUID) -> Bool {
+        lock.withLock {
+            if !headerWritten.contains(sessionId) { pendingEffortTags[sessionId] = tags }
+            return headerWritten.contains(sessionId)
+        }
+    }
+
+    private func writeEffortTags(_ tags: WorkoutEffortTags, sessionId: UUID) {
+        attempt("WorkoutTrackBackup.recordEffortTags") {
+            try encoder.encode(tags).write(to: effortTagsURL(sessionId), options: [.atomic, BackupProtection.appendable])
+        }
     }
 
     /// The backed-up fixes as locations, without any whose position or
@@ -617,8 +639,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     }
 
     private func logHeaderlessStreams(_ sessionId: UUID) {
-        let streams = [trackURL(sessionId), samplesURL(sessionId), baroURL(sessionId), healthKitHRURL(sessionId), pausesURL(sessionId)]
-        guard streams.contains(where: { fileManager.fileExists(atPath: $0.path) }) else { return }
+        guard streamURLs(sessionId).contains(where: { fileManager.fileExists(atPath: $0.path) }) else { return }
         debugLog("[WorkoutTrackBackup] \(sessionId.uuidString.prefix(8)) has backup streams but no readable header; not recoverable", level: .warning)
     }
 
@@ -659,10 +680,10 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         return out
     }
 
-    /// The stream files of a session: its five streams and any copies set
-    /// aside from them.
+    /// The stream files of a session: its streams and any copies set aside
+    /// from them.
     private func streamFiles(of sessionId: UUID) -> [URL] {
-        let streams = [trackURL(sessionId), samplesURL(sessionId), baroURL(sessionId), healthKitHRURL(sessionId), pausesURL(sessionId)]
+        let streams = streamURLs(sessionId)
         return streams + streams.flatMap(setAsideFiles(for:))
     }
 
@@ -739,7 +760,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     /// workout leaves the re-encryption queue only once every file is gone.
     @discardableResult
     private func discardSerialized(_ sessionId: UUID) -> Bool {
-        let leftovers = BackupFiles.remove([headerURL(sessionId)] + streamFiles(of: sessionId), using: fileManager)
+        let leftovers = BackupFiles.remove([headerURL(sessionId), effortTagsURL(sessionId)] + streamFiles(of: sessionId), using: fileManager)
         forgetCursors(of: sessionId)
         guard leftovers.isEmpty else {
             debugLog("[WorkoutTrackBackup] \(leftovers.count) file(s) of \(sessionId.uuidString.prefix(8)) could not be removed", level: .error)
@@ -756,9 +777,12 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         baroCursor.removeValue(forKey: sessionId)
         healthKitHRCursor.removeValue(forKey: sessionId)
         pauseCursor.removeValue(forKey: sessionId)
+        sensorFixCursor.removeValue(forKey: sessionId)
+        sensorBaroCursor.removeValue(forKey: sessionId)
         sampleLastKey.removeValue(forKey: sessionId)
         healthKitHRLastKey.removeValue(forKey: sessionId)
         headerWritten.remove(sessionId)
+        pendingEffortTags.removeValue(forKey: sessionId)
         lock.unlock()
     }
 
@@ -787,9 +811,12 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             baroCursor.removeAll()
             healthKitHRCursor.removeAll()
             pauseCursor.removeAll()
+            sensorFixCursor.removeAll()
+            sensorBaroCursor.removeAll()
             sampleLastKey.removeAll()
             healthKitHRLastKey.removeAll()
             headerWritten.removeAll()
+            pendingEffortTags.removeAll()
             lock.unlock()
             createDirectoryIfNeeded()
         }

@@ -71,7 +71,7 @@ The main dashboard displays your recovery status at a glance.
   - ●●○ "Provisional baseline" — nights 14-27, baseline still maturing
   - ●●● "Full algorithm" — night 28+; the baseline keeps growing to 60 nights
   - Tap the pips for an explanation
-- **Training Readiness** (separate from the score, on the morning report's Training Readiness card): Shows your training readiness based on your fitness-fatigue balance — how much load your body can absorb relative to what it's adapted to handle. A fit athlete (high CTL) absorbs a given workout easily, while an untrained athlete is heavily impacted by the same effort. The base readiness is computed from training load (CTL/ATL/strain) and then **modulated by your recovery score** as an asymmetric sanity check: when the load model reads above your recovery score, only part of the excess is kept (none with no training history, at most 55% with a long one); when it reads below, 30% of the gap is given back toward your recovery score. Zones: Rest / Fatigued / Moderate / Ready. Copy describes recent load in plain "above your usual range" terms rather than reciting ACWR by name.
+- **Training Readiness** (separate from the score, on the Training Readiness card on the dashboard, under the line below the score, and on the morning report): Shows your training readiness based on your fitness-fatigue balance — how much load your body can absorb relative to what it's adapted to handle. A fit athlete (high CTL) absorbs a given workout easily, while an untrained athlete is heavily impacted by the same effort. The base readiness is computed from training load (CTL/ATL/strain) and then **modulated by your recovery score** as an asymmetric sanity check: when the load model reads above your recovery score, only part of the excess is kept (none with no training history, at most 55% with a long one); when it reads below, 30% of the gap is given back toward your recovery score. Zones: Rest / Fatigued / Moderate / Ready. Copy describes recent load in plain "above your usual range" terms rather than reciting ACWR by name. On the dashboard the card is live: it moves through the day as training and rest change readiness, the same value the readiness breakdown shows, and it shows only for today's night. Tap it for the breakdown. The morning report keeps the value frozen when the night was accepted.
 - **Comeback mode:** When you turn on Settings → Modes → "Comeback mode" (for coming back from illness or injury), a score that includes vitals (Tier 3) shifts its weights to **HRV 80% / Sleep 20% / Vitals 0%** for 21 days; a score without vitals keeps its usual weights, and the SpO₂ penalty still applies. RR, RHR, and wrist temperature can stay elevated for weeks after a viral infection; Comeback mode prevents those slow-recovering signals from pulling your score down while HRV catches up. Auto-deactivates on day 21.
 - **Verdict** next to the score, by band:
   - **Excellent** (90+)
@@ -1021,6 +1021,50 @@ activity card (phone-tracked steps/distance), the **Get Me Back card**
 **Delete Workout**: it asks first, then moves the workout to the Trash
 (restore it from **Settings → iCloud & Data → Trash**). If the move fails,
 the tab says so and the workout stays.
+
+### VO2max from your workouts
+
+The **VO2max** card on the Fitness tab estimates your VO2max from ordinary
+outdoor walks, hikes, runs and rides with a power meter. It works out the
+oxygen cost of each moment from your speed and the grade under you (or
+from your power on the bike), predicts the heart rate that effort should
+give, and compares that with your strap's heart rate. A hilly route does
+not lower the number: a climb counts as the work it is.
+
+- **Setup.** The card first asks whether you take a medication that
+  limits heart rate, such as a beta blocker (with its dates), and,
+  optionally, your waist and three questions about how you exercise.
+  Birthday, sex and weight come from Biometrics settings. While you take
+  such a medication the card shows no number and says why; workouts from
+  then until two weeks after you stop are not used.
+- **The number.** The middle of the estimate, with a range that should
+  hold the true value about two times in three. The label says how much
+  to trust it: a starting estimate from body data, still learning you,
+  estimated, or anchored by a lab or ramp test with its month.
+- **Trend.** 12-week and 26-week lines: improving, declining, steady or
+  no clear change. Change that came only from body weight is listed
+  separately. With no used workout in each of the last two weeks it says
+  so instead of calling fitness steady.
+- **Each workout.** The useful minutes it gave, or the plain reason it
+  was not used (too little steady effort, heart rate that did not match
+  the effort, missing altitude, trekking poles, indoors).
+- **Max heart rate.** When your strap reads above your max heart rate
+  setting for about half a minute, the card asks whether to change the
+  setting to that number. You decide; zones and training load use the
+  new value only if you say yes.
+- **Tests.** In **Details** you can add a lab VO2max (treadmill or bike)
+  or a ramp test on a trainer (15 W more each minute until you cannot
+  continue; enter the average power of the last full 30 seconds).
+  A treadmill lab test can start the estimate before Apple Health has a
+  resting heart rate for you; workouts are used once it does.
+
+It runs on the phone, from workouts this app recorded and walks, hikes and
+runs Apple Watch saved to Apple Health. A workout this app recorded before
+it saved the barometer uses the route of an Apple Watch workout covering
+the same time, when there is one; otherwise its own altitude, only when
+that altitude checks out. It is a fitness estimate, not a
+medical measurement, and has not been compared with laboratory gas
+analysis.
 
 ### Get Me Back mode
 

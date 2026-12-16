@@ -18,19 +18,24 @@ struct TrackBackupWatermark: Equatable {
     private var trackCount = 0
     private var baroCount = 0
     private var samplesCount = 0
+    private var sensorCount = 0
 
     /// True when at least one stream's count differs from what was last
     /// backed up — and, when it does, the watermark advances to the counts
     /// passed in, so the caller can snapshot without a second bookkeeping
-    /// step to forget.
-    mutating func advanceIfChanged(trackCount: Int, baroCount: Int, samplesCount: Int) -> Bool {
+    /// step to forget. `sensorCount` is the sensor trace's fixes and
+    /// readings together: they keep arriving while paused and standing,
+    /// when the other streams do not move.
+    mutating func advanceIfChanged(trackCount: Int, baroCount: Int, samplesCount: Int, sensorCount: Int) -> Bool {
         guard trackCount != self.trackCount
             || baroCount != self.baroCount
             || samplesCount != self.samplesCount
+            || sensorCount != self.sensorCount
         else { return false }
         self.trackCount = trackCount
         self.baroCount = baroCount
         self.samplesCount = samplesCount
+        self.sensorCount = sensorCount
         return true
     }
 }

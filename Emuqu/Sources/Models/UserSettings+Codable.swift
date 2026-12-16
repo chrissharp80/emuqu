@@ -114,6 +114,7 @@ extension UserSettings {
     private mutating func decodeFitnessMarkers(from container: KeyedDecodingContainer<CodingKeys>) {
         vo2MaxOverride = Self.optional(Double.self, .vo2MaxOverride, from: container)
         useHealthKitVO2Max = Self.decoded(Bool.self, .useHealthKitVO2Max, from: container, default: false)
+        vo2MaxEstimate = Self.decoded(VO2MaxEstimateSettings.self, .vo2MaxEstimate, from: container, default: VO2MaxEstimateSettings())
         maxHR = Self.optional(Int.self, .maxHR, from: container)
             .flatMap { $0 >= MaxHeartRate.minimumUserEntered ? min(MaxHeartRate.maximumUserEntered, $0) : nil }
         lactateThresholdHR = Self.optional(Int.self, .lactateThresholdHR, from: container)
@@ -298,6 +299,7 @@ extension UserSettings {
     private func encodeFitnessMarkers(into container: inout KeyedEncodingContainer<CodingKeys>) throws {
         try container.encodeIfPresent(vo2MaxOverride, forKey: .vo2MaxOverride)
         try container.encode(useHealthKitVO2Max, forKey: .useHealthKitVO2Max)
+        try container.encode(vo2MaxEstimate, forKey: .vo2MaxEstimate)
         try container.encodeIfPresent(maxHR, forKey: .maxHR)
         try container.encodeIfPresent(lactateThresholdHR, forKey: .lactateThresholdHR)
         try container.encodeIfPresent(bodyWeightKg, forKey: .bodyWeightKg)

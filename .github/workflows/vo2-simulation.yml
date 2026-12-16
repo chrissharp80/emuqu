@@ -1,0 +1,87 @@
+name: VO2max Simulation
+
+# The population tests of the VO2max design (section 17.2): about 58,000
+# simulated workouts through the real engine. Too heavy for every push, so
+# they run here, in an optimized build, when the engine or its tests change,
+# and by hand. The default test job runs the same code paths on a small smoke
+# population.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Emuqu/Sources/Analysis/VO2*.swift"
+      - "Emuqu/Sources/Analysis/MaxHeartRate.swift"
+      - "EmuquTests/VO2*.swift"
+      - "EmuquTests/Helpers/VO2*.swift"
+      - ".github/workflows/vo2-simulation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vo2-simulation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vo2-simulation:
+    name: vo2-simulation
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Select Xcode
+        # The same toolchain as ci.yml; the project is built with the iOS 27 SDK.
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+
+      - name: Resolve simulator destination
+        id: destination
+        run: echo "value=$(./scripts/select_simulator_destination.sh Emuqu Emuqu.xcodeproj)" >> "$GITHUB_OUTPUT"
+
+      - name: Run the 17.2 population tests
+        # Optimized with testability: a debug solve takes seconds, and the
+        # populations are cached within one test process, so the whole class
+        # runs in one invocation. The package flag is defined in
+        # scripts/lib/xcodebuild.sh.
+        env:
+          TEST_RUNNER_EMUQU_VO2_SIMULATION: full
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild test \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -project Emuqu.xcodeproj \
+            -scheme Emuqu \
+            -destination "${{ steps.destination.outputs.value }}" \
+            -resultBundlePath build/VO2Simulation.xcresult \
+            -only-testing:EmuquTests/VO2SimulationTests \
+            -parallel-testing-enabled NO \
+            SWIFT_OPTIMIZATION_LEVEL=-O ENABLE_TESTABILITY=YES \
+            | tee build/vo2-simulation.log
+
+      - name: Write the simulated results to the run summary
+        if: always()
+        run: |
+          {
+            echo "### VO2max simulation (design 17.2)"
+            echo '```'
+            grep -h "VO2 simulation |" build/vo2-simulation.log || echo "no rows printed"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The population tests actually ran
+        # A gate that did not reach the test process returns early in every
+        # test and would pass while measuring nothing.
+        run: |
+          rows="$(grep -c "VO2 simulation |" build/vo2-simulation.log || true)"
+          echo "rows printed: ${rows}"
+          test "${rows}" -gt 0
+
+      - name: Upload the result bundle
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f  # v7.0.0
+        with:
+          name: vo2-simulation-xcresult
+          path: build/VO2Simulation.xcresult
+          if-no-files-found: ignore

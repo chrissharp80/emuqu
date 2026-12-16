@@ -60,6 +60,20 @@ extension HeatAcclimationCache {
     static let shared = HeatAcclimationCache(archive: .shared, settingsManager: .shared, training: HealthKitManager.shared.training)
 }
 
+extension VO2MaxCoordinator {
+    /// The app's VO2max estimate, over the app's archive, settings and Apple Health.
+    /// Built from the instances the root already serves.
+    static let shared: VO2MaxCoordinator = {
+        let root = AppDependencies.live
+        let healthKit = root.collection.healthKitManager
+        return VO2MaxCoordinator(
+            archive: root.storage.sessionArchive, settingsManager: root.app.settingsManager,
+            health: VO2HealthReader(access: healthKit.access, training: healthKit.training),
+            store: VO2EstimateStore(directory: VO2EstimateStore.defaultDirectory, seal: .app)
+        )
+    }()
+}
+
 extension AssistantContextSource {
     /// The app's context source, over the app's archive, settings and live brokers.
     static let shared = AssistantContextSource(services: ContextServices(.live))

@@ -354,6 +354,7 @@ struct FitnessPostSummaryView: View {
     @ViewBuilder
     private var summaryFeelingAndAlpha1: some View {
         AnyView(feelingSection)
+        AnyView(effortTagsSection)
 
         // α1 — the physiological centerpiece below the hero.
         AnyView(alpha1Report.alpha1ReportCard)

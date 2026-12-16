@@ -37,7 +37,7 @@ extension WorkoutRecorder {
     /// row carries the reading the tally counted that second.
     func fullSampleHistory() -> WorkoutSampleHistory.Rows? {
         guard capture.sampleHeadTrimmed, let id = lifecycle.currentSession?.id,
-              let backup = services.workoutTrackBackup.retrieve(id) else { return nil }
+              let backup = services.workoutTrackBackup.retrieveSamples(id) else { return nil }
         let merged = WorkoutSampleHistory.merged(
             held: .init(samples: capture.workoutSamples, wristHROffsets: capture.wristHROffsets),
             backedUp: .init(samples: backup.samples, wristHROffsets: backup.healthKitHROffsets),

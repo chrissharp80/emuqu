@@ -816,6 +816,11 @@ enum DataPurgeService {
     /// device. A feedback log that is there and cannot be removed is reported.
     private static func purgeHealthCaches(_ stores: Stores, errors: inout [String]) {
         stores.device.heatAcclimationCache().clear()
+        do {
+            try stores.device.vo2MaxCoordinator().clear()
+        } catch {
+            errors.append(String(localized: "VO2max estimate: \(error.localizedDescription)", bundle: LanguageManager.appBundle))
+        }
         stores.assistant.llmCacheTelemetry().reset()
         stores.assistant.llmRequestAudit().clear()
         SleepDataCache.clear()
@@ -878,6 +883,7 @@ extension DataPurgeService {
             let uiStateCache: @MainActor () -> UIStateCache
             let trainingMetricsCache: @MainActor () -> TrainingMetricsCache
             let heatAcclimationCache: @MainActor () -> HeatAcclimationCache
+            let vo2MaxCoordinator: @MainActor () -> VO2MaxCoordinator
             let recoveryScoreFeedbackStore: @MainActor () -> RecoveryScoreFeedbackStore
             let debugLogger: @MainActor () -> DebugLogger
             let crashLogManager: @MainActor () -> CrashLogManager

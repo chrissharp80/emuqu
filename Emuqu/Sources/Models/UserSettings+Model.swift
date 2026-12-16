@@ -63,6 +63,8 @@ struct UserSettings: Codable, Equatable {
 
     /// Whether to use HealthKit's VO2max estimate as fallback when no override is set
     var useHealthKitVO2Max: Bool = false
+    /// What the person typed or answered for the app's own VO2max estimate.
+    var vo2MaxEstimate = VO2MaxEstimateSettings()
 
     /// User's body weight in kilograms, entered in Settings. Used for calorie
     /// calculation during workouts — the standard METs × 3.5 × kg × minutes /
@@ -829,7 +831,7 @@ struct UserSettings: Codable, Equatable {
         case schemaVersion
         case customTags, birthday, fitnessLevel, biologicalSex, profileFieldsFromHealth
         case baselineRMSSD, baselineHR, typicalSleepHours, defaultWindowSelectionMethod
-        case vo2MaxOverride, useHealthKitVO2Max, maxHR, lactateThresholdHR, bodyWeightKg, userRestingHR, homeAddress
+        case vo2MaxOverride, useHealthKitVO2Max, vo2MaxEstimate, maxHR, lactateThresholdHR, bodyWeightKg, userRestingHR, homeAddress
         case runningFTPWatts, cyclingFTPWatts
         case enableZwiftBroadcast, enableWebSearch
         case enablePeriodicCoachUpdates, periodicCoachCadenceSec, enableAutoCoachReport

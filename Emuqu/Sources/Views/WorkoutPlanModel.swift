@@ -47,6 +47,14 @@ final class WorkoutPlanModel {
     var selectedPlan: IntervalPlan?
     var selectedTargetZone: Int?
 
+    // MARK: Effort tags (walk, hike, run)
+    /// The surface, pack and poles picked for the next workout; nil each
+    /// until tapped.
+    var effortTags = WorkoutEffortTags()
+    /// Set once the surface remembered for where the user stands has been
+    /// offered, so clearing it is not undone by the next appearance.
+    var surfaceSuggested = false
+
     // MARK: Sensor sheet
     /// Drives the strap-pill's tap target. A sheet for managing the
     /// Polar / foot pod / PM5 connections — never a gate, opened on
@@ -75,8 +83,15 @@ final class WorkoutPlanModel {
         }
     }
 
+    /// Gives the workout just started the effort tags picked for it
+    /// (`WorkoutRecorder.applyEffortTags`), then clears the per-workout picks.
+    func handOffPicks(to recorder: WorkoutRecorder) {
+        recorder.applyEffortTags(effortTags)
+        clearPerWorkoutPicks()
+    }
+
     /// Clears the picks that belong to one workout (route, interval plan,
-    /// target zone, cues) once it has started, so the next workout from the
+    /// target zone, cues, effort tags) once it has started, so the next workout from the
     /// tab starts from a clean plan. The sport stays.
     func clearPerWorkoutPicks() {
         selectedRoute = nil
@@ -84,5 +99,7 @@ final class WorkoutPlanModel {
         selectedPlan = nil
         selectedTargetZone = nil
         selectedThresholds = []
+        effortTags = WorkoutEffortTags()
+        surfaceSuggested = false
     }
 }

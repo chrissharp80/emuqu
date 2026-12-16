@@ -1,0 +1,173 @@
+@testable import Emuqu
+import XCTest
+
+/// The coordinator's pure parts: the estimate's settings, its own file and
+/// its write gate, the replay plan of section 11, batching, the overnight HRV
+/// flag and the start check.
+final class VO2MaxCoordinatorTests: XCTestCase {
+    private static let plainSeal = JSONFileSeal(seal: { $0 }, open: { $0 })
+    private static let processed = Date(timeIntervalSince1970: 1_702_000_000)
+
+    private func temporaryStore() throws -> VO2EstimateStore {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return VO2EstimateStore(directory: directory, seal: Self.plainSeal)
+    }
+
+    private func sampleState() -> VO2State {
+        let belief = VO2StartingBelief.belief(logVO2max: log(42), logSD: 0.17, maxHeartRateSD: 10, maxHeartRate: 180, restingHeartRate: 60)
+        return VO2State(belief: belief, date: Date(timeIntervalSince1970: 1_700_000_000), weightInUse: 75)
+    }
+
+    private func person(weights: [VO2DatedValue] = []) -> VO2Person {
+        VO2Person(
+            birthday: Date(timeIntervalSince1970: 0), isFemale: false, setup: VO2SetupAnswers(), setupDate: Date(timeIntervalSince1970: 1_700_000_000),
+            maxHeartRate: VO2MaxHeartRateSetting(value: 180, source: .typedOrAccepted, setOn: nil, highestRefused: nil),
+            medications: [], weights: weights, appleResting: [VO2DatedValue(date: Date(timeIntervalSince1970: 1_600_000_000), value: 58)], overnightLows: []
+        )
+    }
+
+    private func gathered(catalog: [VO2CatalogEntry], weights: [VO2DatedValue] = []) -> VO2Gathered {
+        VO2Gathered(
+            person: person(weights: weights), anchors: [], catalog: catalog, waitingWorkoutIDs: [], nightlyLnRMSSD: [], nightLows: [:], startProblem: nil
+        )
+    }
+
+    private func stored(_ gathered: VO2Gathered) -> VO2StoredEstimate {
+        let state = sampleState()
+        let checkpoint = VO2Checkpoint(weekStart: Date(timeIntervalSince1970: 1_700_000_000), state: state, trend: [])
+        return VO2StoredEstimate(
+            state: state, checkpoints: [checkpoint], records: [], trend: [], processedThrough: Self.processed,
+            person: gathered.person, anchors: gathered.anchors, waitingWorkoutIDs: [], catalog: gathered.catalog, nightLows: [:]
+        )
+    }
+
+    private func entry(_ id: String, at seconds: TimeInterval, fingerprint: String) -> VO2CatalogEntry {
+        let start = Date(timeIntervalSince1970: seconds)
+        let summary = VO2WorkoutSummary(id: id, start: start, end: start.addingTimeInterval(3600), profile: .native, validHeartRateBlocks: 100)
+        return VO2CatalogEntry(summary: summary, source: .archive(UUID()), fingerprint: fingerprint)
+    }
+
+    func testSettingsWithMissingKeysDecodeToDefaults() throws {
+        let decoded = try JSONDecoder().decode(VO2MaxEstimateSettings.self, from: Data("{}".utf8))
+        XCTAssertEqual(decoded, VO2MaxEstimateSettings())
+    }
+
+    func testSettingsRoundTrip() throws {
+        var settings = VO2MaxEstimateSettings()
+        settings.medicationAnswered = true
+        settings.medications = [VO2MedicationPeriod(start: Date(timeIntervalSince1970: 1_000), stop: nil)]
+        settings.anchors = [VO2Anchor(id: "a", date: Date(timeIntervalSince1970: 2_000), kind: .rampTest(watts: 250), altitudeMeters: nil)]
+        settings.highestRefusedReading = 183
+        settings.typedWeights = [VO2DatedValue(date: .distantPast, value: 80)]
+        let decoded = try JSONDecoder().decode(VO2MaxEstimateSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(decoded, settings)
+    }
+
+    func testStoreRoundTripsAndKeepsTheLogWhenTheEstimateIsDeleted() throws {
+        let store = try temporaryStore()
+        let estimate = stored(gathered(catalog: []))
+        let generation = store.generation
+        try store.save(estimate, generation: generation)
+        XCTAssertEqual(store.load(), estimate)
+        let display = VO2Display.value(estimate.state, on: estimate.state.date, calendar: Calendar(identifier: .gregorian), onMedication: false)
+        let entry = VO2DailyLogEntry(day: estimate.state.date, value: display)
+        try store.appendToLog(entry, calendar: Calendar(identifier: .gregorian), generation: generation)
+        try store.appendToLog(entry, calendar: Calendar(identifier: .gregorian), generation: generation)
+        try store.deleteEstimate()
+        XCTAssertNil(store.load())
+        XCTAssertEqual(store.loadLog().count, 1)
+    }
+
+    /// A compute that started before "Delete All My Data" can never write
+    /// the files back.
+    func testAWriteFromBeforeDeleteAllIsRefused() throws {
+        let store = try temporaryStore()
+        let estimate = stored(gathered(catalog: []))
+        let before = store.generation
+        try store.deleteAll()
+        XCTAssertFalse(try store.save(estimate, generation: before))
+        XCTAssertNil(store.load())
+        XCTAssertTrue(try store.save(estimate, generation: store.generation))
+    }
+
+    func testPlanRebuildsWhenTheStartChanged() {
+        let saved = stored(gathered(catalog: []))
+        var changed = gathered(catalog: [])
+        changed.person.maxHeartRate.value = 185
+        guard case .rebuild = VO2MaxCoordinator.plan(stored: saved, gathered: changed) else { return XCTFail("expected a rebuild") }
+    }
+
+    func testPlanCarriesOnWhenOnlyNewerWorkoutsArrived() {
+        let old = entry("old", at: 1_701_000_000, fingerprint: "a")
+        let saved = stored(gathered(catalog: [old]))
+        let now = gathered(catalog: [old, entry("new", at: 1_703_000_000, fingerprint: "b")])
+        guard case let .carryOn(_, after) = VO2MaxCoordinator.plan(stored: saved, gathered: now) else { return XCTFail("expected to carry on") }
+        XCTAssertEqual(after, Self.processed)
+    }
+
+    func testPlanReplaysFromTheCheckpointBeforeAnEditedWorkout() {
+        let saved = stored(gathered(catalog: [entry("old", at: 1_701_000_000, fingerprint: "a")]))
+        let now = gathered(catalog: [entry("old", at: 1_701_000_000, fingerprint: "a2")])
+        guard case let .carryOn(_, after) = VO2MaxCoordinator.plan(stored: saved, gathered: now) else { return XCTFail("expected a replay") }
+        XCTAssertEqual(after, Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    /// A reading that arrives late for a processed day replays from the
+    /// checkpoint before it, not from the beginning.
+    func testALateWeightReadingReplaysFromItsWeek() {
+        let saved = stored(gathered(catalog: []))
+        let now = gathered(catalog: [], weights: [VO2DatedValue(date: Date(timeIntervalSince1970: 1_701_500_000), value: 74)])
+        guard case let .carryOn(_, after) = VO2MaxCoordinator.plan(stored: saved, gathered: now) else { return XCTFail("expected a replay") }
+        XCTAssertEqual(after, Date(timeIntervalSince1970: 1_700_000_000))
+    }
+
+    func testBatchesNeverSplitWorkoutsThatStartTogether() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let workouts = (0 ..< 51).map { VO2WorkoutSummary(id: "w\($0)", start: start.addingTimeInterval(Double(min($0, 49)) * 3600), end: start, profile: .native, validHeartRateBlocks: 1) }
+        let batches = VO2MaxCoordinator.batches(workouts)
+        XCTAssertEqual(batches.count, 1, "the 50th and 51st start together, so they stay in one batch")
+        XCTAssertEqual(VO2MaxCoordinator.batches(workouts + [VO2WorkoutSummary(id: "late", start: start.addingTimeInterval(1e6), end: start, profile: .native, validHeartRateBlocks: 1)]).count, 2)
+    }
+
+    func testOvernightHRVIsLowOnlyMoreThanOneSDBelowItsMean() {
+        let day = 86_400.0
+        let base = (0 ..< 20).map { VO2DatedValue(date: Date(timeIntervalSince1970: Double($0) * day), value: $0.isMultiple(of: 2) ? 4.0 : 4.2) }
+        let low = base + [VO2DatedValue(date: Date(timeIntervalSince1970: 20 * day), value: 3.5)]
+        XCTAssertTrue(VO2OvernightHRV.isLow(on: Date(timeIntervalSince1970: 20 * day + 3600), nights: low))
+        let normal = base + [VO2DatedValue(date: Date(timeIntervalSince1970: 20 * day), value: 4.1)]
+        XCTAssertFalse(VO2OvernightHRV.isLow(on: Date(timeIntervalSince1970: 20 * day + 3600), nights: normal))
+    }
+
+    func testTheStartCheckNamesTheMissingValue() {
+        let now = Date(timeIntervalSince1970: 1_702_000_000)
+        let calendar = VO2MaxCoordinator.engineCalendar
+        XCTAssertEqual(VO2StartCheck.missing(person(), anchors: [], on: now, calendar: calendar), .weight)
+        var weighed = person(weights: [VO2DatedValue(date: .distantPast, value: 75)])
+        XCTAssertNil(VO2StartCheck.missing(weighed, anchors: [], on: now, calendar: calendar))
+        weighed.appleResting = []
+        XCTAssertEqual(VO2StartCheck.missing(weighed, anchors: [], on: now, calendar: calendar), .restingHeartRate)
+        let lab = VO2Anchor(id: "lab", date: now, kind: .labTreadmill(vo2max: 45), altitudeMeters: nil)
+        XCTAssertNil(VO2StartCheck.missing(weighed, anchors: [lab], on: now, calendar: calendar), "a treadmill lab test needs no resting heart rate")
+    }
+
+    func testTheLastWorkoutCanBeOneThatWasNotUsed() {
+        let saved = stored(gathered(catalog: []))
+        let indoor = VO2MaxCoordinator.unusable(.archive(UUID()), start: Date(timeIntervalSince1970: 1_701_900_000), fingerprint: "f", reason: .indoor)
+        XCTAssertEqual(VO2MaxCoordinator.lastWorkout(saved, catalog: [indoor])?.outcome, .notUsed(.indoor))
+    }
+
+    func testWaistOutsideItsRangeIsNotAnsweredAndASavedWaistReadsBack() {
+        XCTAssertNil(VO2SetupAnswers.waist(from: "20"))
+        XCTAssertEqual(VO2SetupAnswers.waist(from: VO2SetupAnswers.waistText(85.5)), 85.5)
+    }
+
+    func testMedicationDatesAreWholeDaysAndStoppingKeepsThePeriod() {
+        let calendar = VO2MaxCoordinator.engineCalendar
+        let period = VO2MedicationPeriod.starting(on: Date(timeIntervalSince1970: 1_700_050_000), calendar: calendar)
+        XCTAssertEqual(period.start, calendar.startOfDay(for: Date(timeIntervalSince1970: 1_700_050_000)))
+        let stopped = period.ongoing(false, today: Date(timeIntervalSince1970: 1_701_000_000), calendar: calendar)
+        XCTAssertEqual(stopped.start, period.start)
+        XCTAssertNotNil(stopped.stop)
+    }
+}

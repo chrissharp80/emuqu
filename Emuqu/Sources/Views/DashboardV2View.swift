@@ -415,6 +415,9 @@ struct DashboardV2View: View {
         feedbackChipSection
             .opacity(cascadeRevealed || reduceMotion ? 1 : 0)
             .animation(.easeOut(duration: 0.2).delay(0.3), value: cascadeRevealed)
+        AnyView(trainingReadinessSection)
+            .opacity(cascadeRevealed || reduceMotion ? 1 : 0)
+            .animation(.easeOut(duration: 0.2).delay(0.3), value: cascadeRevealed)
         chipsRow
         recentStripSection
     }

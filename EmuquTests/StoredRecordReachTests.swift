@@ -313,7 +313,7 @@ final class StoredRecordReachTests: XCTestCase {
     /// samples, the HealthKit offsets and the GPS track. A field added to
     /// `WorkoutMetadata` fails here until it is allowed or left out.
     func testEveryStoredWorkoutFieldIsAllowedOrLeftOut() {
-        let leftOut: Set<String> = ["samples", "healthKitHROffsets", "gpsPolyline", "gpsFixTimes", "gpsSegmentStarts"]
+        let leftOut: Set<String> = ["samples", "healthKitHROffsets", "gpsPolyline", "gpsFixTimes", "gpsSegmentStarts", "sensorTrace", "effortTags"]
         // Read back from `sport` on decode, never written under its own key.
         let transient: Set<String> = ["unrecognizedSportRawValue"]
         let fields = Set(Mirror(reflecting: WorkoutMetadata(sport: .row)).children.compactMap(\.label)).subtracting(transient)
