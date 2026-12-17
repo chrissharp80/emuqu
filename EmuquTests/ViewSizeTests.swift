@@ -201,6 +201,8 @@ final class ViewSizeTests: XCTestCase {
         ("TrainingLoadCard", MemoryLayout<TrainingLoadCard>.size, MemoryLayout<TrainingLoadCard.Body>.size),
         ("TrainingLoadPausedCard", MemoryLayout<TrainingLoadPausedCard>.size, MemoryLayout<TrainingLoadPausedCard.Body>.size),
         ("TrainingReadinessCard", MemoryLayout<TrainingReadinessCard>.size, MemoryLayout<TrainingReadinessCard.Body>.size),
+        ("ReadinessStrip", MemoryLayout<ReadinessStrip>.size, MemoryLayout<ReadinessStrip.Body>.size),
+        ("ReadinessStripBar", MemoryLayout<ReadinessStripBar>.size, MemoryLayout<ReadinessStripBar.Body>.size),
         ("TrainingSettingsPage", MemoryLayout<TrainingSettingsPage>.size, MemoryLayout<TrainingSettingsPage.Body>.size),
         ("TrashView", MemoryLayout<TrashView>.size, MemoryLayout<TrashView.Body>.size),
         ("TrendComparisonCard", MemoryLayout<TrendComparisonCard>.size, MemoryLayout<TrendComparisonCard.Body>.size),

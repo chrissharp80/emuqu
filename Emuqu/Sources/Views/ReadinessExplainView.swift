@@ -19,6 +19,10 @@ struct ReadinessExplainView: View {
     /// just a courtesy link from inside the explainer for users who arrived
     /// via the medallion and now want to see where the day started.
     var onViewMorningReport: (() -> Void)?
+    /// Shows a link to Load & Trajectory under the signal rows, for a user
+    /// whose training load is shown: the dashboard reaches the load screen
+    /// through this page.
+    var showsLoadLink = false
 
     private var scoreInt: Int { RecoveryScoreCalculator.displayScore(readiness.score) }
     private var verdict: ScoreVerdict { ScoreVerdict(score: readiness.score) }
@@ -44,6 +48,9 @@ struct ReadinessExplainView: View {
             heroRecap
             headlineObservation
             signalStack
+            if showsLoadLink {
+                loadLink
+            }
             if onViewMorningReport != nil {
                 morningReportLink
             }
@@ -260,22 +267,36 @@ struct ReadinessExplainView: View {
         Button {
             onViewMorningReport?()
         } label: {
-            HStack {
-                Text(String(localized: "View morning report", bundle: LanguageManager.appBundle))
-                    .scaledFont(size: 15, weight: .semibold)
-                    .foregroundStyle(AppTheme.primary)
-                Spacer()
-                Image(systemName: "chevron.forward")
-                    .scaledFont(size: 13, weight: .semibold)
-                    .foregroundStyle(AppTheme.primary)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(AppTheme.primary.opacity(0.08))
-            )
+            linkLabel(String(localized: "View morning report", bundle: LanguageManager.appBundle))
         }
         .buttonStyle(.plain)
+    }
+
+    private var loadLink: some View {
+        NavigationLink {
+            LoadTrajectoryLoader()
+        } label: {
+            linkLabel(String(localized: "Load & Trajectory", bundle: LanguageManager.appBundle))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("readiness.loadLink")
+    }
+
+    private func linkLabel(_ title: String) -> some View {
+        HStack {
+            Text(verbatim: title)
+                .scaledFont(size: 15, weight: .semibold)
+                .foregroundStyle(AppTheme.primary)
+            Spacer()
+            Image(systemName: "chevron.forward")
+                .scaledFont(size: 13, weight: .semibold)
+                .foregroundStyle(AppTheme.primary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(AppTheme.primary.opacity(0.08))
+        )
     }
 }

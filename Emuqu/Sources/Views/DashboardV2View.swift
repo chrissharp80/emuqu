@@ -550,7 +550,10 @@ struct DashboardV2View: View {
     @ViewBuilder
     private var readinessDestination: some View {
         if let r = liveReadiness {
-            ReadinessExplainView(readiness: r, onViewMorningReport: viewMorningReportAction)
+            ReadinessExplainView(
+                readiness: r, onViewMorningReport: viewMorningReportAction,
+                showsLoadLink: !settingsManager.settings.hideFitnessTab && !TrainingLoadVisibility.isPaused(settingsManager.settings)
+            )
         } else {
             noReadinessState
         }

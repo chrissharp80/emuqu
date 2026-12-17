@@ -71,7 +71,7 @@ The main dashboard displays your recovery status at a glance.
   - ●●○ "Provisional baseline" — nights 14-27, baseline still maturing
   - ●●● "Full algorithm" — night 28+; the baseline keeps growing to 60 nights
   - Tap the pips for an explanation
-- **Training Readiness** (separate from the score, on the Training Readiness card on the dashboard, under the line below the score, and on the morning report): Shows your training readiness based on your fitness-fatigue balance — how much load your body can absorb relative to what it's adapted to handle. A fit athlete (high CTL) absorbs a given workout easily, while an untrained athlete is heavily impacted by the same effort. The base readiness is computed from training load (CTL/ATL/strain) and then **modulated by your recovery score** as an asymmetric sanity check: when the load model reads above your recovery score, only part of the excess is kept (none with no training history, at most 55% with a long one); when it reads below, 30% of the gap is given back toward your recovery score. Zones: Rest / Fatigued / Moderate / Ready. Copy describes recent load in plain "above your usual range" terms rather than reciting ACWR by name. On the dashboard the card is live: it moves through the day as training and rest change readiness, the same value the readiness breakdown shows, and it shows only for today's night. Tap it for the breakdown. The morning report keeps the value frozen when the night was accepted.
+- **Training Readiness** (separate from the score, on the readiness strip above the dashboard's chips and on the Training Readiness card on the morning report): Shows your training readiness based on your fitness-fatigue balance — how much load your body can absorb relative to what it's adapted to handle. A fit athlete (high CTL) absorbs a given workout easily, while an untrained athlete is heavily impacted by the same effort. The base readiness is computed from training load (CTL/ATL/strain) and then **modulated by your recovery score** as an asymmetric sanity check: when the load model reads above your recovery score, only part of the excess is kept (none with no training history, at most 55% with a long one); when it reads below, 30% of the gap is given back toward your recovery score. Zones: Rest / Fatigued / Moderate / Ready. Copy describes recent load in plain "above your usual range" terms rather than reciting ACWR by name. On the dashboard the strip is one line: the value out of 10 and its word in the zone's color, over a thin bar of the four zones with a marker at the value. It is live: it moves through the day as training and rest change readiness, the same value the readiness breakdown shows. It shows only for today's night, and not when the Fitness tab is hidden or training load is paused. Tap it for the breakdown, which links to Load & Trajectory. The morning report keeps the value frozen when the night was accepted.
 - **Comeback mode:** When you turn on Settings → Modes → "Comeback mode" (for coming back from illness or injury), a score that includes vitals (Tier 3) shifts its weights to **HRV 80% / Sleep 20% / Vitals 0%** for 21 days; a score without vitals keeps its usual weights, and the SpO₂ penalty still applies. RR, RHR, and wrist temperature can stay elevated for weeks after a viral infection; Comeback mode prevents those slow-recovering signals from pulling your score down while HRV catches up. Auto-deactivates on day 21.
 - **Verdict** next to the score, by band:
   - **Excellent** (90+)
@@ -166,12 +166,12 @@ With no readings yet, a **Get started** checklist (Pair device, Connect Apple He
 - **Adjust Sleep Button**: Opens a dedicated adjustment screen (see below)
 - **Sleep Stages Card**: Visual bar showing deep/light/REM/awake breakdown with percentages. Stages come from Apple Watch via HealthKit when available, or are estimated from chest strap RR data when no Watch sleep exists.
 - **Key Metrics Grid**: Efficiency, awake time, sleep time, time in bed, sleep latency
-- **Recovery Vitals**: 2x2 grid showing overnight vitals from Apple Watch:
-  - **Respiratory Rate**: Breaths per minute with 7-day baseline comparison
-  - **SpO2**: Blood oxygen percentage
-  - **Temperature**: Actual wrist temperature with deviation-from-baseline note
-  - **Resting HR**: Resting heart rate
-  - Tap to open Vitals Detail View
+- **Vitals**: the night's vitals status (Normal / Watch / Elevated) over a row of four values:
+  - **Resp**: respiratory rate, breaths per minute
+  - **SpO₂**: blood oxygen percentage
+  - **Temp**: wrist temperature, as the change from your baseline
+  - **Sleep HR**: the strap's heart rate during sleep
+  - Tap to open the Vitals Detail View
 - **Quality Check Card**: Checkmarks comparing each metric to targets
 - **Sleep Insights Card**: Auto-generated tips based on your data
 

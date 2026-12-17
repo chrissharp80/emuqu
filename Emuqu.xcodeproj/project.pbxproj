@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		RF345992000 /* ReadinessStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB951986000 /* ReadinessStrip.swift */; };
+		RF358709001 /* SleepDetailV2View+Vitals.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2480437000 /* SleepDetailV2View+Vitals.swift */; };
 		A1282692000 /* DataQueryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK769203000 /* DataQueryTests.swift */; };
 		OB212875001 /* DataQueryFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB859079001 /* DataQueryFacts.swift */; };
 		OB469956000 /* DataQueryAggregates.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1182804001 /* DataQueryAggregates.swift */; };
@@ -1565,6 +1567,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		OB951986000 /* ReadinessStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReadinessStrip.swift"; sourceTree = "<group>"; };
+		P2480437000 /* SleepDetailV2View+Vitals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SleepDetailV2View+Vitals.swift"; sourceTree = "<group>"; };
 		CK769203000 /* DataQueryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryTests.swift"; sourceTree = "<group>"; };
 		OB859079001 /* DataQueryFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryFacts.swift"; sourceTree = "<group>"; };
 		A1182804001 /* DataQueryAggregates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryAggregates.swift"; sourceTree = "<group>"; };
@@ -4278,7 +4282,9 @@ CK256290001 /* ExportFile.swift */,
 		A0000000012 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																				A1380799001 /* VO2WorkoutSummaryCard.swift */,
+																																																																																												OB951986000 /* ReadinessStrip.swift */,
+P2480437000 /* SleepDetailV2View+Vitals.swift */,
+A1380799001 /* VO2WorkoutSummaryCard.swift */,
 OB734372000 /* VO2MaxWorkoutList.swift */,
 EF511304001 /* VO2MaxOriginSection.swift */,
 P2474997000 /* VO2MaxHistoryChart.swift */,
@@ -5101,7 +5107,9 @@ TH000001000 /* TestHelpers.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																																																																																																				OB212875001 /* DataQueryFacts.swift in Sources */,
+																																																																																																																																																																																																																																																																																																																																																												RF345992000 /* ReadinessStrip.swift in Sources */,
+RF358709001 /* SleepDetailV2View+Vitals.swift in Sources */,
+OB212875001 /* DataQueryFacts.swift in Sources */,
 OB469956000 /* DataQueryAggregates.swift in Sources */,
 OB581591000 /* DataQueryModule.swift in Sources */,
 EF152155001 /* DataQueryVirtualTable.swift in Sources */,

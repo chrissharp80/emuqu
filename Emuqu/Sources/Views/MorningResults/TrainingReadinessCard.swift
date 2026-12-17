@@ -24,6 +24,12 @@ struct TrainingReadinessCard: View {
     /// morning one: no TRIMP yet today and the context's ATL as the morning
     /// ATL, so no fatigue-dissipation gain.
     private var computedReadiness: Double {
+        Self.readiness(recoveryScore: recoveryScore, trainingContext: trainingContext, frozenReadiness: frozenReadiness)
+    }
+
+    /// The card's readiness, for the dashboard's Readiness chip to show the
+    /// same number.
+    static func readiness(recoveryScore: Double, trainingContext: TrainingContext?, frozenReadiness: Double?) -> Double {
         if let frozen = frozenReadiness { return frozen }
         let ctl = trainingContext?.ctl ?? 0
         let atlVal = trainingContext?.atl ?? 0
@@ -105,17 +111,18 @@ struct TrainingReadinessCard: View {
         }
     }
 
+    /// The four bands as shares of the 0-100 bar, for the card and the
+    /// dashboard's readiness strip: Rest, Fatigued, Moderate, Ready.
+    static let zoneShares: [Double] = [0.20, 0.25, 0.25, 0.30]
+    @MainActor static var zoneColors: [Color] { [AppTheme.dustyRose, AppTheme.terracotta, AppTheme.softGold, AppTheme.sage] }
+
     /// Background zones, widths 20% / 25% / 25% / 30%.
     private func zoneBackground(geo: GeometryProxy) -> some View {
         HStack(spacing: 0) {
-            Rectangle().fill(AppTheme.dustyRose.opacity(0.3))
-                .frame(width: geo.size.width * 0.20)
-            Rectangle().fill(AppTheme.terracotta.opacity(0.3))
-                .frame(width: geo.size.width * 0.25)
-            Rectangle().fill(AppTheme.softGold.opacity(0.3))
-                .frame(width: geo.size.width * 0.25)
-            Rectangle().fill(AppTheme.sage.opacity(0.3))
-                .frame(width: geo.size.width * 0.30)
+            ForEach(Self.zoneShares.indices, id: \.self) { index in
+                Rectangle().fill(Self.zoneColors[index].opacity(0.3))
+                    .frame(width: geo.size.width * Self.zoneShares[index])
+            }
         }
         .frame(height: 14)
         .cornerRadius(7)
