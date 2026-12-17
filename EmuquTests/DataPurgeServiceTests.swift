@@ -114,9 +114,14 @@ final class DataPurgeServiceTests: XCTestCase {
     /// The sync bookkeeping the purge resets: this test's own, over its
     /// archive, never `CloudKitSyncManager.shared`'s uploaded and pending
     /// lists. What the reset clears in standard defaults is set aside.
-    private lazy var cloudSync = CloudKitSyncManager.isolated(
-        archive: archive, directory: root.appendingPathComponent("Sync", isDirectory: true)
-    )
+    private let ownedCloudSync = TestOwned<CloudKitSyncManager>()
+    private var cloudSync: CloudKitSyncManager {
+        ownedCloudSync {
+            CloudKitSyncManager.isolated(
+                archive: archive, directory: root.appendingPathComponent("Sync", isDirectory: true)
+            )
+        }
+    }
     /// The host's sync bookkeeping, iCloud account identity, confirmed
     /// tombstones, Health-scrub list and assistant-disclaimer acceptance in
     /// standard defaults, and its units choice, put back in `tearDown`.
@@ -150,6 +155,7 @@ final class DataPurgeServiceTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCloudSync.release() }
         if let savedSettings { SettingsManager.shared.settings = savedSettings }
         SettingsManager.shared.hasAcceptedDisclaimer = savedDisclaimer
         UnitsPreferenceStore.current = savedUnits

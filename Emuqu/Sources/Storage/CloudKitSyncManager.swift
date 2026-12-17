@@ -272,6 +272,7 @@ final class CloudKitSyncManager {
     /// iCloud during a session fails silently — sync just stops working
     /// with no state change the UI could surface.
     @ObservationIgnored private let observers = NotificationTokens()
+    @ObservationIgnored let accountConfirmation: @Sendable () -> Bool
 
     private var settings: UserSettings {
         settingsManager.settings
@@ -298,7 +299,7 @@ final class CloudKitSyncManager {
     /// that wait. Checked here, right before the request, nothing starts
     /// after that. A save already sent cannot be called back.
     func saveUpload(_ record: CKRecord) async throws -> CKRecord {
-        guard cloudUploadsAllowed, !schemaUnavailable, CloudAccountIdentity.isConfirmed, !Task.isCancelled else {
+        guard cloudUploadsAllowed, !schemaUnavailable, isAccountConfirmed, !Task.isCancelled else {
             throw CloudUploadStopped()
         }
         return try await privateDB.save(record)
@@ -307,18 +308,18 @@ final class CloudKitSyncManager {
     // MARK: - Init
 
     /// The app's manager is `shared`, whose bookkeeping is at
-    /// `resolveSyncStateURL()`. A test builds its own over its archive,
-    /// settings and sync-state file, so it neither reads nor rewrites the
-    /// app's sync bookkeeping.
+    /// `resolveSyncStateURL()`, and it reads the process's account confirmation (`isAccountConfirmed`).
+    /// A test builds its own over its archive, settings, sync-state file and account confirmation, so it
+    /// neither reads nor rewrites the app's sync bookkeeping, and an account change the system announces
+    /// while the test runs does not reach it.
     init(
-        settingsManager: SettingsManager,
-        archive: SessionArchive,
-        settingsSync: CloudKitSettingsSync,
-        syncStateURL: URL
+        settingsManager: SettingsManager, archive: SessionArchive, settingsSync: CloudKitSettingsSync, syncStateURL: URL,
+        accountConfirmation: @escaping @Sendable () -> Bool = { CloudAccountIdentity.isConfirmed }
     ) {
         self.settingsManager = settingsManager
         self.archive = archive
         self.settingsSync = settingsSync
+        self.accountConfirmation = accountConfirmation
         // Cold-start: keep init lightweight — only
         // construct the URL + empty state container. The disk read of
         // sync_state.json (potentially KB of uploaded-session UUIDs) is
@@ -510,7 +511,7 @@ final class CloudKitSyncManager {
     private func saveUploadRecord(_ record: CKRecord, sessionId: UUID) async throws {
         do {
             let saved = try await saveUpload(record)
-            guard CloudAccountIdentity.isConfirmed else { return }
+            guard isAccountConfirmed else { return }
             state.markUploaded(sessionId)
             state.noteRecordVersion(saved.recordChangeTag, of: sessionId)
             trashRestore.clear(sessionId)
@@ -861,7 +862,7 @@ final class CloudKitSyncManager {
             try await self.requireSyncStillOn()
             try await self.accountGuard.requireConfirmedAccount()
             await self.pull.pullRemoteChanges()
-            try Self.requirePhaseNotCutShort()
+            try self.requirePhaseNotCutShort()
             let afterUploaded = await MainActor.run { self.state.uploadedSessionIds.count }
             return afterUploaded - beforeUploaded
         }
@@ -869,9 +870,9 @@ final class CloudKitSyncManager {
 
     /// A pull the watchdog or an account change cut short returns without an
     /// error; the sync it ends is not complete, and stamps nothing.
-    nonisolated private static func requirePhaseNotCutShort() throws {
+    nonisolated private func requirePhaseNotCutShort() throws {
         try Task.checkCancellation()
-        guard CloudAccountIdentity.isConfirmed else { throw CloudAccountGuard.Halt.stopped }
+        guard isAccountConfirmed else { throw CloudAccountGuard.Halt.stopped }
     }
 
     /// Ends a sync the user switched off while it ran, before its next
@@ -917,7 +918,7 @@ final class CloudKitSyncManager {
         // message stays) or by the user: nothing is stamped.
         // Nor does a run the account changed under after its last phase:
         // what it covered was the other account's.
-        guard settings.iCloudSyncEnabled, CloudAccountIdentity.isConfirmed else { return }
+        guard settings.iCloudSyncEnabled, isAccountConfirmed else { return }
         if !schemaUnavailable {
             apply(Self.completion(
                 syncError: lastPullErrorMessage ?? lastPushErrorMessage ?? lastDeletionErrorMessage,

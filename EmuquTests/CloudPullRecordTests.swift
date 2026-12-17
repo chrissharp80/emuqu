@@ -21,7 +21,12 @@ final class CloudPullRecordTests: XCTestCase {
         .appendingPathComponent("CloudPullRecordTests-\(UUID().uuidString)", isDirectory: true)
     private lazy var archiveDirectory = directory.appendingPathComponent("Archive", isDirectory: true)
     private lazy var archive = SessionArchive(directory: archiveDirectory)
-    private lazy var manager = CloudKitSyncManager.isolated(archive: archive, directory: directory)
+    private let ownedManager = TestOwned<CloudKitSyncManager>()
+    private var manager: CloudKitSyncManager {
+        ownedManager {
+            CloudKitSyncManager.isolated(archive: archive, directory: directory)
+        }
+    }
     private let zone = CKRecordZone.ID(zoneName: "CloudPullRecordTests", ownerName: CKCurrentUserDefaultName)
 
     /// The restore list (`TrashRestoreCoordinator`) and the sync bookkeeping
@@ -37,6 +42,7 @@ final class CloudPullRecordTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedManager.release() }
         hostDefaults?.restore()
         try FileManager.default.removeItem(at: directory)
         try await super.tearDown()

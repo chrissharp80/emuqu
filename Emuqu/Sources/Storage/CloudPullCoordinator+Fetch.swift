@@ -36,7 +36,7 @@ extension CloudPullCoordinator {
         do {
             let results = try await fetchAllRemoteRecords()
             let counts = await processRemoteRecords(results)
-            guard !Task.isCancelled, CloudAccountIdentity.isConfirmed else { return }
+            guard !Task.isCancelled, manager.isAccountConfirmed else { return }
             notePullRead(counts)
             manager.recordsAwaitingKeyCount = counts.awaitingKey
             reuploadSessionsMissingFromCloud(results)
@@ -112,7 +112,7 @@ extension CloudPullCoordinator {
     /// (`CloudAccountIdentity.isConfirmed`): another Apple ID's listing lacks
     /// every session, and re-queueing them would upload the archive into it.
     private func reuploadSessionsMissingFromCloud(_ results: [(CKRecord.ID, Result<CKRecord, Error>)]) {
-        guard CloudAccountIdentity.isConfirmed else { return }
+        guard manager.isAccountConfirmed else { return }
         guard results.allSatisfy({ if case .success = $0.1 { true } else { false } }) else { return }
         let remoteIds = Set(results.compactMap { UUID(uuidString: $0.0.recordName) })
         let missing = manager.state.uploadedSessionIds.filter {
@@ -141,7 +141,7 @@ extension CloudPullCoordinator {
         var counts = PullCounts()
         let forgotten = ForgottenSessions.ids
         for (_, result) in results {
-            if Task.isCancelled || !CloudAccountIdentity.isConfirmed { break }
+            if Task.isCancelled || !manager.isAccountConfirmed { break }
             guard let record = listedRecord(result) else { continue }
             // Seen, so an edit made here afterwards is stamped after it.
             CloudKitSessionFreshness.noteSeen(CloudKitSessionFreshness.modifiedAt(of: record))
@@ -408,7 +408,7 @@ extension CloudPullCoordinator {
             }.value
             // The stall watchdog fired, or the account changed, while it
             // decoded: the next sync imports it.
-            guard !Task.isCancelled, CloudAccountIdentity.isConfirmed else { return RecordOutcome() }
+            guard !Task.isCancelled, manager.isAccountConfirmed else { return RecordOutcome() }
             if adoptingRestore {
                 try manager.archive.archiveRestoredFromAnotherDevice(session)
             } else {

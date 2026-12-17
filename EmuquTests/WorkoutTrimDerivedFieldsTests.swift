@@ -14,7 +14,12 @@ final class WorkoutTrimDerivedFieldsTests: XCTestCase {
     private lazy var directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("WorkoutTrimDerivedFieldsTests-\(UUID().uuidString)", isDirectory: true)
     private lazy var archive = SessionArchive(directory: directory)
-    private lazy var collector = RRCollector.withoutCloudAcceptance(polarManager: PolarManager(), archive: archive)
+    private let ownedCollector = TestOwned<RRCollector>()
+    private var collector: RRCollector {
+        ownedCollector {
+            RRCollector.withoutCloudAcceptance(polarManager: PolarManager(), archive: archive)
+        }
+    }
     private let start = wholeSecondNow().addingTimeInterval(-3 * 3600)
 
     override func setUp() async throws {
@@ -23,6 +28,7 @@ final class WorkoutTrimDerivedFieldsTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         do {
             try FileManager.default.removeItem(at: directory)
         } catch {

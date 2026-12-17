@@ -15,7 +15,12 @@ final class RRCollectorTests: XCTestCase {
     /// Over a temporary archive, raw-backup folder and baseline file, never the
     /// host app's own. `lazy` so it is built after `setUp` has set the host's
     /// recording state aside.
-    lazy var collector = makeCollector()
+    private let ownedCollector = TestOwned<RRCollector>()
+    var collector: RRCollector {
+        ownedCollector {
+            makeCollector()
+        }
+    }
 
     nonisolated private let storageDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("RRCollectorTests-\(UUID().uuidString)", isDirectory: true)
@@ -41,6 +46,7 @@ final class RRCollectorTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         hostRecordingState?.restore()
         do {
             try FileManager.default.removeItem(at: storageDirectory)
@@ -160,11 +166,17 @@ final class RRCollectorSaveResultTests: XCTestCase {
         sleepScheduleProvider: { SleepSchedule(bedtimeHour: 22, bedtimeMinute: 0, sleepHours: 8.0) },
         sessionMergeModeProvider: { .off }
     )
-    private lazy var collector = makeCollector()
+    private let ownedCollector = TestOwned<RRCollector>()
+    private var collector: RRCollector {
+        ownedCollector {
+            makeCollector()
+        }
+    }
 
     private let nightStart = Date(timeIntervalSince1970: 4_102_444_800) // 2100-01-01T00:00:00Z
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         do {
             try FileManager.default.removeItem(at: directory)
         } catch {

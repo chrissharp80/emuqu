@@ -434,7 +434,7 @@ extension CloudDeletionCoordinator {
     /// account change would land in the other account's zone while this
     /// one's deletion was recorded as sent. Throws `Halt.stopped` otherwise.
     private func requireAccountStillConfirmed() throws {
-        guard CloudAccountIdentity.isConfirmed, !Task.isCancelled else { throw CloudAccountGuard.Halt.stopped }
+        guard manager.isAccountConfirmed, !Task.isCancelled else { throw CloudAccountGuard.Halt.stopped }
     }
 
     /// Re-check this device's deletions against iCloud: a deletion that never
@@ -489,7 +489,7 @@ extension CloudDeletionCoordinator {
     }
 
     private func addDeletionTask(to group: inout TaskGroup<Void>, from iterator: inout Set<UUID>.Iterator) {
-        guard !Task.isCancelled, CloudAccountIdentity.isConfirmed, let sessionId = iterator.next() else { return }
+        guard !Task.isCancelled, manager.isAccountConfirmed, let sessionId = iterator.next() else { return }
         let syncManager = manager
         group.addTask { await syncManager.deletion.performUploadDeletion(sessionId: sessionId) }
     }

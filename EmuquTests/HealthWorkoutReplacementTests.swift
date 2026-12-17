@@ -170,9 +170,13 @@ final class HealthWorkoutReplacementTests: XCTestCase {
         session.modifiedAt = CloudKitSessionFreshness.stamp(at: start)
         _ = try archive.archive(session, skipSameNightMerge: true)
         let requested = OSAllocatedUnfairLock(initialState: false)
+        let written = sessionId
         let token = NotificationCenter.default.addObserver(
             forName: .flowRecoveryArchiveSessionsNeedReupload, object: nil, queue: nil
-        ) { _ in requested.withLock { $0 = true } }
+        ) { note in
+            guard (note.userInfo?["sessionIds"] as? Set<UUID>)?.contains(written) == true else { return }
+            requested.withLock { $0 = true }
+        }
         defer { NotificationCenter.default.removeObserver(token) }
 
         let exportedAt = start.addingTimeInterval(700)

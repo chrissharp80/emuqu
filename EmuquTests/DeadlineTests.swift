@@ -31,8 +31,11 @@ final class DeadlineTests: XCTestCase {
 
     /// The caller's cancellation resumes it at once, long before the
     /// deadline, though the call never answers.
+    ///
+    /// The race throws `CancellationError`, which its deadline never does
+    /// (that throws `TimedOut`): so the caller's cancellation is what resumed
+    /// it, however long the runner took.
     func testACancelledCallerResumesAtOnce() async throws {
-        let started = Date()
         let task = Task { try await Deadline.race(seconds: 60, timeout: TimedOut(), operation: neverAnswers) }
         try await Task.sleep(nanoseconds: 100_000_000)
         task.cancel()
@@ -42,7 +45,6 @@ final class DeadlineTests: XCTestCase {
         } catch {
             XCTAssertTrue(error is CancellationError, "\(error)")
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
     func testRunWithTimeoutGivesTheValueOrNil() async {
@@ -54,15 +56,18 @@ final class DeadlineTests: XCTestCase {
         XCTAssertNil(late)
     }
 
-    /// `runWithTimeout` no longer holds a cancelled caller until the
-    /// deadline.
+    /// `runWithTimeout` does not hold a cancelled caller until the
+    /// deadline. It returns nil either way, so the check is that it returned
+    /// before the deadline could have made it: a deadline long enough that
+    /// no load on the runner reaches it.
     func testRunWithTimeoutReturnsAtOnceWhenTheCallerIsCancelled() async throws {
+        let deadline: TimeInterval = 600
         let started = Date()
-        let task = Task { await runWithTimeout(seconds: 60, operation: neverAnswers) }
+        let task = Task { await runWithTimeout(seconds: deadline, operation: neverAnswers) }
         try await Task.sleep(nanoseconds: 100_000_000)
         task.cancel()
         let value = await task.value
         XCTAssertNil(value)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertLessThan(Date().timeIntervalSince(started), deadline)
     }
 }

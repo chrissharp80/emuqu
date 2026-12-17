@@ -11,7 +11,12 @@ final class CompletionClaimTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("CompletionClaimTests-\(UUID().uuidString)", isDirectory: true)
     private var archiveDirectory: URL { directory.appendingPathComponent("Archive", isDirectory: true) }
-    private lazy var settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+    private let ownedSettings = TestOwned<SettingsManager>()
+    private var settings: SettingsManager {
+        ownedSettings {
+            SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+        }
+    }
     private var hostDefaults: HostDefaults?
 
     /// The archive backfills' done flags (`ArchiveMigrations.MigrationFlag`).
@@ -30,6 +35,7 @@ final class CompletionClaimTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedSettings.release() }
         hostDefaults?.restore()
         _ = settings.flushPendingWritesSynchronously()
         try FileManager.default.removeItem(at: directory)

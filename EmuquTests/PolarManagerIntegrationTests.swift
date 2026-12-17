@@ -7,7 +7,15 @@ import XCTest
 /// through `PolarManager.ingestHeartRate`, the same entry point the strap's feed calls (no real BLE required).
 @MainActor
 final class PolarManagerIntegrationTests: XCTestCase {
-    var manager = PolarManager()
+    private let ownedManager = TestOwned<PolarManager>()
+    var manager: PolarManager {
+        ownedManager { PolarManager() }
+    }
+
+    override func tearDown() async throws {
+        ownedManager.release()
+        try await super.tearDown()
+    }
 
     // MARK: - Streaming Data Tests
 

@@ -9,15 +9,27 @@ final class SessionImportScoringTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("SessionImportScoring-\(UUID().uuidString)", isDirectory: true)
     private lazy var archive = SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true))
-    private lazy var settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+    private let ownedSettings = TestOwned<SettingsManager>()
+    private var settings: SettingsManager {
+        ownedSettings {
+            SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+        }
+    }
     private lazy var tracker = BaselineTracker(baselineFile: directory.appendingPathComponent("HRVBaseline.json"))
-    private lazy var sessionImport = SessionImport(
-        archive: archive, archiveSignal: ArchiveSignal(), baselineTracker: tracker,
-        cloudSyncManager: CloudKitSyncManager.isolated(
-            archive: archive, directory: directory.appendingPathComponent("Sync", isDirectory: true), settings: settings
-        ),
-        sessionState: SessionState(), settingsManager: settings
-    )
+    private let ownedArchiveSignal = TestOwned<ArchiveSignal>()
+    private let ownedCloudSync = TestOwned<CloudKitSyncManager>()
+    private let ownedSessionState = TestOwned<SessionState>()
+    private var sessionImport: SessionImport {
+        SessionImport(
+            archive: archive, archiveSignal: ownedArchiveSignal { ArchiveSignal() }, baselineTracker: tracker,
+            cloudSyncManager: ownedCloudSync {
+                CloudKitSyncManager.isolated(
+                    archive: archive, directory: directory.appendingPathComponent("Sync", isDirectory: true), settings: settings
+                )
+            },
+            sessionState: ownedSessionState { SessionState() }, settingsManager: settings
+        )
+    }
 
     override func setUp() async throws {
         try await super.setUp()
@@ -26,6 +38,10 @@ final class SessionImportScoringTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedSettings.release() }
+        defer { ownedSessionState.release() }
+        defer { ownedCloudSync.release() }
+        defer { ownedArchiveSignal.release() }
         if FileManager.default.fileExists(atPath: directory.path) {
             try FileManager.default.removeItem(at: directory)
         }

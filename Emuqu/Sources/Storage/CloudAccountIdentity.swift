@@ -251,6 +251,16 @@ enum CloudAccountIdentity {
     }
 }
 
+extension CloudKitSyncManager {
+    /// Whether the signed-in iCloud account is the one this launch confirmed
+    /// (`CloudAccountIdentity.isConfirmed`), as this manager reads it
+    /// (`accountConfirmation`). Every upload, deletion and pull it runs waits
+    /// for it.
+    nonisolated var isAccountConfirmed: Bool {
+        accountConfirmation()
+    }
+}
+
 /// Checks the signed-in iCloud account against `CloudAccountIdentity` and
 /// stops sync when the two part. Built on each access, like the other sync
 /// coordinators; it holds no state of its own.
@@ -279,7 +289,7 @@ struct CloudAccountGuard {
     /// The verdict is `CloudAccountIdentity.verdict`'s; bookkeeping it cannot
     /// attribute is looked up in iCloud (`lookUpBookkeeping`).
     func confirmAccount() async -> Check {
-        if CloudAccountIdentity.isConfirmed { return .confirmed }
+        if manager.isAccountConfirmed { return .confirmed }
         let generation = CloudAccountIdentity.checkGeneration
         let current: String
         do {

@@ -20,7 +20,12 @@ final class LostSessionRecoveryTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("LostSessionRecoveryTests-\(UUID().uuidString)", isDirectory: true)
     private lazy var archive = SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true))
-    private lazy var collector = makeCollector()
+    private let ownedCollector = TestOwned<RRCollector>()
+    private var collector: RRCollector {
+        ownedCollector {
+            makeCollector()
+        }
+    }
 
     /// `SessionRecoveryService`'s rate limit on the iCloud backup pull and
     /// the per-workout auto-recovery attempt count.
@@ -39,6 +44,7 @@ final class LostSessionRecoveryTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedCollector.release() }
         hostDefaults?.restore()
         try FileManager.default.removeItem(at: directory)
         try await super.tearDown()

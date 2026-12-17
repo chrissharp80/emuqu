@@ -12,13 +12,21 @@ import XCTest
 final class ConfirmationCallSiteTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("ConfirmationCallSiteTests-\(UUID().uuidString)", isDirectory: true)
-    private let dependencies = AppDependencies()
+    /// Replaced in `tearDown`, which drops the overrides this test set (the
+    /// view model, the recorder): XCTest keeps every test case to the end of
+    /// the run.
+    private var dependencies = AppDependencies()
     private var installed: AppDependencies.InstalledScope?
-    private lazy var viewModel = AssistantViewModel(
-        services: ChatServices(.current),
-        store: ConversationStore(fileURL: directory.appendingPathComponent("conversation.json")),
-        factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("user_facts.json"))
-    )
+    private let ownedViewModel = TestOwned<AssistantViewModel>()
+    private var viewModel: AssistantViewModel {
+        ownedViewModel {
+            AssistantViewModel(
+                services: ChatServices(.current),
+                store: ConversationStore(fileURL: directory.appendingPathComponent("conversation.json")),
+                factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("user_facts.json"))
+            )
+        }
+    }
     private lazy var router = CompactToolRouter(registry: AppFactResolverFactory.build(
         archive: SessionArchive(directory: directory.appendingPathComponent("archive", isDirectory: true)),
         settings: { UserSettings() }, services: FactServices(.current)
@@ -33,8 +41,11 @@ final class ConfirmationCallSiteTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        defer { ownedViewModel.release() }
+        defer { ownedCollector.release() }
         ActiveRouteSession.shared.disengage()
         installed?.end()
+        dependencies = AppDependencies()
         try? FileManager.default.removeItem(at: directory)
         try await super.tearDown()
     }
@@ -112,12 +123,17 @@ final class ConfirmationCallSiteTests: XCTestCase {
 
     // MARK: - Workout controls
 
-    private lazy var collector = RRCollector(
-        polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
-        archive: SessionArchive(directory: directory.appendingPathComponent("collector", isDirectory: true)),
-        settingsManager: AppDependencies.current.app.settingsManager,
-        services: CollectorServices(.current)
-    )
+    private let ownedCollector = TestOwned<RRCollector>()
+    private var collector: RRCollector {
+        ownedCollector {
+            RRCollector(
+                polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
+                archive: SessionArchive(directory: directory.appendingPathComponent("collector", isDirectory: true)),
+                settingsManager: AppDependencies.current.app.settingsManager,
+                services: CollectorServices(.current)
+            )
+        }
+    }
 
     /// A recorder in a recording workout started at `start`, holding `alerts`.
     private func recordWorkout(startedAt start: Date, alerts: [WorkoutThreshold] = []) -> WorkoutRecorder {

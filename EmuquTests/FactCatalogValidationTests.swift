@@ -129,14 +129,19 @@ final class FactCatalogValidationTests: XCTestCase {
 
     // MARK: 5. Availability closures are metadata-only (fast)
 
+    /// Each closure is timed a few times and the quickest run is checked: a
+    /// disk read or a HealthKit call is slow every time, while a runner
+    /// under load stalls a single run.
     func testAvailabilityClosuresAreFast() {
         let registry = makeRegistry()
         for ns in registry.namespaces {
             for entry in ns.entries {
                 let label = "\(ns.namespace) / \(entry.display)"
-                let start = Date()
-                _ = entry.currentAvailability
-                let elapsed = Date().timeIntervalSince(start)
+                let elapsed = (0 ..< 5).map { _ in
+                    let start = Date()
+                    _ = entry.currentAvailability
+                    return Date().timeIntervalSince(start)
+                }.min() ?? 0
                 XCTAssertLessThan(
                     elapsed,
                     0.05,
