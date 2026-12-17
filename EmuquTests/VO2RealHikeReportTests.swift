@@ -69,7 +69,7 @@ final class VO2RealHikeReportTests: XCTestCase {
         let usable = gathered.catalog.filter(\.isUsable)
         var inputs = await coordinator.loadHealthInputs(usable.map(\.summary), gathered: gathered)
         for entry in usable {
-            guard case let .archive(id) = entry.source, entry.watchRoute == nil, case let .input(input, _) = VO2MaxCoordinator.readArchiveNow(id, archive: coordinator.archive, watchRoute: nil) else { continue }
+            guard case let .archive(id) = entry.source, entry.watchRoute == nil, case let .input(input, _) = VO2MaxCoordinator.readArchiveNow(id, archive: coordinator.archive, watchRoute: nil, streetHeights: gathered.streetHeights) else { continue }
             inputs[entry.summary.id] = input
         }
         let report = VO2RealHikeReport(person: gathered.person, anchors: gathered.anchors, inputs: inputs.values.sorted { $0.start < $1.start }, cutoff: cutoff, calendar: VO2MaxCoordinator.engineCalendar)

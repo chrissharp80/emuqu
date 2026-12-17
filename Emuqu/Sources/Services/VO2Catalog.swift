@@ -6,6 +6,21 @@ enum VO2WorkoutSource: Codable, Equatable, Hashable, Sendable {
     case health(UUID)
 }
 
+/// Where an app workout's heights came from (section 18.3), for the height
+/// map: a barometer trace adds to it; a stored GPS track may take from it.
+enum VO2HeightSource: Codable, Equatable, Sendable {
+    case barometer
+    case watchRoute
+    /// `mapKey` is the map's key when the track was read, so it is read
+    /// again when the map grows; `digest` the heights it took, if any.
+    case storedTrack(mapKey: String, digest: String?)
+
+    var digest: String? {
+        if case let .storedTrack(_, digest) = self { return digest }
+        return nil
+    }
+}
+
 /// One candidate workout: its summary for the duplicate rule and event
 /// order, its source, and a fingerprint that changes when it is edited.
 struct VO2CatalogEntry: Codable, Equatable, Sendable {
@@ -22,12 +37,84 @@ struct VO2CatalogEntry: Codable, Equatable, Sendable {
     /// The sport as recorded, for the detail view's list; nil in an entry
     /// stored before it was kept, until the workout is read again.
     var sport: Sport?
+    /// The day (`dayNumber`) a workout not read in full was last read: one
+    /// found unusable, or one whose Apple Watch route had not loaded. It is
+    /// read again on a later day. Nil for a workout read in full. It is not
+    /// part of `changeKey`: a re-check that finds the workout as it was
+    /// changes nothing, so it starts no replay (section 11).
+    var checkedDay: Int?
+    /// Nil for an Apple Health workout, an app workout that is not on foot,
+    /// and an entry stored before format 7 (which is read again).
+    var heightSource: VO2HeightSource?
 
     var isUsable: Bool { notUsedReason == nil }
 
     /// What a change to this entry is compared by: a route that arrives,
     /// changes or goes changes it too (section 11).
-    var changeKey: String { fingerprint + "|" + (notUsedReason?.rawValue ?? "") + "|" + (watchRoute?.uuidString ?? "") }
+    var changeKey: String {
+        fingerprint + "|" + (notUsedReason?.rawValue ?? "") + "|" + (watchRoute?.uuidString ?? "") + "|" + (heightSource?.digest ?? "")
+    }
+
+    /// Whether a stored GPS track was read against an older height map.
+    func needsHeightsRead(mapKey: String) -> Bool {
+        guard case let .storedTrack(readKey, _) = heightSource else { return false }
+        return readKey != mapKey
+    }
+
+    var isAppWorkout: Bool {
+        if case .archive = source { return true }
+        return false
+    }
+
+    func with(_ heightSource: VO2HeightSource?) -> VO2CatalogEntry {
+        var copy = self
+        copy.heightSource = heightSource
+        return copy
+    }
+
+    /// Kept, but read again on the next refresh: `checkedDay` 0 is never
+    /// today. A read that finds the same workout starts no replay.
+    func dueForReading() -> VO2CatalogEntry {
+        var copy = self
+        copy.checkedDay = 0
+        return copy
+    }
+
+    /// An app workout left out for its stored track or its altitude.
+    var isAppTrackLeftOut: Bool {
+        guard case .archive = source else { return false }
+        return notUsedReason == .noTimedTrack || notUsedReason == .noAltitude
+    }
+
+    /// Whether the entry still stands on `day`: read in full, or last read
+    /// that day.
+    func isCurrent(on day: Int) -> Bool {
+        checkedDay.map { $0 == day } ?? true
+    }
+
+    /// Whole days since 1970 in UTC, the unit `checkedDay` is kept in.
+    static func dayNumber(_ date: Date) -> Int {
+        Int(date.timeIntervalSince1970 / VO2State.secondsPerDay)
+    }
+
+    /// An entry stored before format 4, whose fingerprint carried the day it
+    /// was last read when it was not read in full, split into the
+    /// fingerprint and `checkedDay`. An Apple Health workout's fingerprint
+    /// is its end time, with one `|day` added; an archived workout's is its
+    /// file hash and Apple Watch workout, with a second `|day` added.
+    func splittingCheckedDay() -> VO2CatalogEntry {
+        let parts = fingerprint.split(separator: "|", omittingEmptySubsequences: false)
+        let plainParts: Int
+        switch source {
+        case .health: plainParts = 1
+        case .archive: plainParts = 2
+        }
+        guard parts.count == plainParts + 1, let day = parts.last.flatMap({ Int($0) }) else { return self }
+        var copy = self
+        copy.fingerprint = parts.dropLast().joined(separator: "|")
+        copy.checkedDay = day
+        return copy
+    }
 }
 
 /// What the estimate is built from, gathered on each refresh.
@@ -42,6 +129,9 @@ struct VO2Gathered: Sendable {
     /// A value the estimate cannot start without, found before any workout
     /// is read, so a person who must fix it is not made to wait for history.
     var startProblem: VO2InputField?
+    /// The height map app workouts saved before the barometer trace take
+    /// their heights from (section 18.3); nil when none was built.
+    var streetHeights: VO2StreetHeights?
 
     var history: VO2History {
         VO2History(person: person, workouts: catalog.filter(\.isUsable).map(\.summary), anchors: anchors, waitingWorkoutIDs: waitingWorkoutIDs)

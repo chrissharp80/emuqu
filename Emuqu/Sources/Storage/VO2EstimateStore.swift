@@ -4,9 +4,20 @@ import os
 /// Everything needed to reproduce the estimate, kept apart from the session
 /// archive in its own sealed file with a format number (sections 15, 18.4).
 struct VO2StoredEstimate: Codable, Equatable, Sendable {
-    static let currentFormat = 3
+    static let currentFormat = 7
     /// Format 2 lacks only each catalog entry's sport, which decodes as nil
-    /// and is filled in when the workout is next read.
+    /// and is filled in when the workout is next read. Formats 2 and 3 kept
+    /// the day a workout was last read inside its fingerprint; it is split
+    /// out on load (`VO2CatalogEntry.splittingCheckedDay`), so the first
+    /// refresh after the update replays nothing. Before format 6 an app
+    /// workout that stored no fix times was left out, and one whose altitude
+    /// failed a yes-or-no check; its fixes are now placed on its per-second
+    /// samples (`VO2ArchiveTrack.locatedFixes`) and its altitude graded
+    /// (`VO2ArchiveTrack.altitudeGradeSD`), so those left out for their track
+    /// or altitude are read again. Before format 7 an app workout did not
+    /// keep where its heights came from (`VO2HeightSource`), which the height
+    /// map needs (section 18.3), so every app workout is read again; one
+    /// read as before starts no replay.
     static let readableFormats = 2 ... currentFormat
 
     var format = Self.currentFormat
@@ -58,6 +69,7 @@ struct VO2EstimateStore: Sendable {
 
     static let estimateFile = "VO2MaxEstimate.json"
     static let logFile = "VO2MaxDailyLog.json"
+    static let heightsFile = "VO2StreetHeights.json"
 
     init(directory: URL, seal: JSONFileSeal) {
         self.directory = directory
@@ -70,6 +82,7 @@ struct VO2EstimateStore: Sendable {
 
     var estimateURL: URL { directory.appendingPathComponent(Self.estimateFile) }
     var logURL: URL { directory.appendingPathComponent(Self.logFile) }
+    var heightsURL: URL { directory.appendingPathComponent(Self.heightsFile) }
 
     /// The generation a compute starting now writes under.
     var generation: Int { gate.withLock { $0 } }
@@ -81,6 +94,9 @@ struct VO2EstimateStore: Sendable {
         guard let data = FileManager.default.contents(atPath: estimateURL.path) else { return nil }
         let stored = attempt("vo2Estimate.load") { try seal.openJSON(VO2StoredEstimate.self, from: data, with: JSONDecoder()) }
         guard var stored, VO2StoredEstimate.readableFormats.contains(stored.format), stored.parameterSet == VO2State.parameterSet else { return nil }
+        if stored.format < 4 { stored.catalog = stored.catalog.map { $0.splittingCheckedDay() } }
+        if stored.format < 6 { stored.catalog.removeAll(where: \.isAppTrackLeftOut) }
+        if stored.format < 7 { stored.catalog = stored.catalog.map { $0.isAppWorkout ? $0.dueForReading() : $0 } }
         stored.format = VO2StoredEstimate.currentFormat
         return stored
     }
@@ -89,6 +105,18 @@ struct VO2EstimateStore: Sendable {
     @discardableResult
     func save(_ estimate: VO2StoredEstimate, generation: Int) throws -> Bool {
         try writeIfCurrent(estimate, to: estimateURL, generation: generation)
+    }
+
+    /// The height map (section 18.3), or an empty one when it is missing or
+    /// unreadable; it is rebuilt from the workouts.
+    func loadHeights() -> VO2StreetHeights {
+        guard let data = FileManager.default.contents(atPath: heightsURL.path) else { return VO2StreetHeights() }
+        return attempt("vo2Estimate.loadHeights") { try seal.openJSON(VO2StreetHeights.self, from: data, with: JSONDecoder()) } ?? VO2StreetHeights()
+    }
+
+    @discardableResult
+    func saveHeights(_ heights: VO2StreetHeights, generation: Int) throws -> Bool {
+        try writeIfCurrent(heights, to: heightsURL, generation: generation)
     }
 
     func loadLog() -> [VO2DailyLogEntry] {
@@ -113,9 +141,9 @@ struct VO2EstimateStore: Sendable {
         }
     }
 
-    /// "Delete All My Data": both files, and any write still on its way.
+    /// "Delete All My Data": every file, and any write still on its way.
     func deleteAll() throws {
-        let urls = [estimateURL, logURL]
+        let urls = [estimateURL, logURL, heightsURL]
         try gate.withLock { generation in
             generation += 1
             try urls.forEach(Self.removeIfPresent)

@@ -5,14 +5,16 @@ import Foundation
 /// time is rebuilt from the pause spans first, because sample offsets skip
 /// paused time.
 enum VO2ArchiveInput {
-    static func input(_ session: HRVSession, watchRoute: VO2ArchiveTrack.Track?) -> Result<VO2WorkoutInput, VO2NotUsedReason> {
+    static func input(_ session: HRVSession, watchRoute: VO2ArchiveTrack.Track?, streetHeights: VO2StreetHeights?) -> Result<VO2WorkoutInput, VO2NotUsedReason> {
         guard let metadata = session.workoutMetadata, let activity = activity(metadata) else { return .failure(.indoor) }
         var input = base(session, metadata, activity: activity)
         guard activity.isFoot else { return .success(input) }
-        return VO2ArchiveTrack.track(session, metadata, watchRoute: watchRoute).map { track in
+        return VO2ArchiveTrack.track(session, metadata, watchRoute: watchRoute, streetHeights: streetHeights).map { track in
             input.fixes = track.fixes
             input.altitudes = track.altitudes
             input.profile = track.profile
+            input.altitudeGradeSD = track.altitudeGradeSD
+            input.streetHeightsDigest = track.streetHeights.map(VO2StreetHeights.digest)
             return input
         }
     }

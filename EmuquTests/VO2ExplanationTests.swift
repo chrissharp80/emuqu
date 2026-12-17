@@ -64,7 +64,7 @@ final class VO2ExplanationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(first.change), 2, accuracy: 1e-9, "the first workout is measured from the start")
         XCTAssertEqual(first.sport, .walk)
         XCTAssertEqual(first.sessionID, walk)
-        XCTAssertEqual(try XCTUnwrap(byID[hike.uuidString]?.change), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(byID[hike.uuidString]?.change), 0, accuracy: 1e-9, "a workout not used moves nothing")
         let fromHealth = try XCTUnwrap(byID[imported.uuidString])
         XCTAssertEqual(try XCTUnwrap(fromHealth.change), 0.5, accuracy: 1e-9)
         XCTAssertNil(fromHealth.sessionID, "an Apple Health workout has no summary in the app")
@@ -78,6 +78,30 @@ final class VO2ExplanationTests: XCTestCase {
         XCTAssertEqual(rows.first.flatMap(VO2MaxCopy.movement), VO2MaxCopy.movement(VO2WorkoutRow(
             id: "x", date: .now, sport: nil, outcome: .used, usefulMinutes: 20, vo2maxAfter: 43, change: nil, sessionID: nil
         )))
+    }
+
+    /// A rejected workout after setup answers moved the estimate shows no
+    /// change of its own: its change is measured from the estimate just
+    /// before it, not from the previous workout.
+    func testAWorkoutShowsOnlyItsOwnChange() throws {
+        let earlier = UUID(), rejected = UUID()
+        let records = [
+            VO2WorkoutRecord(id: earlier.uuidString, date: Date(timeIntervalSince1970: 1_700_100_000), outcome: .used, usefulMinutes: 20, vo2maxAfter: 32.4, vo2maxBefore: 32.6),
+            VO2WorkoutRecord(id: rejected.uuidString, date: Date(timeIntervalSince1970: 1_700_200_000), outcome: .doesNotMatch, usefulMinutes: 8, vo2maxAfter: 43.4, vo2maxBefore: 43.4)
+        ]
+        let catalog = [entry(earlier, at: 1_700_100_000, sport: .walk), entry(rejected, at: 1_700_200_000, sport: .walk)]
+        let rows = Dictionary(uniqueKeysWithValues: VO2MaxCoordinator.rows(estimate(records: records, catalog: catalog), startValue: 30).map { ($0.id, $0) })
+        XCTAssertEqual(try XCTUnwrap(rows[rejected.uuidString]?.change), 0, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(rows[earlier.uuidString]?.change), -0.2, accuracy: 1e-9)
+    }
+
+    /// A record stored before the value just before it was kept: a workout
+    /// not used shows no change, whatever happened since the last one.
+    func testAnOlderRejectedRecordShowsNoChange() throws {
+        let rejected = UUID()
+        let record = VO2WorkoutRecord(id: rejected.uuidString, date: Date(timeIntervalSince1970: 1_700_200_000), outcome: .doesNotMatch, usefulMinutes: 8, vo2maxAfter: 43.4)
+        let rows = VO2MaxCoordinator.rows(estimate(records: [record], catalog: [entry(rejected, at: 1_700_200_000, sport: .walk)]), startValue: 32.4)
+        XCTAssertEqual(try XCTUnwrap(rows.first?.change), 0, accuracy: 1e-9)
     }
 
     func testHistoryIsEachCheckpointByTheDisplayRuleThenToday() throws {

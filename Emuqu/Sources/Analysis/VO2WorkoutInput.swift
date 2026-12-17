@@ -98,6 +98,15 @@ struct VO2WorkoutInput: Codable, Equatable, Sendable {
     var isIndoor: Bool
     /// Overnight lnRMSSD more than one SD below its 28-day mean.
     var lowOvernightHRV: Bool
+    /// Grade uncertainty, percent, that the workout's altitude carries as a
+    /// whole: for a stored GPS track, how far its climb is from the saved
+    /// barometer climb, over the distance (section 18.3). Added to every
+    /// step's grade SD. Zero for a barometer trace or a watch route.
+    var altitudeGradeSD = 0.0
+    /// For a stored GPS track that took its heights from the person's own
+    /// barometer walks (section 18.3), a digest of those heights, so the
+    /// catalog notices when they change. Nil otherwise.
+    var streetHeightsDigest: String?
 
     var surface: VO2Surface { surfaceTag ?? activity.untaggedSurface }
     var stepCount: Int { Int((clockDuration / VO2Units.stepSeconds).rounded(.up)) }

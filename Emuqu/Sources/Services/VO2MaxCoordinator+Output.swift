@@ -25,7 +25,7 @@ extension VO2MaxCoordinator {
         case let .archive(id):
             guard let routeID = entry.watchRoute, let workout = healthWorkouts[routeID],
                   let route = await health.borrowedTrack(from: workout, start: entry.summary.start),
-                  case .input(let input, true) = await Self.readArchive(id, archive: archive, watchRoute: route) else { return nil }
+                  case .input(let input, true) = await Self.readArchive(id, archive: archive, watchRoute: route, streetHeights: nil) else { return nil }
             return input
         }
     }

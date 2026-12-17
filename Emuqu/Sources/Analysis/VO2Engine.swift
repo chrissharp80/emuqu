@@ -44,6 +44,10 @@ struct VO2WorkoutRecord: Codable, Equatable, Sendable {
     var outcome: VO2WorkoutOutcome
     var usefulMinutes: Double
     var vo2maxAfter: Double
+    /// The estimate just before this workout, so its own change is shown
+    /// apart from weight shifts and setup answers dated between workouts.
+    /// Nil in a record stored before it was kept.
+    var vo2maxBefore: Double?
 }
 
 /// The result of processing history up to a day.

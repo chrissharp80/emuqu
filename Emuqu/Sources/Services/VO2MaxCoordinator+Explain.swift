@@ -19,8 +19,10 @@ struct VO2WorkoutRow: Equatable, Sendable, Identifiable {
     /// The estimate after it; nil for a workout left out before the engine
     /// read it (indoors, no altitude).
     var vo2maxAfter: Double?
-    /// `vo2maxAfter` less the estimate before it: the previous workout's
-    /// value, or the starting value for the first.
+    /// `vo2maxAfter` less the estimate just before it. In a record stored
+    /// before that was kept, a workout not used moved nothing (only a used
+    /// workout changes the estimate's value), and a used one falls back to
+    /// the previous workout's value, or the starting value for the first.
     var change: Double?
     /// The app's own recording, which has a summary to open; nil for an
     /// Apple Health workout.
@@ -62,7 +64,7 @@ extension VO2MaxCoordinator {
             let entry = entries[record.id]
             rows.append(VO2WorkoutRow(
                 id: record.id, date: record.date, sport: entry?.sport, outcome: record.outcome, usefulMinutes: record.usefulMinutes,
-                vo2maxAfter: record.vo2maxAfter, change: previous.map { record.vo2maxAfter - $0 }, sessionID: entry.flatMap { sessionID($0.source) }
+                vo2maxAfter: record.vo2maxAfter, change: (record.vo2maxBefore ?? (record.outcome == .used ? previous : record.vo2maxAfter)).map { record.vo2maxAfter - $0 }, sessionID: entry.flatMap { sessionID($0.source) }
             ))
             previous = record.vo2maxAfter
         }
