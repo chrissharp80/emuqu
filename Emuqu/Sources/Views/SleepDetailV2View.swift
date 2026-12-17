@@ -102,7 +102,7 @@ struct SleepDetailV2View: View {
     /// stat row is labelled "Sleep HR", so Apple's daytime resting HR, a
     /// different measure, never fills it; without a strap sleep HR it
     /// shows no value.
-    private var effectiveVitals: RecoveryVitals? {
+    var effectiveVitals: RecoveryVitals? {
         let stored = recoveryVitals.map { session.withSleepHeartRate($0) }
         let fresh = refreshedVitals
         let mergedRHR = VitalsDetailV2View.strapMeanHR(of: session)
@@ -445,31 +445,7 @@ struct SleepDetailV2View: View {
         }
     }
 
-    @ViewBuilder
-    private var vitalsRow: some View {
-        if let v = effectiveVitals, !v.isEmpty {
-            vitalCells(v)
-        }
-    }
-
-    private func vitalCells(_ v: RecoveryVitals) -> some View {
-        HStack(spacing: 8) {
-            stat(label: String(localized: "Resp", bundle: LanguageManager.appBundle), value: v.respiratoryRate.map { String(format: "%.1f", locale: LanguageManager.appLocale, $0) } ?? "—", unit: String(localized: "br/min", bundle: LanguageManager.appBundle))
-            stat(label: String(localized: "SpO₂", bundle: LanguageManager.appBundle), value: v.oxygenSaturation.map { String(Int($0.rounded())) } ?? "—", unit: "%")
-            stat(label: String(localized: "Temp", bundle: LanguageManager.appBundle), value: tempDisplay(v.wristTemperatureDeviation))
-            stat(label: String(localized: "Sleep HR", bundle: LanguageManager.appBundle), value: v.restingHeartRate.map { String(Int($0.rounded())) } ?? "—", unit: String(localized: "bpm", bundle: LanguageManager.appBundle))
-        }
-    }
-
-    private func tempDisplay(_ celsius: Double?) -> String {
-        guard let c = celsius else { return "—" }
-        switch temperatureUnit {
-        case .celsius: return String(format: "%+.1f°C", locale: LanguageManager.appLocale, c)
-        case .fahrenheit: return String(format: "%+.1f°F", locale: LanguageManager.appLocale, c * 9 / 5)
-        }
-    }
-
-    private func stat(label: String, value: String, unit: String? = nil) -> some View {
+    func stat(label: String, value: String, unit: String? = nil) -> some View {
         VStack(spacing: 4) {
             Text(verbatim: label)
                 .font(.system(size: dt11, weight: .medium))

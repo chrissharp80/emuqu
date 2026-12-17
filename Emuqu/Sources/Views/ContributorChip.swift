@@ -37,6 +37,15 @@ struct ContributorChip: View {
 
     enum VitalsStatus {
         case normal, watch, elevated
+
+        /// The chip's word for a night's vitals status.
+        init(_ status: RecoveryVitals.VitalsStatus) {
+            switch status {
+            case .normal: self = .normal
+            case .elevated: self = .watch
+            case .warning: self = .elevated
+            }
+        }
         var word: String {
             switch self {
             case .normal: String(localized: "Normal", bundle: LanguageManager.appBundle)

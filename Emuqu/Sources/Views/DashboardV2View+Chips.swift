@@ -143,13 +143,7 @@ extension DashboardV2View {
         guard let v = latestWithVitals?.vitalsSnapshot ?? cachedDashboard?.vitals, !v.isEmpty else {
             return .vitals(status: .normal, leadVital: String(localized: "No data", bundle: LanguageManager.appBundle))
         }
-        let status: ContributorChip.VitalsStatus
-        switch v.status {
-        case .normal: status = .normal
-        case .elevated: status = .watch
-        case .warning: status = .elevated
-        }
-        return .vitals(status: status, leadVital: leadVitalSubline(v))
+        return .vitals(status: ContributorChip.VitalsStatus(v.status), leadVital: leadVitalSubline(v))
     }
 
     /// Display-sensitivity thresholds for the chip's lead-vital subline.
