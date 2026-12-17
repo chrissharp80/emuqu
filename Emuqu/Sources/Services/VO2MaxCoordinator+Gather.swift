@@ -93,19 +93,19 @@ extension VO2MaxCoordinator {
     private func archiveWorkout(_ entry: SessionArchiveEntry, known: [VO2WorkoutSource: VO2CatalogEntry], person: VO2Person) async -> VO2ReadWorkout? {
         let source = VO2WorkoutSource.archive(entry.sessionId)
         let watch = watchWorkout(covering: entry)
-        let loadedKey = entry.fileHash + "|" + (watch?.uuid.uuidString ?? "")
-        let retryKey = loadedKey + "|" + String(Int(Date().timeIntervalSince1970 / VO2State.secondsPerDay))
-        let isUnchanged = known[source].map { [loadedKey, retryKey].contains($0.fingerprint) } ?? false
+        let keys = VO2ArchiveKeys(fileHash: entry.fileHash, watch: watch?.uuid)
+        let isUnchanged = known[source].map { [keys.loaded, keys.retry].contains($0.fingerprint) } ?? false
+        let wasOffered = known[source].map { $0.isUsable && keys.isSameWorkout($0.fingerprint) } ?? false
         if isUnchanged, let cached = known[source], !Self.needsSport(cached) { return VO2ReadWorkout(entry: cached, offeredReading: nil) }
         let route = await borrowedRoute(watch, start: entry.date)
         // A route that did not load (not synced yet) is tried again tomorrow.
-        let fingerprint = watch != nil && route == nil ? retryKey : loadedKey
+        let fingerprint = watch != nil && route == nil ? keys.retry : keys.loaded
         let (read, sport) = await Self.readArchiveWithSport(entry.sessionId, archive: archive, watchRoute: route)
         switch read {
         case let .input(input, usesWatchRoute):
             let read = VO2CatalogEntry(summary: input.summary, source: source, fingerprint: fingerprint, watchRoute: usesWatchRoute ? watch?.uuid : nil, sport: sport)
-            // An unchanged workout read again only for its sport asks nothing.
-            return VO2ReadWorkout(entry: read, offeredReading: isUnchanged ? nil : offeredReading(input, person: person))
+            // Asks nothing when read again only for its sport or new rules.
+            return VO2ReadWorkout(entry: read, offeredReading: isUnchanged || wasOffered ? nil : offeredReading(input, person: person))
         case let .notUsed(reason):
             return VO2ReadWorkout(entry: Self.unusable(source, start: entry.date, fingerprint: fingerprint, reason: reason, sport: sport), offeredReading: nil)
         case .unreadable:
@@ -222,5 +222,27 @@ extension VO2MaxCoordinator {
     static func question(keeping old: VO2PendingMaxHeartRateQuestion?, offered reading: Int, at date: Date, waiting: [String]) -> VO2PendingMaxHeartRateQuestion {
         guard let old, old.reading >= reading else { return VO2PendingMaxHeartRateQuestion(reading: reading, recordedAt: date, waitingWorkoutIDs: waiting) }
         return VO2PendingMaxHeartRateQuestion(reading: old.reading, recordedAt: old.recordedAt, waitingWorkoutIDs: waiting)
+    }
+}
+
+/// An archived workout's catalog fingerprints: the saved file, the Apple
+/// Watch workout covering it, and the rules that read it
+/// (`VO2ArchiveTrack.rulesKey`), with a daily form while that Watch route
+/// does not load.
+struct VO2ArchiveKeys: Equatable, Sendable {
+    let content: String
+    let loaded: String
+    let retry: String
+
+    init(fileHash: String, watch: UUID?, now: Date = Date()) {
+        content = fileHash + "|" + (watch?.uuidString ?? "")
+        loaded = content + "|" + VO2ArchiveTrack.rulesKey
+        retry = loaded + "|" + String(Int(now.timeIntervalSince1970 / VO2State.secondsPerDay))
+    }
+
+    /// Whether a stored fingerprint is for the same file and Watch workout,
+    /// whatever rules read it.
+    func isSameWorkout(_ fingerprint: String) -> Bool {
+        fingerprint.split(separator: "|", omittingEmptySubsequences: false).prefix(2).joined(separator: "|") == content
     }
 }

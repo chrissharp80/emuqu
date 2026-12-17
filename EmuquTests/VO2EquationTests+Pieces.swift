@@ -52,6 +52,17 @@ extension VO2EquationTests {
         }
     }
 
+    func testAWorkoutsGradeUncertaintyAddsInQuadrature() {
+        let distances = (0 ..< 60).map { VO2StepDistance(meters: 6 * (Double($0) + 0.5), segment: 0) }
+        let altitudes: [Double?] = (0 ..< 60).map { 0.6 * (Double($0) + 0.5) }
+        let standing = Array(repeating: false, count: 60)
+        let grades = VO2GradeEstimator(
+            profile: .imported, distances: distances, altitudes: altitudes, standing: standing, removed: standing, addedSD: 0.75
+        ).grades()
+        guard case let .measured(_, sd) = grades[30] else { return XCTFail("Expected a measured grade, got \(grades[30])") }
+        XCTAssertEqual(sd, 1.25, accuracy: 1e-9, "σ_G = √(1.0² + 0.75² + SE²) with SE 0 (section 18.3)")
+    }
+
     func testGradeWindowStopsAtARemovedSpeedStep() {
         let distances = (0 ..< 60).map { VO2StepDistance(meters: 6 * (Double($0) + 0.5), segment: 0) }
         let altitudes: [Double?] = (0 ..< 60).map { $0 < 30 ? 0.6 * (Double($0) + 0.5) : 500 }

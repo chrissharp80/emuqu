@@ -7,13 +7,25 @@ enum VO2ArchiveTrack {
         var fixes: [VO2Fix]
         var altitudes: [VO2AltitudeSample]
         var profile: VO2RecordingProfile
+        /// Grade uncertainty, in points, that every step of an older
+        /// workout's stored track carries (section 18.3); 0 for every other
+        /// track.
+        var gradeUncertainty: Double = 0
     }
 
     /// Positions that pass the app's own filter carry no stored accuracy; they
     /// are treated as good to this many metres.
     static let storedFixAccuracy = 10.0
-    static let climbAgreementShare = 0.15
-    static let climbAgreementMeters = 15.0
+    /// Part of every archived workout's catalog fingerprint, so a change to
+    /// these rules reads each workout again, including one an earlier rule
+    /// left out.
+    static let rulesKey = "altitude-2"
+    /// A saved climb of 0 under a calculated climb above this is a total the
+    /// barometer did not record, not a reference.
+    static let unrecordedClimbMeters = 15.0
+    /// The most the climb gap may change the walking cost by: the most any
+    /// workout may claim without a lab test (section 13).
+    static let worstCostShift = 0.10
     static let revisitMeters = 15.0
     static let revisitSeconds = 300.0
     static let minimumRevisits = 10
@@ -22,8 +34,8 @@ enum VO2ArchiveTrack {
 
     /// The saved sensor trace when there is one; otherwise the route of an
     /// Apple Watch workout covering the same time (`watchRoute`); otherwise
-    /// the stored GPS track, accepted as Imported only when its altitude
-    /// passes both checks of section 18.3.
+    /// the stored GPS track as Imported, unless its altitude is badly wrong
+    /// (section 18.3, `gradeUncertainty`).
     static func track(_ session: HRVSession, _ metadata: WorkoutMetadata, watchRoute: Track?) -> Result<Track, VO2NotUsedReason> {
         if let trace = metadata.sensorTrace {
             return trace.barometer.isEmpty ? .failure(.noAltitude) : .success(native(trace))
@@ -35,10 +47,15 @@ enum VO2ArchiveTrack {
         let timed = GPXExporter.timedAsRecorded(decoded, metadata: metadata)
         let located = zip(timed, times).map { fix, time in (fix: fix, seconds: time.timeIntervalSince(session.startDate)) }
             .filter { $0.fix.verticalAccuracy >= 0 }
-        guard altitudePassesChecks(located, savedClimb: metadata.elevationGainMeters) else { return .failure(.noAltitude) }
+        let uncertainty = gradeUncertainty(located, savedClimb: metadata.elevationGainMeters, movingSeconds: metadata.activeSeconds)
+        return uncertainty.map { .success(stored(located, gradeUncertainty: $0)) } ?? .failure(.noAltitude)
+    }
+
+    /// The stored track as Imported, carrying its grade uncertainty.
+    static func stored(_ located: [(fix: CLLocation, seconds: Double)], gradeUncertainty: Double) -> Track {
         let fixes = located.map { VO2Fix(time: $0.seconds, latitude: $0.fix.coordinate.latitude, longitude: $0.fix.coordinate.longitude, horizontalAccuracy: storedFixAccuracy, chipSpeed: nil, speedAccuracy: nil) }
         let altitudes = located.map { VO2AltitudeSample(time: $0.seconds, meters: $0.fix.altitude) }
-        return .success(Track(fixes: fixes, altitudes: altitudes, profile: .imported))
+        return Track(fixes: fixes, altitudes: altitudes, profile: .imported, gradeUncertainty: gradeUncertainty)
     }
 
     static func native(_ trace: WorkoutSensorTrace) -> Track {
@@ -51,15 +68,55 @@ enum VO2ArchiveTrack {
         )
     }
 
-    /// Total climb from the stored altitude, with the app's own climb
-    /// calculation, within 15 percent or 15 m of the saved barometer climb,
-    /// and the trace agreeing with itself where the track comes back.
-    static func altitudePassesChecks(_ located: [(fix: CLLocation, seconds: Double)], savedClimb: Double?) -> Bool {
-        guard let savedClimb else { return false }
+    /// Section 18.3: the grade uncertainty, in points, the stored altitude
+    /// carries, or nil when it is badly wrong. Its climb, worked out with the
+    /// app's own climb calculation, is set against the barometer's saved
+    /// climb; the gap over the horizontal distance is the uncertainty, and
+    /// the altitude is badly wrong when that gap changes the walking cost at
+    /// the workout's average speed and climb by more than `worstCostShift`.
+    /// With no usable saved climb the altitude is used, with no added
+    /// uncertainty, only when it agrees with itself where the track comes
+    /// back.
+    static func gradeUncertainty(_ located: [(fix: CLLocation, seconds: Double)], savedClimb: Double?, movingSeconds: Double?) -> Double? {
+        let climb = calculatedClimb(located)
+        guard let saved = usableSavedClimb(savedClimb, calculated: climb) else { return agreesWithItself(located) ? 0 : nil }
+        let distance = horizontalDistance(located)
+        guard distance > 0, let seconds = [movingSeconds, timeSpan(located)].compactMap({ $0 }).first(where: { $0 > 0 }) else { return nil }
+        let shift = costShift(speed: distance / seconds, savedGrade: 100 * saved / distance, calculatedGrade: 100 * climb / distance)
+        return shift <= worstCostShift ? 100 * abs(climb - saved) / distance : nil
+    }
+
+    /// The saved climb, unless it is missing or a 0 the barometer did not
+    /// record.
+    static func usableSavedClimb(_ saved: Double?, calculated: Double) -> Double? {
+        guard let saved, saved > 0 || calculated <= unrecordedClimbMeters else { return nil }
+        return saved
+    }
+
+    /// The share by which the walking cost (section 5.1) at `speed` differs
+    /// between the two grades.
+    static func costShift(speed: Double, savedGrade: Double, calculatedGrade: Double) -> Double {
+        let reference = VO2CostModel.walk(speed: speed, grade: savedGrade)
+        return abs(VO2CostModel.walk(speed: speed, grade: calculatedGrade) - reference) / reference
+    }
+
+    static func calculatedClimb(_ located: [(fix: CLLocation, seconds: Double)]) -> Double {
         let samples = located.map { (timestamp: $0.fix.timestamp, altitudeMeters: $0.fix.altitude) }
-        let climb = BarometricAltitudeProcessor.process(samples: samples).gainMeters
-        let tolerance = max(climbAgreementMeters, climbAgreementShare * savedClimb)
-        guard abs(climb - savedClimb) <= tolerance else { return false }
+        return BarometricAltitudeProcessor.process(samples: samples).gainMeters
+    }
+
+    static func horizontalDistance(_ located: [(fix: CLLocation, seconds: Double)]) -> Double {
+        zip(located, located.dropFirst()).reduce(0) { total, pair in total + pair.1.fix.distance(from: pair.0.fix) }
+    }
+
+    static func timeSpan(_ located: [(fix: CLLocation, seconds: Double)]) -> Double? {
+        guard let first = located.first, let last = located.last else { return nil }
+        return last.seconds - first.seconds
+    }
+
+    /// Points within 15 m of each other and at least 5 minutes apart, at
+    /// least 10 such pairs, with a median altitude difference of 5 m or less.
+    static func agreesWithItself(_ located: [(fix: CLLocation, seconds: Double)]) -> Bool {
         let differences = revisitDifferences(located)
         return differences.count >= minimumRevisits && VO2Statistics.median(differences) <= worstRevisitDifference
     }

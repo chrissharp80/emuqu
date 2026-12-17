@@ -11,6 +11,9 @@ struct VO2GradeEstimator: Sendable {
     /// Steps removed as speed jumps or speeds that cannot be walking; a grade
     /// window never reaches across one (section 4.6).
     let removed: [Bool]
+    /// Grade uncertainty the whole workout carries, added in quadrature
+    /// (section 18.3).
+    var addedSD: Double = 0
 
     static let minimumSpan = 25.0
     static let minimumRecentDistance = 10.0
@@ -38,7 +41,7 @@ struct VO2GradeEstimator: Sendable {
         }
         let grade = line.slope * 100
         if abs(grade) > Self.largestGrade { return .outOfRange }
-        let sd = (profile.gradeFloor * profile.gradeFloor + pow(line.slopeSE * 100, 2)).squareRoot()
+        let sd = (profile.gradeFloor * profile.gradeFloor + addedSD * addedSD + pow(line.slopeSE * 100, 2)).squareRoot()
         return .measured(grade: grade, sd: sd)
     }
 

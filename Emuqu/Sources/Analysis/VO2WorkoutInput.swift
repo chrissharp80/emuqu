@@ -85,6 +85,10 @@ struct VO2WorkoutInput: Codable, Equatable, Sendable {
     var profile: VO2RecordingProfile
     var fixes: [VO2Fix]
     var altitudes: [VO2AltitudeSample]
+    /// Grade uncertainty, in points, every step carries on top of the
+    /// grade SD of section 4.3: an older app workout's climb gap
+    /// (section 18.3). Nil for every other workout.
+    var gradeUncertainty: Double?
     /// Median location altitude above sea level, for the altitude factor.
     var medianAltitude: Double?
     var heartRates: [VO2HeartRateReading]

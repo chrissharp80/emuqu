@@ -13,6 +13,7 @@ enum VO2ArchiveInput {
             input.fixes = track.fixes
             input.altitudes = track.altitudes
             input.profile = track.profile
+            input.gradeUncertainty = track.gradeUncertainty > 0 ? track.gradeUncertainty : nil
             return input
         }
     }
