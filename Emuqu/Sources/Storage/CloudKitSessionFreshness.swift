@@ -421,6 +421,7 @@ extension CloudPullCoordinator {
     /// The decision reads the record's date field and change tag and the
     /// index, so an unchanged session costs no download.
     func refreshIfRemoteIsNewer(_ record: CKRecord, sessionId: UUID) async -> RecordOutcome {
+        if manager.state.quarantinedSessionIds.contains(sessionId) { return await restoreUnopenableCopy(record, sessionId: sessionId) }
         let remoteModifiedAt = CloudKitSessionFreshness.modifiedAt(of: record)
         let localModifiedAt = manager.archive.entryById(sessionId)?.modifiedAt
         let tie = CloudKitSessionFreshness.onTie(

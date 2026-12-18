@@ -1,4 +1,5 @@
 import CloudKit
+import CryptoKit
 import Foundation
 
 // The push half of CloudKit sync. The manager's state, configuration and the
@@ -168,7 +169,9 @@ extension CloudKitSyncManager {
         } catch {
             // A prep the stall watchdog abandoned reports nothing into the
             // sync that already owns the state.
-            if !Task.isCancelled { await handlePrepFailure(error, sessionId: sessionId) }
+            guard !Task.isCancelled else { return nil }
+            if await quarantineIfNoKeyOpens(error, sessionId: sessionId) { return nil }
+            await handlePrepFailure(error, sessionId: sessionId)
             return nil
         }
     }
@@ -369,6 +372,25 @@ extension CloudKitSyncManager {
         state.markFailed(sessionId)
         debugLog("[CloudKit] Conflict unresolved for \(sessionId.uuidString.prefix(8)): \(reason)",
                  level: .error)
+    }
+
+    /// A held session no key on this device opens: every key was tried and
+    /// none authenticated it. Retrying cannot change that, so it is
+    /// quarantined, and the pull tries its iCloud copy
+    /// (`CloudPullCoordinator.restoreUnopenableCopy`). True when quarantined.
+    func quarantineIfNoKeyOpens(_ error: Error, sessionId: UUID) async -> Bool {
+        guard Self.noKeyOpens(error) else { return false }
+        state.markQuarantined(sessionId)
+        await state.saveQuarantineQueueAsync()
+        debugLog("[CloudKit] Push: no key on this device opens \(sessionId.uuidString.prefix(8)); held back from upload, its iCloud copy is tried at the next pull", level: .warning)
+        return true
+    }
+
+    /// Whether `error` is AES-GCM refusing every key held: the key that
+    /// sealed the bytes is not on this device.
+    nonisolated static func noKeyOpens(_ error: Error) -> Bool {
+        guard let cryptoError = error as? CryptoKitError, case .authenticationFailure = cryptoError else { return false }
+        return true
     }
 
     /// Distinguish PERMANENT prep failures from transient ones.
