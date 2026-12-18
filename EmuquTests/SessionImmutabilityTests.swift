@@ -117,8 +117,8 @@ final class SessionImmutabilityTests: XCTestCase {
         let s2 = compositeScore(rmssd: 15.0, useBaselineHRV: true)
         XCTAssertEqual(s1, s2, accuracy: 1e-12, "calculateWithBreakdown must be a pure function of its inputs.")
 
-        let r1 = ReanalysisService.computeFrozenReadiness(compositeScore: s1, trainingContext: nil)
-        let r2 = ReanalysisService.computeFrozenReadiness(compositeScore: s2, trainingContext: nil)
+        let r1 = ReanalysisService.computeFrozenReadiness(compositeScore: s1)
+        let r2 = ReanalysisService.computeFrozenReadiness(compositeScore: s2)
         XCTAssertEqual(r1, r2, accuracy: 1e-12, "frozenReadiness must be deterministic for a fixed composite.")
     }
 

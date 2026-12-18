@@ -319,7 +319,7 @@ extension UncoveredScreenSnapshotTests {
         let readiness = LiveReadiness(
             score: 64, morningRecovery: 72, morningReadiness: 70, hoursSinceMorning: 6,
             acuteFatigueLoad: 140, todayTrimp: 95, acuteChronicRatio: 1.3, adviceLoad: nil,
-            pulledDownByTodaysTraining: true, liftedByRecovery: false, todayPrimaryWorkout: nil
+            pulledDownByTodaysTraining: true, todayPrimaryWorkout: nil
         )
         check(ReadinessExplainView(readiness: readiness, onViewMorningReport: {}), "readiness-explain")
     }

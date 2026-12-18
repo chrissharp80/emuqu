@@ -1,14 +1,14 @@
 # Emuqu — Real-Time DFA α1 and Dropout-Robust Training Load
 
-**Gated live α1, window-length ectopic discrimination, route-matched load substitution and a recovery-aware readiness model**
+**Gated live α1, window-length ectopic discrimination, route-matched load substitution and a readiness score anchored on the morning recovery score**
 
-Technical White Paper • v1.4 • 22 November 2026
+Technical White Paper • v1.5 • 18 December 2026
 
 Chris Sharp • github.com/chrissharp80
 
-Describes Emuqu (formerly Flow HRV, then Flow Recovery) at source revision 44a11ce (2026-11-21), scoring version v3.3.nov2026. Emuqu is a consumer wellness app, not a medical device.
+Describes Emuqu (formerly Flow HRV, then Flow Recovery) at source revision 44a11ce (2026-11-21), scoring version v3.3.nov2026, except where it describes training readiness, which is at scoring version v3.34.dec2026 (2026-12-18). Emuqu is a consumer wellness app, not a medical device.
 
-Cite as: Sharp C. Emuqu — Real-Time DFA α1 and Dropout-Robust Training Load. Technical White Paper v1.4, 22 November 2026. github.com/chrissharp80/emuqu, docs/whitepapers/02-exercise-hrv-and-training-load.md.
+Cite as: Sharp C. Emuqu — Real-Time DFA α1 and Dropout-Robust Training Load. Technical White Paper v1.5, 18 December 2026. github.com/chrissharp80/emuqu, docs/whitepapers/02-exercise-hrv-and-training-load.md.
 
 ---
 
@@ -22,10 +22,10 @@ All of these depend on RR intervals (beat-to-beat intervals) that dropouts, lost
 2. **Ectopic discrimination by window length.** A post-session α1 dip below 0.75 that recovers within one 120 s window is labeled an "ectopic shadow" and excluded from summary statistics; a threshold crossing counts only after 180 s below the threshold.
 3. **A training-load ladder.** Power-based Training Stress Score (TSS), including TSS computed at read time from an automatic functional threshold power (FTP); a route estimate when the heart-rate load looks like a strap dropout; heart-rate TSS (hrTSS); metabolic-equivalent (MET) load; Banister training impulse (TRIMP); and the route estimate as a last resort.
 4. **Route-matched load substitution.** A failed-strap workout's load is rebuilt from the user's own TRIMP per meter on earlier runs of the same saved route, with outlier removal, a blend with the partial recording and an explicit confidence.
-5. **A recovery-aware readiness model.** A 72 h acute-fatigue term, the ATL/CTL capacity ratio and a damped acute:chronic workload ratio (ACWR) penalty, blended asymmetrically with the morning recovery score and interpolated through the day from a frozen morning value.
+5. **Readiness anchored on the morning recovery score.** Readiness is the morning HRV-based recovery score less the pull of training done since that reading: the training's load, decaying with a 24 h time constant, read through a capacity map against chronic training load (CTL). The acute:chronic workload ratio (ACWR) and ATL do not move the number; they are shown beside it and read by the training advice.
 6. **Phone–Watch strap fusion.** Watch-relayed RR intervals are used only while the phone's own strap stream is silent, so no beat is counted twice; at the end of the workout the streams are interleaved by arrival time.
 
-Section 5 gives each method's earliest dated commit (first forms from 2026-03-01, current forms by 2026-10-06), and Section 8 gives the provenance of those records. In the check reported in Section 6, the artifact filter alone keeps α1 bias within 0.023 on PhysioNet Holter recordings at artifact rates up to 3%, against 0.43–0.77 without correction.
+Section 5 gives each method's earliest dated commit (first forms from 2026-03-01, current forms by 2026-12-18), and Section 8 gives the provenance of those records. In the check reported in Section 6, the artifact filter alone keeps α1 bias within 0.023 on PhysioNet Holter recordings at artifact rates up to 3%, against 0.43–0.77 without correction.
 
 ---
 
@@ -50,7 +50,7 @@ Heart-rate load models need heart rate. Examples are the Banister training impul
 
 ### 1.4 Readiness and the acute:chronic ratio
 
-The acute:chronic workload ratio (ACWR) [13] is widely used to flag load spikes, but its statistical basis and "sweet spot" have been criticized [14]. At low chronic load the ratio is numerically unstable: for example, one walk can move it by 0.2. Undamped ACWR penalties can also contradict the morning HRV-based recovery score on the same screen. That score is described in Paper 1, *Overnight Recovery Measurement from Raw Beat Intervals* ([link](01-overnight-recovery-measurement.md)), Section 3.7.
+The acute:chronic workload ratio (ACWR) [13] is widely used to flag load spikes, but its statistical basis and "sweet spot" have been criticized [14]. At low chronic load the ratio is numerically unstable: for example, one walk can move it by 0.2. A readiness score built on training load can also contradict the morning HRV-based recovery score on the same screen, and a 7-day ATL holds it down for a week after a training block whatever the morning measurement says. That score is described in Paper 1, *Overnight Recovery Measurement from Raw Beat Intervals* ([link](01-overnight-recovery-measurement.md)), Section 3.7. In HRV-guided training trials the day's hard-or-easy call is made from morning HRV against the person's own range, and recent training load is not an input to it [35]–[39].
 
 ---
 
@@ -68,7 +68,7 @@ The acute:chronic workload ratio (ACWR) [13] is widely used to flag load spikes,
 | Offline α1 | Live pipeline on the gap-corrected timeline; freshness-limited write-back |
 | Report | Ectopic shadows; sustained AT1/AT2 crossings; band minutes; LT1 estimate; per-split α1 |
 | Load history | Ladder → capped daily sums → ATL/CTL as exponentially weighted moving averages (EWMA) → training stress balance (TSB) |
-| Readiness | Acute fatigue + capacity ratio + damped ACWR + freshness + asymmetric recovery blend; frozen morning value; intra-day interpolation |
+| Readiness | Morning recovery score − pull of training since the reading (24 h decay, read against CTL); frozen morning value; live value through the day |
 
 ---
 
@@ -327,47 +327,33 @@ Case 2 blends in 40% of the recorded value. When D is the recorded distance, the
 Inputs:
 - R_rec, the morning recovery score (0–100);
 - todayTrimp;
-- CTL and ATL;
-- anchorATL, the freshness anchor;
-- ACWR (`ACR` in the code);
-- the resolved loads of workouts in the last 72 h that fall on or after the start of the morning reading's calendar day (earlier workouts are carried by the frozen morning ATL), with the hours since each.
+- CTL;
+- the resolved loads of workouts in the last 72 h that fall on or after the start of the morning reading's calendar day, with the hours since each. Earlier workouts are already reflected in the morning measurement.
 
-On rest days ATL already carries yesterday's load, and the freshness bonus handles dissipation.
-
-1. **Acute fatigue.** With recent loads, `raw = Σ load_i · e^(−h_i/24)` and `acute = 0.30 · raw`. Without them, `raw = todayTrimp` and `acute = 0.35 · todayTrimp`.
-2. **Base.** Map `(ATL + acute)/max(CTL, 100/7)` piecewise-linearly through (0 → 100), (0.8 → 85), (1.0 → 70), (1.3 → 50), (1.5 → 30) and (2.0 → 10). The base is held at 10 above 2.0, and a ratio ≤ 0 gives 100. The floor, 100/7 ≈ 14.3 TSS/day, is one hour at threshold a week; below it the ratio is taken against the floor, so the base is continuous and non-decreasing in CTL for a given load.
-3. **ACWR damper.** This step applies only if ACWR > 1.3.
-   - `p = min(0.05 + 0.5·(ACWR − 1.3), 0.40) · min(max(CTL, 0)/50, 1)`.
-   - If R_rec ≥ 70, `p ← min(p, 0.10)`.
-   - `readiness ← readiness · (1 − p)`.
-
-   Following [14], no penalty is applied for a low ratio.
-4. **Freshness.** If anchorATL > 0, add `min(1.5 · max(0, anchorATL − ATL), 20)`.
-5. **Asymmetric blend.**
-   - Above R_rec: `R_rec + (readiness − R_rec) · min(max(CTL,0)/40, 1) · 0.55`.
-   - Below R_rec: `readiness + (R_rec − readiness) · 0.30`.
-6. **Output.** A non-finite result becomes 50, and the result is clamped to 0–100. It is displayed divided by 10:
+1. **Acute load.** With recent loads, `raw = Σ load_i · e^(−h_i/24)` and `acute = 0.30 · raw`. Without them, `raw = todayTrimp` and `acute = 0.35 · todayTrimp`.
+2. **Pull.** Map `acute/max(CTL, 100/7)` piecewise-linearly through (0 → 100), (0.8 → 85), (1.0 → 70), (1.3 → 50), (1.5 → 30) and (2.0 → 10); the map is held at 10 above 2.0, and a ratio ≤ 0 gives 100. The pull is 100 minus the mapped value. The floor, 100/7 ≈ 14.3 TSS/day, is one hour at threshold a week; below it the ratio is taken against the floor, so the pull is continuous and non-increasing in CTL for a given load.
+3. **Score.** `readiness = R_rec − pull`.
+4. **Output.** A non-finite result becomes 50, and the result is clamped to 0–100. It is displayed divided by 10:
    - Ready: ≥ 7;
    - Moderate: ≥ 4.5;
    - Fatigued: ≥ 2;
    - Rest: below 2.
 
-   "Ready" becomes "Moderate" unless a separate advice gate allows a hard day: a recovery score of at least 80 and a training load with no reason to hold back. The readiness messages that invite a hard day follow the same gate.
+   "Ready" becomes "Moderate" unless a separate advice gate allows a hard day: a recovery score of at least 80 whose own breakdown does not hold a hard day back, and a training load with no reason to hold back. The load's reasons are an ACWR above the usual range (read only once CTL is at least 2.1), training stress balance (TSB) in heavy fatigue, raised Foster monotony and strain, and training since the reading that has pulled readiness down by 3 points or more. The readiness messages that invite a hard day follow the same gate.
 
-#### 3.5.2 Frozen morning value and live interpolation
+ATL and ACWR are not inputs to the score.
 
-**Frozen value.** The morning recovery session is accepted when it is saved as the day's reading. At that point readiness is computed once, with todayTrimp = 0, anchorATL = ATL and ACWR = ATL/CTL, and stored on the 0–10 scale with the session. That snapshot holds the morning values ATL_m and CTL_m.
+#### 3.5.2 Frozen morning value and live value
 
-**Live value.** Let h be the hours since the morning session ended, and `f = clamp(h/24, 0, 1)`. During the day:
-- `ATL_eff = ATL_m + (ATL_live − ATL_m)·f`;
-- `CTL_eff = CTL_m + (CTL_live − CTL_m)·f`;
-- `ACWR = ATL_eff/CTL_eff` when CTL_eff > 0.
+**Frozen value.** The morning recovery session is accepted when it is saved as the day's reading. At that point readiness is computed once with no training since the reading, so it equals R_rec, and it is stored on the 0–10 scale with the session.
 
-ATL_m and CTL_m come from the frozen snapshot, or are 0 if it is missing. The freshness anchor is ATL_m, except at f = 1, where ATL_eff is used and the bonus collapses to 0.
+**Live value.** During the day the score is recomputed with the workouts since the start of the morning reading's day. It drops after a workout and climbs back toward R_rec as the term decays; the next morning's reading replaces the anchor. The load the advice gate reads is interpolated from the morning snapshot (ATL_m, CTL_m) toward the live values: with h the hours since the morning session ended and `f = clamp(h/24, 0, 1)`, `ATL_eff = ATL_m + (ATL_live − ATL_m)·f` and `CTL_eff = CTL_m + (CTL_live − CTL_m)·f`. Without a snapshot the live values are the anchor. The live score reads CTL_eff as its fitness base.
 
-**Other rules.** Without training metrics, readiness equals the recovery score. When readiness differs by at least 3 points from the morning-anchor readiness (the model at the frozen morning ATL/CTL with no training), the narrative says training "pulled readiness down" or rest "lifted" it.
+**Other rules.** Without training metrics, readiness equals the recovery score. When readiness is at least 3 points below the morning anchor, the narrative says training "pulled readiness down".
 
-**Why it works.** Readiness asks whether there is capacity for more load today. ATL/CTL answers this relative to what the user is accustomed to. ATL updates once a day, so the 72 h acute term (τ = 24 h) makes this morning's session count now and fade over about a day. Near a CTL of zero the ratio is numerically unstable (a 30 TSS walk at CTL 2 reads as a ratio of about 6), so the ratio divides by at least one threshold-hour a week. At that floor the first segment of the map takes about 0.57 points per TSS of a same-day workout, the rate of a strain model of 0.5 points per TSS of ATL plus the undamped load, so a beginner's light session reads as a strain model reads it. A switch between two models at a CTL boundary would instead drop a beginner's base from about 80 to 10 on the day CTL crossed it. The ACWR penalty is scaled by CTL/50 because the ratio is unstable at low chronic load [14]. It is capped at 10% when recovery is at least 70, so a ratio cannot overrule a good morning HRV-based recovery score. The blend is asymmetric for the same reason. An optimistic load model is only partly trusted, and less so at low CTL; a pessimistic one is lifted modestly. Freezing the morning value makes history reproducible, and interpolating from it keeps the live figure continuous at acceptance.
+**Why it works.** The morning recovery score is the measurement: last night's HRV, resting heart rate, sleep and vitals against the user's own baseline. Training before the reading is already in it, so a load model on top would count that training twice. Training after the reading is not in it yet; the 24 h time constant follows the review of cardiac parasympathetic recovery, which gives complete recovery in up to 24 h after low-intensity exercise, 24–48 h after threshold-intensity and at least 48 h after high-intensity exercise [40]. Reading the acute load against CTL makes the same session cost a trained user less than a beginner. Near a CTL of zero the ratio is numerically unstable (a same-day 30 TSS walk at CTL 2 reads as a ratio of about 4.5), so it divides by at least one threshold-hour a week; at that floor the first segment of the map takes about 0.39 points per TSS of a same-day workout.
+
+The 7-day ATL is not used because its time constant is a performance-model convention [11]: fitted Banister fatigue constants are imprecise (19 days, 95% CI 6–32, in elite swimmers [19]), and the model is fitted to performance over a season, not to readiness the day after a session. Under readiness it held the score down for about a week after a training block while the morning HRV read recovered. HRV-guided training trials make the daily call from morning HRV against the person's own range, with load not an input [35]–[39]; Buchheit recommends reading HRV changes in their training context [41], which is the role the ratio keeps here, beside the number and in the advice gate. Oura removed its activity contributors from its readiness score in December 2026 [42], and Polar's recharge status is built from the overnight autonomic and sleep charges, with cardio load status combined with it only in the daily exercise tip [43]. Freezing the morning value makes history reproducible.
 
 ### 3.6 Fusing the two strap paths
 
@@ -466,9 +452,11 @@ All implementations below use the DFA of Peng et al. [1]. The PhysioNet referenc
 |---|---|---|
 | Gabbett [13]; Impellizzeri et al. [14] | Ratio; critique of the ratio | — |
 | Banister et al. [9] | — | Fitness–fatigue model |
+| HRV-guided training trials [35]–[39] | Not an input | Daily call from morning HRV against the person's own range |
 | Garmin Training Readiness [32] | Not stated | Inputs published, formula not; updates through the day |
-| Polar cardio load status [33] | Not stated | Strain compared with tolerance |
-| **Emuqu** | **Penalty above 1.3, damped by CTL/50, capped when recovery is good** | **Capacity ratio + acute decay + asymmetric HRV blend; intra-day interpolation from a frozen morning value** |
+| Polar cardio load status [33]; Nightly Recharge [43] | Not stated | Recharge status from ANS and sleep charges; cardio load status combined with it only in the exercise tip |
+| Oura Readiness [42] | Not stated | Activity contributors removed December 2026 |
+| **Emuqu** | **Not in the score; shown beside it and read by the training advice** | **Morning recovery score less the 24 h-decaying pull of training since the reading, read against CTL; frozen morning value** |
 
 No public method for fusing phone and Watch strap streams was found. Emuqu uses the Watch relay only after 5 s of phone silence and interleaves the streams by arrival time at finalize.
 
@@ -569,24 +557,20 @@ The confidence is min(0.85, 0.4 + 0.15·n) for n retained earlier runs, or 0.4 w
 
 *Earliest dated record:* flow-recovery b0967a8, 2026-05-12 (first form: 0.95 × best NP; read-time power TSS); emuqu 8abc6d7, 2026-10-03 (current form: rolling 20-minute window with 90% coverage).
 
-**N11 (Section 3.5.1). A training-readiness score combines a capacity-ratio map with an acute-fatigue term, a low-CTL floor, a damped ACWR penalty, a freshness bonus and an asymmetric blend with the morning recovery score.** The steps are:
-- **Acute fatigue.** A 72 h exponentially decaying term (τ = 24 h, weight 0.30, over workouts since the start of the morning reading's day) is added to ATL inside a piecewise capacity-ratio map.
-- **Low-CTL floor.** The capacity ratio divides by at least 100/7 ≈ 14.3 TSS/day, one hour at threshold a week, so the base is continuous and non-decreasing in CTL with no switch to another model. The fitness-base boundary of 2.1 TSS/day (3.2 on the Banister TRIMP scale it was set on, ÷ 1.52, the TRIMP of an hour at threshold at the default anchors per 100 TSS) only gates whether the training advice reads the ACWR.
-- **ACWR penalty.** Any penalty above an ACWR of 1.3 is scaled by min(CTL/50, 1) and capped at 10% when the morning recovery score is at least 70.
-- **Freshness.** A capped bonus is added for ATL dissipated since the morning.
-- **Blend.** The result is blended asymmetrically with the recovery score: excess trust is min(CTL/40, 1) × 0.55, and deficit uplift is 0.30.
+**N11 (Section 3.5.1). A training-readiness score takes the morning HRV-based recovery score as its anchor and subtracts only the training done since the reading, its load decaying with τ = 24 h and read through a capacity map against CTL with a low-CTL floor.** The steps are:
+- **Anchor.** The morning recovery score; training before the reading is carried by the measurement, and ATL and ACWR do not move the score.
+- **Acute load.** Workouts since the start of the morning reading's day, each decayed as e^(−h/24) and weighted 0.30.
+- **Pull.** 100 minus the piecewise capacity map of the acute load over max(CTL, 100/7), so the same session costs a trained user less than a beginner, continuously in CTL.
 
-*Builds on:* the Banister fitness–fatigue model [9], Garmin's published Training Readiness inputs (formula not published) and Polar's cardio load status (Table 4.5) [32][33]; adds this combination and its reconciliation with the morning HRV score.
+*Builds on:* HRV-guided training, where the daily call is made from morning HRV [35]–[39]; the cardiac autonomic recovery timecourse [40]; the Banister fitness–fatigue model's CTL [9]; and Oura's and Polar's separation of load from their HRV-based scores (Table 4.5) [42][43]. Adds the subtraction of post-reading training, decayed and read against the fitness base, from the HRV-anchored score.
 
-*Earliest dated record:* flow-recovery-dev c48eeb9, 2026-03-01 (first form: squashed import with the capacity map and freshness bonus); flow-recovery 6da94a6, 2026-05-01 (current form: CTL/50 ramp and rescue cap). Later steps:
-- acute fatigue and asymmetric blend: flow-recovery-dev 6eddc97, 2026-03-15;
-- CTL 3.2 branch: flow-recovery c63d56c, 2026-04-23.
+*Earliest dated record:* flow-recovery-dev c48eeb9, 2026-03-01 (first form: squashed import with the capacity map); flow-recovery-dev 6eddc97, 2026-03-15 (24 h acute-fatigue term); emuqu, scoring version v3.34.dec2026, 2026-12-18 (current form: the morning recovery score as the anchor, with only training since the reading pulling it down).
 
-**N12 (Section 3.5.2). ATL and CTL are interpolated during the day from a frozen morning snapshot toward live values by hours-since-morning/24.** Live readiness therefore equals the frozen value at acceptance, and the freshness anchor collapses once the snapshot is more than a day old.
+**N12 (Section 3.5.2). The load the training advice reads is interpolated during the day from a frozen morning snapshot toward live values by hours-since-morning/24.** The advice therefore reads the frozen snapshot at acceptance and the live load a day later.
 
 *Builds on:* Garmin's documented intra-day updates of Training Readiness (Table 4.5) [32]; adds interpolation from a frozen snapshot.
 
-*Earliest dated record:* flow-recovery d69cddd, 2026-03-24 (first form); flow-recovery 870028e, 2026-04-05 (current form: stale-anchor collapse).
+*Earliest dated record:* flow-recovery d69cddd, 2026-03-24 (first form, then applied to the readiness score itself); flow-recovery 870028e, 2026-04-05.
 
 **N13 (Section 3.6). RR intervals relayed by a smartwatch from a chest strap are taken only while the phone's own strap stream has been silent for at least 5 s.** The relay queue is still drained while the phone is live, so beats are not replayed. At finalize, the two streams are interleaved by arrival time, each keeping its own order, before the beat timeline is rebuilt as a running sum of intervals.
 
@@ -644,7 +628,7 @@ On 2026-10-08 a separate reimplementation was checked on public PhysioNet record
 
 At these rates the filter removes almost all of the bias that uncorrected artifacts introduce. Beat times in this check come from electrocardiogram (ECG) annotations of resting and daily-life recordings. This paper documents the live α1 method. It does not claim accuracy of α1 during exercise, or agreement of the α1 crossing with laboratory thresholds for an individual user.
 
-Training load, TSB and the ACWR damper are bookkeeping on training history; they do not predict performance or injury. Emuqu is a consumer wellness app, not a medical device.
+Training load, TSB and the ACWR are bookkeeping on training history; they do not predict performance or injury. Emuqu is a consumer wellness app, not a medical device.
 
 ---
 
@@ -718,7 +702,7 @@ Neither Substack article disclosed any method in this paper.
 Chris Sharp is the sole author of these papers and of the design, and the only person who commits to the repositories above. The code was written by AI coding assistants under his direction, and some commits carry "Claude" as author or co-author; he supplied the requirements, design direction, review, testing and acceptance, and wrote no code by hand. He developed the methods described here independently and did not learn them from anyone.
 
 ### 8.6 Document history
-v1.0, v1.1, v1.2 and v1.3 all published 2026-10-08. v1.1 added prior-art comparison and provenance; v1.2 restructured method-first and moved verification detail to the cross-implementation report; v1.3 applied an editorial review (series-wide format, corrected internal references, tightened claims). v1.4, published 2026-11-22, describes source revision 44a11ce (2026-11-21) and scoring version v3.3.nov2026. Changes from v1.3: the live and offline α1 cleaner puts back and counts beats lost in a dropout (Section 3.1.3); an auto-FTP scan that cannot read a workout for a reason that may clear is retried and only raises the estimate, while a workout that can never be read does not hold the scan open (Section 3.3.2); Apple Health workouts that were never authorized read as none, and a failed workout query leaves the previous load standing (Section 3.3.4); the route-estimate backfill is held open only by failures that may clear (Section 3.4.2); a dip with a 10 bpm heart-rate climb is not a shadow, and the crossing list walks the summary's readings (Sections 3.2.1, 3.2.3); the readiness acute term counts workouts since the start of the morning reading's day, and the narrative compares with the morning-anchor readiness (Sections 3.5.1–3.5.2); Watch-relayed strap beats are drained every tick, with only a batch under 10 s old feeding α1 and live HR (Section 3.6.1); and the port-fidelity counts are stated per suite (Section 6). Correction, 2026-11-23: Section 6's port counts restated from `Tools/validation/test_ports_output.txt` (119 cases, not 114), with the commits the ports mirror.
+v1.0, v1.1, v1.2 and v1.3 all published 2026-10-08. v1.1 added prior-art comparison and provenance; v1.2 restructured method-first and moved verification detail to the cross-implementation report; v1.3 applied an editorial review (series-wide format, corrected internal references, tightened claims). v1.4, published 2026-11-22, describes source revision 44a11ce (2026-11-21) and scoring version v3.3.nov2026. Changes from v1.3: the live and offline α1 cleaner puts back and counts beats lost in a dropout (Section 3.1.3); an auto-FTP scan that cannot read a workout for a reason that may clear is retried and only raises the estimate, while a workout that can never be read does not hold the scan open (Section 3.3.2); Apple Health workouts that were never authorized read as none, and a failed workout query leaves the previous load standing (Section 3.3.4); the route-estimate backfill is held open only by failures that may clear (Section 3.4.2); a dip with a 10 bpm heart-rate climb is not a shadow, and the crossing list walks the summary's readings (Sections 3.2.1, 3.2.3); the readiness acute term counts workouts since the start of the morning reading's day, and the narrative compares with the morning-anchor readiness (Sections 3.5.1–3.5.2); Watch-relayed strap beats are drained every tick, with only a batch under 10 s old feeding α1 and live HR (Section 3.6.1); and the port-fidelity counts are stated per suite (Section 6). Correction, 2026-11-23: Section 6's port counts restated from `Tools/validation/test_ports_output.txt` (119 cases, not 114), with the commits the ports mirror. v1.5, published 2026-12-18, describes training readiness at scoring version v3.34.dec2026 (Executive Summary item 5, Section 1.4, Table 2.1, Sections 3.5 and 4.2, Section 5 (N11, N12), the last paragraph of Section 6, Appendices A and B8): readiness now takes the morning recovery score as its anchor and subtracts only training since the reading; the ACWR damper, the freshness bonus and the asymmetric blend are removed. The rest of the paper still describes revision 44a11ce.
 
 ---
 
@@ -760,6 +744,15 @@ Items marked [S] were seen only through a search-engine extract on 2026-10-08.
 32. Garmin. Training Readiness documentation (inputs; updates through the day) [Internet]. URL not recorded (accessed 2026-10-08) [S]
 33. Polar. Cardio load status documentation [Internet]. URL not recorded (accessed 2026-10-08) [S]
 34. Altini M. Blog post on the effect of ectopic beats on DFA α1 [Internet]. Medium. URL not recorded (accessed 2026-10-08) [S]
+35. Kiviniemi AM, Hautala AJ, Kinnunen H, Tulppo MP. Endurance training guided individually by daily heart rate variability measurements. Eur J Appl Physiol. 2007;101(6):743–751. doi:10.1007/s00421-007-0552-2
+36. Kiviniemi AM, Hautala AJ, Kinnunen H, Nissilä J, Virtanen P, Karjalainen J, Tulppo MP. Daily exercise prescription on the basis of HR variability among men and women. Med Sci Sports Exerc. 2010;42(7):1355–1363. doi:10.1249/MSS.0b013e3181cd5f39
+37. Vesterinen V, Nummela A, Heikura I, Laine T, Hynynen E, Botella J, Häkkinen K. Individual endurance training prescription with heart rate variability. Med Sci Sports Exerc. 2016;48(7):1347–1354. doi:10.1249/MSS.0000000000000910
+38. Javaloyes A, Sarabia JM, Lamberts RP, Moya-Ramon M. Training prescription guided by heart-rate variability in cycling. Int J Sports Physiol Perform. 2019;14(1):23–32. doi:10.1123/ijspp.2018-0122
+39. Nuuttila OP, Nummela A, Korhonen E, Häkkinen K, Kyröläinen H. Individualized endurance training based on recovery and training status in recreational runners. Med Sci Sports Exerc. 2022;54(10):1690–1701. doi:10.1249/MSS.0000000000002968
+40. Stanley J, Peake JM, Buchheit M. Cardiac parasympathetic reactivation following exercise: implications for training prescription. Sports Med. 2013;43(12):1259–1277. doi:10.1007/s40279-013-0083-4
+41. Buchheit M. Monitoring training status with HR measures: do all roads lead to Rome? Front Physiol. 2014;5:73. doi:10.3389/fphys.2014.00073
+42. Oura. Readiness Contributors [Internet]. Oura Member Care; last updated 2026-12-15. https://support.ouraring.com/hc/en-us/articles/360057791533-Readiness-Contributors (accessed 2026-12-18)
+43. Polar Electro Oy. Polar Nightly Recharge white paper [Internet]. 2019. https://polar.com/img/static/whitepapers/pdf/polar-nightly-recharge-white-paper.pdf (accessed 2026-12-18)
 
 ---
 
@@ -831,20 +824,12 @@ Items marked [S] were seen only through a search-engine extract on 2026-10-08.
 | acuteFatigueTauHours | 24 | h | Acute decay |
 | acuteFatigueCoefficient | 0.30 | — | With recent loads |
 | acuteFatigueFallbackCoefficient | 0.35 | — | todayTrimp fallback |
-| ctlThreshold | 2.1 | TSS/day | Fitness-base boundary for ACWR advice |
+| ctlThreshold | 2.1 | TSS/day | Fitness-base boundary for the ACWR advice |
 | capacityRatioCTLFloor | 100/7 ≈ 14.3 | TSS/day | Smallest CTL the capacity ratio divides by |
 | strainThreshold | 1600 | TSS-scale strain | Monotony warning (Foster's 2500 session-RPE band is near 600 at 4.2 AU per TSS, but monotony is capped at 10 here, so the TSS-scale level the strap has used is kept) |
-| capacity map | 0→100, 0.8→85, 1.0→70, 1.3→50, 1.5→30, 2.0→10 | — | Base readiness |
-| acwrOverreachingThreshold | 1.3 | — | Penalty starts |
-| penalty base / slope / cap | 0.05 / 0.50 / 0.40 | — | ACWR penalty |
-| acwrFullConfidenceCTL | 50 | load | Confidence ramp |
-| acwrRescueRecoveryThreshold | 70 | points | Rescue cap applies |
-| acwrPenaltyAutonomicRescueCap | 0.10 | — | Rescue cap |
-| freshnessGainMultiplier / cap | 1.5 / 20 | points | Freshness bonus |
-| modelTrustDivisor / ceiling | 40 / 0.55 | — | Excess trust |
-| recoveryUpliftFraction | 0.30 | — | Deficit uplift |
+| capacity map | 0→100, 0.8→85, 1.0→70, 1.3→50, 1.5→30, 2.0→10 | — | Pull of training since the reading = 100 − map |
 | labels | 7 / 4.5 / 2 | 0–10 | Ready / Moderate / Fatigued |
-| narrative delta | 3 | points | "Pulled down" / "lifted" |
+| narrative delta | 3 | points | "Pulled down" |
 | decoupling minimums | 300 s, 500 m | — | Metric withheld below |
 
 ## Appendix B: Pseudocode
@@ -996,26 +981,23 @@ autoFTP(): best over running-family workouts of the last 90 days of
   return round(0.95*best)
 
 # B8 Readiness (N11, N12)
-readiness(Rrec, todayTrimp, CTL, ATL, anchorATL, ACWR, loads):
-  if loads: raw = sum(L.load*exp(-L.h/24)); acute = 0.30*raw
-  else: raw = todayTrimp; acute = 0.35*todayTrimp
-  if CTL >= 2.1: x = piecewise((ATL+acute)/CTL)
-  else: x = max(10, 100 - 0.5*(ATL+raw))
-  if ACWR != nil and ACWR > 1.3:
-    p = min(0.05 + 0.5*(ACWR-1.3), 0.40) * min(max(CTL,0)/50, 1)
-    if Rrec >= 70: p = min(p, 0.10)
-    x *= (1 - p)
-  if anchorATL != nil and anchorATL > 0: x += min(1.5*max(0, anchorATL-ATL), 20)
-  if x > Rrec: x = Rrec + (x-Rrec)*min(max(CTL,0)/40,1)*0.55
-  elif x < Rrec: x = x + (Rrec-x)*0.30
+readiness(Rrec, todayTrimp, CTL, loads):
+  if loads: acute = 0.30*sum(L.load*exp(-L.h/24))
+  else: acute = 0.35*todayTrimp
+  pull = 100 - piecewise(acute/max(CTL, 100/7))
+  x = Rrec - pull
   return 50 if not finite(x) else clamp(x, 0, 100)
 live(Rrec, morning, liveM, now):
   f = clamp((now - morning.end)/24h, 0, 1)
   ATLe = ATL_m + (liveM.ATL - ATL_m)*f; CTLe = CTL_m + (liveM.CTL - CTL_m)*f
-  anchor = ATLe if f >= 1 else ATL_m
   loads = [L in recent72h(liveM) if L.h <= hours since startOfDay(morning.end)] or nil
-  return readiness(Rrec, liveM.todayTrimp, CTLe, ATLe, anchor, ATLe/CTLe if CTLe>0 else nil, loads)
-frozen(Rrec, ATL, CTL) = readiness(Rrec, 0, CTL, ATL, ATL, ATL/CTL if CTL>0 else nil, nil) / 10
+  x = readiness(Rrec, liveM.todayTrimp, CTLe, loads)
+  adviceLoad = (ACWR = ATLe/CTLe if CTLe>0 else nil, CTL = CTLe, TSB = CTLe - ATLe,
+                monotony and strain of the last 7 days of liveM,
+                trainedSinceReading = readiness(Rrec, 0, 0, nil) - x >= 3,
+                scoreHoldsPush = morning breakdown holds back a hard day)
+  return x, adviceLoad
+frozen(Rrec) = readiness(Rrec, 0, 0, nil) / 10
 
 # B9 Dual-path strap fusion (N13)
 tick():

@@ -4,7 +4,7 @@ import XCTest
 /// Holds the Help Center's science articles to the scoring code they describe.
 ///
 /// Each test pins a sentence that once disagreed with the code: the SpO₂ rule
-/// (a 24-hour average, not "any reading"), the ACWR damper's real cap, the
+/// (a 24-hour average, not "any reading"), whether the ACWR ratio moves readiness, the
 /// short-night sleep cap, the sleep-stage targets, the Comeback weights and
 /// the breathing-rate range. The first test keeps the illness lead-time claim
 /// that App Store Guideline 1.4.1 rules out from coming back.
@@ -68,15 +68,12 @@ final class HelpScienceAccuracyTests: XCTestCase {
         }
     }
 
-    /// The ACWR article quotes the damper's real numbers.
-    func testTheACWRDamperCopyMatchesReadinessScoring() throws {
-        let r = RecoveryScoreConstants.Readiness.self
+    /// The ACWR article says the ratio does not move Training Readiness,
+    /// which `ReadinessScoring.calculateReadiness` takes no ratio to do.
+    func testTheACWRArticleSaysTheRatioDoesNotMoveReadiness() throws {
         let copy = try text(of: "acwr-zones")
-        XCTAssertTrue(copy.contains("capped at \(Self.percent(r.acwrPenaltyAutonomicRescueCap))"))
-        XCTAssertTrue(copy.contains("\(Int(r.acwrRescueRecoveryThreshold)) or higher"))
-        XCTAssertTrue(copy.contains("at most \(Self.percent(r.acwrOverreachingPenaltyCap))"))
-        XCTAssertTrue(copy.contains("starts at \(Self.percent(r.acwrOverreachingPenaltyBase))"))
-        XCTAssertFalse(copy.contains("near zero"))
+        XCTAssertTrue(copy.contains("it does NOT move Training Readiness"))
+        XCTAssertFalse(copy.contains("damper"))
     }
 
     /// The sleep-score article describes the short-night ceiling.

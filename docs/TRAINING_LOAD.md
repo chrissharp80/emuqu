@@ -118,10 +118,9 @@ an hour at threshold gives at the default anchors (resting 60, max 180, LTHR
 | Threshold | Value | Source and conversion |
 |---|---|---|
 | `Readiness.ctlThreshold` | 2.1 TSS/day | the "meaningful fitness base" boundary below which the ACWR advice is not given, 3.2 on the TRIMP scale ÷ 1.52 |
-| `Readiness.capacityRatioCTLFloor` | 100/7 ≈ 14.3 TSS/day | the smallest CTL the readiness capacity ratio divides by: one hour at threshold a week. Readiness is continuous and non-decreasing in CTL for a given load; at the floor a same-day workout costs about 0.57 points per TSS, the rate of a strain model of 0.5 points per TSS of ATL plus the undamped load |
+| `Readiness.capacityRatioCTLFloor` | 100/7 ≈ 14.3 TSS/day | the smallest CTL the readiness capacity ratio divides by: one hour at threshold a week. The pull of training since the morning reading is continuous and non-increasing in CTL for a given load; at the floor a same-day workout costs about 0.39 points per TSS |
 | `Training.strainThreshold` | 1600 (unchanged) | Foster's moderate band is 2500 session-RPE units (RPE × min; Foster 1998) for monotony of about 1.5–2.5; at 420 AU per 100 TSS (an hour at threshold, RPE 7) that is near 600, but this app caps monotony at 10, so 600 would warn on a week of seven 20-TSS walks (strain 1400). 1600 is the threshold the strap's TSS loads are checked against |
 | `interpretCTL` bands (Deep Dive PDF) | 20 / 40 / 70 / 100 | TrainingPeaks / Coggan PMC ranges for CTL in TSS/day |
-| `acwrFullConfidenceCTL` 50, `modelTrustDivisor` 40, `freshnessGainMultiplier` 1.5 | unchanged | no TRIMP-scale derivation; they act on the strap's hrTSS, which is on the TSS scale |
 
 Ratios (ACWR bands, capacity-ratio breakpoints, Foster monotony) do not depend
 on the scale. TSB, ramp-rate and daily-load bands (TSB ±5/10/25, ramp 8
@@ -334,10 +333,12 @@ the one place both the dashboard and the AI read from, so they can't disagree:
   already manifests downstream as suppressed HRV / elevated RHR, so scoring it
   separately double-counts the same physiological event (Impellizzeri 2020,
   Altini 2025).
-- **Training Readiness:** ATL/CTL above 1.3 (ACWR) applies a dampened penalty
-  to the readiness score (`ReadinessScoring.applyACWRModifier`,
-  `ReadinessScoring.swift`), shown on `TrainingReadinessCard` and through
-  `LiveReadiness`. Readiness is a separate verdict from the Recovery Score.
+- **Training Readiness:** NOT included as ATL, CTL or ACWR. Readiness starts
+  from the morning recovery score and takes off only the workouts since that
+  reading, decaying with τ = 24 h and read against CTL
+  (`ReadinessScoring.calculateReadiness`; see ARCHITECTURE.md, Training
+  Readiness Calculation). The ratio is shown beside it as context, and
+  `TrainingAdviceGate` reads it for the advice and the "Ready" word.
 - **Load & Trajectory surface:** the primary consumer (chart, verdict, form,
   ramp, monotony warning). The Training Load screen shows the same monotony
   warning.

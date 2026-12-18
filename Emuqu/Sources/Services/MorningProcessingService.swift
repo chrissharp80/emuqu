@@ -389,9 +389,7 @@ final class MorningProcessingService {
         if let scored {
             finalSession.recoveryScore = scored.score
             finalSession.scoreBreakdown = scored.breakdown
-            finalSession.frozenReadiness = ReanalysisService.computeFrozenReadiness(
-                compositeScore: scored.breakdown.compositeScore, trainingContext: trainingContext
-            )
+            finalSession.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: scored.breakdown.compositeScore)
         }
         // Only for complete, non-background sessions.
         if finalSession.state == .complete, !isBackgroundRefinement {

@@ -133,13 +133,13 @@ extension SessionDataMigrations {
     }
 
     /// The corrected context goes on the snapshot and the analysis result,
-    /// and the frozen readiness, which does read the load, is recomputed from
-    /// the night's own composite. The recovery score and its breakdown stay.
+    /// and the frozen readiness is recomputed from the night's own composite.
+    /// The recovery score and its breakdown stay.
     private static func applyCorrectedContext(_ context: TrainingContext, to stored: inout HRVSession) {
         stored.trainingSnapshot = context
         stored.analysisResult?.trainingContext = context
         guard let composite = stored.scoreBreakdown?.compositeScore else { return }
-        stored.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: composite, trainingContext: context)
+        stored.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: composite)
     }
 
     /// Only sessions that were scored as a night are rescored by a migration.

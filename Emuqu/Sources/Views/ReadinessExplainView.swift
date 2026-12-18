@@ -82,7 +82,7 @@ struct ReadinessExplainView: View {
 
     /// One-sentence observation, sourced from the snapshot so the same
     /// language can flow to the loop card under the medallion. The model
-    /// already names the day's main event (workout or fatigue dissipation)
+    /// already names the day's main event (the workout that pulled it down)
     /// when there is one; this view just renders.
     private var headlineObservation: some View {
         Text(verbatim: readiness.headline)

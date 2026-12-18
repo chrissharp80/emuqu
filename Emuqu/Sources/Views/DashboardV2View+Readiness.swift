@@ -38,7 +38,7 @@ extension DashboardV2View {
         let preferred: TrainingAdviceGate.Load? = live?.adviceLoad ?? TrainingAdviceGate.Load.preferring(live: nil, frozen: context)
         let load = preferred.holding(for: session.scoreBreakdown)
         let readiness = TrainingReadinessCard.readiness(
-            recoveryScore: recovery, trainingContext: context, frozenReadiness: live.map { $0.score / 10 } ?? session.frozenReadiness
+            recoveryScore: recovery, frozenReadiness: live.map { $0.score / 10 } ?? session.frozenReadiness
         )
         return ReadinessStrip(
             readiness: readiness,

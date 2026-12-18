@@ -3,10 +3,10 @@ import Foundation
 /// Live readiness — the dashboard hero's "where am I right now" number.
 ///
 /// The morning Recovery Score is frozen at acceptance: it's what the night
-/// gave you. Readiness is *that* score, plus everything that has happened
-/// since — today's workout, ATL still dissipating, hours spent recovering.
-/// A 93 "Excellent" morning still gets pulled down by a hard afternoon run,
-/// and a 60 "Fair" morning recovers as a rest day passes.
+/// gave you. Readiness is *that* score, less the training done since the
+/// reading, which fades over about a day (`ReadinessScoring`). A 93
+/// "Excellent" morning still gets pulled down by a hard afternoon run, and
+/// climbs back toward the morning score as the hours pass.
 ///
 /// A pure helper so the Dashboard v2 hero and the
 /// "why readiness is here" detail panel can both call it without re-deriving
@@ -16,14 +16,11 @@ struct LiveReadiness {
     let score: Double
     /// 0-100 — the frozen morning recovery score that fed readiness.
     let morningRecovery: Double
-    /// 0-100 — readiness as the model read it at the morning anchor: the
-    /// frozen ATL/CTL snapshot with no acute fatigue and no dissipation yet,
-    /// the inputs acceptance freezes. The drift flags and the headline's
-    /// "from this morning" numbers measure from here, so a model/recovery
-    /// gap that already existed at the reading is not told as a change.
+    /// 0-100 — readiness at the morning anchor, with no training since the
+    /// reading: the morning recovery score. The drift flag and the
+    /// headline's "from this morning" numbers measure from here.
     let morningReadiness: Double
-    /// Hours elapsed since the morning session ended. Drives intra-day
-    /// fatigue dissipation.
+    /// Hours elapsed since the morning session ended.
     let hoursSinceMorning: Double
     /// Sum of TRIMP from workouts in the last 72h (after exponential decay
     /// is applied — i.e. what the readiness math actually consumed).
@@ -42,10 +39,6 @@ struct LiveReadiness {
     /// headline say "your afternoon run pulled this down" instead of
     /// repeating the morning copy.
     let pulledDownByTodaysTraining: Bool
-    /// True when `score` is at least 3 points above `morningReadiness`:
-    /// fatigue dissipation since morning has lifted readiness above where
-    /// it started (rest day, ATL bleeding off).
-    let liftedByRecovery: Bool
     /// The day's marquee workout — the one worth naming in narrative copy.
     /// Picked as the highest-TRIMP today; nil on rest days. Lets the panel
     /// say "45-min run (heavy load) pulled this down" instead of leaning on raw
@@ -115,18 +108,16 @@ struct LiveReadiness {
     ) -> LiveReadiness {
         let score = ReadinessScoring.calculateReadiness(
             recoveryScore: recoveryScore, todayTrimp: live.todayTrimp,
-            ctl: interpolated.ctl, atl: interpolated.atl,
-            morningATL: interpolated.morningATLForReadiness,
-            acuteChronicRatio: interpolated.acr, recentWorkoutLoads: recentLoads
+            ctl: interpolated.ctl, recentWorkoutLoads: recentLoads
         )
-        let anchorScore = morningReadiness(recoveryScore: recoveryScore, interpolated: interpolated)
+        let anchorScore = morningReadiness(recoveryScore: recoveryScore)
         return LiveReadiness(
             score: score, morningRecovery: recoveryScore, morningReadiness: anchorScore,
             hoursSinceMorning: hoursSinceMorning,
             acuteFatigueLoad: ReadinessScoring.rawAcuteFatigue(todayTrimp: live.todayTrimp, recentWorkoutLoads: recentLoads),
             todayTrimp: live.todayTrimp, acuteChronicRatio: interpolated.acr,
             adviceLoad: gateLoad(interpolated: interpolated, live: live, now: now),
-            pulledDownByTodaysTraining: anchorScore - score >= 3, liftedByRecovery: score - anchorScore >= 3,
+            pulledDownByTodaysTraining: anchorScore - score >= 3,
             todayPrimaryWorkout: WorkoutDescriptor.todayPrimary(
                 from: live.todayWorkouts.isEmpty ? live.recentWorkouts : live.todayWorkouts,
                 now: now
@@ -158,13 +149,12 @@ struct LiveReadiness {
             acuteChronicRatio: nil,
             adviceLoad: nil,
             pulledDownByTodaysTraining: false,
-            liftedByRecovery: false,
             todayPrimaryWorkout: nil
         )
     }
 
-    /// The gate's view of the same interpolated load the score used, with the
-    /// monotony of the last seven days of live TRIMP.
+    /// The gate's view of the interpolated load, with the monotony of the
+    /// last seven days of live TRIMP. The score does not read it.
     private static func gateLoad(interpolated: InterpolatedLoad, live: TrainingMetrics, now: Date) -> TrainingAdviceGate.Load {
         var load = TrainingAdviceGate.Load(metrics: live, referenceDate: now)
         load.acwr = interpolated.acr
@@ -173,42 +163,34 @@ struct LiveReadiness {
         return load
     }
 
-    /// Readiness at the morning anchor: the frozen ATL/CTL snapshot with no
-    /// acute fatigue and no dissipation, the same inputs acceptance freezes
-    /// (`ReanalysisService.computeFrozenReadiness`). Equals the live score at
-    /// hour 0 when nothing has been trained since the anchor.
-    private static func morningReadiness(recoveryScore: Double, interpolated: InterpolatedLoad) -> Double {
-        let atl = interpolated.morningATL
-        let ctl = interpolated.morningCTL
-        return ReadinessScoring.calculateReadiness(
-            recoveryScore: recoveryScore, todayTrimp: 0, ctl: ctl, atl: atl,
-            morningATL: atl, acuteChronicRatio: ctl > 0 ? atl / ctl : nil
-        )
+    /// Readiness at the morning anchor: no training since the reading, the
+    /// value acceptance freezes (`ReanalysisService.computeFrozenReadiness`).
+    /// Equals the live score at hour 0 when nothing has been trained since
+    /// the anchor.
+    private static func morningReadiness(recoveryScore: Double) -> Double {
+        ReadinessScoring.calculateReadiness(recoveryScore: recoveryScore, todayTrimp: 0, ctl: 0)
     }
 
     /// ATL/CTL blended between this morning's frozen snapshot and today's live
-    /// values, plus the anchor the freshness bonus is measured from and the
-    /// frozen snapshot itself.
+    /// values: the load the advice gate and the panel's ratio read, and the
+    /// fitness base today's training is read against.
     struct InterpolatedLoad {
         let atl: Double
         let ctl: Double
         let acr: Double?
-        let morningATLForReadiness: Double
-        let morningATL: Double
-        let morningCTL: Double
     }
 
     /// ATL/CTL are interpolated between the frozen morning values and the
-    /// stepped EWMA values via dayFraction, so readiness matches the accepted
-    /// score at acceptance time and gradually relaxes as real hours pass.
+    /// stepped EWMA values via dayFraction, so the load the gate reads matches
+    /// the accepted snapshot at acceptance time and moves to the live values
+    /// over the day.
     ///
     /// When the morning context is missing (no session, or a session whose
     /// training snapshot did not persist), the live values are the anchor:
-    /// there is no frozen morning load to blend from. A zero anchor instead
-    /// read a trained athlete as carrying no load at all, so the morning
-    /// readiness, the freshness bonus and the blended ATL/CTL all started
-    /// from an untrained athlete and ramped toward the real load across the
-    /// day.
+    /// there is no frozen morning load to blend from. A zero anchor would
+    /// read a trained athlete as carrying no load at all, so the blended
+    /// ATL/CTL would start from an untrained athlete and ramp toward the
+    /// real load across the day.
     private static func interpolatedLoad(
         morningSession: HRVSession?,
         live: TrainingMetrics,
@@ -221,25 +203,18 @@ struct LiveReadiness {
         let dayFraction = min(max(hoursSinceMorning / 24.0, 0), 1.0)
         let effectiveATL = morningATL + (live.atl - morningATL) * dayFraction
         let effectiveCTL = morningCTL + (live.ctl - morningCTL) * dayFraction
-        // For stale sessions (>24h since acceptance) the frozen morning ATL is
-        // yesterday's snapshot — no longer a meaningful "this morning" anchor
-        // for the freshness bonus. Using the interpolated value collapses the
-        // bonus to zero rather than rewarding multi-day decay.
         return InterpolatedLoad(
             atl: effectiveATL, ctl: effectiveCTL,
-            acr: effectiveCTL > 0 ? effectiveATL / effectiveCTL : nil,
-            morningATLForReadiness: dayFraction >= 1.0 ? effectiveATL : morningATL,
-            morningATL: morningATL, morningCTL: morningCTL
+            acr: effectiveCTL > 0 ? effectiveATL / effectiveCTL : nil
         )
     }
 
     /// Headline copy for the explain panel, in `NarrativeLanguage`. Names the
     /// day's main event when there is one — the workout that pulled readiness
-    /// down, or the rest that lifted it. Falls back to the calculator's stock
-    /// readiness message when neither story applies.
+    /// down. Falls back to the calculator's stock readiness message
+    /// otherwise.
     var headline: String {
         let drop = Int((morningReadiness - score).rounded())
-        let lift = Int((score - morningReadiness).rounded())
         if pulledDownByTodaysTraining {
             if let w = todayPrimaryWorkout {
                 let phrase = w.phrase
@@ -247,12 +222,8 @@ struct LiveReadiness {
             }
             // No workout today but readiness still dragged: a workout since
             // the morning reading's day began (last evening, before the
-            // next reading) decaying via the 24h acute-fatigue term, or the
-            // ATL/CTL interpolation and ACWR penalty moving the model.
+            // next reading) decaying via the 24h acute-fatigue term.
             return String(localized: "Recent training is pulling readiness about \(drop) below this morning.", bundle: NarrativeLanguage.bundle)
-        }
-        if liftedByRecovery {
-            return String(localized: "Fatigue is dissipating through the day — readiness is up about \(lift) from this morning.", bundle: NarrativeLanguage.bundle)
         }
         return ReadinessScoring.readinessMessage(for: score / 10, recoveryScore: morningRecovery, load: adviceLoad)
     }
@@ -271,9 +242,6 @@ struct LiveReadiness {
         }
         if pulledDownByTodaysTraining {
             return String(localized: "Recent training is still in your legs — let it absorb.", bundle: NarrativeLanguage.bundle)
-        }
-        if liftedByRecovery {
-            return String(localized: "Body is using the day to recover — readiness is climbing.", bundle: NarrativeLanguage.bundle)
         }
         return nil
     }

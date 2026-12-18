@@ -125,8 +125,6 @@ extension SessionDataMigrations {
         )
         updated.recoveryScore = RecoveryScoreCalculator.toTenScale(newBreakdown.compositeScore)
         updated.scoreBreakdown = newBreakdown
-        updated.frozenReadiness = ReanalysisService.computeFrozenReadiness(
-            compositeScore: newBreakdown.compositeScore, trainingContext: bestTraining
-        )
+        updated.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: newBreakdown.compositeScore)
     }
 }

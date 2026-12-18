@@ -189,7 +189,6 @@ extension MorningDetailCards {
         let context = vm.displaySession.trainingSnapshot ?? vm.displayResult.trainingContext
         return TrainingReadinessCard(
             recoveryScore: vm.compositeRecoveryScore,
-            trainingContext: context,
             adviceLoad: TrainingAdviceGate.Load.preferring(live: vm.adviceLiveLoad, frozen: context).holding(for: vm.displaySession.scoreBreakdown),
             frozenReadiness: vm.displaySession.frozenReadiness
         )

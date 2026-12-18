@@ -146,9 +146,7 @@ struct SampleDataLibrary {
         if let outcome = await morning.computeRecoveryScore(for: session, from: result) {
             session.recoveryScore = outcome.score
             session.scoreBreakdown = outcome.breakdown
-            session.frozenReadiness = ReanalysisService.computeFrozenReadiness(
-                compositeScore: outcome.breakdown.compositeScore, trainingContext: result.trainingContext
-            )
+            session.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: outcome.breakdown.compositeScore)
         }
         baselineTracker.update(with: session, sleepSchedule: settingsManager.settings.sleepSchedule)
         return session

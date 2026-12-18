@@ -131,15 +131,11 @@ enum RecoveryScoreConstants {
 
         /// The smallest CTL the capacity ratio divides by, in TSS per day:
         /// one hour at threshold a week, 100 TSS / 7 days. Below it the
-        /// ratio is noise around a near-zero denominator (one 30-TSS walk at
-        /// CTL 2.1 reads as a ratio of 6); against this floor the same walk
-        /// reads near 1, "matched". At this floor the capacity map's first
-        /// segment (15 points per 0.8 of ratio) takes about 0.57 points per
-        /// TSS of a same-day workout counted at 0.43 of its load (ATL's
-        /// 1 - e^(-1/7) plus the 0.30 acute share), the rate a pure strain
-        /// model of 0.5 points per TSS of ATL plus the undamped load gives,
-        /// so a beginner's first light workout reads as a strain model
-        /// would read it.
+        /// ratio is noise around a near-zero denominator (a same-day 30-TSS
+        /// walk at CTL 2.1 reads as a ratio of about 4.3); against this floor
+        /// the same walk reads about 0.6. At this floor the capacity map's first
+        /// segment (15 points per 0.8 of ratio) takes about 0.39 points per
+        /// TSS of a same-day workout counted at its 0.30 acute share.
         static let capacityRatioCTLFloor: Double = 100.0 / 7.0
 
         /// Capacity ratio breakpoints and corresponding readiness values
@@ -155,54 +151,6 @@ enum RecoveryScoreConstants {
         static let readinessAtBreak3: Double = 50.0
         static let readinessAtBreak4: Double = 30.0
         static let readinessAtBreak5: Double = 10.0
-
-        /// ACWR modifier thresholds for readiness. Only the overreaching
-        /// threshold is read; `acwrDetrainingThreshold` has no callers.
-        static let acwrOverreachingThreshold: Double = 1.3
-        static let acwrDetrainingThreshold: Double = 0.8
-        /// ACWR overreaching penalty base + slope
-        static let acwrOverreachingPenaltyBase: Double = 0.05
-        static let acwrOverreachingPenaltySlope: Double = 0.50
-        static let acwrOverreachingPenaltyCap: Double = 0.40
-        /// ACWR detraining penalty slope and cap. Not read: no code applies a
-        /// detraining penalty to readiness. They stay, with
-        /// `acwrDetrainingThreshold`, because `check_scoring_governance.sh`
-        /// hashes these numbers and removing them is a scoring-version change.
-        static let acwrDetrainingPenaltySlope: Double = 0.20
-        static let acwrDetrainingPenaltyCap: Double = 0.10
-
-        /// ACWR is mathematically noisy at low CTL.
-        /// Gabbett's original work was on professional rugby (CTL 60-90);
-        /// at CTL=16 a single 25-TSS walk swings the ratio by ~0.2.
-        /// Penalising readiness off a noisy ratio is a false alarm.
-        /// Confidence ramps linearly: full penalty at CTL ≥ 50 TSS/day, zero
-        /// effective penalty at CTL = 0. Smooth ramp avoids a cliff.
-        static let acwrFullConfidenceCTL: Double = 50.0
-
-        /// When the user's autonomic state clearly says
-        /// "recovered" (recovery score above this), cap the ACWR
-        /// overreaching penalty. For example: recovery 73, HRV +7.5ms above
-        /// baseline, PNS +1.82, yet ACWR=1.4 from a low CTL base would make
-        /// readiness read "Fatigued". Capping ensures the dashboard's
-        /// HRV-Readiness pill and Training-Readiness pill agree on
-        /// well-recovered mornings instead of contradicting each other.
-        static let acwrRescueRecoveryThreshold: Double = 70.0
-        static let acwrPenaltyAutonomicRescueCap: Double = 0.10
-
-        /// Freshness gain multiplier per ATL unit (TSS per day) dissipated
-        static let freshnessGainMultiplier: Double = 1.5
-        /// Maximum freshness gain from ATL dissipation
-        static let freshnessGainCap: Double = 20.0
-
-        /// Recovery modulation: model trust scales with CTL (TSS per day)
-        static let modelTrustDivisor: Double = 40.0
-        /// Maximum model trust fraction when model overestimates.
-        /// At 0.55 the blend is ~45% recovery / 55% model, consistent with
-        /// the literature recommending 50-70% weighting toward HRV as the
-        /// direct physiological signal (Plews 2013, Buchheit 2014, Altini).
-        static let modelTrustCeiling: Double = 0.55
-        /// Recovery uplift fraction when model underestimates
-        static let recoveryUpliftFraction: Double = 0.30
     }
 
     // MARK: - HRV against the baseline

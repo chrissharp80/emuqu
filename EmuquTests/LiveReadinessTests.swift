@@ -5,9 +5,8 @@ import XCTest
 /// Tests for `LiveReadiness.compute` — the dashboard medallion's "right now"
 /// readiness number. The math wraps `RecoveryScoreCalculator.calculateReadiness`
 /// (which has its own coverage); these tests pin the *wrapping* layer:
-/// dayFraction interpolation, missing-context fallbacks, the
-/// pulledDownByTodaysTraining / liftedByRecovery flags, and the 72h workout
-/// load filter.
+/// the morning anchor, missing-context fallbacks, the
+/// pulledDownByTodaysTraining flag, and the 72h workout load filter.
 final class LiveReadinessTests: XCTestCase {
 
     /// Deterministic "now" anchored to **noon today**.
@@ -34,7 +33,6 @@ final class LiveReadinessTests: XCTestCase {
         XCTAssertEqual(r.score, 78, accuracy: 0.01)
         XCTAssertEqual(r.morningRecovery, 78, accuracy: 0.01)
         XCTAssertFalse(r.pulledDownByTodaysTraining)
-        XCTAssertFalse(r.liftedByRecovery)
     }
 
     func testNoLiveMetricsCollapsesToInputScore() {
@@ -45,9 +43,9 @@ final class LiveReadinessTests: XCTestCase {
         XCTAssertEqual(r.morningRecovery, 85, accuracy: 0.01)
     }
 
-    func testRestDayReadinessTracksMorningRecovery() {
-        // No today TRIMP, no recent workouts, ATL/CTL stable. Readiness
-        // should be in the same neighborhood as the morning recovery score.
+    func testRestDayReadinessIsTheMorningRecoveryScore() {
+        // No today TRIMP, no recent workouts: nothing since the reading, so
+        // readiness is the morning recovery score.
         let session = makeSession(recoveryScore: 7.5, sessionEndAgoHours: 6)
         let metrics = makeMetrics(atl: 30, ctl: 35, todayTrimp: 0, recentWorkouts: [])
         let r = LiveReadiness.compute(
@@ -56,14 +54,27 @@ final class LiveReadinessTests: XCTestCase {
             liveMetrics: metrics,
             now: Date()
         )
-        let expected = ReadinessScoring.calculateReadiness(
-            recoveryScore: 75, todayTrimp: 0, ctl: 35, atl: 30, morningATL: 30, acuteChronicRatio: 30.0 / 35.0
-        )
-        XCTAssertEqual(r.score, expected, accuracy: 0.01,
-                       "A session without a training snapshot reads the stable live load from the morning on")
-        XCTAssertEqual(r.score, r.morningReadiness, accuracy: 0.01, "a rest day at a stable load has not drifted")
-        XCTAssertFalse(r.liftedByRecovery)
+        XCTAssertEqual(r.score, 75, accuracy: 0.01)
+        XCTAssertEqual(r.score, r.morningReadiness, accuracy: 0.01, "a rest day has not drifted")
         XCTAssertEqual(r.todayTrimp, 0)
+    }
+
+    /// Five hard days put the 7-day load at 1.8 times the 42-day base, and
+    /// the morning HRV still reads fully recovered. The load ratio is context;
+    /// it does not hold readiness below the measurement, at the reading or
+    /// later in a rest day.
+    func testARecentLoadSpikeDoesNotHoldReadinessBelowAGoodMorning() {
+        let now = noonToday
+        let session = makeSession(
+            recoveryScore: 9.8, sessionEndAgoHours: 2,
+            trainingSnapshot: makeContext(atl: 52.3, ctl: 29.3), now: now
+        )
+        let metrics = makeMetrics(atl: 51.9, ctl: 29.8, todayTrimp: 0, recentWorkouts: [])
+        let r = LiveReadiness.compute(recoveryScore: 98, morningSession: session, liveMetrics: metrics, now: now)
+        XCTAssertEqual(r.acuteChronicRatio ?? 0, 1.78, accuracy: 0.01, "precondition: a sharp load increase")
+        XCTAssertEqual(r.score, 98, accuracy: 0.01)
+        XCTAssertEqual(r.morningReadiness, 98, accuracy: 0.01)
+        XCTAssertFalse(r.pulledDownByTodaysTraining)
     }
 
     /// A morning session whose training snapshot did not persist anchors on
@@ -101,122 +112,70 @@ final class LiveReadinessTests: XCTestCase {
                           "Hard workout should pull readiness below morning")
         XCTAssertTrue(r.pulledDownByTodaysTraining,
                       "≥3pt drop from morning is the signal that today's training is felt")
-        XCTAssertFalse(r.liftedByRecovery)
         XCTAssertNotNil(r.todayPrimaryWorkout, "A hard workout today must be named so the panel can describe it")
         XCTAssertEqual(r.todayPrimaryWorkout?.typeLabel, "run")
     }
 
-    func testRestDayWithFatigueDissipationLiftsReadiness() {
-        // Morning ATL was high (40); 12 hours later ATL has bled down (35),
-        // CTL flat. No new training today.
+    /// A drift under 3 points is noise, not a story to tell: the flag fires
+    /// exactly when the drop from the morning anchor reaches 3.
+    func testTheFlagFiresOnlyAtAThreePointDrop() {
         let now = noonToday
-        let morningContext = makeContext(atl: 40, ctl: 35)
-        let session = makeSession(
-            recoveryScore: 6.5,
-            sessionEndAgoHours: 12,
-            trainingSnapshot: morningContext,
-            now: now
-        )
-        let metrics = makeMetrics(atl: 35, ctl: 35, todayTrimp: 0, recentWorkouts: [])
-        let r = LiveReadiness.compute(recoveryScore: 65, morningSession: session, liveMetrics: metrics, now: now)
-        XCTAssertGreaterThanOrEqual(r.score, r.morningRecovery,
-                                    "Fatigue dissipating with no new training should not pull readiness down")
+        let session = makeSession(recoveryScore: 8.0, sessionEndAgoHours: 6, now: now)
+        for avgHR in [100.0, 120, 140, 160] {
+            let workout = makeWorkout(hoursAgo: 2, durationMinutes: 20, avgHR: avgHR, now: now)
+            let metrics = makeMetrics(atl: 30, ctl: 32, todayTrimp: 0, recentWorkouts: [workout])
+            let r = LiveReadiness.compute(recoveryScore: 80, morningSession: session, liveMetrics: metrics, now: now)
+            XCTAssertEqual(r.pulledDownByTodaysTraining, r.morningReadiness - r.score >= 3, "avg HR \(avgHR)")
+            XCTAssertLessThanOrEqual(r.score, r.morningReadiness, "training never lifts readiness above the morning")
+        }
     }
 
-    /// A drift under 3 points either way is noise, not a story to tell: each
-    /// flag fires exactly when its side of the drift from the morning anchor
-    /// (`morningReadiness`, the model at the frozen morning snapshot) reaches 3.
-    func testFlagsFireOnlyAtAThreePointDrift() {
+    /// The pull of a workout since the reading fades through the day back
+    /// toward the morning score, on the 24 h acute-fatigue decay.
+    func testTodaysWorkoutPullFadesBackTowardTheMorningScore() {
         let now = noonToday
-        let session = makeSession(recoveryScore: 8.0, sessionEndAgoHours: 2, now: now)
-        let metrics = makeMetrics(atl: 30, ctl: 32, todayTrimp: 0, recentWorkouts: [])
-        let r = LiveReadiness.compute(recoveryScore: 80, morningSession: session, liveMetrics: metrics, now: now)
-        XCTAssertEqual(r.pulledDownByTodaysTraining, r.morningReadiness - r.score >= 3)
-        XCTAssertEqual(r.liftedByRecovery, r.score - r.morningReadiness >= 3)
-        XCTAssertFalse(r.pulledDownByTodaysTraining && r.liftedByRecovery)
-    }
-
-    /// A gap between the model and the recovery score that already existed at
-    /// the reading is not a change since the morning: at hour 0 with nothing
-    /// trained, the score sits ~14 points above the recovery score of 60 but
-    /// equals the morning anchor, so neither flag fires.
-    func testAGapPresentAtTheReadingIsNotDrift() {
-        let now = noonToday
-        let session = makeSession(
-            recoveryScore: 6.0,
-            sessionEndAgoHours: 0,
-            trainingSnapshot: makeContext(atl: 30, ctl: 40),
-            now: now
+        let session = makeSession(recoveryScore: 9.0, sessionEndAgoHours: 5, now: now)
+        let workout = makeWorkout(hoursAgo: 1, durationMinutes: 60, avgHR: 160, now: now)
+        let metrics = makeMetrics(atl: 40, ctl: 35, todayTrimp: 100, recentWorkouts: [workout])
+        let soon = LiveReadiness.compute(recoveryScore: 90, morningSession: session, liveMetrics: metrics, now: now)
+        let later = LiveReadiness.compute(
+            recoveryScore: 90, morningSession: session, liveMetrics: metrics, now: now.addingTimeInterval(10 * 3600)
         )
-        let metrics = makeMetrics(atl: 30, ctl: 40, todayTrimp: 0, recentWorkouts: [])
-        let r = LiveReadiness.compute(recoveryScore: 60, morningSession: session, liveMetrics: metrics, now: now)
-        XCTAssertGreaterThanOrEqual(r.score - r.morningRecovery, 3, "precondition: the model reads above the recovery score")
-        XCTAssertEqual(r.score, r.morningReadiness, accuracy: 0.01)
-        XCTAssertFalse(r.liftedByRecovery)
-        XCTAssertFalse(r.pulledDownByTodaysTraining)
+        XCTAssertLessThan(soon.score, later.score)
+        XCTAssertLessThan(later.score, 90)
+        XCTAssertEqual(later.acuteFatigueLoad / soon.acuteFatigueLoad, exp(-10.0 / 24), accuracy: 1e-6)
     }
 
     // MARK: - Day fraction interpolation
 
-    func testFreshlyAcceptedSessionUsesMorningContextForATL() {
-        // 0 hours since acceptance → effective ATL == morning ATL (no
-        // EWMA decay applied yet).
+    /// The gate's load follows the frozen morning snapshot at the reading
+    /// and the live load a day later; the score does not move with either.
+    func testTheAdviceLoadIsInterpolatedAndTheScoreIsNot() {
         let now = noonToday
-        let morningContext = makeContext(atl: 40, ctl: 50)
         let session = makeSession(
-            recoveryScore: 8.0,
-            sessionEndAgoHours: 0,
-            trainingSnapshot: morningContext,
-            now: now
+            recoveryScore: 8.0, sessionEndAgoHours: 0, trainingSnapshot: makeContext(atl: 40, ctl: 50), now: now
         )
-        // Live metrics show stepped ATL (the EWMA already decayed) — at t=0
-        // we should still feel the morning's higher fatigue.
         let metrics = makeMetrics(atl: 34, ctl: 50, todayTrimp: 0, recentWorkouts: [])
-        let rFresh = LiveReadiness.compute(recoveryScore: 80, morningSession: session, liveMetrics: metrics, now: now)
-
-        // Now jump 24h forward — the same inputs but full day elapsed,
-        // effective ATL == live stepped ATL (the bleed-off has fully landed).
-        let later = now.addingTimeInterval(24 * 3600)
-        let rLater = LiveReadiness.compute(recoveryScore: 80, morningSession: session, liveMetrics: metrics, now: later)
-
-        XCTAssertGreaterThan(rLater.score, rFresh.score,
-                             "After a full day of dissipation, readiness must be at least as high as at acceptance")
+        let fresh = LiveReadiness.compute(recoveryScore: 80, morningSession: session, liveMetrics: metrics, now: now)
+        let later = LiveReadiness.compute(
+            recoveryScore: 80, morningSession: session, liveMetrics: metrics, now: now.addingTimeInterval(24 * 3600)
+        )
+        XCTAssertEqual(fresh.acuteChronicRatio ?? 0, 40.0 / 50.0, accuracy: 0.001)
+        XCTAssertEqual(later.acuteChronicRatio ?? 0, 34.0 / 50.0, accuracy: 0.001)
+        XCTAssertEqual(fresh.score, 80, accuracy: 0.01)
+        XCTAssertEqual(later.score, 80, accuracy: 0.01)
     }
 
-    func testStaleSessionSuppressesFreshnessBonus() {
-        // Session is from yesterday (>24h), morning ATL was higher than
-        // current — the freshness bonus would otherwise reward multi-day
-        // decay. The implementation pins morningATLForReadiness to the
-        // interpolated (i.e. live) value once dayFraction >= 1.0, so the
-        // bonus collapses to zero.
+    func testAStaleSessionReadsItsRecoveryScore() {
+        // Session is from yesterday (>24h) with a high ATL in its snapshot.
         let now = noonToday
-        let yesterdayContext = makeContext(atl: 60, ctl: 40)
         let session = makeSession(
-            recoveryScore: 7.0,
-            sessionEndAgoHours: 36,
-            trainingSnapshot: yesterdayContext,
-            now: now
+            recoveryScore: 7.0, sessionEndAgoHours: 36, trainingSnapshot: makeContext(atl: 60, ctl: 40), now: now
         )
         let metrics = makeMetrics(atl: 35, ctl: 40, todayTrimp: 0, recentWorkouts: [])
         let r = LiveReadiness.compute(recoveryScore: 70, morningSession: session, liveMetrics: metrics, now: now)
-        // Sanity: hours-since-morning matches the input (no nonsense
-        // negative or zero values).
         XCTAssertGreaterThan(r.hoursSinceMorning, 24)
-        // Past a full day the interpolation has landed on the live ATL/CTL, so
-        // the score is the calculator's output for those with no freshness
-        // bonus at all.
-        let unbiased = ReadinessScoring.calculateReadiness(
-            recoveryScore: 70, todayTrimp: 0, ctl: 40, atl: 35,
-            morningATL: nil, acuteChronicRatio: 35.0 / 40.0
-        )
-        XCTAssertEqual(r.score, unbiased, accuracy: 0.01)
-        // Measured from yesterday's ATL of 60, the 25-unit drop would mint the
-        // capped bonus; the suppression is what keeps the score below that.
-        let withYesterdaysBonus = ReadinessScoring.calculateReadiness(
-            recoveryScore: 70, todayTrimp: 0, ctl: 40, atl: 35,
-            morningATL: 60, acuteChronicRatio: 35.0 / 40.0
-        )
-        XCTAssertLessThan(r.score, withYesterdaysBonus - 5, "the stale snapshot's ATL drop was rewarded")
+        XCTAssertEqual(r.score, 70, accuracy: 0.01)
     }
 
     // MARK: - Acute fatigue gating
@@ -388,9 +347,8 @@ final class LiveReadinessTests: XCTestCase {
         let session = makeSession(recoveryScore: 8.0, sessionEndAgoHours: 1, now: now)
         let metrics = makeMetrics(atl: 30, ctl: 30, todayTrimp: 0, recentWorkouts: [])
         let r = LiveReadiness.compute(recoveryScore: 80, morningSession: session, liveMetrics: metrics, now: now)
-        if !r.pulledDownByTodaysTraining && !r.liftedByRecovery {
-            XCTAssertNil(r.loopCardText)
-        }
+        XCTAssertFalse(r.pulledDownByTodaysTraining, "precondition: nothing trained since the reading")
+        XCTAssertNil(r.loopCardText)
     }
 
     // MARK: - Helpers
