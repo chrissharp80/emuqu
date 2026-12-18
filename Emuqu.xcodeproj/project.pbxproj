@@ -436,6 +436,7 @@
 		EF944545000 /* OvernightEndingRecordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF236319000 /* OvernightEndingRecordTests.swift */; };
 		A1810013000 /* RecordingDiscardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2382324000 /* RecordingDiscardTests.swift */; };
 		A18F3C70001 /* CloudPullRecordTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P23F3C70001 /* CloudPullRecordTests.swift */; };
+		A18F3C70UC1 /* CloudPullUnopenableCopyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P23F3C70UC1 /* CloudPullUnopenableCopyTests.swift */; };
 		A18F3C70002 /* LostSessionRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P23F3C70002 /* LostSessionRecoveryTests.swift */; };
 		CK283898000 /* AssistantActionConfirmationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF315765000 /* AssistantActionConfirmationTests.swift */; };
 		RF312566001 /* AssistantConfirmationFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1491602000 /* AssistantConfirmationFacts.swift */; };
@@ -1241,6 +1242,7 @@
 		B6161727518 /* RecordView+Parts.swift in Sources */ = {isa = PBXBuildFile; fileRef = P5443360773 /* RecordView+Parts.swift */; };
 		RF900234000 /* SessionDataMigrations+TrimpMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2458389001 /* SessionDataMigrations+TrimpMigration.swift */; };
 		RF901753000 /* CloudPullCoordinator+Fetch.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC491447000 /* CloudPullCoordinator+Fetch.swift */; };
+		RF901753UC1 /* CloudPullCoordinator+UnopenableCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC491447UC1 /* CloudPullCoordinator+UnopenableCopies.swift */; };
 		RF905646001 /* CompactToolRouter+Resolvers.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC880755000 /* CompactToolRouter+Resolvers.swift */; };
 		RF916517000 /* PedometerSampleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1850656000 /* PedometerSampleTests.swift */; };
 		RF933456000 /* TopoElevationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC806747000 /* TopoElevationServiceTests.swift */; };
@@ -1996,6 +1998,7 @@
 		RF236319000 /* OvernightEndingRecordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OvernightEndingRecordTests.swift"; sourceTree = "<group>"; };
 		P2382324000 /* RecordingDiscardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecordingDiscardTests.swift"; sourceTree = "<group>"; };
 		P23F3C70001 /* CloudPullRecordTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudPullRecordTests.swift"; sourceTree = "<group>"; };
+		P23F3C70UC1 /* CloudPullUnopenableCopyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudPullUnopenableCopyTests.swift"; sourceTree = "<group>"; };
 		P23F3C70002 /* LostSessionRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LostSessionRecoveryTests.swift"; sourceTree = "<group>"; };
 		RF315765000 /* AssistantActionConfirmationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AssistantActionConfirmationTests.swift"; sourceTree = "<group>"; };
 		A1491602000 /* AssistantConfirmationFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantConfirmationFacts.swift; sourceTree = "<group>"; };
@@ -2960,6 +2963,7 @@
 		UC464644000 /* SessionDataMigrations+TrainingRecalibration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionDataMigrations+TrainingRecalibration.swift"; sourceTree = "<group>"; };
 		UC476820001 /* StrapRecordingCoordinator+VeritySense.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StrapRecordingCoordinator+VeritySense.swift"; sourceTree = "<group>"; };
 		UC491447000 /* CloudPullCoordinator+Fetch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudPullCoordinator+Fetch.swift"; sourceTree = "<group>"; };
+		UC491447UC1 /* CloudPullCoordinator+UnopenableCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CloudPullCoordinator+UnopenableCopies.swift"; sourceTree = "<group>"; };
 		UC523855001 /* ComponentSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentSnapshotTests.swift; sourceTree = "<group>"; };
 		UC560108001 /* RoadGeocodingService+Lookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RoadGeocodingService+Lookup.swift"; sourceTree = "<group>"; };
 		UC568174001 /* CloudPullCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudPullCoordinator.swift; sourceTree = "<group>"; };
@@ -3463,6 +3467,7 @@ OB140542000 /* WorkoutMovingTimeTests.swift */,
 				RF236319000 /* OvernightEndingRecordTests.swift */,
 				P2382324000 /* RecordingDiscardTests.swift */,
 				P23F3C70001 /* CloudPullRecordTests.swift */,
+				P23F3C70UC1 /* CloudPullUnopenableCopyTests.swift */,
 				P23F3C70002 /* LostSessionRecoveryTests.swift */,
 				RF315765000 /* AssistantActionConfirmationTests.swift */,
 				CK825689000 /* StrapArmingTests.swift */,
@@ -4216,6 +4221,7 @@ EF273603000 /* RawRRBackup+Reconciliation.swift */,
 				CS518204001 /* CloudSessionPayload.swift */,
 				EF148877001 /* SessionArchive+SessionCodec.swift */,
 				UC491447000 /* CloudPullCoordinator+Fetch.swift */,
+				UC491447UC1 /* CloudPullCoordinator+UnopenableCopies.swift */,
 				EF989B8D2F27AD18001E453C /* EncryptionManager.swift */,
 				A1100008000 /* SessionArchive.swift */,
 				P4064415719 /* SessionArchive+Parts.swift */,
@@ -5636,6 +5642,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 				P2342857000 /* TurnRouter.swift in Sources */,
 				UC797060000 /* SessionArchive+SessionCodec.swift in Sources */,
 				RF901753000 /* CloudPullCoordinator+Fetch.swift in Sources */,
+				RF901753UC1 /* CloudPullCoordinator+UnopenableCopies.swift in Sources */,
 				RF273403001 /* AnalysisValueTypes.swift in Sources */,
 				RF403077001 /* LiveBackupSummary.swift in Sources */,
 				CK120397001 /* HeartRateSample.swift in Sources */,
@@ -6320,6 +6327,7 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				EF944545000 /* OvernightEndingRecordTests.swift in Sources */,
 				A1810013000 /* RecordingDiscardTests.swift in Sources */,
 				A18F3C70001 /* CloudPullRecordTests.swift in Sources */,
+				A18F3C70UC1 /* CloudPullUnopenableCopyTests.swift in Sources */,
 				A18F3C70002 /* LostSessionRecoveryTests.swift in Sources */,
 				CK283898000 /* AssistantActionConfirmationTests.swift in Sources */,
 				CK361030001 /* StrapArmingTests.swift in Sources */,
