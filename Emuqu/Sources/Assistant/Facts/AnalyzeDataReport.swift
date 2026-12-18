@@ -172,7 +172,30 @@ extension AnalyzeDataReport {
         fields["stdev"] = analyzeDataRoundedValue(AnalyzeDataMath.analyzeDataSampleStdev(amounts), places: places, absent: "a spread needs two or more values")
         fields.merge(analyzeDataExtremeFields(points)) { current, _ in current }
         if let values = analyzeDataValuesList(points) { fields["values"] = values }
+        if let months = analyzeDataMonthsList(points) { fields["months"] = months }
         return fields
+    }
+
+    /// When the values are too many to list, one record per calendar month
+    /// they fall in, oldest first: the month (YYYY-MM), its n, mean, median,
+    /// min and max with their days, and its first and last day. A
+    /// month-by-month question then takes one call, not one per month.
+    static func analyzeDataMonthsList(_ points: [AnalyzeDataPoint]) -> FactValue? {
+        guard points.count > analyzeDataListedLimit else { return nil }
+        let byMonth = Dictionary(grouping: points) { String($0.analyzeDay.prefix(7)) }
+        return .list(byMonth.keys.sorted().map { analyzeDataMonthRecord($0, points: byMonth[$0] ?? []) })
+    }
+
+    /// One month of `analyzeDataMonthsList`, rounded as the period's own figures are.
+    private static func analyzeDataMonthRecord(_ month: String, points: [AnalyzeDataPoint]) -> FactValue {
+        let amounts = points.map(\.analyzeAmount)
+        let places = AnalyzeDataMath.analyzeDataStatPlaces(amounts)
+        var fields = analyzeDataExtremeFields(points)
+        fields["month"] = .string(month)
+        fields["n"] = .integer(points.count)
+        fields["mean"] = analyzeDataRoundedValue(AnalyzeDataMath.analyzeDataMean(amounts), places: places)
+        fields["median"] = analyzeDataRoundedValue(AnalyzeDataMath.analyzeDataMedian(amounts), places: places)
+        return .record(fields)
     }
 
     /// min / max with the earliest day each was reached (`min(by:)` and
@@ -204,6 +227,7 @@ extension AnalyzeDataReport {
         fields["slope_per_week"] = analyzeDataRoundedValue(slope.map { $0 * 7 }, places: slopePlaces, absent: reason)
         fields.merge(analyzeDataEndpointFields(points)) { current, _ in current }
         if let values = analyzeDataValuesList(points) { fields["values"] = values }
+        if let months = analyzeDataMonthsList(points) { fields["months"] = months }
         return fields
     }
 
