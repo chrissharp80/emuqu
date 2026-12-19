@@ -254,7 +254,7 @@ extension ReanalysisService {
         updatedSession.windowUserAdjusted = true
         reclassifyHRVQuality(of: &updatedSession, result: appliedResult)
         updatedSession.refreshSleepHeartRate(replacing: session)
-        applyDeterministicScore(to: &updatedSession, result: appliedResult, training: frozenTraining)
+        applyDeterministicScore(to: &updatedSession, result: appliedResult)
         let persisted = await persistManualAnalysis(updatedSession, originalId: session.id)
         if let persisted { reexportIfReadingsChanged(from: session, to: persisted) }
         return persisted
@@ -284,16 +284,12 @@ extension ReanalysisService {
     }
 
     /// Keep frozen snapshots so manual reanalysis remains deterministic and local.
-    private func applyDeterministicScore(
-        to session: inout HRVSession, result: HRVAnalysisResult, training: TrainingContext?
-    ) {
+    private func applyDeterministicScore(to session: inout HRVSession, result: HRVAnalysisResult) {
         guard !Self.keepsStoredScore(session, baseline: scoringBaseline(for: session)) else { return }
         let scored = deterministicRecoveryScore(for: session, result: result)
         session.recoveryScore = scored.score
         session.scoreBreakdown = scored.breakdown
-        session.frozenReadiness = Self.computeFrozenReadiness(
-            compositeScore: scored.breakdown.compositeScore, trainingContext: training
-        )
+        session.frozenReadiness = Self.computeFrozenReadiness(compositeScore: scored.breakdown.compositeScore)
     }
 
     /// Preserve the AUTO-selected result + score BEFORE the
@@ -592,9 +588,7 @@ extension ReanalysisService {
             stored.trainingSnapshot = freshContext
             stored.analysisResult?.trainingContext = freshContext
             if let breakdown = stored.scoreBreakdown {
-                stored.frozenReadiness = Self.computeFrozenReadiness(
-                    compositeScore: breakdown.compositeScore, trainingContext: freshContext
-                )
+                stored.frozenReadiness = Self.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
             }
             updated = stored
         }

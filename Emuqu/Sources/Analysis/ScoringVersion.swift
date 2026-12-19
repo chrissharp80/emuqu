@@ -12,7 +12,7 @@ import Foundation
 /// That is right. Several inputs to the composite are unvalidated heuristics
 /// (resting DFA α1, the PNS−SNS gap; the LF/HF window filter is registered but
 /// dormant — the selector never supplies a per-window LF/HF), and training
-/// readiness carries one more (the ACWR damper). The argument for leaving their arithmetic alone is that
+/// readiness carries one more (the pull of training since the reading). The argument for leaving their arithmetic alone is that
 /// changing it rewrites every stored score — which is a reason not to change
 /// scores SILENTLY, not a reason to keep the mechanism. Stamping the version
 /// onto each score removes that excuse: a future version can drop a heuristic
@@ -37,7 +37,7 @@ enum ScoringVersion {
     /// token by token, with every constant it reaches wherever declared, the
     /// band tables and the table this binding names among them, and fails
     /// while the hash moves and this version does not.
-    static let current = "v3.33.dec2026"
+    static let current = "v3.34.dec2026"
 
     /// What a score decoded without a version is called.
     ///

@@ -131,9 +131,7 @@ final class MorningResultsViewModel {
         )
         session.recoveryScore = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
         session.scoreBreakdown = breakdown
-        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(
-            compositeScore: breakdown.compositeScore, trainingContext: training
-        )
+        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
     }
 
     /// Write the rating, and the score it gives the archived copy, to the

@@ -325,8 +325,8 @@ enum HelpContent {
                         """),
                     .heading("Training Readiness Zone"),
                     .text("""
-                        Today's full report (it opens when you tap I'm Up, or View Full Report after a reading) shows a horizontal zone bar with your training readiness: Rest, Fatigued, Moderate, or Ready. This combines your recovery \
-                        score with your current training load to answer the practical question: should I train hard today?
+                        Today's full report (it opens when you tap I'm Up, or View Full Report after a reading) shows a horizontal zone bar with your training readiness: Rest, Fatigued, Moderate, or Ready. It starts from your recovery \
+                        score, which already reflects the training before last night, and takes off training you do after the reading, which fades over about a day.
                         """),
                     .text("The same card is on the Dashboard for today's night. There it moves through the day as training and rest change your readiness; tap it to see why."),
                     .note("""

@@ -542,8 +542,8 @@ final class SessionAcceptanceService {
     /// was current when the score froze. Without this, later code reading
     /// `analysisResult.trainingContext` would still see nil.
     ///
-    /// Training readiness freezes alongside the score — same EWMA step logic
-    /// as `ReanalysisService.computeFrozenReadiness`.
+    /// Training readiness freezes alongside the score
+    /// (`ReanalysisService.computeFrozenReadiness`).
     private func applyFrozenScore(
         _ breakdown: RecoveryScoreCalculator.ScoreBreakdown,
         to session: inout HRVSession,
@@ -558,10 +558,7 @@ final class SessionAcceptanceService {
         if session.trainingSnapshot == nil {
             session.trainingSnapshot = training
         }
-        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(
-            compositeScore: breakdown.compositeScore,
-            trainingContext: training
-        )
+        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
         debugLog("[SessionAcceptanceService] Frozen readiness \(session.frozenReadiness == nil ? "not set" : "set")")
     }
 

@@ -43,31 +43,12 @@ final class ReanalysisService {
         )
     }
 
-    /// Compute frozen readiness from a composite score and training context,
-    /// with todayTrimp = 0, as SessionAcceptanceService does, so every freeze
-    /// point produces the same result.
-    ///
-    /// Freezes the morning waking state BEFORE the day's EWMA decay.
-    /// The training context's ATL/CTL are through yesterday
-    /// (forMorningReading=true) — use them as-is. No EWMA step, no
-    /// dissipation bonus: those represent intra-day recovery that hasn't
-    /// happened yet at acceptance time.
-    ///
-    /// The dashboard's live path (forMorningReading=false) applies the
-    /// step, giving the dissipation bonus and a higher readiness as the
-    /// day progresses on rest days.
-    nonisolated static func computeFrozenReadiness(compositeScore: Double, trainingContext: TrainingContext?) -> Double {
-        let atl = trainingContext?.atl ?? 0
-        let ctl = trainingContext?.ctl ?? 0
-        let acr: Double? = ctl > 0 ? atl / ctl : nil
-        let readiness = ReadinessScoring.calculateReadiness(
-            recoveryScore: compositeScore,
-            todayTrimp: 0,
-            ctl: ctl,
-            atl: atl,
-            morningATL: atl,
-            acuteChronicRatio: acr
-        )
+    /// Compute frozen readiness from a composite score with no training
+    /// since the reading, so every freeze point produces the same result: the
+    /// morning waking state, before any training of the day. That is the
+    /// composite on the 0-10 scale (`ReadinessScoring.calculateReadiness`).
+    nonisolated static func computeFrozenReadiness(compositeScore: Double) -> Double {
+        let readiness = ReadinessScoring.calculateReadiness(recoveryScore: compositeScore, todayTrimp: 0, ctl: 0)
         return RecoveryScoreCalculator.toTenScale(readiness)
     }
 
@@ -524,10 +505,7 @@ final class ReanalysisService {
         let scored = deterministicRecoveryScore(for: session, result: analysisResult)
         session.recoveryScore = scored.score
         session.scoreBreakdown = scored.breakdown
-        session.frozenReadiness = Self.computeFrozenReadiness(
-            compositeScore: scored.breakdown.compositeScore,
-            trainingContext: frozenTraining
-        )
+        session.frozenReadiness = Self.computeFrozenReadiness(compositeScore: scored.breakdown.compositeScore)
         applyScoreFallbacks(to: &session, analysisResult: analysisResult, originalSession: originalSession)
     }
 
@@ -672,7 +650,7 @@ final class ReanalysisService {
         }
         updated.recoveryScore = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
         updated.scoreBreakdown = breakdown
-        updated.frozenReadiness = Self.computeFrozenReadiness(compositeScore: breakdown.compositeScore, trainingContext: training)
+        updated.frozenReadiness = Self.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
         return updated
     }
 

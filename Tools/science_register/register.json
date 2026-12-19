@@ -22,7 +22,7 @@
     "lowBloodOxygenPenalty": "The localized text of the SpO2 penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score; the penalty itself is spo2-flat-penalty.",
     "missingSleepPenalty": "The localized text of the missing-sleep penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score."
   },
-  "scoring_version": "v3.33.dec2026",
+  "scoring_version": "v3.34.dec2026",
   "entries": [
     {
       "id": "hrv-time-domain-arithmetic",
@@ -143,21 +143,19 @@
       "allowed_language": "An allowance for expected post-workout suppression. Never a statement that the user has or has not recovered."
     },
     {
-      "id": "acwr-readiness-damper",
+      "id": "readiness-training-pull",
       "status": "awaiting-validation",
       "symbols": [
-        "applyACWRModifier",
-        "dampenedACWRPenalty",
-        "applyFreshnessBonus"
+        "trainingPenalty"
       ],
       "affects": [
         "training readiness score"
       ],
-      "evidence": "1.3 is one edge of the sweet-spot band Impellizzeri 2020/2021 dismantled. Heavily dampened by a low-CTL confidence ramp and an autonomic-state cap. Does not touch the recovery score.",
+      "evidence": "The anchor is the morning recovery score: HRV-guided training trials make the daily call from morning HRV against the person's own range and none takes recent load as an input (Kiviniemi 2007, 2010; Vesterinen 2016; Nuuttila 2022). The 24 h decay of training since the reading follows the cardiac autonomic recovery review (Stanley 2013: up to 24 h low, 24-48 h threshold, 48 h+ high intensity). The 0.30 acute share and the capacity map that turns that load into points are ours and have not been validated against any outcome.",
       "tests": [
         "EmuquTests/ReadinessCalculationTests+Decay.swift"
       ],
-      "allowed_language": "Damper, bookkeeping. Never injury risk or dangerous."
+      "allowed_language": "Training since this morning's reading, fading over about a day. Never a statement that the user has or has not recovered."
     },
     {
       "id": "composite-weights-60-25-15",

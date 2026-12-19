@@ -489,65 +489,43 @@ No screen asks the user to rate the Recovery Score. The only morning input is th
 
 ## Training Readiness Calculation
 
-Training readiness (0-100 scale) is a **separate score from**, but **not independent of**, the recovery score. Recovery measures morning physiological state (HRV, sleep, vitals). Readiness measures capacity to absorb additional training load based on fitness-fatigue dynamics (Banister 1975), and the recovery score then modulates it — it is pulled toward the recovery score (see Recovery Modulation below) and a high recovery score caps the ACWR penalty. Training load, in turn, does not feed the recovery score.
-
-### Capacity Ratio Model
-
-The primary signal is the ratio of current effective load to chronic training load:
+Training readiness (0-100, shown 0-10) starts from the morning recovery score and takes off the training done since that reading (`ReadinessScoring.calculateReadiness`). Training before the reading is already in the morning HRV, resting HR and sleep, so a load model on top would count it twice. Training load does not feed the recovery score either.
 
 ```
-acuteFatigue  = Σ TRIMP_i × 0.30 × e^(−hoursAgo_i / 24)   (workouts in the last 72 h; today's TRIMP × 0.35 without them)
-effectiveLoad = ATL + acuteFatigue
-capacityRatio = effectiveLoad / max(CTL, 100/7)
+acuteFatigue = Σ TRIMP_i × 0.30 × e^(−hoursAgo_i / 24)   (workouts since the morning reading's day began; today's TRIMP × 0.35 without them)
+pull         = 100 − map(acuteFatigue / max(CTL, 100/7))
+readiness    = clamp(recoveryScore − pull, 0, 100)
 ```
 
-Piecewise linear mapping to 0-100:
+The capacity map, read as the pull from 100:
 
 ```
-ratio 0.0  → 100  (fully rested)
-ratio 0.8  → 85   (sweet spot — well managed load)
-ratio 1.0  → 70   (matched — normal fatigue)
-ratio 1.3  → 50   (overreaching)
-ratio 1.5  → 30   (sharp recent increase over the chronic base)
-ratio 2.0+ → 10   (extreme overload)
+ratio 0.0  → no pull
+ratio 0.8  → 15
+ratio 1.0  → 30
+ratio 1.3  → 50
+ratio 1.5  → 70
+ratio 2.0+ → 90
 ```
 
-The CTL floor, 100/7 ≈ 14.3 TSS/day (`capacityRatioCTLFloor`, one hour at threshold a week), keeps the ratio from dividing by a near-zero base: readiness is continuous and non-decreasing in CTL for a given load, with no switch to another model at a CTL boundary.
+So the same session costs a trained user less than a beginner. The CTL floor, 100/7 ≈ 14.3 TSS/day (`capacityRatioCTLFloor`, one hour at threshold a week), keeps the ratio from dividing by a near-zero base.
 
-### ACWR Modifier (Training Readiness only — NOT the recovery score)
+Why: HRV-guided training trials make the day's hard-or-easy call from morning HRV against the person's own range, and none takes recent load as an input (Kiviniemi 2007, 2010; Vesterinen 2016; Javaloyes 2019; Nuuttila 2022). τ = 24 h follows cardiac autonomic recovery: up to 24 h after low-intensity, 24–48 h after threshold-intensity and at least 48 h after high-intensity exercise (Stanley et al. 2013). ATL's 7-day constant is a performance-model convention whose fitted fatigue constants are imprecise (19 days, 95% CI 6–32, in elite swimmers; Hellard et al. 2006); held under readiness, it kept the number down for a week after a training block while the morning HRV read recovered. Oura dropped Previous Day Activity and Activity Balance from its Readiness in December 2026 (support.ouraring.com, "Readiness Contributors"); WHOOP and Polar (Nightly Recharge white paper) keep load beside the HRV-based score rather than in it.
 
-Used as a graded modifier on the live Training Readiness gauge (the secondary "should I train hard today" pill, distinct from the morning Recovery Score). Detects sharp recent load increases independent of capacity ratio:
+ATL, CTL and ACWR stay on screen as context: the readiness panel's "Load vs fitness" row, Load & Trajectory, and `TrainingAdviceGate`, which holds the "Ready" word and the push advice when the ratio or form gives a reason. Emuqu does not surface ACWR by name in user-facing copy and does not present it as an injury predictor (rules 11 and 13 of the system prompt in `AssistantSystemPrompt+Text.swift`).
 
-```
-ACWR 0.8–1.3: no effect (within usual range)
-ACWR > 1.3:   penalty = min(5% + (ACWR - 1.3) × 50%, 40%)
-ACWR < 0.8:   no penalty (detraining penalty removed; sub-0.8 readings
-              are most often tapers / rest weeks / natural variation)
-```
+### Frozen and live values
 
-Two dampeners reduce the penalty's effect when the underlying ratio is unreliable or contradicted by direct physiology:
-
-1. **Low-CTL confidence ramp.** Penalty multiplied by `min(CTL/50, 1.0)`. At CTL=16 the ratio is mathematically noisy (one 40-TRIMP walk swings it ~0.2); the ramp prevents that noise from steamrolling the readout.
-2. **Autonomic-state rescue.** When the morning recovery score is ≥70, the ACWR penalty is capped at 10%. The proxy (ACWR) shouldn't override the direct physiological signal (HRV) when they disagree on a clearly-recovered morning.
-
-Per Impellizzeri 2020/2021 the ratio's signal value for predicting injury is weaker than the original Gabbett framing claimed; Emuqu shows it as descriptive load-range context on the Load & Trajectory page and uses it as a graded readiness modifier here, but does not surface ACWR by name in user-facing copy and does not present it as an injury predictor (rules 11 and 13 of the system prompt in `AssistantSystemPrompt+Text.swift`).
-
-### Fatigue Dissipation (intra-day)
-
-On rest days, ATL dissipation improves readiness: `freshnessGainMultiplier = 1.5` readiness points per ATL unit of drop, capped at `freshnessGainCap = 20` (`applyFreshnessBonus`, `Emuqu/Sources/Analysis/ReadinessScoring.swift`).
-
-### Recovery Modulation
-
-The recovery score modulates readiness asymmetrically (`applyRecoveryModulation`). Above the recovery score, only part of the excess is kept: `recovery + gap × min(CTL/40, 1) × 0.55` — no excess at CTL 0, at most 55% of it from CTL 40. Below the recovery score, 30% of the gap is given back toward it.
+At acceptance readiness is frozen with no training since the reading, so it equals the recovery score (`ReanalysisService.computeFrozenReadiness`). The live value (`LiveReadiness`) adds the workouts since the start of the reading's day; it drops after a workout and climbs back toward the morning score as the term decays. The next morning's reading replaces the anchor.
 
 ### Key Difference from Recovery Score
 
 | Metric | Scale | Based On | Updates |
 |--------|-------|----------|---------|
 | Recovery Score | 0-100 | HRV (60%) + Sleep (25%) + Vitals (15%); SpO2 post-penalty | Fixed at morning measurement |
-| Training Readiness | 0-10 | CTL/ATL capacity ratio, today's strain, ACWR (graded with confidence ramp + autonomic rescue dampeners) | Live throughout the day |
+| Training Readiness | 0-10 | Recovery score less training since the reading (24 h decay, read against CTL) | Live throughout the day |
 
-References: Banister et al. (1975), Morton et al. (1990), Foster (1998); Plews et al. (2013), Buchheit (2014) for HRV scoring; Impellizzeri et al. (2020 IJSPP 15(6); 2021 Sports Med 51:581–592) on ACWR's actual signal value; Doherty/Altini (2025 Translational Exercise Biomedicine 2(2):128–144) on commercial composite-score architectures; Altini's HRV4Training methodology for "trust HRV when proxies disagree."
+References: Kiviniemi et al. (2007 Eur J Appl Physiol, doi:10.1007/s00421-007-0552-2; 2010 Med Sci Sports Exerc, doi:10.1249/mss.0b013e3181cd5f39); Vesterinen et al. (2016 Med Sci Sports Exerc, doi:10.1249/MSS.0000000000000910); Javaloyes et al. (2019 IJSPP, doi:10.1123/ijspp.2018-0122); Nuuttila et al. (2022 Med Sci Sports Exerc, doi:10.1249/MSS.0000000000002968); Stanley et al. (2013 Sports Med, doi:10.1007/s40279-013-0083-4); Hellard et al. (2006 J Sports Sci, doi:10.1080/02640410500244697); Impellizzeri et al. (2020 IJSPP 15(6); 2021 Sports Med 51:581–592) on ACWR's signal value; Plews et al. (2013), Buchheit (2014) for HRV monitoring.
 
 ---
 

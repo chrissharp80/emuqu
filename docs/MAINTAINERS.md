@@ -1727,7 +1727,7 @@ Domain terms you'll meet in the code and docs.
 | **Poincaré SD1 / SD2** | Nonlinear scatter-plot descriptors (short- / long-term variability). |
 | **SWC** | Smallest Worthwhile Change — the ±0.5 SD deadband in the z-score scoring band (Plews/Buchheit). |
 | **Recovery score** | Composite 0–100 (stored 0–10): HRV 60 % + Sleep 25 % + Vitals 15 %, with tier fallback and comeback-mode reweighting. |
-| **Training readiness** | 0–10 "can I absorb load today" gauge — separate from recovery score; capacity ratio + ACWR modifier. |
+| **Training readiness** | 0–10 gauge — the morning recovery score less the training done since the reading, decaying over 24 h and read against CTL. |
 | **TRIMP** | Training Impulse — Banister sex-dependent exponential HR-reserve load per session. |
 | **hrTSS / Power-TSS / NP / IF** | HR- and power-based training-stress scores; Normalised Power; Intensity Factor. |
 | **ATL / CTL / TSB** | Acute / Chronic Training Load and training-load balance (form, CTL − ATL) — EWMA fitness-fatigue model. |

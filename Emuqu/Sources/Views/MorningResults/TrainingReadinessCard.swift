@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Training readiness gauge showing how ready the athlete is for today's
-/// session, combining recovery score with current day's accumulated load.
+/// Training readiness gauge: the morning recovery score less the training
+/// done since the reading (`ReadinessScoring.calculateReadiness`).
 struct TrainingReadinessCard: View {
     let recoveryScore: Double
-    let trainingContext: TrainingContext?
     /// The load the shared training advice gate reads for the label and the
     /// message. The caller passes the same load the recovery card above reads
     /// (`TrainingAdviceGate.Load.preferring(live:frozen:)`), so a live load
@@ -21,27 +20,16 @@ struct TrainingReadinessCard: View {
     }
 
     /// Readiness on 0-10 scale (frozen or computed). The recompute is the
-    /// morning one: no TRIMP yet today and the context's ATL as the morning
-    /// ATL, so no fatigue-dissipation gain.
+    /// morning one: no training since the reading.
     private var computedReadiness: Double {
-        Self.readiness(recoveryScore: recoveryScore, trainingContext: trainingContext, frozenReadiness: frozenReadiness)
+        Self.readiness(recoveryScore: recoveryScore, frozenReadiness: frozenReadiness)
     }
 
     /// The card's readiness, for the dashboard's Readiness chip to show the
     /// same number.
-    static func readiness(recoveryScore: Double, trainingContext: TrainingContext?, frozenReadiness: Double?) -> Double {
+    static func readiness(recoveryScore: Double, frozenReadiness: Double?) -> Double {
         if let frozen = frozenReadiness { return frozen }
-        let ctl = trainingContext?.ctl ?? 0
-        let atlVal = trainingContext?.atl ?? 0
-        let r100 = ReadinessScoring.calculateReadiness(
-            recoveryScore: recoveryScore,
-            todayTrimp: 0,
-            ctl: ctl,
-            atl: atlVal,
-            morningATL: atlVal,
-            acuteChronicRatio: trainingContext?.acuteChronicRatio
-        )
-        return RecoveryScoreCalculator.toTenScale(r100)
+        return ReanalysisService.computeFrozenReadiness(compositeScore: recoveryScore)
     }
 
     var body: some View {

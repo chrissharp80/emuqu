@@ -167,7 +167,7 @@ struct SessionImport {
         guard breakdown.compositeScore.isFinite else { return session }
         scored.recoveryScore = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
         scored.scoreBreakdown = breakdown
-        scored.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore, trainingContext: training)
+        scored.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
         return scored
     }
 }

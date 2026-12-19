@@ -261,7 +261,7 @@ enum SleepBoundaryWrite {
         )
         session.recoveryScore = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
         session.scoreBreakdown = breakdown
-        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore, trainingContext: trainingContext)
+        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
         debugLog("[ReanalysisService] Recalculated recovery score after sleep adjustment: \(String(format: "%.1f", session.recoveryScore ?? 0))")
     }
 

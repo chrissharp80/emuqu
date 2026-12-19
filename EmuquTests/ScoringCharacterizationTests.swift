@@ -427,67 +427,6 @@ final class ScoringCharacterizationTests: XCTestCase {
         breakdown.factors.first { $0.label == "HRV" }
     }
 
-    // MARK: - M25: the intra-day freshness bonus is capped
-
-    func testFreshnessBonusIsCapped() {
-        let cap = RecoveryScoreConstants.Readiness.freshnessGainCap
-        let multiplier = RecoveryScoreConstants.Readiness.freshnessGainMultiplier
-        let underCapDrop = (cap / multiplier) - 1
-
-        // Tested on the unit, not through `calculateReadiness`: the recovery
-        // modulation stage rescales the result afterwards and hides the cap.
-        let base = 50.0
-        let small = ReadinessScoring.applyFreshnessBonus(base, morningATL: 40 + underCapDrop, atl: 40)
-        let huge = ReadinessScoring.applyFreshnessBonus(base, morningATL: 10_000, atl: 40)
-
-        XCTAssertEqual(small - base, underCapDrop * multiplier, accuracy: 0.001, "Below the cap the bonus is linear")
-        XCTAssertEqual(huge - base, cap, accuracy: 0.001, "Above the cap the bonus stops — it must not keep climbing")
-        // No morning reading, or ATL that went UP, means no bonus at all.
-        XCTAssertEqual(ReadinessScoring.applyFreshnessBonus(base, morningATL: nil, atl: 40), base)
-        XCTAssertEqual(ReadinessScoring.applyFreshnessBonus(base, morningATL: 30, atl: 40), base)
-    }
-
-    // MARK: - The low-CTL confidence ramp on the ACWR penalty
-    //
-    // At low CTL an unramped penalty is overconfident: CTL 16, ACWR 1.63
-    // would give a 21.5% penalty and a "Fatigued" readout while the HRV pill
-    // read 10.0 "Ready".
-
-    func testACWRPenaltyRampsLinearlyWithCTL() {
-        let full = RecoveryScoreConstants.Readiness.acwrFullConfidenceCTL
-        let acr = 1.7
-        // Recovery below the rescue threshold so only the ramp is in play.
-        let below = RecoveryScoreConstants.Readiness.acwrRescueRecoveryThreshold - 10
-        let atFull = ReadinessScoring.dampenedACWRPenalty(acr: acr, ctl: full, recoveryScore: below)
-        let atHalf = ReadinessScoring.dampenedACWRPenalty(acr: acr, ctl: full / 2, recoveryScore: below)
-        let atZero = ReadinessScoring.dampenedACWRPenalty(acr: acr, ctl: 0, recoveryScore: below)
-
-        XCTAssertGreaterThan(atFull, 0)
-        XCTAssertEqual(atHalf, atFull / 2, accuracy: 0.0001, "Half the confidence CTL must mean half the penalty")
-        XCTAssertEqual(atZero, 0, accuracy: 0.0001, "No training history means no ACWR penalty at all")
-        // Above full confidence the ramp saturates rather than continuing.
-        XCTAssertEqual(
-            ReadinessScoring.dampenedACWRPenalty(acr: acr, ctl: full * 4, recoveryScore: below),
-            atFull, accuracy: 0.0001
-        )
-    }
-
-    func testACWRPenaltyIsCappedWhenRecoveryIsClearlyGood() {
-        let r = RecoveryScoreConstants.Readiness.self
-        let severe = 1.9
-        let rescued = ReadinessScoring.dampenedACWRPenalty(
-            acr: severe, ctl: r.acwrFullConfidenceCTL, recoveryScore: r.acwrRescueRecoveryThreshold
-        )
-        let notRescued = ReadinessScoring.dampenedACWRPenalty(
-            acr: severe, ctl: r.acwrFullConfidenceCTL, recoveryScore: r.acwrRescueRecoveryThreshold - 1
-        )
-        XCTAssertEqual(rescued, r.acwrPenaltyAutonomicRescueCap, accuracy: 0.0001)
-        XCTAssertGreaterThan(
-            notRescued, rescued,
-            "Below the rescue threshold the full penalty applies; at or above it the proxy is capped"
-        )
-    }
-
     // MARK: - M27: readiness is clamped
 
     func testReadinessStaysWithinRangeAcrossExtremeInputs() {
@@ -496,8 +435,7 @@ final class ScoringCharacterizationTests: XCTestCase {
             for trimp in values {
                 for ctl in values {
                     let readiness = ReadinessScoring.calculateReadiness(
-                        recoveryScore: recovery, todayTrimp: trimp, ctl: ctl, atl: trimp,
-                        morningATL: trimp, acuteChronicRatio: ctl > 0 ? trimp / ctl : nil
+                        recoveryScore: recovery, todayTrimp: trimp, ctl: ctl
                     )
                     XCTAssertTrue(readiness.isFinite)
                     XCTAssertGreaterThanOrEqual(readiness, ScoringBounds.minScore)

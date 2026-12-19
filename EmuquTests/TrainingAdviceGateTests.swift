@@ -223,9 +223,7 @@ final class TrainingAdviceGateTests: XCTestCase {
     /// that with "a lighter session".
     func testReadinessLabelAndMessageAgreeOnANovelLoad() {
         let load = TrainingAdviceGate.Load(acwr: 1.6, ctl: 2.0, tsb: -1.2)
-        let readiness = ReadinessScoring.calculateReadiness(
-            recoveryScore: 80, todayTrimp: 0, ctl: 2.0, atl: 3.2, acuteChronicRatio: 1.6
-        ) / 10
+        let readiness = ReadinessScoring.calculateReadiness(recoveryScore: 80, todayTrimp: 0, ctl: 2.0) / 10
         XCTAssertEqual(ReadinessScoring.readinessLabel(for: readiness, recoveryScore: 80, load: load), "Ready")
         XCTAssertFalse(ReadinessScoring.readinessMessage(for: readiness, recoveryScore: 80, load: load).contains("lighter session"))
     }
@@ -239,11 +237,11 @@ final class TrainingAdviceGateTests: XCTestCase {
         XCTAssertTrue(ReadinessScoring.readinessMessage(for: 8.0, recoveryScore: 85, load: load).contains("lighter session"))
     }
 
-    /// A detrained or sick week: hardly any load, so the readiness model
-    /// keeps part of the gap above a recovery score of 45 and lands in the
-    /// Ready band. The gate asks a well-recovered score of a hard day, so
-    /// neither the label nor the message invites one. The control is the
-    /// same readiness on a well-recovered morning.
+    /// A Ready-band readiness beside a recovery score of 45, as a value
+    /// frozen under an earlier scoring version can be. The gate asks a
+    /// well-recovered score of a hard day, so neither the label nor the
+    /// message invites one. The control is the same readiness on a
+    /// well-recovered morning.
     func testReadinessNeverPushesOnARecoveryScoreTheGateHoldsBack() {
         let load = TrainingAdviceGate.Load(acwr: 0.5, ctl: 10, tsb: 5)
         for readiness in stride(from: 7.0, through: 10.0, by: 0.5) {
