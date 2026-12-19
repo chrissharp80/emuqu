@@ -21,7 +21,7 @@ enum VO2ArchiveRead: Sendable {
 }
 
 extension VO2MaxCoordinator {
-    static let firstLaunchLookBackDays = 365.0
+    nonisolated static let firstLaunchLookBackDays = 365.0
     static let historyStart = Date(timeIntervalSince1970: 0)
 
     /// Nil when Apple Health did not answer, or the work is no longer
@@ -42,7 +42,7 @@ extension VO2MaxCoordinator {
         }
         let (read, heights) = await catalog(previous: stored?.catalog ?? [], person: person, imported: imported, generation: generation)
         guard isCurrent(generation) else { return nil }
-        if asksQuestions { updateQuestion(from: read.filter { $0.offeredReading != nil }, isFirstLaunch: stored == nil) }
+        if asksQuestions { updateQuestion(from: read.filter { $0.offeredReading != nil }, read: VO2EstimateRead(stored: stored, store: store)) }
         let estimate = settingsManager.settings.vo2MaxEstimate
         return VO2Gathered(
             person: person, anchors: estimate.anchors, catalog: read.map(\.entry),
@@ -231,21 +231,37 @@ extension VO2MaxCoordinator {
     }
 
     /// Section 9.4: the highest reading above the maximum waits for an
-    /// answer, with every workout that holds one. On first launch only the
-    /// last 12 months are looked at, and the app asks at most once.
-    private func updateQuestion(from candidates: [VO2ReadWorkout], isFirstLaunch: Bool) {
+    /// answer, with every workout that holds one.
+    private func updateQuestion(from candidates: [VO2ReadWorkout], read: VO2EstimateRead) {
         var estimate = settingsManager.settings.vo2MaxEstimate
-        let lookBack = Date().addingTimeInterval(-Self.firstLaunchLookBackDays * VO2State.secondsPerDay)
-        let eligible = candidates.filter { candidate in
-            let isAboveRefused = Double(candidate.offeredReading ?? 0) > (estimate.highestRefusedReading ?? 0)
-            return isAboveRefused && (!isFirstLaunch || candidate.entry.summary.start >= lookBack)
-        }
-        guard !eligible.isEmpty, !(isFirstLaunch && estimate.askedFirstLaunchQuestion) else { return }
+        let eligible = Self.askingWorkouts(
+            candidates, read: read, highestRefused: estimate.highestRefusedReading, askedOnFirstLaunch: estimate.askedFirstLaunchQuestion, now: Date()
+        )
         guard let best = eligible.max(by: { ($0.offeredReading ?? 0) < ($1.offeredReading ?? 0) }), let reading = best.offeredReading else { return }
         let waiting = Set(estimate.pendingQuestion?.waitingWorkoutIDs ?? []).union(eligible.map(\.entry.summary.id)).sorted()
         estimate.pendingQuestion = Self.question(keeping: estimate.pendingQuestion, offered: reading, at: best.entry.summary.start, waiting: waiting)
         estimate.askedFirstLaunchQuestion = true
         writeOwn(estimate)
+    }
+
+    /// The workouts whose reading above the maximum may ask: above the
+    /// highest refused one, and by how the compute started. Continuing, any.
+    /// A first launch, the last 12 months, once. A rebuild, those from the
+    /// last day an earlier compute logged on, since earlier ones were offered
+    /// then; with no logged day, as a first launch.
+    nonisolated static func askingWorkouts(
+        _ candidates: [VO2ReadWorkout], read: VO2EstimateRead, highestRefused: Double?, askedOnFirstLaunch: Bool, now: Date
+    ) -> [VO2ReadWorkout] {
+        let aboveRefused = candidates.filter { Double($0.offeredReading ?? 0) > (highestRefused ?? 0) }
+        let firstLaunchStart = now.addingTimeInterval(-firstLaunchLookBackDays * VO2State.secondsPerDay)
+        switch read {
+        case .continuing:
+            return aboveRefused
+        case let .rebuild(lastLoggedDay?):
+            return aboveRefused.filter { $0.entry.summary.start >= lastLoggedDay }
+        case .firstLaunch, .rebuild(lastLoggedDay: nil):
+            return askedOnFirstLaunch ? [] : aboveRefused.filter { $0.entry.summary.start >= firstLaunchStart }
+        }
     }
 
     /// One question at a time, about the highest reading so far.

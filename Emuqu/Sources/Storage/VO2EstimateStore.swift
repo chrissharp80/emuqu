@@ -62,6 +62,26 @@ struct VO2DailyLogEntry: Codable, Equatable, Sendable {
 /// same lock as `deleteAll`, which moves the generation on. A compute still
 /// running when "Delete All My Data" clears the files can therefore never
 /// write them back, from any thread.
+/// How a compute starts: from a stored estimate, from no estimate ever
+/// saved, or rebuilding one that is saved but did not load (another
+/// parameter set, a format it cannot read, a damaged file). A rebuild keeps
+/// the last day the daily log holds, the last day an earlier compute ran.
+enum VO2EstimateRead: Equatable, Sendable {
+    case continuing
+    case firstLaunch
+    case rebuild(lastLoggedDay: Date?)
+
+    init(stored: VO2StoredEstimate?, store: VO2EstimateStore) {
+        if stored != nil {
+            self = .continuing
+        } else if store.hasSavedEstimate {
+            self = .rebuild(lastLoggedDay: store.loadLog().last?.day)
+        } else {
+            self = .firstLaunch
+        }
+    }
+}
+
 struct VO2EstimateStore: Sendable {
     let directory: URL
     let seal: JSONFileSeal
@@ -81,6 +101,9 @@ struct VO2EstimateStore: Sendable {
     }
 
     var estimateURL: URL { directory.appendingPathComponent(Self.estimateFile) }
+
+    /// True when an estimate file is saved, readable or not.
+    var hasSavedEstimate: Bool { FileManager.default.fileExists(atPath: estimateURL.path) }
     var logURL: URL { directory.appendingPathComponent(Self.logFile) }
     var heightsURL: URL { directory.appendingPathComponent(Self.heightsFile) }
 

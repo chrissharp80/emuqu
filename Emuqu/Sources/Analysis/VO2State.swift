@@ -63,7 +63,11 @@ struct VO2State: Codable, Equatable, Sendable {
     var consistencyDifferences: [Double]
     var parameterSetID: String
 
-    static let parameterSet = "vo2-terrain-v1"
+    /// Names the rules a stored estimate was built under. A stored estimate
+    /// under another name is rebuilt from the workouts (`VO2EstimateStore`),
+    /// so changing it applies a new rule, such as the grade windows
+    /// (`VO2GradeEstimator.wideningFactors`), to every workout already read.
+    static let parameterSet = "vo2-terrain-v2"
     static let snapshotLimit = 27
     static let missRatioLimit = 10
 

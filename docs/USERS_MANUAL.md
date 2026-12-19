@@ -1067,6 +1067,17 @@ not lower the number: a climb counts as the work it is.
   streets it covered to a map kept on your phone, and an older walk on
   those streets takes its grade from that map instead. Walking a route
   again brings in your older walks on it.
+- **Grade over a longer stretch.** The grade is worked out over about
+  50–60 m of route. Where that is too uncertain, because the altitude
+  wobbles or the slope changes sharply, longer stretches are tried, up to
+  about 400–480 m, and the first certain one gives the grade, so a
+  reading too steep to be real over the short stretch can still give a
+  grade over a longer one. A longer stretch must reach both ways along the
+  route, so near the start or end of a workout or a gap in it there may
+  be no room to widen, and an older walk whose GPS altitude is too
+  uncertain overall never widens. A stretch still uncertain is left out. A longer stretch gives the average grade
+  over its length, so a short rise or dip inside it counts at that
+  average.
 - **On the workout summary.** A workout this app recorded shows a VO2max
   card with the same lines: used or why not, useful minutes, and the
   estimate before and after it.

@@ -79,6 +79,55 @@ final class VO2MaxCoordinatorTests: XCTestCase {
         XCTAssertEqual(store.loadLog().count, 1)
     }
 
+    /// An estimate saved under another parameter set does not load, and the
+    /// compute reads as a rebuild from the last logged day, not a first
+    /// launch.
+    func testAnEstimateUnderAnotherParameterSetIsARebuildNotAFirstLaunch() throws {
+        let store = try temporaryStore()
+        XCTAssertEqual(VO2EstimateRead(stored: store.load(), store: store), .firstLaunch)
+        var old = stored(gathered(catalog: []))
+        old.parameterSet = "an-earlier-set"
+        try store.save(old, generation: store.generation)
+        XCTAssertNil(store.load())
+        XCTAssertEqual(VO2EstimateRead(stored: store.load(), store: store), .rebuild(lastLoggedDay: nil))
+        let day = Date(timeIntervalSince1970: 1_765_000_000)
+        let display = VO2Display.value(old.state, on: old.state.date, calendar: Calendar(identifier: .gregorian), onMedication: false)
+        try store.appendToLog(VO2DailyLogEntry(day: day, value: display), calendar: Calendar(identifier: .gregorian), generation: store.generation)
+        let logged = try XCTUnwrap(store.loadLog().last?.day)
+        XCTAssertEqual(VO2EstimateRead(stored: store.load(), store: store), .rebuild(lastLoggedDay: logged))
+        try store.save(stored(gathered(catalog: [])), generation: store.generation)
+        XCTAssertEqual(VO2EstimateRead(stored: store.load(), store: store), .continuing)
+    }
+
+    /// Section 9.4: a rebuild asks only about workouts from the last logged
+    /// day on, even after the first-launch question was asked, so a reading
+    /// offered before the rebuild is not offered again.
+    func testARebuildAsksOnlyAboutWorkoutsFromTheLastLoggedDay() {
+        let now = Date(timeIntervalSince1970: 1_766_000_000)
+        let lastLogged = now.addingTimeInterval(-3 * 86_400)
+        let older = VO2ReadWorkout(entry: entry("older", at: lastLogged.timeIntervalSince1970 - 86_400, fingerprint: "a|"), offeredReading: 196)
+        let newer = VO2ReadWorkout(entry: entry("newer", at: lastLogged.timeIntervalSince1970 + 3_600, fingerprint: "b|"), offeredReading: 194)
+        let asking = VO2MaxCoordinator.askingWorkouts(
+            [older, newer], read: .rebuild(lastLoggedDay: lastLogged), highestRefused: nil, askedOnFirstLaunch: true, now: now
+        )
+        XCTAssertEqual(asking.map(\.entry.summary.id), ["newer"])
+    }
+
+    /// A first launch asks once, about the last 12 months; continuing asks
+    /// about any workout above the highest refused reading.
+    func testAFirstLaunchAsksOnceAndContinuingAsksAboveTheRefusedReading() {
+        let now = Date(timeIntervalSince1970: 1_766_000_000)
+        let recent = VO2ReadWorkout(entry: entry("recent", at: now.timeIntervalSince1970 - 30 * 86_400, fingerprint: "a|"), offeredReading: 196)
+        let old = VO2ReadWorkout(entry: entry("old", at: now.timeIntervalSince1970 - 400 * 86_400, fingerprint: "b|"), offeredReading: 199)
+        let refusedBelow = VO2ReadWorkout(entry: entry("refused", at: now.timeIntervalSince1970 - 10 * 86_400, fingerprint: "c|"), offeredReading: 190)
+        let all = [recent, old, refusedBelow]
+        let firstAsk = VO2MaxCoordinator.askingWorkouts(all, read: .firstLaunch, highestRefused: 192, askedOnFirstLaunch: false, now: now)
+        XCTAssertEqual(firstAsk.map(\.entry.summary.id), ["recent"])
+        XCTAssertTrue(VO2MaxCoordinator.askingWorkouts(all, read: .firstLaunch, highestRefused: 192, askedOnFirstLaunch: true, now: now).isEmpty)
+        let continuing = VO2MaxCoordinator.askingWorkouts(all, read: .continuing, highestRefused: 192, askedOnFirstLaunch: true, now: now)
+        XCTAssertEqual(continuing.map(\.entry.summary.id), ["recent", "old"])
+    }
+
     /// A compute that started before "Delete All My Data" can never write
     /// the files back.
     func testAWriteFromBeforeDeleteAllIsRefused() throws {

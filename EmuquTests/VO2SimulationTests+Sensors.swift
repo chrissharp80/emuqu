@@ -57,28 +57,53 @@ extension VO2SimulationTests {
         XCTAssertTrue(waiting.allSatisfy { slowFixture.selection.reasons[$0] == .doubtfulDemand }, "\(waiting.map { slowFixture.selection.reasons[$0] })")
     }
 
-    /// Grade good on the flat, about 3 points uncertain on the climbs: no
-    /// block from the climbs is compared.
-    func testUncertainGradeOnTheClimbsKeepsEveryClimbBlockOut() {
-        let seconds = 2700
-        let climbing = (0 ..< seconds).map { $0 % 900 >= 600 }
-        var input = VO2Fixtures.input(
-            speeds: climbing.map { $0 ? 1.1 : 1.4 }, grades: climbing.map { $0 ? 12 : 0 }, heartRates: Array(repeating: 140, count: seconds)
-        )
-        var random = VO2SimRandom(seed: 0x6_0001)
-        input.altitudes = input.altitudes.map { sample in
-            var noisy = sample
-            if climbing[min(Int(sample.time), seconds - 1)] { noisy.meters += random.normal(mean: 0, sd: 3) }
-            return noisy
-        }
-        let fixture = VO2Fixtures.selection(input, belief: VO2Fixtures.belief(vo2max: 30))
-        let uncertain = fixture.steps.indices.filter { climbing[$0 * 5] && fixture.steps[$0].gradeSD > 1.5 }
-        XCTAssertGreaterThan(uncertain.count, 100, "the climbs read about 3 points uncertain")
+    /// Grade good on the flat; on the climbs, altitude so noisy that the grade
+    /// stays uncertain at every window width: no block from the climbs is
+    /// compared.
+    func testGradeUncertainAtEveryWidthKeepsEveryClimbBlockOut() {
+        let fixture = Self.noisyClimbs(altitudeSD: 50, seed: 0x6_0001)
+        let uncertain = fixture.steps.indices.filter { Self.climbing($0 * 5) && fixture.steps[$0].gradeSD > 1.5 }
+        XCTAssertGreaterThan(uncertain.count, 100, "the climbs stay uncertain at the widest window")
         XCTAssertFalse(fixture.selection.comparisons.isEmpty, "flat blocks still compare")
         for comparison in fixture.selection.comparisons {
-            let touched = (comparison.firstStep * 5 ..< (comparison.lastStep + 1) * 5).contains { climbing[$0] }
+            let touched = (comparison.firstStep * 5 ..< (comparison.lastStep + 1) * 5).contains { Self.climbing($0) }
             XCTAssertFalse(touched, "block \(comparison.block) is on a climb")
         }
+    }
+
+    /// About 3 points uncertain over 50 m on the climbs: the window widens and
+    /// most of each climb's middle reads a certain grade near the true 12.
+    func testModeratelyNoisyClimbsReadACertainGradeOverAWiderWindow() {
+        let fixture = Self.noisyClimbs(altitudeSD: 3, seed: 0x6_0001)
+        let middles = fixture.steps.indices.filter { index in
+            let second = index * 5
+            return Self.climbing(second) && second % 900 >= 660 && second % 900 < 840
+        }
+        let certain = middles.filter { fixture.steps[$0].gradeSD <= 1.5 }
+        XCTAssertGreaterThan(certain.count * 2, middles.count, "most of each climb's middle is certain: \(certain.count) of \(middles.count)")
+        let misses = certain.map { abs(fixture.steps[$0].grade - 12) }.sorted()
+        guard !misses.isEmpty else { return XCTFail("no certain grade in the climbs' middles") }
+        XCTAssertLessThanOrEqual(misses[misses.count / 2], 1.5, "the certain grades sit near the true 12")
+    }
+
+    private static func climbing(_ second: Int) -> Bool { second % 900 >= 600 }
+
+    /// 2,700 s at 140 bpm: 600 s flat at 1.4 m/s, then 300 s at 12 percent and
+    /// 1.1 m/s, three times, with normal noise of `altitudeSD` m on each
+    /// climbing second's altitude.
+    private static func noisyClimbs(altitudeSD: Double, seed: UInt64) -> VO2FixtureSelection {
+        let seconds = 2700
+        let climbs = (0 ..< seconds).map(climbing)
+        var input = VO2Fixtures.input(
+            speeds: climbs.map { $0 ? 1.1 : 1.4 }, grades: climbs.map { $0 ? 12 : 0 }, heartRates: Array(repeating: 140, count: seconds)
+        )
+        var random = VO2SimRandom(seed: seed)
+        input.altitudes = input.altitudes.map { sample in
+            var noisy = sample
+            if climbs[min(Int(sample.time), seconds - 1)] { noisy.meters += random.normal(mean: 0, sd: altitudeSD) }
+            return noisy
+        }
+        return VO2Fixtures.selection(input, belief: VO2Fixtures.belief(vo2max: 30))
     }
 
     func testShortSteepClimbsOnAFlatWalkAreComparedLikeAnyOther() {
