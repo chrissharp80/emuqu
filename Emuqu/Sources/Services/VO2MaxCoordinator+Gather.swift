@@ -21,7 +21,7 @@ enum VO2ArchiveRead: Sendable {
 }
 
 extension VO2MaxCoordinator {
-    static let firstLaunchLookBackDays = 365.0
+    nonisolated static let firstLaunchLookBackDays = 365.0
     static let historyStart = Date(timeIntervalSince1970: 0)
 
     /// Nil when Apple Health did not answer, or the work is no longer
@@ -249,7 +249,7 @@ extension VO2MaxCoordinator {
     /// A first launch, the last 12 months, once. A rebuild, those from the
     /// last day an earlier compute logged on, since earlier ones were offered
     /// then; with no logged day, as a first launch.
-    static func askingWorkouts(
+    nonisolated static func askingWorkouts(
         _ candidates: [VO2ReadWorkout], read: VO2EstimateRead, highestRefused: Double?, askedOnFirstLaunch: Bool, now: Date
     ) -> [VO2ReadWorkout] {
         let aboveRefused = candidates.filter { Double($0.offeredReading ?? 0) > (highestRefused ?? 0) }
