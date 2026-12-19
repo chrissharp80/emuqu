@@ -70,6 +70,34 @@ extension VO2EquationTests {
         XCTAssertEqual(grade, 10, accuracy: 1e-9, "the jump to 500 m lies in the next segment and is never fitted")
     }
 
+    func testNoisyAltitudeWidensTheWindowUntilTheGradeIsCertain() {
+        let distances = (0 ..< 200).map { VO2StepDistance(meters: 6 * (Double($0) + 0.5), segment: 0) }
+        let altitudes: [Double?] = (0 ..< 200).map { 0.6 * (Double($0) + 0.5) + ($0.isMultiple(of: 2) ? 1 : -1) }
+        let none = Array(repeating: false, count: 200)
+        let grades = VO2GradeEstimator(profile: .imported, distances: distances, altitudes: altitudes, standing: none, removed: none).grades()
+        guard case let .measured(grade, sd) = grades[100] else { return XCTFail("Expected a measured grade, got \(grades[100])") }
+        XCTAssertEqual(grade, 10, accuracy: 0.3, "the wider window still finds the 10 percent climb")
+        XCTAssertLessThanOrEqual(sd, VO2GradeEstimator.doubtfulSD, "±1 m wobble is too much for 60 m, not for 120 m")
+    }
+
+    func testCleanAltitudeKeepsTheNarrowWindow() {
+        let distances = (0 ..< 200).map { VO2StepDistance(meters: 6 * (Double($0) + 0.5), segment: 0) }
+        let altitudes: [Double?] = (0 ..< 200).map { $0 < 100 ? 0 : 0.6 * (Double($0) - 99.5) }
+        let none = Array(repeating: false, count: 200)
+        let grades = VO2GradeEstimator(profile: .imported, distances: distances, altitudes: altitudes, standing: none, removed: none).grades()
+        guard case let .measured(grade, _) = grades[110] else { return XCTFail("Expected a measured grade, got \(grades[110])") }
+        XCTAssertEqual(grade, 10, accuracy: 1e-9, "60 m past the start of the climb, a certain 60 m window never reaches back to the flat")
+    }
+
+    func testWindowTooNoisyAtEveryWidthStaysDoubtful() {
+        let distances = (0 ..< 200).map { VO2StepDistance(meters: 6 * (Double($0) + 0.5), segment: 0) }
+        let altitudes: [Double?] = (0 ..< 200).map { $0.isMultiple(of: 2) ? 30 : -30 }
+        let none = Array(repeating: false, count: 200)
+        let grades = VO2GradeEstimator(profile: .imported, distances: distances, altitudes: altitudes, standing: none, removed: none).grades()
+        guard case let .measured(_, sd) = grades[100] else { return XCTFail("Expected a measured grade, got \(grades[100])") }
+        XCTAssertGreaterThan(sd, VO2GradeEstimator.doubtfulSD, "the widest window keeps its SD, so the step is still flagged")
+    }
+
     // MARK: Walking or running (section 4.4)
 
     func testGaitChangeOfFiveSecondsDoesNotCountButTenSecondsDoes() {
