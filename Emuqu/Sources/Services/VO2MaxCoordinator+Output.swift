@@ -1,32 +1,57 @@
 import Foundation
 
+/// A batch's Apple Health workouts read ahead of the engine: those read, and
+/// the start of each whose read Apple Health did not answer, which the batch
+/// counts as a workout it could not read rather than one to pass over.
+struct VO2HealthInputs: Sendable {
+    var inputs: [String: VO2WorkoutInput] = [:]
+    var unanswered: [String: Date] = [:]
+}
+
+/// How reading one catalog entry ahead of a batch went.
+enum VO2HealthBatchRead: Sendable {
+    case input(VO2WorkoutInput)
+    /// Not usable as read now; the engine passes over it, as before.
+    case skipped
+    case unanswered
+}
+
 extension VO2MaxCoordinator {
     /// The batch's Apple Health workouts as engine input; archived ones are
     /// read inside the engine, one at a time.
     /// Apple Health workouts, and older app workouts that use an Apple Watch
     /// route, read ahead of the batch since Apple Health answers
     /// asynchronously.
-    func loadHealthInputs(_ batch: [VO2WorkoutSummary], gathered: VO2Gathered) async -> [String: VO2WorkoutInput] {
+    func loadHealthInputs(_ batch: [VO2WorkoutSummary], gathered: VO2Gathered) async -> VO2HealthInputs {
         let entries = Dictionary(gathered.catalog.filter(\.isUsable).map { ($0.summary.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var inputs: [String: VO2WorkoutInput] = [:]
+        var loaded = VO2HealthInputs()
         for summary in batch {
-            guard let entry = entries[summary.id], var input = await healthInput(entry) else { continue }
-            input.lowOvernightHRV = VO2OvernightHRV.isLow(on: input.start, nights: gathered.nightlyLnRMSSD)
-            inputs[summary.id] = input
+            guard let entry = entries[summary.id] else { continue }
+            switch await healthInput(entry) {
+            case var .input(input):
+                input.lowOvernightHRV = VO2OvernightHRV.isLow(on: input.start, nights: gathered.nightlyLnRMSSD)
+                loaded.inputs[summary.id] = input
+            case .unanswered: loaded.unanswered[summary.id] = summary.start
+            case .skipped: break
+            }
         }
-        return inputs
+        return loaded
     }
 
-    private func healthInput(_ entry: VO2CatalogEntry) async -> VO2WorkoutInput? {
+    private func healthInput(_ entry: VO2CatalogEntry) async -> VO2HealthBatchRead {
         switch entry.source {
         case let .health(id):
-            guard let workout = healthWorkouts[id], case let .success(input) = await health.input(for: workout) else { return nil }
-            return input
+            guard let workout = healthWorkouts[id] else { return .skipped }
+            switch await health.input(for: workout) {
+            case let .input(input): return .input(input)
+            case .unanswered: return .unanswered
+            case .notUsed: return .skipped
+            }
         case let .archive(id):
             guard let routeID = entry.watchRoute, let workout = healthWorkouts[routeID],
-                  let route = await health.borrowedTrack(from: workout, start: entry.summary.start),
-                  case .input(let input, true) = await Self.readArchive(id, archive: archive, watchRoute: route, streetHeights: nil) else { return nil }
-            return input
+                  case let .track(route) = await health.borrowedTrack(from: workout, start: entry.summary.start),
+                  case .input(let input, true) = await Self.readArchive(id, archive: archive, watchRoute: route, streetHeights: nil) else { return .skipped }
+            return .input(input)
         }
     }
 

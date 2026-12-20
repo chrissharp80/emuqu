@@ -130,6 +130,9 @@ extension HealthWorkoutImporter {
         case noActivityAfterStart
         /// Health returned no step samples whatsoever across the search window.
         case noSamplesAtAll
+        /// A step or heart rate read failed or timed out; nothing is saved, so
+        /// the rebuild can be tried again.
+        case healthUnanswered
     }
 
     /// Which of the two failures this is, from the step samples alone.
@@ -173,18 +176,19 @@ extension HealthWorkoutImporter {
         replacing existingID: UUID? = nil
     ) async -> Result<HRVSession, RebuildFailure> {
         let searchEnd = startDate.addingTimeInterval(ActivityBoutResolver.maxBoutDuration)
-        let steps = await stepWindows(from: startDate, to: searchEnd)
-        guard let end = await boutEnd(from: startDate, to: searchEnd, steps: steps) else {
+        guard let steps = await stepWindows(from: startDate, to: searchEnd) else { return .failure(.healthUnanswered) }
+        guard let exercise = await quantityWindows(.appleExerciseTime, unit: .minute(), from: startDate, to: searchEnd) else { return .failure(.healthUnanswered) }
+        guard let end = Self.boutEnd(from: startDate, exercise: exercise, steps: steps) else {
             let reason = Self.failure(whenBoutNotFoundWith: steps)
             debugLog("[HealthImport] rebuild found no bout for \(sport.rawValue) at \(startDate) — \(reason)", level: .warning)
             return .failure(reason)
         }
-        let track = await rebuiltTrack(startDate: startDate, sport: sport, end: end, steps: steps)
+        guard let track = await rebuiltTrack(startDate: startDate, sport: sport, end: end, steps: steps),
+              let signals = await rebuiltSignals(from: startDate, to: end, sport: sport) else { return .failure(.healthUnanswered) }
         guard var session = Self.builtSession(from: track, replacing: existingID) else {
             return .failure(.noActivityAfterStart)
         }
-        await applyRebuiltDistance(from: startDate, to: end, sport: sport, to: &session)
-        await applyRebuiltSignals(from: startDate, to: end, sport: sport, to: &session)
+        apply(signals, start: startDate, to: &session)
         debugLog("[HealthImport] rebuilt \(sport.rawValue) \(startDate)…\(end) — \(Int(end.timeIntervalSince(startDate)))s, \(Int(session.workoutMetadata?.distanceMeters ?? 0))m")
         return .success(session)
     }
@@ -212,38 +216,52 @@ extension HealthWorkoutImporter {
     /// Steps remain the fallback, because exercise time is only written when
     /// the effort clears Apple's threshold — a slow amble can produce steps and
     /// no exercise minutes at all, and a short walk is still a walk.
-    private func boutEnd(
+    nonisolated private static func boutEnd(
         from start: Date,
-        to searchEnd: Date,
+        exercise: [HealthSampleWindow],
         steps: [HealthSampleWindow]
-    ) async -> Date? {
-        let exercise = await quantityWindows(.appleExerciseTime, unit: .minute(), from: start, to: searchEnd)
+    ) -> Date? {
         if let end = ActivityBoutResolver.end(ofBoutStartingAt: start, activity: exercise) { return end }
         return ActivityBoutResolver.end(ofBoutStartingAt: start, activity: steps)
     }
 
-    /// Fill in what the passive record knows and a GPS-less rebuild otherwise
-    /// cannot: pace, effort, and the only terrain signal Apple Health carries.
-    private func applyRebuiltSignals(
-        from start: Date,
-        to end: Date,
-        sport: Sport,
-        to session: inout HRVSession
-    ) async {
+    /// What the passive record knows and a GPS-less rebuild otherwise
+    /// cannot: distance, pace, effort, and the only terrain signal Apple
+    /// Health carries.
+    struct RebuiltSignals {
+        var speed: [HealthSampleWindow]
+        var effort: [HealthSampleWindow]
+        var flights: Double
+        var distance: Double
+    }
+
+    /// Nil when any of the reads went unanswered, so nothing half-read is
+    /// saved.
+    private func rebuiltSignals(from start: Date, to end: Date, sport: Sport) async -> RebuiltSignals? {
         async let speed = speedWindows(for: sport, from: start, to: end)
         async let effort = physicalEffortWindows(from: start, to: end)
         async let flights = cumulativeSum(.flightsClimbed, unit: .count(), from: start, to: end)
-        await applySpeedAndEffort(speed: speed, effort: effort, start: start, to: &session)
-        await applyElevation(flights: flights, to: &session)
+        async let distance = totalDistance(from: start, to: end, sport: sport)
+        guard let speed = await speed, let effort = await effort, let flights = await flights, let distance = await distance else { return nil }
+        return RebuiltSignals(speed: speed, effort: effort, flights: flights, distance: distance)
     }
 
-    /// The passive speed signal for this sport, or none.
+    /// Distance from Health's own totals, since the builder derives distance
+    /// by walking a GPS track and a rebuild has none; then pace, effort and
+    /// elevation.
+    private func apply(_ signals: RebuiltSignals, start: Date, to session: inout HRVSession) {
+        if signals.distance > 0 { session.workoutMetadata?.distanceMeters = signals.distance }
+        applySpeedAndEffort(speed: signals.speed, effort: signals.effort, start: start, to: &session)
+        applyElevation(flights: signals.flights, to: &session)
+    }
+
+    /// The passive speed signal for this sport, or none; nil when unanswered.
     ///
     /// Apple Health records walking and running speed on its own; it records no
     /// passive speed for a bike, a rower or an air bike. Falling back to
     /// walking speed for those would attach a walking pace to a ride — a
     /// plausible number that is simply about a different activity.
-    private func speedWindows(for sport: Sport, from start: Date, to end: Date) async -> [HealthSampleWindow] {
+    private func speedWindows(for sport: Sport, from start: Date, to end: Date) async -> [HealthSampleWindow]? {
         let metersPerSecond = HKUnit.meter().unitDivided(by: .second())
         switch sport {
         case .run, .trailRun, .treadmill:
@@ -343,34 +361,20 @@ extension HealthWorkoutImporter {
         sport: Sport,
         end: Date,
         steps: [HealthSampleWindow]
-    ) async -> ImportedWorkoutTrack {
+    ) async -> ImportedWorkoutTrack? {
         let withinBout = steps.filter { $0.start < end && $0.end > startDate }
-        return await ImportedWorkoutTrack(
+        guard let heartRates = await heartRateSamples(from: startDate, to: end) else { return nil }
+        return ImportedWorkoutTrack(
             startDate: startDate,
             endDate: end,
             // No route: the recording died before it logged one, and Health
             // keeps a route only against a workout, which is exactly what is
             // missing here. Distance comes from the totals below instead.
             track: [],
-            heartRateSamples: heartRateSamples(from: startDate, to: end),
+            heartRateSamples: heartRates,
             cadenceSamples: Self.cadenceSamples(from: withinBout, coveringFrom: startDate, to: end),
             sport: sport
         )
-    }
-
-    /// Distance for the bout, summed from Health's own totals.
-    ///
-    /// The builder derives distance by walking a GPS track, and a rebuild has
-    /// none — so without this the user gets their hour back showing zero
-    /// kilometres.
-    private func applyRebuiltDistance(
-        from start: Date,
-        to end: Date,
-        sport: Sport,
-        to session: inout HRVSession
-    ) async {
-        guard let meters = await totalDistance(from: start, to: end, sport: sport), meters > 0 else { return }
-        session.workoutMetadata?.distanceMeters = meters
     }
 
     /// Sample windows for any quantity type, in the shape the bout resolver and
@@ -388,7 +392,7 @@ extension HealthWorkoutImporter {
         unit: HKUnit,
         from start: Date,
         to end: Date
-    ) async -> [HealthSampleWindow] {
+    ) async -> [HealthSampleWindow]? {
         guard let type = HKTypes.quantity(identifier) else { return [] }
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
         return await access.runBoundedQuery(
@@ -397,24 +401,26 @@ extension HealthWorkoutImporter {
             HKSampleQuery(
                 sampleType: type, predicate: predicate,
                 limit: HKObjectQueryNoLimit, sortDescriptors: nil
-            ) { _, samples, _ in
-                resolve(Self.windows(samples, unit: unit))
+            ) { _, samples, error in
+                resolve(Self.windows(samples, unit: unit, unlessFailed: error))
             }
-        } ?? []
+        }
     }
 
     /// METs. The unit string is HealthKit's own canonical unit for
     /// `physicalEffort` — passing anything else to `doubleValue(for:)` throws
     /// an Objective-C exception rather than returning nil, so it is not a
     /// place to guess.
-    private func physicalEffortWindows(from start: Date, to end: Date) async -> [HealthSampleWindow] {
+    private func physicalEffortWindows(from start: Date, to end: Date) async -> [HealthSampleWindow]? {
         await quantityWindows(.physicalEffort, unit: HKUnit(from: "kcal/(kg*hr)"), from: start, to: end)
     }
 
+    /// None when the app may not read the type, nil for any other error.
     nonisolated private static func windows(
-        _ samples: [HKSample]?, unit: HKUnit
-    ) -> [HealthSampleWindow] {
-        ((samples as? [HKQuantitySample]) ?? []).map {
+        _ samples: [HKSample]?, unit: HKUnit, unlessFailed error: (any Error)?
+    ) -> [HealthSampleWindow]? {
+        if let error, !TrainingHealthQueries.isUnauthorizedAnswer(error) { return nil }
+        return ((samples as? [HKQuantitySample]) ?? []).map {
             HealthSampleWindow(start: $0.startDate, end: $0.endDate, value: $0.quantity.doubleValue(for: unit))
         }
     }
@@ -434,8 +440,10 @@ extension HealthWorkoutImporter {
         }
     }
 
+    /// Metres, 0 for a sport Health keeps no passive distance for; nil when
+    /// unanswered.
     private func totalDistance(from start: Date, to end: Date, sport: Sport) async -> Double? {
-        guard let identifier = Self.passiveDistanceType(for: sport) else { return nil }
+        guard let identifier = Self.passiveDistanceType(for: sport) else { return 0 }
         return await cumulativeSum(identifier, unit: .meter(), from: start, to: end)
     }
 
@@ -448,10 +456,13 @@ extension HealthWorkoutImporter {
     /// it does not add amounts covered before the bout. A sample that starts
     /// inside and runs past the end still counts in full. The window queries
     /// ask "was there activity", for which overlap is the right rule.
+    ///
+    /// 0 when there are no samples or the app may not read them; nil when the
+    /// query failed otherwise or timed out.
     private func cumulativeSum(
         _ identifier: HKQuantityTypeIdentifier, unit: HKUnit, from start: Date, to end: Date
     ) async -> Double? {
-        guard let type = HKTypes.quantity(identifier) else { return nil }
+        guard let type = HKTypes.quantity(identifier) else { return 0 }
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
         return await access.runBoundedQuery(
             timeout: HealthKitAccess.backgroundAggregateQueryTimeoutSec
@@ -460,9 +471,19 @@ extension HealthWorkoutImporter {
                 quantityType: type,
                 quantitySamplePredicate: predicate,
                 options: .cumulativeSum
-            ) { _, statistics, _ in
-                resolve(statistics?.sumQuantity()?.doubleValue(for: unit))
+            ) { _, statistics, error in
+                resolve(Self.sum(statistics, unit: unit, unlessFailed: error))
             }
         }
+    }
+
+    /// 0 for no samples (`errorNoData`) or a type the app may not read, nil
+    /// for any other error.
+    nonisolated static func sum(_ statistics: HKStatistics?, unit: HKUnit, unlessFailed error: (any Error)?) -> Double? {
+        if let error {
+            let noData = (error as NSError).domain == HKErrorDomain && (error as NSError).code == HKError.Code.errorNoData.rawValue
+            return noData || TrainingHealthQueries.isUnauthorizedAnswer(error) ? 0 : nil
+        }
+        return statistics?.sumQuantity()?.doubleValue(for: unit) ?? 0
     }
 }

@@ -151,6 +151,32 @@ extension HeartRateHealthQueries {
         return detailed.map { (date: $0.date, hr: $0.hr) }
     }
 
+    /// Heart rate for a workout that is about to be archived: nil when the
+    /// read failed or timed out, so the caller can try again rather than keep
+    /// a workout with no heart rate; none when the app may not read it.
+    func answeredHeartRateSamples(from start: Date, to end: Date) async -> [(date: Date, hr: Double)]? {
+        guard access.isAvailable, let hrType = HKTypes.quantity(.heartRate) else { return [] }
+        let predicate = hrReadExcludingOwnWrites(dateRange: HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate))
+        let samples: [HKQuantitySample]? = await access.runBoundedQuery(timeout: HealthKitAccess.backgroundAggregateQueryTimeoutSec) { resolve in
+            HKSampleQuery(
+                sampleType: hrType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+            ) { _, results, error in
+                resolve(Self.answeredSamples(results, error))
+            }
+        }
+        return samples.map { Self.detailedSamples($0).map { (date: $0.date, hr: $0.hr) } }
+    }
+
+    /// The samples, none when the app may not read them, or nil for any other
+    /// error.
+    nonisolated static func answeredSamples(_ results: [HKSample]?, _ error: (any Error)?) -> [HKQuantitySample]? {
+        if let error, !TrainingHealthQueries.isUnauthorizedAnswer(error) { return nil }
+        return results as? [HKQuantitySample] ?? []
+    }
+
     /// Calculate HR statistics from HealthKit samples during a recording
     /// Returns (mean, min, max, nadir time) or nil if insufficient data
     func calculateHRStats(from start: Date, to end: Date) async throws -> HeartRateStats? {

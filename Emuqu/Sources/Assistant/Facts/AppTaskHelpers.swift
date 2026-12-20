@@ -41,9 +41,17 @@ struct AppTaskHealthImport {
             return .missing(reason: .invalidParameter, detail: onDay.isEmpty ? "no workout to import on \(date)" : "\(onDay.count) workouts on \(date); say which sport")
         }
         if let ask = importUnconfirmed(candidate) { return ask }
-        guard let session = await appTaskHealthImporter.session(for: candidate) else { return .missing(reason: .notRecorded, detail: "that workout is no longer in Apple Health") }
-        if let failed = await appTaskHealthSave(session) { return failed }
-        return .record(["done": .string("imported the workout"), "date": .date(candidate.startDate), "sport": .string(candidate.sport.rawValue), "source": .string(candidate.sourceLabel)])
+        return await appTaskHealthImport(candidate)
+    }
+
+    private func appTaskHealthImport(_ candidate: HealthWorkoutImporter.Candidate) async -> FactValue {
+        switch await appTaskHealthImporter.session(for: candidate) {
+        case let .session(session):
+            if let failed = await appTaskHealthSave(session) { return failed }
+            return .record(["done": .string("imported the workout"), "date": .date(candidate.startDate), "sport": .string(candidate.sport.rawValue), "source": .string(candidate.sourceLabel)])
+        case .gone: return .missing(reason: .notRecorded, detail: "that workout is no longer in Apple Health")
+        case .unanswered: return .missing(reason: .notYetComputed, detail: "Apple Health could not be read just now")
+        }
     }
 
     /// The answer asking the user first, else nil once they confirmed

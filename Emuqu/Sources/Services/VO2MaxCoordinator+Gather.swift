@@ -88,7 +88,7 @@ extension VO2MaxCoordinator {
         }
         await saveStreetHeights(grown, replacing: stored, generation: generation)
         for workout in imported {
-            result.append(await healthWorkout(workout, known: known))
+            if let read = await healthWorkout(workout, known: known) { result.append(read) }
         }
         return (result, grown)
     }
@@ -104,7 +104,9 @@ extension VO2MaxCoordinator {
     /// Read again when the workout or the Apple Watch workout covering it
     /// changes, since a workout saved before the sensor trace uses that
     /// route first (section 18.3), and daily while that route does not load
-    /// (it may not have synced yet).
+    /// (it may not have synced yet). A Watch route read Apple Health did not
+    /// answer keeps the stored entry and is tried again on the next refresh,
+    /// like an archive file that does not open.
     private func archiveWorkout(_ entry: SessionArchiveEntry, known: [VO2WorkoutSource: VO2CatalogEntry], person: VO2Person, heights: VO2StreetHeights) async -> VO2ReadWorkout? {
         let source = VO2WorkoutSource.archive(entry.sessionId)
         let watch = watchWorkout(covering: entry)
@@ -112,7 +114,7 @@ extension VO2MaxCoordinator {
         let today = VO2CatalogEntry.dayNumber(Date())
         let isUnchanged = Self.stands(known[source], fingerprint: fingerprint, on: today, mapKey: heights.key)
         if isUnchanged, let cached = known[source], !Self.needsSport(cached) { return VO2ReadWorkout(entry: cached, offeredReading: nil) }
-        let route = await borrowedRoute(watch, start: entry.date)
+        guard let route = await borrowedRoute(watch, start: entry.date).answered else { return known[source].map { VO2ReadWorkout(entry: $0, offeredReading: nil) } }
         let checkedDay = watch != nil && route == nil ? today : nil
         let (read, sport) = await Self.readArchiveWithSport(entry.sessionId, archive: archive, watchRoute: route, streetHeights: heights)
         switch read {
@@ -140,8 +142,8 @@ extension VO2MaxCoordinator {
         stands(cached, fingerprint: fingerprint, on: day) && cached?.needsHeightsRead(mapKey: mapKey) == false
     }
 
-    private func borrowedRoute(_ watch: HKWorkout?, start: Date) async -> VO2ArchiveTrack.Track? {
-        guard let watch else { return nil }
+    private func borrowedRoute(_ watch: HKWorkout?, start: Date) async -> VO2BorrowedTrack {
+        guard let watch else { return .noUsableRoute }
         return await health.borrowedTrack(from: watch, start: start)
     }
 
@@ -167,8 +169,10 @@ extension VO2MaxCoordinator {
     }
 
     /// An Apple Health workout not used today is read again tomorrow, since
-    /// its route can sync after the workout itself.
-    private func healthWorkout(_ workout: HKWorkout, known: [VO2WorkoutSource: VO2CatalogEntry]) async -> VO2ReadWorkout {
+    /// its route can sync after the workout itself. One whose read Apple
+    /// Health did not answer keeps its stored entry, if any, and is read again
+    /// on the next refresh.
+    private func healthWorkout(_ workout: HKWorkout, known: [VO2WorkoutSource: VO2CatalogEntry]) async -> VO2ReadWorkout? {
         let source = VO2WorkoutSource.health(workout.uuid)
         let fingerprint = String(workout.endDate.timeIntervalSinceReferenceDate)
         let today = VO2CatalogEntry.dayNumber(Date())
@@ -178,11 +182,13 @@ extension VO2MaxCoordinator {
             return VO2ReadWorkout(entry: cached, offeredReading: nil)
         }
         switch await health.input(for: workout) {
-        case let .success(input):
+        case let .input(input):
             return VO2ReadWorkout(entry: VO2CatalogEntry(summary: input.summary, source: source, fingerprint: fingerprint, sport: sport), offeredReading: nil)
-        case let .failure(reason):
+        case let .notUsed(reason):
             let unusable = Self.unusable(source, start: workout.startDate, fingerprint: fingerprint, reason: reason, sport: sport, checkedDay: today)
             return VO2ReadWorkout(entry: unusable, offeredReading: nil)
+        case .unanswered:
+            return known[source].map { VO2ReadWorkout(entry: $0, offeredReading: nil) }
         }
     }
 

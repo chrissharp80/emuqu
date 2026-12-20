@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		OB994137000 /* HealthUnansweredReadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1695093001 /* HealthUnansweredReadTests.swift */; };
+		RF186948000 /* SleepVitalsNavigationUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2416896001 /* SleepVitalsNavigationUITests.swift */; };
 		RF345992000 /* ReadinessStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB951986000 /* ReadinessStrip.swift */; };
 		RF358709001 /* SleepDetailV2View+Vitals.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2480437000 /* SleepDetailV2View+Vitals.swift */; };
 		A1282692000 /* DataQueryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK769203000 /* DataQueryTests.swift */; };
@@ -1569,6 +1571,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1695093001 /* HealthUnansweredReadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HealthUnansweredReadTests.swift"; sourceTree = "<group>"; };
+		P2416896001 /* SleepVitalsNavigationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SleepVitalsNavigationUITests.swift"; sourceTree = "<group>"; };
 		OB951986000 /* ReadinessStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReadinessStrip.swift"; sourceTree = "<group>"; };
 		P2480437000 /* SleepDetailV2View+Vitals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SleepDetailV2View+Vitals.swift"; sourceTree = "<group>"; };
 		CK769203000 /* DataQueryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DataQueryTests.swift"; sourceTree = "<group>"; };
@@ -3317,7 +3321,8 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
-																																																																												CK769203000 /* DataQueryTests.swift */,
+																																																																																A1695093001 /* HealthUnansweredReadTests.swift */,
+CK769203000 /* DataQueryTests.swift */,
 																																																																												UC602734000 /* VO2ExplanationTests.swift */,
 																																																																												CK274468000 /* VO2StreetHeightsTests.swift */,
 UC870145000 /* VO2ArchiveTrackTests.swift */,
@@ -4911,7 +4916,8 @@ TH000001000 /* TestHelpers.swift */,
 		UIT000004000 /* EmuquUITests */ = {
 			isa = PBXGroup;
 			children = (
-				A1977310000 /* DynamicTypeAX5UITests.swift */,
+								P2416896001 /* SleepVitalsNavigationUITests.swift */,
+A1977310000 /* DynamicTypeAX5UITests.swift */,
 				UIT000001000 /* EmuquUITests.swift */,
 				UIT000005000 /* OnboardingFlowUITests.swift */,
 				UIT000010000 /* DashboardUITests.swift */,
@@ -6164,7 +6170,8 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																A1282692000 /* DataQueryTests.swift in Sources */,
+																																																																																																																																				OB994137000 /* HealthUnansweredReadTests.swift in Sources */,
+A1282692000 /* DataQueryTests.swift in Sources */,
 																																																																																																																																CK958918000 /* VO2ExplanationTests.swift in Sources */,
 																																																																																																																																A1315127001 /* VO2StreetHeightsTests.swift in Sources */,
 UC764320000 /* VO2ArchiveTrackTests.swift in Sources */,
@@ -6623,7 +6630,8 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				RF548556001 /* DynamicTypeAX5UITests.swift in Sources */,
+								RF186948000 /* SleepVitalsNavigationUITests.swift in Sources */,
+RF548556001 /* DynamicTypeAX5UITests.swift in Sources */,
 				UIT000001001 /* EmuquUITests.swift in Sources */,
 				UIT000005001 /* OnboardingFlowUITests.swift in Sources */,
 				UIT000010001 /* DashboardUITests.swift in Sources */,
