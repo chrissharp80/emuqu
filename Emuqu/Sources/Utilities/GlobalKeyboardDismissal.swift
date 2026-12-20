@@ -22,8 +22,8 @@ import UIKit
 /// touch delay that makes the rest of the UI feel laggy.
 ///
 /// Idempotent — safe to call multiple times. Only installs once
-/// per app launch; after that, every window that becomes key (a window of
-/// a scene opened later included) gets its own recognizer.
+/// per app launch; the key window then, and every window that becomes key
+/// after (a window of a scene opened later included), gets its own recognizer.
 @MainActor
 final class GlobalKeyboardDismissal: NSObject {
     static let shared = GlobalKeyboardDismissal()
@@ -34,28 +34,30 @@ final class GlobalKeyboardDismissal: NSObject {
     /// yet: about five seconds, past any cold-launch scene setup.
     private static let prewarmWindowRetries = 20
 
-    /// Install the global tap-to-dismiss gesture. Retries if no key
-    /// window is available yet (rare cold-launch timing).
+    /// Install the global tap-to-dismiss gesture. The key-window observer is
+    /// registered first, so a window that becomes key later gets the
+    /// recognizer then ("the system posts this notification when the window
+    /// becomes the key window of its scene", `UIWindow.didBecomeKeyNotification`);
+    /// the current key window, if any, gets it now.
     func install() {
         guard !installed else { return }
-        guard let window = UIApplication.activeKeyWindow else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
-                self?.install()
-            }
-            return
-        }
         installed = true
-        attach(to: window)
         NotificationCenter.default.addObserver(
             self, selector: #selector(windowDidBecomeKey(_:)),
             name: UIWindow.didBecomeKeyNotification, object: nil
         )
+        if let window = UIApplication.activeKeyWindow { attach(to: window) }
         NSLog("[GlobalKeyboardDismissal] installed window-level tap-to-dismiss")
+    }
+
+    /// True when `window` carries this dismissal's tap recognizer.
+    func isAttached(to window: UIWindow) -> Bool {
+        (window.gestureRecognizers ?? []).contains { $0.delegate === self }
     }
 
     /// Add the tap recognizer to `window` unless it already carries one.
     private func attach(to window: UIWindow) {
-        guard !(window.gestureRecognizers ?? []).contains(where: { $0.delegate === self }) else { return }
+        guard !isAttached(to: window) else { return }
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
         tap.cancelsTouchesInView = false
         tap.delaysTouchesBegan = false
@@ -66,8 +68,8 @@ final class GlobalKeyboardDismissal: NSObject {
         window.addGestureRecognizer(tap)
     }
 
-    /// A window created after install (a new scene) gets the recognizer the
-    /// first time it becomes key.
+    /// A window that becomes key after install (the first window on a cold
+    /// launch, or a new scene's) gets the recognizer.
     @objc private func windowDidBecomeKey(_ note: Notification) {
         guard let window = note.object as? UIWindow else { return }
         attach(to: window)
@@ -92,8 +94,7 @@ final class GlobalKeyboardDismissal: NSObject {
     ///
     /// Skipped when something is already editing: taking first responder
     /// would dismiss the keyboard the user is typing on. With no window yet
-    /// (the same cold-launch case `install` waits out) it retries every
-    /// 250 ms, up to `prewarmWindowRetries` times.
+    /// it retries every 250 ms, up to `prewarmWindowRetries` times.
     func prewarmKeyboard() {
         prewarmKeyboard(retriesLeft: Self.prewarmWindowRetries)
     }

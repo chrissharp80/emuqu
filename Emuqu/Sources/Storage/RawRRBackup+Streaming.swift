@@ -46,7 +46,7 @@ extension RawRRBackup {
         do {
             try fileManager.removeItem(at: backupDirectory.appendingPathComponent(legacyName))
         } catch {
-            debugLog("[RawRRBackup] ⚠️ Failed to remove legacy file during format switch: \(error)")
+            debugLog("[RawRRBackup] ⚠️ Failed to remove legacy file during format switch: \(error)", level: .warning)
         }
     }
 
@@ -201,7 +201,7 @@ extension RawRRBackup {
         let prefix = pointsPath.lastPathComponent + ".corrupted_"
         var stamp = Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
         while fileManager.fileExists(atPath: backupDirectory.appendingPathComponent(prefix + "\(stamp)").path) { stamp += 1 }
-        debugLog("[RawRRBackup] WARNING: FileHandle failed on existing points file for \(sessionId.uuidString.prefix(8)); renaming to \(prefix)\(stamp) for recovery")
+        debugLog("[RawRRBackup] WARNING: FileHandle failed on existing points file for \(sessionId.uuidString.prefix(8)); renaming to \(prefix)\(stamp) for recovery", level: .warning)
         do {
             try fileManager.moveItem(at: pointsPath, to: backupDirectory.appendingPathComponent(prefix + "\(stamp)"))
         } catch {
@@ -223,7 +223,8 @@ extension RawRRBackup {
             hash: "",
             archived: existingEntry?.archived ?? false,
             lastBackupTime: now,
-            backedUpCount: beatCount
+            backedUpCount: beatCount,
+            leftOutOf: existingEntry?.leftOutOf
         )
         indexLock.lock()
         index.removeAll { $0.id == sessionId }
@@ -363,7 +364,7 @@ extension RawRRBackup {
             do {
                 try fileManager.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
             } catch {
-                debugLog("[RawRRBackup] ⚠️ Failed to create backup directory: \(error)")
+                debugLog("[RawRRBackup] ⚠️ Failed to create backup directory: \(error)", level: .warning)
             }
         }
         do {

@@ -196,6 +196,6 @@ final class ChartScreenSnapshotTests: XCTestCase {
     }
 
     func testMetricInfoSheetRenders() {
-        assertRenders(of: hosted(MetricInfoSheet(metricLabel: "RMSSD")), named: "sheet-metric-info")
+        assertRenders(of: hosted(MetricInfoSheet(metric: .timeDomain(.rmssd))), named: "sheet-metric-info")
     }
 }

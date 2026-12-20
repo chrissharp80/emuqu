@@ -394,19 +394,21 @@ enum MetricsVerifier {
     /// different scale, not a lie, unless the claim names its scale ("/100",
     /// "out of 100"). "Recovery 48 hours" is a duration, not a
     /// score. A 0–100 correction is the integer the dashboard shows
-    /// (`RecoveryScoreCalculator.displayScore`), not the raw score × 10.
+    /// (`ScoreVerdict.shownScore`), not the raw score × 10. A non-finite
+    /// stored score has no shown value, so no claim is checked against it.
     ///
     /// In a workout prescription "recovery" is the rest between reps: "a
     /// recovery of 200 m jog", "recovery of 90 s", "recovery at 130 bpm". A
     /// number with a distance, time, heart-rate, power or rep unit after it is
     /// that, not a score, and is left alone.
     static func recoveryScoreClaims(in text: String, score10: Double) -> [Discrepancy] {
-        claimsMatching(
+        guard let shown = ScoreVerdict.shownScore(score10 * 10) else { return [] }
+        return claimsMatching(
             in: text,
             pattern: notTheScoreBefore + #"\brecovery(?:\s+score)?(?:\s+(?:is|of|at|now|currently|today|sitting|sits|reads|stands\s+at|right\s+now))*(?:\s*[:=]\s*|\s+)(?<claim>(?<value>\d+(?:\.\d+)?))"#
                 + #"\b(?!\.\d|\s*%|\s*-?\s*(?:days?|d|hours?|hrs?|h|weeks?|wks?|nights?|mins?|minutes?|sessions?|workouts?|m|meters?|metres?|km|kilometers?|kilometres?|k|mi|miles?|yd|yards?|ft|feet|s|secs?|seconds?|bpm|beats?|w|watts?|laps?|reps?|x|sets?|rounds?|strides?|steps?|times)\b)"#,
             check: ClaimCheck(
-                actual: Double(RecoveryScoreCalculator.displayScore(score10 * 10)), tolerance: Tolerance.recoveryScore100, metric: "recovery_score",
+                actual: Double(shown), tolerance: Tolerance.recoveryScore100, metric: "recovery_score",
                 referent: .overnight
             ) { // assume 0-100 form first
                 $0.rounded() == $0 ? String(format: "%.0f", $0) : String(format: "%.1f", $0)

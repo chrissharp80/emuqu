@@ -192,7 +192,7 @@ final class WorkoutPDFReport: Sendable {
             let thrMin = stats.secondsBetween / 60
             let hardMin = stats.secondsAboveAT2 / 60
             if stats.secondsBetween == 0, stats.secondsAboveAT2 == 0 {
-                effort = String(localized: "\(durationMin)-minute \(sport), entirely below aerobic threshold (α1 ≥ 0.75 throughout, \(easyMin) min). Consistent with Zone-2 aerobic-base work. No ventilatory-threshold crossings observed.", bundle: bundle)
+                effort = String(localized: "\(durationMin)-minute \(sport), entirely below aerobic threshold (α1 ≥ 0.75 throughout, \(easyMin) min). No ventilatory-threshold crossings observed.", bundle: bundle)
             } else if stats.secondsBelowAT1 == 0, stats.secondsBetween == 0 {
                 effort = String(localized: "\(durationMin)-minute \(sport) performed predominantly above anaerobic threshold (α1 < 0.50 for \(hardMin) min). High internal load. Short-duration, race-pace or interval-work profile.", bundle: bundle)
             } else if hardMin > 0 {
@@ -210,7 +210,7 @@ final class WorkoutPDFReport: Sendable {
     /// omitted entirely when the session did not measure them.
     private func autonomicSentences(meta: WorkoutMetadata?, bundle: Bundle) -> [String] {
         var auto = peakHRSentences(meta: meta, bundle: bundle)
-        if let meanHR = session.meanHR {
+        if let meanHR = meta?.meanSampleHeartRate ?? session.meanHR {
             auto.append(String(localized: "Mean HR \(Int(meanHR.rounded())) bpm.", bundle: bundle))
         }
         if let decoupling = meta?.decouplingPercent {
@@ -457,11 +457,11 @@ final class WorkoutPDFReport: Sendable {
             (String(localized: "Duration", bundle: bundle), session.activeWorkoutSeconds.map { drawing.formatDuration(Int($0)) } ?? "—", nil),
             (String(localized: "Avg Pace", bundle: bundle), drawing.avgPaceString(), nil),
             (String(localized: "Elev Gain", bundle: bundle), meta?.elevationGainMeters.map { units.formatElevation(meters: $0) } ?? "—", nil),
-            (String(localized: "Avg HR", bundle: bundle), session.meanHR.map { String(localized: "\(Int($0.rounded())) bpm", bundle: bundle) } ?? "—", nil),
+            (String(localized: "Avg HR", bundle: bundle), (meta?.meanSampleHeartRate ?? session.meanHR).map { String(localized: "\(Int($0.rounded())) bpm", bundle: bundle) } ?? "—", nil),
             (String(localized: "Peak HR", bundle: bundle), drawing.peakHRString(), nil),
             (String(localized: "Banister TRIMP", bundle: bundle), meta?.luciaTRIMP.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—", String(localized: "HRR-based", bundle: bundle)),
             ("HRSS", meta?.hrTSS.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—", String(localized: "1hr@LTHR = 100", bundle: bundle)),
-            (String(localized: "Calories", bundle: bundle), drawing.calorieString(), String(localized: "est · METs × kg × hr", bundle: bundle)),
+            (String(localized: "Calories", bundle: bundle), drawing.calorieString(), calorieBasis(meta, bundle: bundle)),
             (String(localized: "DFA α1 avg", bundle: bundle), drawing.alphaAvgString(), String(localized: "LT1 proxy", bundle: bundle)),
             (String(localized: "1-min HRR", bundle: bundle), drawing.oneMinuteHRRString(), String(localized: "vagal reactivation", bundle: bundle)),
             (String(localized: "Best Split", bundle: bundle), drawing.bestSplitString(), String(localized: "fastest effort", bundle: bundle))
@@ -473,6 +473,15 @@ final class WorkoutPDFReport: Sendable {
 //
 // Each names no member of `WorkoutPDFReport` and calls nothing on it, so
 // none needs to be inside the type.
+
+/// How the calorie figure was worked out: with the climb for a workout saved
+/// with its energy (`WorkoutMetadata.activeKilocalories`), from the METs alone
+/// otherwise.
+private func calorieBasis(_ meta: WorkoutMetadata?, bundle: Bundle) -> String {
+    meta?.activeKilocalories == nil
+        ? String(localized: "est · METs × kg × hr", bundle: bundle)
+        : String(localized: "est · METs × kg × hr + climb", bundle: bundle)
+}
 
 /// The 1-minute drop, read against the trained-endurance benchmarks. A zero
 /// or negative drop is a failed capture and is not read at all. A drop

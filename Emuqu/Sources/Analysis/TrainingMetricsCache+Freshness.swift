@@ -63,6 +63,11 @@ extension TrainingMetricsCache {
     /// load also depends on things the cache cannot see without asking
     /// HealthKit: a workout logged in another app, a new Apple resting HR.
     /// After this long the cache asks again.
+    ///
+    /// ENGINEERING BOUND (no science basis): a freshness limit standing in
+    /// for change detection. It does not reach stored scores: training
+    /// scoring reads `SessionScoringContext`, and the composite ignores
+    /// training.
     nonisolated static let unchangedMaxAgeSec: TimeInterval = 1800
 
     /// Whether a refresh must recompute.

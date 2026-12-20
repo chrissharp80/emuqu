@@ -422,25 +422,27 @@ final class SavedRouteStore {
 /// Writes one JSON file, sealed with the app's key (`JSONFileSeal.app`), on
 /// a private serial queue. A new snapshot replaces any still waiting, so
 /// writes land in the order they were made and a burst collapses to its last
-/// value. A write that fails is not dropped: unless a newer snapshot or a
-/// discard came in meanwhile, it waits again and is retried after each of
-/// `retryDelays`; past the last it waits for the next snapshot, which
-/// replaces it. Used by the small JSON stores (saved routes, email contacts).
+/// value. A write the locked phone refused (`JSONFileSeal.isKeyLocked`, or
+/// `ArchiveAccessFailure.isPermissionDenied`) is held and written again when
+/// protected data may be available (`NotificationTokens.protectedDataMayBeAvailable`).
+/// Any other failed write is logged and its snapshot waits for the next
+/// `enqueue`, which replaces it. Used by the small JSON stores (saved routes,
+/// email contacts).
 final class LatestWinsFileWriter<Value: Encodable & Sendable>: Sendable {
     /// The snapshot waiting to be written, a count bumped by every new
     /// snapshot, discard and synchronous replace (so a failed write can tell
-    /// whether anything superseded it), and the failed attempts at the
-    /// current snapshot.
+    /// whether anything superseded it), and whether the waiting snapshot is
+    /// held until the phone is unlocked.
     private struct State: Sendable {
         var value: Value?
         var generation = 0
-        var failedWrites = 0
+        var heldForUnlock = false
 
         /// Replaces whatever waits with `value` (nil for nothing).
         mutating func supersede(with value: Value?) {
             self.value = value
             generation += 1
-            failedWrites = 0
+            heldForUnlock = false
         }
     }
 
@@ -448,23 +450,30 @@ final class LatestWinsFileWriter<Value: Encodable & Sendable>: Sendable {
     private let options: Data.WritingOptions
     private let label: String
     private let queue: DispatchQueue
-    private let retryDelays: [TimeInterval]
     private let seal: JSONFileSeal
     private let state = OSAllocatedUnfairLock<State>(initialState: State())
+    private let unlockObservers = NotificationTokens()
+    private let unlockCenter: NotificationCenter
 
-    /// `retryDelays` are the waits, in seconds, before each retry of a
-    /// failed write; a test passes short ones, and a `seal` that fails as
-    /// it needs.
+    /// `seal` and `unlockCenter` let a test fail the seal as it needs and
+    /// post the unlock notification itself.
     init(
         url: URL, options: Data.WritingOptions, label: String,
-        retryDelays: [TimeInterval] = [5, 30, 120], seal: JSONFileSeal = .app
+        seal: JSONFileSeal = .app, unlockCenter: NotificationCenter = .default
     ) {
         self.url = url
         self.options = options
         self.label = label
-        self.retryDelays = retryDelays
         self.seal = seal
+        self.unlockCenter = unlockCenter
         self.queue = DispatchQueue(label: "com.emuqu.\(label).write", qos: .utility)
+        unlockObservers.observeProtectedDataMayBeAvailable(on: unlockCenter) { [weak self] in
+            self?.retryHeldWrite()
+        }
+    }
+
+    deinit {
+        unlockObservers.removeAll(from: unlockCenter)
     }
 
     /// Queue `value` to be written, replacing any snapshot not yet written.
@@ -490,18 +499,22 @@ final class LatestWinsFileWriter<Value: Encodable & Sendable>: Sendable {
     /// keeps what it held (the copy may already be gone).
     func replaceNow(with value: Value, removing staleCopy: URL) -> Bool {
         queue.sync {
-            guard Self.removeIfPresent(staleCopy, label: label), write(value) else { return false }
+            guard Self.removeIfPresent(staleCopy, label: label) else { return false }
+            guard case .success = write(value) else { return false }
             state.withLock { $0.supersede(with: nil) }
             return true
         }
     }
 
-    /// Returns once every write, removal and retry already on the writer's
-    /// queue has run. A retry still waiting out its delay is not on the queue
-    /// yet, so a caller waiting for one calls this again until the file shows
-    /// it. The wait lends the caller's priority to the `.utility` queue.
+    /// Returns once every write and removal already on the writer's queue
+    /// has run. The wait lends the caller's priority to the `.utility` queue.
     func waitForQueuedWrites() {
         queue.sync {}
+    }
+
+    /// Whether a failed write is held until protected data may be available.
+    static func waitsForUnlock(after error: any Error) -> Bool {
+        JSONFileSeal.isKeyLocked(error) || ArchiveAccessFailure.isPermissionDenied(error)
     }
 
     private func removeFile() {
@@ -515,39 +528,53 @@ final class LatestWinsFileWriter<Value: Encodable & Sendable>: Sendable {
         return attempt("\(label).remove") { try FileManager.default.removeItem(at: target) } != nil
     }
 
+    /// Queues the held snapshot's write again, when one is held for unlock.
+    private func retryHeldWrite() {
+        let held = state.withLock { state -> Bool in
+            defer { state.heldForUnlock = false }
+            return state.heldForUnlock && state.value != nil
+        }
+        guard held else { return }
+        queue.async { [self] in drain() }
+    }
+
     private func drain() {
         guard let taken = state.withLock({ state -> (value: Value, generation: Int)? in
             guard let value = state.value else { return nil }
             state.value = nil
             return (value, state.generation)
         }) else { return }
-        guard !write(taken.value) else { return }
-        retryLater(taken.value, generation: taken.generation)
+        guard case let .failure(error) = write(taken.value) else { return }
+        keepFailed(taken.value, generation: taken.generation, error: error)
     }
 
     /// Puts a snapshot whose write failed back to wait, unless something
-    /// superseded it meanwhile (a discard must not bring purged data back),
-    /// and schedules the next retry while any are left.
-    private func retryLater(_ value: Value, generation: Int) {
-        let delays = retryDelays
-        let delay = state.withLock { state -> TimeInterval? in
-            guard state.generation == generation, state.value == nil else { return nil }
+    /// superseded it meanwhile (a discard must not bring purged data back).
+    /// It is written again on unlock when the phone refused it, else on the
+    /// next `enqueue`.
+    private func keepFailed(_ value: Value, generation: Int, error: any Error) {
+        let waitsForUnlock = Self.waitsForUnlock(after: error)
+        let kept = state.withLock { state -> Bool in
+            guard state.generation == generation, state.value == nil else { return false }
             state.value = value
-            guard state.failedWrites < delays.count else { return nil }
-            defer { state.failedWrites += 1 }
-            return delays[state.failedWrites]
+            state.heldForUnlock = waitsForUnlock
+            return true
         }
-        guard let delay else { return }
-        debugLog("[\(label)] write failed; retrying in \(Int(delay)) s", level: .warning)
-        queue.asyncAfter(deadline: .now() + delay) { [self] in drain() }
+        guard kept else { return }
+        if waitsForUnlock {
+            debugLog("[\(label)] write refused while locked; held until protected data is available: \(error)", level: .warning)
+        } else {
+            debugLog("[\(label)] write failed; waiting for the next change: \(error)", level: .error)
+        }
     }
 
-    /// Encodes, seals and writes `value`; false (logged) when any step
-    /// failed. A seal with no key reachable writes nothing, so the file keeps
-    /// what it held and is never written in the clear.
-    @discardableResult
-    private func write(_ value: Value) -> Bool {
-        guard let sealed = attempt("\(label).seal", { try seal.sealJSON(value, with: JSONEncoder()) }) else { return false }
-        return attempt("\(label).write") { try sealed.write(to: url, options: options) } != nil
+    /// Encodes, seals and writes `value`. A seal with no key reachable writes
+    /// nothing, so the file keeps what it held and is never written in the
+    /// clear.
+    private func write(_ value: Value) -> Result<Void, any Error> {
+        Result {
+            let sealed = try seal.sealJSON(value, with: JSONEncoder())
+            try sealed.write(to: url, options: options)
+        }
     }
 }

@@ -118,14 +118,16 @@ extension WindowSelector {
     /// The points and flags covering `startIdx ..< endIdx`, or nil when those
     /// indices can't address the series.
     ///
-    /// Defensive bounds check. A recovered/interrupted session can have a
-    /// `flags` array shorter than `points` (artifact detection ran on a
-    /// partial backup), so `min(endIdx, flags.count)` < `startIdx` for any
-    /// window past the flags array's tail, and slicing `flags` would trap
-    /// ("Range requires lowerBound <= upperBound").
-    /// Reject the window cleanly instead of crashing the whole
-    /// window-selection pass — the recovery score path tolerates
-    /// missing windows.
+    /// Points outside the series reject the window. Flags that are empty or
+    /// shorter than the points mean "not flagged" for the beats they do not
+    /// reach: the flag slice is clamped to what exists, and an empty slice is
+    /// read as all clean, the codebase's "no flags = all clean" convention
+    /// (`BeatConsistency`). The callers that pass stored
+    /// `session.artifactFlags ?? []`, so a night stored without flags
+    /// arrives with `[]`, are both `computeOrganizedZonesOnDemand` users that
+    /// backfill zones: `OvernightChartsView+Stats` and
+    /// `RecoveryScoreDetailView`. Every other entry point detects flags from
+    /// the same series, so its flags match the points.
     private func windowSlice(
         series: RRSeries, flags: [ArtifactFlags], startIdx: Int, endIdx: Int
     ) -> WindowSlice? {
@@ -134,8 +136,8 @@ extension WindowSelector {
             debugLog("[WindowSelector] evaluateWindow REJECTED: invalid bounds startIdx=\(startIdx) endIdx=\(endIdx) points.count=\(points.count)", level: .warning)
             return nil
         }
-        // Flags array can be shorter than points (partial artifact
-        // detection on a recovered session). Clamp BOTH bounds.
+        // Empty or short flags: clamp BOTH bounds so the slice holds only
+        // the flags that exist.
         let flagsUpper = min(endIdx, flags.count)
         let flagsLower = min(startIdx, flagsUpper)
         return WindowSlice(

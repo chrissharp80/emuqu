@@ -119,12 +119,9 @@ extension SessionDataMigrations {
     private static func applyBaselineRescore(_ updated: inout HRVSession, context: RescoreContext) {
         guard let result = updated.analysisResult else { return }
         let bestTraining = updated.trainingSnapshot ?? result.trainingContext
-        let newBreakdown = ReanalysisService.rescoredBreakdown(
+        updated.applyScore(ReanalysisService.rescoredBreakdown(
             of: updated, result: result, training: bestTraining,
             referenceDate: updated.endDate ?? updated.startDate, context: context
-        )
-        updated.recoveryScore = RecoveryScoreCalculator.toTenScale(newBreakdown.compositeScore)
-        updated.scoreBreakdown = newBreakdown
-        updated.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: newBreakdown.compositeScore)
+        ))
     }
 }

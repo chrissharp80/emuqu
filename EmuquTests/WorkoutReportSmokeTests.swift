@@ -211,11 +211,12 @@ final class WorkoutReportSmokeTests: XCTestCase {
     private func holisticReport(
         workout: HRVSession,
         overnight: HRVSession?,
-        recent: [HRVSession] = []
+        recent: [HRVSession] = [],
+        summarized: [HRVSession]? = nil
     ) -> HolisticDailyReport {
         HolisticDailyReport(
             workoutSession: workout,
-            workoutTrack: [],
+            summarizedWorkouts: summarized ?? [workout],
             overnightSession: overnight,
             recentOvernightSessions: recent,
             userMaxHR: 190,
@@ -237,32 +238,39 @@ final class WorkoutReportSmokeTests: XCTestCase {
         }
     }
 
-    func testHolisticReportIsLongerThanTheWorkoutReportAlone() async {
-        // The holistic report is the workout report with two bespoke pages
-        // merged in front of it. If the merge ever silently drops them, the
-        // page counts converge.
-        let workout = workoutSession()
-        let workoutURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(UUID().uuidString).pdf")
-        let holisticURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(UUID().uuidString).pdf")
-        defer {
-            try? FileManager.default.removeItem(at: workoutURL)
-            try? FileManager.default.removeItem(at: holisticURL)
-        }
+    func testDailyReportAddsOneSummaryPagePerWorkout() async {
+        // The two cover pages, then each workout's executive summary: a second
+        // workout adds its summary page, and one workout's daily report is
+        // shorter than that workout's full report.
+        let first = workoutSession()
+        let second = workoutSession(sport: .bike)
+        let urls = (0 ..< 3).map { _ in FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf") }
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
         do {
-            try await workoutReport(session: workout).generate(to: workoutURL)
-            try await holisticReport(
-                workout: workout,
-                overnight: overnightSession()
-            ).generate(to: holisticURL)
+            try await workoutReport(session: first).generate(to: urls[0])
+            try await holisticReport(workout: first, overnight: overnightSession()).generate(to: urls[1])
+            try await holisticReport(workout: first, overnight: overnightSession(), summarized: [first, second]).generate(to: urls[2])
         } catch {
             return XCTFail("render threw \(error)")
         }
-        guard let workoutDoc = PDFDocument(url: workoutURL),
-              let holisticDoc = PDFDocument(url: holisticURL)
+        guard let workoutDoc = PDFDocument(url: urls[0]), let oneDoc = PDFDocument(url: urls[1]), let twoDoc = PDFDocument(url: urls[2])
         else { return XCTFail("one of the reports is not a readable PDF") }
-        XCTAssertGreaterThan(holisticDoc.pageCount, workoutDoc.pageCount)
+        XCTAssertGreaterThanOrEqual(oneDoc.pageCount, 3, "two cover pages and the workout's summary")
+        XCTAssertGreaterThan(twoDoc.pageCount, oneDoc.pageCount)
+        XCTAssertLessThan(oneDoc.pageCount, workoutDoc.pageCount)
+    }
+
+    /// With no workout to summarise the daily report is its two cover pages:
+    /// the coach email puts the workout's full report after them.
+    func testDailyReportWithNoSummariesIsItsCoverPages() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            try await holisticReport(workout: workoutSession(), overnight: overnightSession(), summarized: []).generate(to: url)
+        } catch {
+            return XCTFail("render threw \(error)")
+        }
+        XCTAssertEqual(PDFDocument(url: url)?.pageCount, 2)
     }
 
     func testHolisticReportRendersWithoutAnOvernightSession() async {
@@ -395,7 +403,7 @@ final class WorkoutReportSmokeTests: XCTestCase {
         func inputs(_ seconds: TimeInterval) -> WorkoutAnalysisSnapshotBuilder.Inputs {
             WorkoutAnalysisSnapshotBuilder.Inputs(
                 sport: .run, durationSec: seconds, distanceMeters: nil, elevationGainMeters: nil, elevationLossMeters: nil,
-                meanHR: nil, userMaxHR: 190, bodyWeightKg: 70, samples: meta.samples ?? [], splits: [], load: nil,
+                meanHR: nil, userMaxHR: 190, bodyWeightKg: 70, activeKilocalories: nil, samples: meta.samples ?? [], splits: [], load: nil,
                 decouplingPercent: nil
             )
         }
@@ -405,5 +413,123 @@ final class WorkoutReportSmokeTests: XCTestCase {
         let wallClock = inputs(3_600)
         var other = session
         XCTAssertFalse(FitnessPostSummaryView.store(WorkoutAnalysisSnapshotBuilder.build(wallClock), in: &other, ifBuiltFrom: wallClock))
+    }
+
+    // MARK: - The Reports screen's renders
+
+    private var reportProfile: ReportRenderer.Profile {
+        ReportRenderer.Profile.from(UserSettings(), units: .metric)
+    }
+
+    private func temporaryPDF() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        addTeardownBlock { _ = try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testTheWorkoutReportRendersToTheNamedFile() async {
+        await assertRendersPDF("workout") { url in
+            try await ReportRenderer.renderWorkout(workoutSession(), profile: reportProfile, to: url)
+        }
+    }
+
+    func testTheDailyReportRendersTheDaysWorkoutsAndItsNight() async {
+        let workouts = [workoutSession(), workoutSession(sport: .walk)]
+        let night = overnightSession()
+        await assertRendersPDF("daily") { url in
+            try await ReportRenderer.renderDaily(
+                workouts: workouts, overnight: night, recentOvernight: (1 ... 5).map { overnightSession(nightsBefore: $0) },
+                profile: reportProfile, load: nil, to: url
+            )
+        }
+    }
+
+    func testADailyReportWithoutAWorkoutIsRefused() async {
+        do {
+            try await ReportRenderer.renderDaily(
+                workouts: [], overnight: overnightSession(), recentOvernight: [], profile: reportProfile, load: nil, to: temporaryPDF()
+            )
+            XCTFail("a daily report with no workout rendered")
+        } catch ReportsListError.workoutMissing {
+        } catch {
+            XCTFail("unexpected error \(error)")
+        }
+    }
+
+    func testARecoveryReportRendersAndReplacesAnOlderFile() throws {
+        let url = temporaryPDF()
+        try Data("old".utf8).write(to: url)
+        let inputs = ReportRenderer.RecoveryInputs(
+            recentOvernight: (1 ... 3).map { overnightSession(nightsBefore: $0) }, baselineStats: nil, load: nil,
+            settings: UserSettings(), options: .fullReport
+        )
+        XCTAssertTrue(try ReportRenderer.renderRecovery(overnightSession(), inputs: inputs, to: url))
+        XCTAssertGreaterThan(PDFDocument(url: url)?.pageCount ?? 0, 0, "the older file was not replaced by the report")
+    }
+
+    func testAWorkoutWithoutAPolylineHasNoTrack() {
+        XCTAssertTrue(ReportRenderer.track(for: workoutSession()).isEmpty)
+    }
+
+    /// The Daily report's parts join page by page, in order, and the text a
+    /// user copies is the PDF's own text.
+    func testMergedReportsKeepEveryPageInOrderAndTheirText() async throws {
+        let first = temporaryPDF()
+        let second = temporaryPDF()
+        try await ReportRenderer.renderWorkout(workoutSession(), profile: reportProfile, to: first)
+        try await ReportRenderer.renderWorkout(workoutSession(sport: .walk), profile: reportProfile, to: second)
+        let firstPages = try XCTUnwrap(PDFDocument(url: first)).pageCount
+        let secondPages = try XCTUnwrap(PDFDocument(url: second)).pageCount
+        let merged = temporaryPDF()
+        try PDFMerge.merge([first, second], to: merged)
+        let document = try XCTUnwrap(PDFDocument(url: merged))
+        XCTAssertEqual(document.pageCount, firstPages + secondPages)
+        XCTAssertEqual(document.page(at: 0)?.string, PDFDocument(url: first)?.page(at: 0)?.string)
+
+        let summary = try XCTUnwrap(ReportText.summary(ofPDFAt: merged))
+        let full = try XCTUnwrap(ReportText.fullText(ofPDFAt: merged))
+        XCTAssertTrue(full.hasPrefix(summary), "the summary is the first page")
+        XCTAssertGreaterThan(full.count, summary.count)
+    }
+
+    func testAPartThatIsNotAPDFStopsTheMerge() throws {
+        let notAPDF = temporaryPDF()
+        try Data("not a pdf".utf8).write(to: notAPDF)
+        XCTAssertThrowsError(try PDFMerge.merge([notAPDF], to: temporaryPDF())) { error in
+            guard case PDFMerge.Failure.unreadablePart(notAPDF.lastPathComponent)? = error as? PDFMerge.Failure else {
+                return XCTFail("unexpected error \(error)")
+            }
+        }
+        XCTAssertNil(ReportText.fullText(ofPDFAt: notAPDF))
+        XCTAssertNil(ReportText.summary(ofPDFAt: notAPDF))
+    }
+
+    func testReportTextSkipsEmptyPages() {
+        XCTAssertEqual(ReportText.joined([" A ", "", "\n", "B"]), "A\n\nB")
+        XCTAssertNil(ReportText.joined(["", "  "]))
+    }
+
+    /// The baseline reaches back only over nights before the reported one.
+    func testTheBaselineNightsAreTheNightsBeforeTheReportedOne() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock { _ = try? FileManager.default.removeItem(at: directory) }
+        let archive = SessionArchive(directory: directory)
+        let reported = overnightSession()
+        for session in [reported, overnightSession(nightsBefore: -1)] + (1 ... 4).map({ overnightSession(nightsBefore: $0) }) {
+            try archive.archive(session, skipSameNightMerge: true)
+        }
+        let nights = ReportBaselineNights.before(reported.startDate, archive: archive, sleepSchedule: UserSettings().sleepSchedule)
+        XCTAssertEqual(nights.count, 4)
+        XCTAssertTrue(nights.allSatisfy { $0.startDate < reported.startDate })
+        XCTAssertEqual(nights.map(\.startDate), nights.map(\.startDate).sorted(by: >), "newest first")
+    }
+
+    func testEveryReportKindHasALabelAndIcon() {
+        for kind in ReportKind.allCases {
+            XCTAssertFalse(kind.label.isEmpty)
+            XCTAssertFalse(kind.iconName.isEmpty)
+            XCTAssertEqual(kind.id, kind.rawValue)
+        }
+        XCTAssertNotEqual(ReportRequest(kind: .daily), ReportRequest(kind: .daily), "each request is its own presentation")
     }
 }

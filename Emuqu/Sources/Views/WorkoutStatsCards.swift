@@ -25,11 +25,15 @@ struct WorkoutStatsCards {
     private let sessionBox: HeapValue<HRVSession>
     let settingsManager: SettingsManager
     let track: [CLLocation]
+    /// Where this process's heart-rate-recovery capture for the session
+    /// stands (`WorkoutLifecycle.hrrCaptures`); nil when none ran here.
+    let hrrCapture: HRRCaptureState?
 
-    init(session: HRVSession, settingsManager: SettingsManager, track: [CLLocation]) {
+    init(session: HRVSession, settingsManager: SettingsManager, track: [CLLocation], hrrCapture: HRRCaptureState? = nil) {
         sessionBox = HeapValue(session)
         self.settingsManager = settingsManager
         self.track = track
+        self.hrrCapture = hrrCapture
     }
 
     var session: HRVSession { sessionBox.value }

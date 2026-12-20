@@ -261,18 +261,27 @@ enum AppFactResolverFactory {
 /// `user.profile.weight_kg`, `biological_sex` and `age` each fall back to the
 /// same Apple Health profile; `get_user(field: "profile")` resolves them one
 /// after another. One fetch (3 s cap) serves every read within 10 s, so the
-/// three fallbacks cost one HealthKit round trip, not three.
+/// three fallbacks cost one HealthKit round trip, not three. A read that
+/// timed out, or left a field unanswered, serves the rest of the window too,
+/// so one question's reads wait on Health once, not once per field.
 @MainActor
 private enum RecentBiometricProfile {
-    private static var recent: (startedAt: Date, fetch: Task<HealthBiometricProfile?, Never>)?
+    /// How long one fetch serves later reads, in seconds: one question's
+    /// three field reads.
+    private static let reuseWindowSec: TimeInterval = 10
+    /// The ceiling on the profile fetch, in seconds.
+    private static let fetchTimeoutSec: Double = 3
 
-    static func fetch(from healthKit: HealthKitManager) async -> HealthBiometricProfile? {
-        if let recent, Date().timeIntervalSince(recent.startedAt) < 10 {
+    private static var recent: (startedAt: Date, fetch: Task<BiometricProfileRead?, Never>)?
+
+    /// Nil when the fetch did not finish within `fetchTimeoutSec`.
+    static func fetch(from healthKit: HealthKitManager) async -> BiometricProfileRead? {
+        if let recent, Date().timeIntervalSince(recent.startedAt) < reuseWindowSec {
             return await recent.fetch.value
         }
         let fetch = Task {
-            await FactResolveTimeout.withTimeout(seconds: 3) {
-                await healthKit.profile.fetchBiometricProfile()
+            await FactResolveTimeout.withTimeout(seconds: fetchTimeoutSec) {
+                await healthKit.profile.fetchBiometricProfileRead()
             }
         }
         recent = (Date(), fetch)
@@ -372,39 +381,58 @@ struct UserProfileNamespace: FactNamespaceResolver {
         (estimates such as calories fall back to a 75 kg default, which is not the user's weight).
         """, valueType: "Double") {
             if let override = self.settings().bodyWeightKg { return .double(override) }
-            if services.healthKitManager.isHealthKitAvailable,
-               let profile = await RecentBiometricProfile.fetch(from: services.healthKitManager),
-               let kg = profile.bodyWeightKg {
-                return .double(kg)
+            return await healthProfileValue(.weight, none: "no weight in Settings or Apple Health; estimates use a 75 kg default") { profile in
+                profile.bodyWeightKg.map(FactValue.double)
             }
-            return .missing(reason: .notRecorded, detail: "no weight in Settings or Apple Health; estimates use a 75 kg default")
         }
     }
 
     private var userProfileBiologicalSexEntry: FactEntry {
         .fixedAsync(key: "user.profile.biological_sex", description: "Biological sex used for sex-dependent physiology (Banister TRIMP k-coefficient). From Settings if set, else Apple Health. Returns notRecorded when neither has it.", valueType: "String") {
             if let raw = self.settings().biologicalSex?.rawValue { return .string(raw) }
-            if services.healthKitManager.isHealthKitAvailable,
-               let profile = await RecentBiometricProfile.fetch(from: services.healthKitManager),
-               let sex = profile.appBiologicalSex {
-                return .string(sex.rawValue)
-            }
-            return .missing(reason: .notRecorded, detail: "not set in Settings or Apple Health")
+            return await healthProfileValue(.sex, none: "not set in Settings or Apple Health", value: Self.sexValue)
         }
+    }
+
+    private static func sexValue(_ profile: HealthBiometricProfile) -> FactValue? {
+        profile.appBiologicalSex.map { .string($0.rawValue) }
     }
 
     private var userProfileAgeEntry: FactEntry {
         .fixedAsync(key: "user.profile.age", description: "Age in years, from the user's birthday in Settings if set, else Apple Health date of birth. Returns notRecorded when neither has it.", valueType: "Int") {
-            if let b = self.settings().birthday {
-                return .from(Calendar.current.dateComponents([.year], from: b, to: services.now).year)
-            }
-            if services.healthKitManager.isHealthKitAvailable,
-               let profile = await RecentBiometricProfile.fetch(from: services.healthKitManager),
-               let dob = profile.dateOfBirth {
-                return .from(Calendar.current.dateComponents([.year], from: dob, to: services.now).year)
-            }
-            return .missing(reason: .notRecorded, detail: "no birthday in Settings or Apple Health")
+            let now = services.now
+            if let b = self.settings().birthday { return Self.age(born: b, now: now) }
+            return await healthProfileValue(.dateOfBirth, none: "no birthday in Settings or Apple Health") { Self.ageValue($0, now: now) }
         }
+    }
+
+    private static func ageValue(_ profile: HealthBiometricProfile, now: Date) -> FactValue? {
+        profile.dateOfBirth.map { age(born: $0, now: now) }
+    }
+
+    private static func age(born: Date, now: Date) -> FactValue {
+        .from(Calendar.current.dateComponents([.year], from: born, to: now).year)
+    }
+
+    /// A profile field from Apple Health (`profileFieldValue`), or
+    /// `.notRecorded` with `none` where Health is not on the device.
+    private func healthProfileValue(
+        _ field: BiometricField, none: String, value: (HealthBiometricProfile) -> FactValue?
+    ) async -> FactValue {
+        guard services.healthKitManager.isHealthKitAvailable else { return .missing(reason: .notRecorded, detail: none) }
+        let read = await RecentBiometricProfile.fetch(from: services.healthKitManager)
+        return Self.profileFieldValue(field, read: read, none: none, value: value)
+    }
+
+    /// One profile field from an Apple Health read: its value;
+    /// `HealthFactAnswer.unanswered` when the read timed out (`read` nil) or
+    /// left `field` unanswered; else `.notRecorded` with `none`.
+    static func profileFieldValue(
+        _ field: BiometricField, read: BiometricProfileRead?, none: String, value: (HealthBiometricProfile) -> FactValue?
+    ) -> FactValue {
+        guard let read else { return HealthFactAnswer.unanswered }
+        if let found = value(read.profile) { return found }
+        return read.unanswered.contains(field) ? HealthFactAnswer.unanswered : .missing(reason: .notRecorded, detail: none)
     }
 
     private var userSettingsUnitsEntry: FactEntry {

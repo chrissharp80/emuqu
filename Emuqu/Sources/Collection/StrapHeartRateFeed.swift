@@ -8,6 +8,23 @@ struct StrapHRSample: Equatable, Sendable {
     let hr: Int
     let rrsMs: [Int]
     let rrAvailable: Bool
+    /// What the sample says about the sensor touching the skin.
+    var skinContact: StrapSkinContact = .notReported
+}
+
+/// What a sample says about the sensor touching the skin. A strap that does
+/// not report contact says nothing either way, which is not "no contact".
+enum StrapSkinContact: Equatable, Sendable {
+    case notReported
+    case touching
+    case notTouching
+
+    /// From the strap's two contact answers: whether it reports contact at
+    /// all, and whether it detects it.
+    static func reported(supported: Bool, detected: Bool) -> StrapSkinContact {
+        guard supported else { return .notReported }
+        return detected ? .touching : .notTouching
+    }
 }
 
 /// One optical interval from a Verity Sense PPI stream.
@@ -16,6 +33,8 @@ struct StrapPPIReading: Equatable, Sendable {
     let ppErrorEstimate: Int
     let blockerBit: Int
     let hr: Int
+    /// The SDK's `skinContactSupported` / `skinContactStatus` for the sample.
+    var skinContact: StrapSkinContact = .notReported
 }
 
 /// The strap's heart-rate subscription: one per link, opened as soon as the
@@ -141,7 +160,8 @@ struct StrapHeartRateFeed {
             data.samples.map {
                 StrapPPIReading(
                     ppInMs: Int($0.ppInMs), ppErrorEstimate: Int($0.ppErrorEstimate),
-                    blockerBit: $0.blockerBit, hr: Int($0.hr)
+                    blockerBit: $0.blockerBit, hr: Int($0.hr),
+                    skinContact: .reported(supported: $0.skinContactSupported != 0, detected: $0.skinContactStatus != 0)
                 )
             }
         }

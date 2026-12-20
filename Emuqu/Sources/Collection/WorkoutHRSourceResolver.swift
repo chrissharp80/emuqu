@@ -70,7 +70,7 @@ enum WorkoutHRSourceResolver {
         case .strapBusy:
             debugLog("[WorkoutRecorder] strap is mid-recording — refusing to start over it", level: .warning)
         case .reconnectThenUseStrap:
-            debugLog("[WorkoutRecorder] strap disconnected at start — firing reconnect, scheduling deferred startStreaming")
+            debugLog("[WorkoutRecorder] strap disconnected at start — firing reconnect, scheduling deferred startStreaming", level: .info)
         case .use(.watch):
             debugLog("[WorkoutRecorder] no strap paired, falling back to Watch wrist HR (.watch)", level: .info)
         case .use(.none):

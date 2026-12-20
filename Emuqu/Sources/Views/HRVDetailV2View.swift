@@ -53,14 +53,14 @@ struct HRVDetailV2View: View {
 
     @Environment(RRCollector.self) private var collector
     @State var engineRoomTab: EngineTab = .timeDomain
-    /// Info sheet keyed on the metric label that
-    /// was tapped (RMSSD, SDNN, pNN50, etc.). Looks up the matching
-    /// glossary entry and renders the explanation.
-    @State var infoSheetMetric: String?
+    /// Info sheet for the grid metric that was tapped (RMSSD, SDNN, pNN50,
+    /// etc.). Looks up the matching glossary entry and renders the
+    /// explanation.
+    @State var infoSheetMetric: EngineRoomMetric?
     /// Compare to history sheet, fired on long-press
     /// of any metric tile. Renders a 30-day series of that metric
     /// with the user's recent baseline overlaid.
-    @State var compareSheetMetric: String?
+    @State var compareSheetMetric: EngineRoomMetric?
     /// Full RR series re-loaded from disk on appear. Dashboard pushes a
     /// lightweight session whose `rrSeries` is stripped (the
     /// `retrieveLightweightOrLog` skip flag) — without this re-load the
@@ -249,8 +249,8 @@ struct HRVDetailV2View: View {
 
     @ViewBuilder
     private var metricInfoSheet: some View {
-        if let label = infoSheetMetric {
-            MetricInfoSheet(metricLabel: label)
+        if let metric = infoSheetMetric {
+            MetricInfoSheet(metric: metric)
         }
     }
 
@@ -263,9 +263,9 @@ struct HRVDetailV2View: View {
 
     @ViewBuilder
     private var metricCompareSheet: some View {
-        if let label = compareSheetMetric {
+        if let metric = compareSheetMetric {
             MetricCompareToHistorySheet(
-                metricLabel: label,
+                metric: metric,
                 archive: collector.archive
             )
         }

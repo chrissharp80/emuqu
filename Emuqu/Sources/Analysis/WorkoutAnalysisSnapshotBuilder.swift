@@ -23,6 +23,10 @@ enum WorkoutAnalysisSnapshotBuilder {
         let meanHR: Double?
         let userMaxHR: Int
         let bodyWeightKg: Double
+        /// The energy the workout was saved with
+        /// (`WorkoutMetadata.activeKilocalories`); nil works it out from
+        /// `samples` at `bodyWeightKg` (`WorkoutEnergy.activeKilocalories(of:)`).
+        let activeKilocalories: Double?
         let samples: [WorkoutSample]
         let splits: [Split]
         /// The workout's load on the TSS scale (`preferredTrainingLoad`), the
@@ -270,7 +274,8 @@ enum WorkoutAnalysisSnapshotBuilder {
 
     private static func energyAndEconomy(_ inputs: Inputs, pass: SamplePass) -> EnergyEconomy {
         let durationHours = inputs.durationSec / 3_600.0
-        let totalCalories = WorkoutEnergy.activeKilocalories(samples: inputs.samples, bodyWeightKg: inputs.bodyWeightKg)
+        let totalCalories = inputs.activeKilocalories
+            ?? WorkoutEnergy.activeKilocalories(samples: inputs.samples, bodyWeightKg: inputs.bodyWeightKg)
         return EnergyEconomy(
             caloriePerHour: durationHours > 0 ? totalCalories.map { $0 / durationHours } : nil,
             totalCalories: totalCalories,

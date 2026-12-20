@@ -21,11 +21,9 @@ final class MorningResultsViewModel {
     @ObservationIgnored private var perceivedReadinessWrite: Task<Void, Never>?
     var selectedMethod: WindowSelectionMethod
     var isReanalyzing = false
-    var isGeneratingPDF = false
-    var isGeneratingEmailPDF = false
     var healthKitSleep: SleepData?
     var recoveryVitals: RecoveryVitals?
-    var isSleepLoading = true
+    var sleepCardState: SleepCardState = .loading
 
     /// Recovery baseline stats for z-score scoring (set externally from BaselineTracker)
     var baselineStats: BaselineTracker.RecoveryBaselineStats?
@@ -117,7 +115,7 @@ final class MorningResultsViewModel {
         guard session.scoresHRVAtBaseline, let baselineStats else { return }
         let analysis = session.analysisResult ?? result
         let training = session.trainingSnapshot ?? analysis.trainingContext
-        let breakdown = RecoveryScoreCalculator.calculateWithBreakdown(
+        let outcome = RecoveryScoreCalculator.calculateWithBreakdown(
             RecoveryScoreCalculator.ScoreInputs(
                 hrvReadiness: analysis.ansMetrics?.readinessScore, rmssd: analysis.timeDomain.rmssd,
                 meanHR: analysis.timeDomain.meanHR, dfaAlpha1: analysis.nonlinear.dfaAlpha1,
@@ -129,9 +127,7 @@ final class MorningResultsViewModel {
             perceivedReadiness: session.perceivedReadiness, ansBalance: liveAnsBalance,
             referenceDate: session.endDate ?? session.startDate
         )
-        session.recoveryScore = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
-        session.scoreBreakdown = breakdown
-        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
+        session.applyScore(outcome)
     }
 
     /// Write the rating, and the score it gives the archived copy, to the
@@ -230,15 +226,13 @@ final class MorningResultsViewModel {
     /// `session.recoveryScore` here would lock the displayed number
     /// to whatever was archived at sheet-presentation time, ignoring
     /// every later update.
-    var compositeRecoveryScore: Double {
+    ///
+    /// Nil when the score is not a finite number: a score archived by a build
+    /// that predates NaN sanitization can be non-finite, and it is shown as
+    /// "Score unavailable", never as a number (`ScoreVerdict.shownValue`).
+    var compositeRecoveryScore: Double? {
         if let frozen = displaySession.recoveryScore {
-            // Guard the frozen branch. A score archived by a build that predates
-            // NaN sanitization can be non-finite,
-            // and the recovery-score ring does `Int(score)` / `.trim(score/100)`,
-            // both of which HARD-CRASH on NaN/Inf. Every other route to the ring is
-            // finiteness-guarded; unguarded, this one is the reproducible
-            // "reopen an old quick reading → See Full Report → flash → crash".
-            return ScoreVerdict.clampedDisplayScore(frozen * 10.0)
+            return ScoreVerdict.shownValue(frozen * 10.0)
         }
 
         return liveRecoveryScore
@@ -250,7 +244,7 @@ final class MorningResultsViewModel {
     /// Scored as of the session's own date, as the perceived-readiness
     /// re-score is, so a past night's live score does not depend on the day
     /// the report is opened.
-    private var liveRecoveryScore: Double {
+    private var liveRecoveryScore: Double? {
         let trainingContext = displaySession.trainingSnapshot ?? displayResult.trainingContext
         let composite = RecoveryScoreCalculator.calculateWithBreakdown(
             RecoveryScoreCalculator.ScoreInputs(
@@ -261,8 +255,8 @@ final class MorningResultsViewModel {
             ),
             trainingContext: trainingContext, config: scoringConfig,
             ansBalance: liveAnsBalance, referenceDate: sessionReferenceDate
-        ).compositeScore
-        return ScoreVerdict.clampedDisplayScore(composite)
+        ).breakdown?.compositeScore
+        return composite.flatMap(ScoreVerdict.shownValue)
     }
 
     /// ANS-balance term (pns − sns) for pre-acceptance live scoring, matching
@@ -307,7 +301,7 @@ final class MorningResultsViewModel {
             config: scoringConfig,
             ansBalance: liveAnsBalance,
             referenceDate: sessionReferenceDate
-        )
+        ).displayBreakdown
     }
 
     /// For legacy sessions without a stored breakdown: the frozen score may
@@ -321,7 +315,8 @@ final class MorningResultsViewModel {
     ) -> RecoveryScoreCalculator.ScoreBreakdown {
         guard let frozen = displaySession.recoveryScore else { return live }
         let frozenOn100 = frozen * 10.0
-        guard abs(live.compositeScore - frozenOn100) > 1 else { return live }
+        // Written as "not within 1" so an unscored live pass (NaN) pins too.
+        guard !(abs(live.compositeScore - frozenOn100) <= 1) else { return live }
         return RecoveryScoreCalculator.ScoreBreakdown(
             compositeScore: frozenOn100,
             tier: live.tier,
@@ -438,7 +433,8 @@ final class MorningResultsViewModel {
     /// Live readiness for the current overnight session; nil for any other
     /// session, where the morning steps stand.
     private var todayReadiness: LiveReadiness? {
-        guard displaySession.sessionType == .overnight, !isHistoricalSession || adviceLiveLoad != nil else { return nil }
+        guard displaySession.sessionType == .overnight, !isHistoricalSession || adviceLiveLoad != nil,
+              let compositeRecoveryScore else { return nil }
         return LiveReadiness.compute(
             recoveryScore: compositeRecoveryScore,
             morningSession: displaySession,
@@ -482,7 +478,7 @@ final class MorningResultsViewModel {
     private func seedFrozenSnapshots(_ session: HRVSession) {
         if let snapshot = session.sleepSnapshot {
             healthKitSleep = snapshot
-            isSleepLoading = false
+            sleepCardState = .loaded
         }
         if let vitals = session.vitalsSnapshot {
             recoveryVitals = vitals
@@ -504,7 +500,7 @@ final class MorningResultsViewModel {
         if displaySession.sleepSnapshot == nil {
             await fetchHealthKitSleep()
         } else {
-            isSleepLoading = false
+            sleepCardState = .loaded
         }
     }
 
@@ -515,19 +511,19 @@ final class MorningResultsViewModel {
     func fetchHealthKitSleep() async {
         guard session.sessionType == .overnight else {
             debugLog("[MorningResultsVM] Skipping sleep fetch for \(session.sessionType.rawValue) session")
-            isSleepLoading = false
+            sleepCardState = .loaded
             return
         }
         // Snapshot path: frozen view. Assign the latest archived snapshot
         // (`displaySession`, which follows external archive updates) and stop.
         if let snapshot = displaySession.sleepSnapshot {
             healthKitSleep = snapshot
-            isSleepLoading = false
+            sleepCardState = .loaded
             return
         }
         guard healthKit.isHealthKitAvailable else {
             debugLog("[MorningResultsVM] HealthKit not available on this device")
-            isSleepLoading = false
+            sleepCardState = .loaded
             return
         }
         await loadLiveSleep()
@@ -551,38 +547,33 @@ final class MorningResultsViewModel {
     /// Only reads: Health's prompt is a remote sheet, and remote sheets over
     /// this one crashed in `_tryToConnectToRemoteSheet`. Launch and taps ask;
     /// without access the RR estimate stands in.
+    ///
+    /// Today's night with no sleep yet and nothing to estimate from is
+    /// `.waitingForHealthSleep`; the view refetches on each
+    /// `sleepDataVersion` bump, which fills the card when the Watch syncs. A
+    /// read Apple Health did not answer is `.unanswered`.
     private func loadLiveSleep() async {
+        let read = await readLiveSleep()
+        sleepCardState = SleepCardState.after(read.map { $0.resolved })
+        guard case let .success(found) = read, let resolved = found.resolved else { return }
+        healthKitSleep = resolved
+        storeSleepBoundariesIfMeasured(found.measured)
+    }
+
+    /// Apple Health's night and the sleep resolved from it (nil while today's
+    /// night has none and nothing to estimate it from); a failure when Apple
+    /// Health did not answer (logged).
+    private func readLiveSleep() async -> Result<(measured: SleepData, resolved: SleepData?), Error> {
         do {
             let recoveryWindow = sleepFetchWindow()
             let sleep = try await healthKit.service.fetchNightSleep(
                 for: recoveryWindow.start, recordingEnd: recoveryWindow.end,
                 rrPoints: session.rrSeries?.points, nightAnchor: session.startDate
             )
-            guard let resolved = await resolveSleep(sleep, window: recoveryWindow) else {
-                endSleepLoadingAfterWait()
-                return
-            }
-            healthKitSleep = resolved
-            isSleepLoading = false
-            storeSleepBoundariesIfMeasured(sleep)
+            return .success((sleep, try await resolveSleep(sleep, window: recoveryWindow)))
         } catch {
-            debugLog("[MorningResultsVM] Sleep fetch failed: \(error)")
-            isSleepLoading = false
-        }
-    }
-
-    /// How long the sleep card keeps its spinner while today's night has no
-    /// sleep yet, waiting for the Watch to sync, before it shows "--".
-    private static let liveSleepWaitNanoseconds: UInt64 = 60 * 1_000_000_000
-
-    /// Stop the spinner after `liveSleepWaitNanoseconds` unless sleep arrived
-    /// meanwhile. A later refetch (the view's sleep-data and device-fetch
-    /// observers) still fills the card when the Watch syncs.
-    private func endSleepLoadingAfterWait() {
-        Task { [weak self] in
-            await sleepQuietly(Self.liveSleepWaitNanoseconds, context: "morningResultsLiveSleepWait")
-            guard let self, self.healthKitSleep == nil else { return }
-            self.isSleepLoading = false
+            debugLog("[MorningResultsVM] Sleep read unanswered: \(error)", level: .warning)
+            return .failure(error)
         }
     }
 
@@ -599,26 +590,27 @@ final class MorningResultsViewModel {
     /// data may not be synced yet, the user may have denied HealthKit
     /// permission, or no Watch was worn — in any of those cases we can
     /// still produce a sleep estimate from RR intervals (chest strap) or
-    /// passive HealthKit HR samples. Nil means "keep the loading state":
-    /// a live session with neither real nor estimable sleep is still waiting
-    /// for the Watch to sync.
+    /// passive HealthKit HR samples. Nil means a live session with neither
+    /// real nor estimable sleep is still waiting for the Watch to sync.
+    /// Throws when Apple Health did not answer the heart-rate read.
     private func resolveSleep(
         _ sleep: SleepData,
         window: (start: Date, end: Date)
-    ) async -> SleepData? {
+    ) async throws -> SleepData? {
         guard sleep.nightSleepMinutes == 0 else { return sleep }
-        if let estimated = await estimateSleepFallback(for: window) {
+        if let estimated = try await estimateSleepFallback(for: window) {
             debugLog("[MorningResultsVM] Using estimated sleep fallback total=\(estimated.nightSleepMinutes)min")
             return estimated
         }
         guard !isHistoricalSession else { return sleep }
-        debugLog("[MorningResultsVM] HealthKit returned 0 sleep and no fallback available — keeping loading state")
+        debugLog("[MorningResultsVM] HealthKit returned 0 sleep and no fallback available — waiting for Apple Health sleep")
         return nil
     }
 
     /// Estimate sleep when HealthKit returns nothing. Tries RR-based HR
     /// estimation first (chest strap), then Apple Watch passive HR samples.
-    private func estimateSleepFallback(for window: (start: Date, end: Date)) async -> SleepData? {
+    /// Throws when Apple Health did not answer the heart-rate read.
+    private func estimateSleepFallback(for window: (start: Date, end: Date)) async throws -> SleepData? {
         if let points = session.rrSeries?.points,
            !points.isEmpty,
            let rrEstimate = HRSleepEstimator.estimateSleepFromHR(rrPoints: points, recordingStart: window.start),
@@ -628,7 +620,7 @@ final class MorningResultsViewModel {
 
         let scheduleEnd = settings.sleepSchedule.overnightWindowEnd(relativeTo: window.start)
         let estimationEnd = max(window.end, scheduleEnd)
-        if let hkHREstimate = await watchHeartRateEstimate(windowStart: window.start, windowEnd: estimationEnd),
+        if let hkHREstimate = try await watchHeartRateEstimate(windowStart: window.start, windowEnd: estimationEnd),
            hkHREstimate.nightSleepMinutes > 0 {
             return hkHREstimate
         }
@@ -636,16 +628,11 @@ final class MorningResultsViewModel {
         return nil
     }
 
-    /// The passive Watch heart-rate estimate; nil (logged) when there is
-    /// none or Apple Health did not answer, which is not shown as a night
+    /// The passive Watch heart-rate estimate; nil when there is none.
+    /// Throws when Apple Health did not answer, which is not shown as a night
     /// with no sleep.
-    private func watchHeartRateEstimate(windowStart: Date, windowEnd: Date) async -> SleepData? {
-        do {
-            return try await healthKit.sleepQueries.estimateSleepFromHealthKitHR(windowStart: windowStart, windowEnd: windowEnd)
-        } catch {
-            debugLog("[MorningResultsVM] Watch HR sleep estimate unanswered: \(error.localizedDescription)", level: .warning)
-            return nil
-        }
+    private func watchHeartRateEstimate(windowStart: Date, windowEnd: Date) async throws -> SleepData? {
+        try await healthKit.sleepQueries.estimateSleepFromHealthKitHR(windowStart: windowStart, windowEnd: windowEnd)
     }
 
     // MARK: - Archive updates
@@ -724,7 +711,7 @@ final class MorningResultsViewModel {
         reanalyzedSession = stored
         if let sleep = stored.sleepSnapshot {
             healthKitSleep = sleep
-            isSleepLoading = false
+            sleepCardState = .loaded
         }
         if let vitals = stored.vitalsSnapshot {
             recoveryVitals = vitals
@@ -746,4 +733,28 @@ struct MorningResultsServices: Sendable {
     var settingsManager: SettingsManager { container.app.settingsManager }
     @MainActor
     var trainingMetricsCache: TrainingMetricsCache { container.analysis.trainingMetricsCache }
+}
+
+/// What the morning report's sleep card shows while it has no sleep figure.
+enum SleepCardState: Equatable {
+    /// The first read has not answered yet: a spinner.
+    case loading
+    /// Apple Health answered with no sleep for today's night and nothing to
+    /// estimate it from; the card fills in when Apple Health's sleep arrives
+    /// (`HealthObservation.sleepDataVersion`).
+    case waitingForHealthSleep
+    /// Done: the card shows the figure, or "--" when there is none.
+    case loaded
+    /// Apple Health did not answer the read: "--", never a night with no sleep.
+    case unanswered
+
+    /// The state after a live read: `.loaded` with sleep, `.waitingForHealthSleep`
+    /// when Apple Health answered with none, `.unanswered` when it did not answer.
+    static func after(_ read: Result<SleepData?, Error>) -> SleepCardState {
+        switch read {
+        case .success(.some): return .loaded
+        case .success(.none): return .waitingForHealthSleep
+        case .failure: return .unanswered
+        }
+    }
 }

@@ -375,6 +375,7 @@ extension WindowSelector {
             qualityScore: finalBlock.rmssd / 100.0, artifactRate: finalBlock.artifactRate,
             meanHR: finalBlock.meanHR, hrStability: finalBlock.hrCV,
             selectionReason: selectionReason(for: finalBlock),
+            selection: Self.selection(.organizedRecovery, of: finalBlock, valueMs: finalBlock.rmssd),
             relativePosition: finalBlock.relativePosition,
             recoveryScore: finalBlock.recoveryScore(stabilityWeight: config.stabilityWeight), isConsolidated: isConsolidated,
             dfaAlpha1: finalBlock.dfaAlpha1, lfHfRatio: finalBlock.lfHfRatio,
@@ -395,7 +396,7 @@ extension WindowSelector {
         let minPos = Int(config.minRelativePosition * 100)
         let maxPos = Int(config.maxRelativePosition * 100)
         if positionPercent < minPos || positionPercent > maxPos {
-            debugLog("[WindowSelector] WARNING: Selected window at \(positionPercent)% is outside \(minPos)-\(maxPos)% band!")
+            debugLog("[WindowSelector] WARNING: Selected window at \(positionPercent)% is outside \(minPos)-\(maxPos)% band!", level: .warning)
             debugLog("[WindowSelector] Window timestamps: \(finalBlock.startMs / 60000) min to \(finalBlock.endMs / 60000) min")
         }
         debugLog("[WindowSelector] ========== CONSOLIDATED RECOVERY DETECTED ==========")
@@ -656,6 +657,7 @@ extension WindowSelector {
             qualityScore: finalBlock.rmssd / 100.0, artifactRate: finalBlock.artifactRate,
             meanHR: finalBlock.meanHR, hrStability: finalBlock.hrCV,
             selectionReason: peakSelectionReason(finalBlock: finalBlock, metric: metric),
+            selection: Self.peakSelection(of: finalBlock, metric: metric),
             relativePosition: finalBlock.relativePosition,
             recoveryScore: finalBlock.recoveryScore(stabilityWeight: config.stabilityWeight),
             isConsolidated: finalBlock.isConsolidatedRecovery, dfaAlpha1: finalBlock.dfaAlpha1,
@@ -808,6 +810,7 @@ extension WindowSelector {
             qualityScore: block.rmssd / 100.0, artifactRate: block.artifactRate,
             meanHR: block.meanHR, hrStability: block.hrCV,
             selectionReason: manualSelectionReason(for: block),
+            selection: Self.selection(.manual, of: block, valueMs: block.rmssd),
             relativePosition: block.relativePosition,
             recoveryScore: block.recoveryScore(stabilityWeight: config.stabilityWeight),
             isConsolidated: block.isConsolidatedRecovery,

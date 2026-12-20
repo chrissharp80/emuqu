@@ -98,10 +98,10 @@ final class DetailScreenRuleTests: XCTestCase {
     /// method leaves no segment selected, so tapping Best Recovery
     /// re-analyses instead of doing nothing.
     func testTheWindowPickerOpensOnTheSegmentTheStoredWindowCameFrom() {
-        XCTAssertEqual(RecoveryDetailCopy.initialSegment(forWindowReason: nil), .bestRecovery)
-        XCTAssertEqual(RecoveryDetailCopy.initialSegment(forWindowReason: "Organized recovery window"), .bestRecovery)
-        XCTAssertNil(RecoveryDetailCopy.initialSegment(forWindowReason: "Manual selection at 03:12"))
-        XCTAssertNil(RecoveryDetailCopy.initialSegment(forWindowReason: "Peak RMSSD window"))
+        XCTAssertEqual(RecoveryDetailCopy.initialSegment(for: nil, reason: nil), .bestRecovery)
+        XCTAssertEqual(RecoveryDetailCopy.initialSegment(for: nil, reason: "Organized recovery window"), .bestRecovery)
+        XCTAssertNil(RecoveryDetailCopy.initialSegment(for: nil, reason: "Manual selection at 03:12"))
+        XCTAssertNil(RecoveryDetailCopy.initialSegment(for: nil, reason: "Peak RMSSD window"))
     }
 
     /// A streamed night whose beats fell 60 s behind the wall clock after a

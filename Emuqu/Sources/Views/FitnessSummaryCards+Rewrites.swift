@@ -142,6 +142,7 @@ extension FitnessSummaryCards {
             return String(localized: "unexpected response from the elevation service", bundle: LanguageManager.appBundle)
         case .emptyTrack: return String(localized: "no GPS track", bundle: LanguageManager.appBundle)
         case .networkError(let inner): return inner.localizedDescription
+        case .noElevation: return String(localized: "no elevation data for part of this route", bundle: LanguageManager.appBundle)
         }
     }
 
@@ -387,7 +388,7 @@ func rebuildAnalysisSnapshot(_ stored: inout HRVSession, settings: UserSettingsB
         sport: meta.sport, durationSec: duration, distanceMeters: meta.distanceMeters,
         elevationGainMeters: meta.elevationGainMeters, elevationLossMeters: meta.elevationLossMeters,
         meanHR: stored.meanHR, userMaxHR: settings.userMaxHR, bodyWeightKg: settings.weightKg,
-        samples: samples, splits: meta.splits ?? [],
+        activeKilocalories: meta.activeKilocalories, samples: samples, splits: meta.splits ?? [],
         load: meta.preferredTrainingLoad(ftp: settings.ftp, heartRate: WorkoutLoadRestingHR.anchors)?.value,
         decouplingPercent: meta.decouplingPercent
     ))

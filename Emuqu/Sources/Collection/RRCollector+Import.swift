@@ -73,7 +73,7 @@ struct SessionImport {
         let validSessions = sessions.filter { $0.state == .complete && $0.analysisResult != nil }
         debugLog("[RRCollector] Valid sessions (complete + analyzed): \(validSessions.count)")
         guard !validSessions.isEmpty else {
-            debugLog("[RRCollector] ERROR: No valid sessions to save!")
+            debugLog("[RRCollector] ERROR: No valid sessions to save!", level: .error)
             return 0
         }
         let scored = await scoredForSave(validSessions)
@@ -161,13 +161,11 @@ struct SessionImport {
         var scored = session
         ReanalysisService.reclassifyHRVQuality(of: &scored, result: result, baselineStats: context.baselineStats)
         let training = scored.trainingSnapshot ?? result.trainingContext
-        let breakdown = ReanalysisService.rescoredBreakdown(
+        let outcome = ReanalysisService.rescoredBreakdown(
             of: scored, result: result, training: training, referenceDate: scored.endDate ?? scored.startDate, context: context
         )
-        guard breakdown.compositeScore.isFinite else { return session }
-        scored.recoveryScore = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
-        scored.scoreBreakdown = breakdown
-        scored.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
+        guard outcome.breakdown != nil else { return session }
+        scored.applyScore(outcome)
         return scored
     }
 }

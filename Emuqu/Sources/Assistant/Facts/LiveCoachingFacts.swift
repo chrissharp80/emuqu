@@ -381,8 +381,15 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
     // am I, what's around me, where am I heading". `location.journey` returns
     // just this slice, built by the same `journeyRecord(from:)` and
     // `journeyRecurrence(for:)`.
+    // A trail the phone cannot read until it is unlocked is said to be so,
+    // never left out as if none were engaged.
     private func addJourneyField(_ rec: inout [String: FactValue]) {
-        guard let journeyTrail = services.breadcrumbStore.load(),
+        let read = services.breadcrumbStore.readActive()
+        if case .unreadableForNow = read {
+            rec["journey"] = .missing(reason: .unreadable, detail: ActiveTrailRead.unlockToContinueDetail)
+            return
+        }
+        guard let journeyTrail = read.trail,
               let journey = JourneyIntelligenceService.snapshot(for: journeyTrail)
         else { return }
         var jrec = Self.journeyRecord(from: journey)

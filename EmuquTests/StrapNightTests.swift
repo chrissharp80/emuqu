@@ -28,6 +28,9 @@ final class StrapNightTests: XCTestCase {
     ) -> PolarManager {
         let manager = PolarManager()
         manager.radio.radioForTesting = radio
+        manager.deviceRecording.verityLedger = VerityRecordingLedger(
+            defaults: UserDefaults(suiteName: "StrapNightTests-verity-\(UUID().uuidString)") ?? .standard
+        )
         manager.setConnectedDeviceForTesting(id: deviceId, type: type)
         manager.linkState.readiness.linkEstablished()
         if settled { manager.linkState.readiness.settleWithoutSummary() }

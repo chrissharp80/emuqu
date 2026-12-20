@@ -362,7 +362,9 @@ final class ReanalysisServiceTests: XCTestCase {
         let stored = try XCTUnwrap(try archive.retrieve(night.id))
         XCTAssertEqual(passes, 2, "the stale run was not written; the pass ran again")
         XCTAssertEqual(stored.sleepSnapshot?.nightSleepMinutes, 420)
-        let expected = service.deterministicRecoveryScore(for: stored, result: Self.analysis(at: nightStart)).score
+        let expected = RecoveryScoreCalculator.toTenScale(
+            service.deterministicRecoveryScore(for: stored, result: Self.analysis(at: nightStart)).scoredForTest.compositeScore
+        )
         XCTAssertEqual(try XCTUnwrap(stored.recoveryScore), expected, accuracy: 0.0001)
         XCTAssertEqual(written?.recoveryScore, stored.recoveryScore)
     }
@@ -671,7 +673,7 @@ final class ReanalysisServiceTests: XCTestCase {
         return ReanalysisService.rescoredBreakdown(
             of: night, result: try XCTUnwrap(night.analysisResult), training: nil, referenceDate: night.endDate ?? night.startDate,
             context: RescoreContext(baselineStats: baseline, typicalSleepHours: settings.typicalSleepHours, scoringConfig: .init(from: settings))
-        )
+        ).scoredForTest
     }
 
     private func score(of night: HRVSession, against baseline: BaselineTracker.RecoveryBaselineStats?) throws -> Double {
@@ -807,5 +809,33 @@ extension ReanalysisServiceTests {
         XCTAssertNotNil(memo.value(for: ArchivedBaselineMemo.Key(session: night, candidates: entries, sleepSchedule: bedAtTen)))
         XCTAssertNil(memo.value(for: ArchivedBaselineMemo.Key(session: night, candidates: entries, sleepSchedule: bedAtMidnight)), "another schedule read the memo")
         XCTAssertNil(memo.value(for: ArchivedBaselineMemo.Key(session: night, candidates: [], sleepSchedule: bedAtTen)), "another window read the memo")
+    }
+}
+
+// MARK: - Progress
+
+extension ReanalysisServiceTests {
+    /// The counters a progress callback has reported, in order.
+    @MainActor
+    private final class ProgressLog {
+        var steps: [[Int]] = []
+    }
+
+    /// Progress is reported in session order, one call per session.
+    func testReanalysisProgressArrivesInOrder() async throws {
+        for day in 0 ..< 3 {
+            let start = nightStart.addingTimeInterval(Double(day) * 86_400)
+            try archive.archive(HRVSession(
+                id: UUID(), startDate: start, endDate: start.addingTimeInterval(8 * 3600),
+                state: .complete, sessionType: .overnight, rrSeries: nil, analysisResult: nil, artifactFlags: nil
+            ))
+        }
+        let log = ProgressLog()
+        _ = await makeService().reanalyzeAllSessions(
+            sessions: ArchivedSessions(archive: archive, caller: "test"), from: nil, to: nil,
+            reanalyzeOne: { _ in nil },
+            progress: { completed, total in log.steps.append([completed, total]) }
+        )
+        XCTAssertEqual(log.steps, [[1, 3], [2, 3], [3, 3]])
     }
 }

@@ -35,9 +35,9 @@ struct ImportDataView: View {
     /// unsaved imported reading. Kept here, not written to the archive (the
     /// reading is not there yet), and applied to the reading Done saves.
     @State var importedSleep: SleepData?
-    /// Done was tapped: the reading is saved once the results screen has
-    /// closed and handed its Tags & Notes edits over (`saveAfterResultsClose`).
-    @State var saveOnResultsClose = false
+    /// Whether Done's save is running. The results screen stays up during
+    /// the save, so Done and Discard are ignored until it ends.
+    @State var importSave: ImportSaveState = .idle
 
     let importer = RRDataImporter()
 
@@ -58,7 +58,7 @@ struct ImportDataView: View {
             ) { result in
                 handleFileSelection(result)
             }
-            .fullScreenCover(isPresented: $showingResults, onDismiss: saveAfterResultsClose) { importedResultsCover }
+            .fullScreenCover(isPresented: $showingResults) { importedResultsCover }
         }
     }
 
@@ -120,7 +120,6 @@ struct ImportDataView: View {
             importedResults(session: session, result: result)
                 .navigationTitle(String(localized: "Imported Reading", bundle: LanguageManager.appBundle))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { saveImportToolbarItem }
         }
     }
 
@@ -132,28 +131,38 @@ struct ImportDataView: View {
             onDiscard: { discardImport() },
             discardMessage: String(localized: "This drops the imported reading without saving it. The file you imported is not changed.", bundle: LanguageManager.appBundle),
             onUpdateTags: { applyReportTags($0, notes: $1, sessionId: session.id) },
-            onUpdateSleep: { importedSleep = $0 }
+            onUpdateSleep: { importedSleep = $0 },
+            onKeep: { keepImport() }
         )
     }
 
     private func discardImport() {
+        guard importSave.acceptsAction else { return }
         importedSession = nil
         importedSleep = nil
         importResult = nil
         showingResults = false
     }
 
-    @ToolbarContentBuilder
-    private var saveImportToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) { saveImportButton }
-    }
-
-    private var saveImportButton: some View {
-        Button(String(localized: "Done", bundle: LanguageManager.appBundle)) {
-            saveOnResultsClose = true
-            showingResults = false
+    /// The report's Done: it has already handed its Tags & Notes edits over
+    /// (`MorningResultsView.onKeep`), so the reading saved carries them.
+    private func keepImport() {
+        guard importSave.acceptsAction else { return }
+        importSave = .saving
+        Task {
+            await saveImportedSession()
+            importSave = .idle
         }
     }
+}
+
+/// Whether the imported reading's save is running.
+enum ImportSaveState: Equatable {
+    case idle
+    case saving
+
+    /// Done and Discard act only while no save is running.
+    var acceptsAction: Bool { self == .idle }
 }
 
 // MARK: - Import Info Row

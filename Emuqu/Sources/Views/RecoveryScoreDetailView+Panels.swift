@@ -225,7 +225,7 @@ extension RecoveryScoreDetailView {
     /// Read from the result, not from the request, so an analysis that
     /// failed or never ran leaves the row naming what is on screen.
     private var windowMethodText: String {
-        guard let stored = RecoveryDetailCopy.storedWindowMethod(result.windowSelectionReason) else {
+        guard let stored = RecoveryDetailCopy.storedWindowMethod(result.windowSelection, reason: result.windowSelectionReason) else {
             return WindowSelectionMethod.consolidatedRecovery.shortName
         }
         guard stored == .custom, windowChangedHere, let segment = selectedWindowSegment, segment != .bestRecovery else {
@@ -276,7 +276,7 @@ extension RecoveryScoreDetailView {
             if let deviceBeats = dataSource.deviceBeats {
                 detailRow(String(localized: "Device beats", bundle: LanguageManager.appBundle), value: "\(deviceBeats)")
             }
-            detailRow(String(localized: "Source", bundle: LanguageManager.appBundle), value: RecoveryDetailCopy.dataSourceLabel(dataSource.selectedSource))
+            detailRow(String(localized: "Source", bundle: LanguageManager.appBundle), value: RecoveryDetailCopy.dataSourceLabel(dataSource.source))
         }
     }
 
@@ -402,10 +402,10 @@ extension RecoveryScoreDetailView {
     }
 
     /// Not while the score is held back for the building baseline (the
-    /// toolbar hides the button then too).
+    /// toolbar hides the button then too), nor when the stored score is not a
+    /// finite number.
     func shareRecapCard() {
-        guard !isBuildingBaseline else { return }
-        let score = ScoreVerdict.safeDisplayScore(compositeScore)
+        guard !isBuildingBaseline, let score = ScoreVerdict.shownScore(compositeScore) else { return }
         let date = session.startDate
         let card = RecapCard(variant: .recovery(score: score, verdict: verdict, date: date, baselineNights: totalSessionCount, pushAllowed: hardDayAllowed))
         guard let image = card.renderImage(), let presenter = topmostPresenter() else { return }

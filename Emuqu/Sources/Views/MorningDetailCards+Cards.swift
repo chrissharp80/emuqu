@@ -6,12 +6,10 @@ import SwiftUI
 extension MorningDetailCards {
     // MARK: - Recovery Score Card (matches Recovery Dashboard)
 
-    /// The score is sanitized BEFORE any `Int(score)` /
-    /// `.trim(score/100)`: both HARD-CRASH on NaN/Inf. A short quick reading
-    /// (nil DFA-α1 / frequency-domain) or a non-finite score archived by an old
-    /// build can reach here. Clamping to a finite [0,100] means the ring can
-    /// NEVER trap, whatever the source. (The score's root sources are guarded
-    /// too; this is the defense-in-depth at the exact crash point.)
+    /// `vm.compositeRecoveryScore` is finite and within [0,100] or nil
+    /// (`ScoreVerdict.shownValue`), so `Int(score)` / `.trim(score/100)` cannot
+    /// trap. A non-finite stored score (a short quick reading, or one archived
+    /// by an old build) is nil and the card says "Score unavailable".
     ///
     /// The card carries no `accessibilityIdentifier`, deliberately. An
     /// identifier on a CONTAINER propagates to every leaf inside it and
@@ -20,11 +18,9 @@ extension MorningDetailCards {
     /// "morning.scoreCard" and neither can be addressed by a UI test.
     /// Identify the parts, never the wrapper.
     func recoveryScoreCard(breakdownMessage: String) -> some View {
-        let score = ScoreVerdict.clampedDisplayScore(vm.compositeRecoveryScore)
-        let color = AppTheme.recoveryColor(score)
-        return VStack(spacing: 8) {
+        VStack(spacing: 8) {
             scoreCaption
-            scoreRing(score: score, color: color)
+            recoveryRing
             Text(breakdownMessage)
                 .font(.subheadline)
                 .foregroundColor(AppTheme.textSecondary)
@@ -62,7 +58,21 @@ extension MorningDetailCards {
     /// the existing "Understanding Your Score" Help article so a new user can
     /// learn what the number means.
 
+    /// The score's ring, or "Score unavailable" when the score is not a
+    /// finite number.
+    @ViewBuilder
+    private var recoveryRing: some View {
+        if let score = vm.compositeRecoveryScore {
+            scoreRing(score: score, color: AppTheme.recoveryColor(score))
+        } else {
+            ScoreRing(state: .error(message: String(localized: "Score unavailable", bundle: LanguageManager.appBundle)), size: .card)
+                .padding(.vertical, 8)
+                .accessibilityIdentifier("morning.scoreRing")
+        }
+    }
+
     /// The hero ring: a dimmed track, the progress arc, and the number itself.
+    /// `score` is finite and within [0,100].
     private func scoreRing(score: Double, color: Color) -> some View {
         ZStack {
             Circle().stroke(color.opacity(0.2), lineWidth: 16)
@@ -78,7 +88,7 @@ extension MorningDetailCards {
         .frame(width: scoreRingSize, height: scoreRingSize)
         .padding(.vertical, 8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "Recovery score: \(RecoveryScoreCalculator.displayScore(score)) out of 100, \(ScoreVerdict(score: score).localizedWord)", bundle: LanguageManager.appBundle))
+        .accessibilityLabel(String(localized: "Recovery score: \(Int(score.rounded())) out of 100, \(ScoreVerdict(score: score).localizedWord)", bundle: LanguageManager.appBundle))
         // The ring is one accessibility element by design — VoiceOver reads a
         // sentence, not "72" then "Good" — so the number is inside this
         // element's label and nowhere else in the tree. A UI test checking the
@@ -89,7 +99,7 @@ extension MorningDetailCards {
     /// The number and its word, always shown as final.
     private func scoreRingLabel(score: Double, color: Color) -> some View {
         VStack(spacing: 4) {
-            Text("\(RecoveryScoreCalculator.displayScore(score))")
+            Text("\(Int(score.rounded()))")
                 // Dynamic Type via @ScaledMetric.
                 .font(.system(size: heroScoreFontSize, weight: .bold))
                 .foregroundColor(color)
@@ -185,10 +195,18 @@ extension MorningDetailCards {
     /// The advice load is the one `vm.adviceAssessment` reads for the recovery
     /// card above it (live for today, the frozen context when the live cache is
     /// cold), so the two cards cannot contradict each other.
+    /// Not shown when the recovery score is not a finite number.
+    @ViewBuilder
     var trainingReadinessCard: some View {
+        if let recoveryScore = vm.compositeRecoveryScore {
+            trainingReadinessCard(recoveryScore: recoveryScore)
+        }
+    }
+
+    private func trainingReadinessCard(recoveryScore: Double) -> some View {
         let context = vm.displaySession.trainingSnapshot ?? vm.displayResult.trainingContext
         return TrainingReadinessCard(
-            recoveryScore: vm.compositeRecoveryScore,
+            recoveryScore: recoveryScore,
             adviceLoad: TrainingAdviceGate.Load.preferring(live: vm.adviceLiveLoad, frozen: context).holding(for: vm.displaySession.scoreBreakdown),
             frozenReadiness: vm.displaySession.frozenReadiness
         )
@@ -417,9 +435,23 @@ extension MorningDetailCards {
     private var sleepDurationValue: some View {
         if let sleep = vm.healthKitSleep {
             sleepDurationReadout(sleep)
-        } else if vm.isSleepLoading {
-            loadingSection
         } else {
+            sleepPlaceholder(vm.sleepCardState)
+        }
+    }
+
+    @ViewBuilder
+    private func sleepPlaceholder(_ state: SleepCardState) -> some View {
+        switch state {
+        case .loading:
+            loadingSection
+        case .waitingForHealthSleep:
+            Text(String(localized: "No sleep in Apple Health yet. It fills in when it arrives.", bundle: LanguageManager.appBundle))
+                .font(.caption)
+                .foregroundColor(AppTheme.textSecondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, alignment: .center)
+        case .loaded, .unanswered:
             Text(String(localized: "--", bundle: LanguageManager.appBundle))
                 .font(.system(size: metricValueFontSize, weight: .bold))
                 .foregroundColor(AppTheme.textTertiary)
@@ -557,12 +589,12 @@ private func dataSourceHeader(_ summary: HRVSession.DataSourceSummary) -> some V
             .foregroundColor(AppTheme.textTertiary)
             .tracking(1)
         Spacer()
-        Text(AppTheme.dataSourceLabel(summary.selectedSource))
+        Text(AppTheme.dataSourceLabel(summary.source))
             .font(.caption2.weight(.medium))
-            .foregroundColor(AppTheme.dataSourceColor(summary.selectedSource))
+            .foregroundColor(AppTheme.dataSourceColor(summary.source))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(AppTheme.dataSourceColor(summary.selectedSource).opacity(0.15))
+            .background(AppTheme.dataSourceColor(summary.source).opacity(0.15))
             .cornerRadius(6)
     }
 }

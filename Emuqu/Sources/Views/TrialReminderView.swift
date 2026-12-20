@@ -4,6 +4,10 @@ import SwiftUI
 /// (`PaywallGatePolicy.reminderWindowDays`), never earlier in it.
 /// Must be dismissed by tapping "Continue" — not swipe-dismissible.
 struct TrialReminderView: View {
+    /// Reports "Unlock Now" to the app root, which swaps this cover for the
+    /// paywall (`LaunchModalFlow.next`).
+    let onEvent: (LaunchModalEvent) -> Void
+
     @Environment(SettingsManager.self) private var settingsManager
     @Environment(\.dismiss) private var dismiss
 
@@ -89,11 +93,11 @@ struct TrialReminderView: View {
             .buttonStyle(.zen(AppTheme.primary))
 
             Button(String(localized: "Unlock Now", bundle: LanguageManager.appBundle)) {
+                // No `dismiss()`: the root replaces this cover with the
+                // paywall, and a dismissal landing after that swap would
+                // close the paywall.
                 settingsManager.recordTrialReminderShown()
-                dismiss()
-                // The app root observes this notification and presents
-                // the paywall once this sheet has dismissed.
-                NotificationCenter.default.post(name: .showPaywallFromTrial, object: nil)
+                onEvent(.trialUnlockTapped)
             }
             .font(.subheadline)
             .foregroundColor(AppTheme.textSecondary)
@@ -108,11 +112,7 @@ struct TrialReminderView: View {
     }
 }
 
-extension Notification.Name {
-    static let showPaywallFromTrial = Notification.Name("showPaywallFromTrial")
-}
-
 #Preview {
-    TrialReminderView()
+    TrialReminderView(onEvent: { _ in })
         .environment(AppDependencies().app.settingsManager)
 }

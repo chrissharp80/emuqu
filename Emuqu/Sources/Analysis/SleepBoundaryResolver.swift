@@ -311,7 +311,11 @@ final class SleepBoundaryResolver: Sendable {
             let hasDetailed = (sleepData.deepSleepMinutes ?? 0) > 0 || (sleepData.remSleepMinutes ?? 0) > 0
             return (SleepBoundaries(sleepStartMs: sleepStartMs, wakeTimeMs: wakeTimeMs), hasDetailed)
         } catch {
-            debugLog("[SleepBoundaryResolver] HealthKit sleep fetch failed: \(error)")
+            if TrainingHealthQueries.answersAsNone(error) {
+                debugLog("[SleepBoundaryResolver] HealthKit sleep read answered none: \(error)", level: .info)
+            } else {
+                debugLog("[SleepBoundaryResolver] HealthKit sleep read unanswered (failed or timed out) — window chosen without sleep bounds: \(error)", level: .warning)
+            }
             return nil
         }
     }

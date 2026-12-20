@@ -65,6 +65,9 @@ final class StrapRecordingState {
     @ObservationIgnored var savedRecordingCheck: ((Date) -> Bool)?
     /// The strap recordings already downloaded; see `StrapDownloadLedger`.
     @ObservationIgnored var downloadLedger = StrapDownloadLedger()
+    /// The Verity Sense recordings on disk by recording key and bytes; the
+    /// only record a Verity Sense clear reads (`VerityRecordingLedger`).
+    @ObservationIgnored var verityLedger = VerityRecordingLedger()
     /// Stored H10 exercises the strap would not hand over this run
     /// (`StrapRecordingCoordinator.strapWillNotHandOver`). The unasked
     /// download skips them, and an arming starts over them rather than
@@ -105,13 +108,17 @@ final class StrapRecordingState {
     /// recording; nil when none does.
     func rescuedBackupId(of recording: StrapRecording) -> UUID? {
         guard let id = onUnrecoveredDataRescued?(recording) else { return nil }
-        noteSaved(recording)
+        noteSaved(recording, beatsWritten: recording.points.count)
         return id
     }
 
     /// `recording`'s beats are on disk, in a backup or an archived session,
-    /// so the strap's copy of it may be cleared (`StrapDownloadLedger`).
-    func noteSaved(_ recording: StrapRecording) {
+    /// so the strap's copy of it may be cleared (`StrapDownloadLedger`). Call
+    /// it once the copy is written, with `beatsWritten` the beats that copy
+    /// holds: a Verity Sense recording is clearable only when that is every
+    /// beat its parse gave (`VerityRecordingLedger.markWritten`).
+    func noteSaved(_ recording: StrapRecording, beatsWritten: Int) {
+        verityLedger.markWritten(recording.files, beatsWritten: beatsWritten)
         guard let start = recording.startedAt else { return }
         downloadLedger.markSaved(recordingStartedAt: start)
     }

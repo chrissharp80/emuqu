@@ -347,8 +347,7 @@ extension HealthWriteAndObserve {
     /// Warm the SleepDataCache for the night these samples belong to. The
     /// observer fires the moment Apple Watch syncs — often mid-night or within
     /// minutes of wake. Caching the processed SleepData here means the morning
-    /// "I'm Up" path reads it instantly instead of burning the 30 s poll retry
-    /// loop.
+    /// "I'm Up" path reads it from the cache instead of querying Health.
     ///
     /// Debounced. Apple Watch syncs in bursts; any in-flight
     /// warm task is cancelled so only the trailing batch's fetch lands. The

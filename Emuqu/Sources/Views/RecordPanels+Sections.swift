@@ -682,7 +682,7 @@ extension RecordPanels {
             try await collector.polarManager.recording.discardStoredExercises()
         } catch {
             // `discardStoredExercises` doesn't set lastError itself.
-            debugLog("[RecordView] ⚠️ Failed to discard stored recordings: \(error)")
+            debugLog("[RecordView] ⚠️ Failed to discard stored recordings: \(error)", level: .warning)
             sessionState.lastError = error
         }
     }
@@ -923,8 +923,7 @@ private func continueRecoveryTitle(session: HRVSession) -> some View {
 @ViewBuilder
 @MainActor
 private func continueRecoveryScoreLine(session: HRVSession) -> some View {
-    if let score = session.recoveryScore {
-        let display = ScoreVerdict.safeDisplayScore(score * 10)
+    if let display = session.recoveryScore.flatMap({ ScoreVerdict.shownScore($0 * 10) }) {
         HStack(spacing: 4) {
             Text(String(localized: "Recovery so far: \(display)", bundle: LanguageManager.appBundle))
                 .font(.subheadline)

@@ -284,7 +284,7 @@ enum ImportedWorkoutBuilder {
 
     private static func blankSession(startDate: Date, source: Source, existingID: UUID?) -> HRVSession {
         let provenance = DeviceProvenance.current(
-            deviceId: source.deviceId, deviceModel: source.label,
+            deviceId: source.deviceId, deviceModel: source.label, deviceType: nil,
             firmwareVersion: nil, recordingMode: .imported
         )
         guard let existingID else {

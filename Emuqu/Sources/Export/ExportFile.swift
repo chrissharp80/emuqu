@@ -8,7 +8,8 @@ import Foundation
 /// They hold health data in the clear: a report PDF, a workout's GPS track and
 /// per-second heart rate, a scrubbed log. Each is written with `.complete`
 /// file protection, so it cannot be read while the phone is locked; only the
-/// share sheet or composer the user has open reads it.
+/// share sheet or composer the user has open reads it. A report from the
+/// Reports screen is the exception (`reportURL`, `protectReport`).
 ///
 /// They all go in one temporary folder, `Exports`, never in Documents (an
 /// iCloud-eligible container the share sheet probes for a CloudKit share
@@ -50,6 +51,28 @@ enum ExportFile {
         let url = folder.appendingPathComponent(name)
         try data.write(to: url, options: [.atomic, .completeFileProtection])
         return url
+    }
+
+    /// Where a Reports-screen report is written: `directory`, created when
+    /// missing, under `name`. The file stays after its preview, composer or
+    /// share sheet closes, so the user can come back to it during the run, and
+    /// is removed with the rest of the folder at the next launch
+    /// (`removeLeftovers`). A render of the same report writes over it.
+    static func reportURL(named name: String) throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent(name)
+    }
+
+    /// Sets a written report to `completeUntilFirstUserAuthentication`: a
+    /// mail composer or share extension still sending it when the phone
+    /// locks can go on reading it, which `.complete` would cut off mid-send.
+    /// A failure is logged and the file kept.
+    static func protectReport(_ url: URL) {
+        attempt("export.protectReport") {
+            try FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path
+            )
+        }
     }
 
     /// Raises a file another writer produced (a PDF renderer writes its own

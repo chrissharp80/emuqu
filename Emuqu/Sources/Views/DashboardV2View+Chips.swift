@@ -102,10 +102,14 @@ extension DashboardV2View {
     /// report: "sleep looks fine in the sleep section but the
     /// dashboard doesn't reflect that."
     var sleepVariant: ContributorChip.Variant {
-        // The night alone, as the Sleep page's headline shows it; the page
-        // names any nap separately.
+        // The night as the value and a credited nap under it ("+ 2h 16m
+        // nap"), the two parts of the total the Sleep page leads with.
         if let snap = sleepChipSession?.sleepSnapshot, snap.nightSleepMinutes > 0 {
-            return .sleep(duration: LocalizedDuration.hoursMinutes(minutes: snap.nightSleepMinutes), efficiency: nil)
+            return .sleep(
+                duration: LocalizedDuration.hoursMinutes(minutes: snap.nightSleepMinutes),
+                efficiency: nil,
+                nap: snap.napSleepFormatted
+            )
         }
         // Cold-start seed: full sessions not decrypted yet — show the latest
         // overnight's sleep duration from the index (stage-sum; nil → "—").

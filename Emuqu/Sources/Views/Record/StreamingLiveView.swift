@@ -49,6 +49,12 @@ struct StreamingProgressPanel: View {
                 .frame(width: 220, height: 220)
             liveHRReadout
             voiceGuideToggle
+            if let failure = breathingAudio.startFailure {
+                Text(failure)
+                    .scaledFont(size: 11)
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
             stopReadingRow
         }
         .padding(20)

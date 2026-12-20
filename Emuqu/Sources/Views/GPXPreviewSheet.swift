@@ -14,6 +14,8 @@ struct GPXPreviewPayload: Identifiable {
     let url: URL
     let track: [CLLocation]
     let session: HRVSession
+    /// Newer workouts that could not be read, so may have had a later route.
+    let unreadableNewer: Int
 }
 
 /// Map preview + summary stats + Send button. Send only invokes `onSend`;
@@ -45,6 +47,9 @@ struct GPXPreviewSheet: View {
             fileInfo
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
+            unreadableNewerNote
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
             Spacer()
         }
     }
@@ -122,6 +127,18 @@ struct GPXPreviewSheet: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.gray.opacity(0.1)))
+    }
+
+    /// Says the route shown may not be the latest when newer workouts could
+    /// not be read.
+    @ViewBuilder
+    private var unreadableNewerNote: some View {
+        if payload.unreadableNewer > 0 {
+            Text(String(localized: "\(payload.unreadableNewer) newer workouts couldn't be read; this is the latest readable route.", bundle: LanguageManager.appBundle))
+                .font(.caption)
+                .foregroundStyle(AppTheme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     @ViewBuilder

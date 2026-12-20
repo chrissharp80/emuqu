@@ -153,6 +153,7 @@ final class HRVAnalysisPipeline: Sendable {
         result.windowMeanHR = window.meanHR
         result.windowHRStability = window.hrStability
         result.windowSelectionReason = window.selectionReason
+        result.windowSelection = window.selection
         result.windowRelativePosition = window.relativePosition
         result.isConsolidated = window.isConsolidated
         result.isOrganizedRecovery = window.isOrganizedRecovery
@@ -193,6 +194,7 @@ final class HRVAnalysisPipeline: Sendable {
         result.windowMeanHR = nil
         result.windowHRStability = nil
         result.windowSelectionReason = HRVAnalysisResult.wholeRecordingReason
+        result.windowSelection = .wholeRecording
         result.windowRelativePosition = nil
         result.isConsolidated = false
         result.isOrganizedRecovery = false
@@ -431,8 +433,15 @@ extension HRVAnalysisResult {
     /// (`HRVAnalysisPipeline.analyzeFullSession`, `analyzeWithoutWindow`).
     static let wholeRecordingReason = "No consolidated recovery detected"
 
-    /// Whether this analysis covers the whole recording rather than a window.
-    var analysedWholeRecording: Bool { windowSelectionReason == Self.wholeRecordingReason }
+    /// Whether this analysis covers the whole recording rather than a window:
+    /// from the stored `windowSelection`, else, for a result saved without
+    /// one (or with a method this build does not know), from its reason line.
+    var analysedWholeRecording: Bool {
+        guard let windowSelection, windowSelection.isKnown else {
+            return windowSelectionReason == Self.wholeRecordingReason
+        }
+        return windowSelection.method == .wholeRecording
+    }
 
     /// A whole-recording analysis noisier than any window the selector
     /// accepts (`WindowSelector.Config.maxArtifactRate`). It is reached only

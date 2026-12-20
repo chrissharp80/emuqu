@@ -52,7 +52,7 @@ enum StoredSessionTree {
     /// per-second samples, the HealthKit offsets and the GPS track.
     private static let workoutMetadataAllowList: StoredFields = .only(Dictionary(uniqueKeysWithValues: [
         "sport", "distanceMeters", "elevationGainMeters", "elevationLossMeters", "splits", "laps", "liveMarkers", "pauseSpans",
-        "activeSeconds", "hrrSamples", "decouplingPercent", "efficiencyFactor", "luciaTRIMP", "hrTSS", "analysisSnapshot",
+        "activeSeconds", "hrrSamples", "decouplingPercent", "efficiencyFactor", "luciaTRIMP", "hrTSS", "activeKilocalories", "analysisSnapshot",
         "partialDataReason", "recoveredAt", "extrapolatedTRIMP", "extrapolationConfidence", "extrapolationRouteName",
         "recognizedRouteName", "weatherSnapshot", "workoutFeeling", "workoutFeelingNote", "averagePowerWatts",
         "normalizedPowerWatts", "peakPowerWatts", "powerTSS", "intensityFactor", "variabilityIndex", "ftpAtTimeOfSession",

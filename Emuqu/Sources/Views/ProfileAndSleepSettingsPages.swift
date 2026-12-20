@@ -755,19 +755,11 @@ struct SleepSettingsPage: View {
         retroApplyProgress = 0
         retroApplyTotal = 0
         Task {
-            let count = await dependencies.collection.sessionReanalysis.retroApplySleepSettings {
-                publishRetroProgress($0, total: $1)
+            let count = await dependencies.collection.sessionReanalysis.retroApplySleepSettings { completed, total in
+                retroApplyProgress = completed
+                retroApplyTotal = total
             }
             await MainActor.run { finishRetroApply(count: count) }
-        }
-    }
-
-    /// The callback arrives off the main actor, so the published counters are
-    /// updated in a hop rather than assigned directly.
-    private func publishRetroProgress(_ completed: Int, total: Int) {
-        Task { @MainActor in
-            retroApplyProgress = completed
-            retroApplyTotal = total
         }
     }
 

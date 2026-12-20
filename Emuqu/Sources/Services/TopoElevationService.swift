@@ -17,13 +17,15 @@ import Foundation
 //      barometer; this service uses 15 m (see `elevations` for the
 //      calibration).
 //
-// We use **OpenTopoData** (https://www.opentopodata.org/): USGS NED 10 m
-// for US coordinates, NASA SRTM 30 m elsewhere.
+// We use **OpenTopoData** (https://www.opentopodata.org/) with the dataset
+// list `ned10m,srtm30m`: USGS NED 10 m where it has coverage, NASA SRTM 30 m
+// elsewhere. The service decides per point ("each dataset is queried in order
+// until a non-null elevation is found") and names the dataset in each result.
 //   • Public endpoint, no API key. The operator offers it for testing and
 //     states its limits as at most 100 locations per request, 1 call per
 //     second and 1000 calls per day, without saying whether a limit is per
 //     client or shared. The app calls it only when the user taps the
-//     elevation lookup, with one request per dataset tried.
+//     elevation lookup, with one request per lookup.
 //   • Requests carry `userAgent`, which names the app, its version and a
 //     contact address, as the Overpass and MET Norway clients do.
 //   • Self-hostable if the public endpoint goes down
@@ -59,6 +61,19 @@ enum TopoElevationService {
         case badResponse(String)
         case emptyTrack
         case networkError(Error)
+        /// Neither dataset holds an elevation for at least one point.
+        case noElevation
+    }
+
+    /// The dataset list sent in one request: NED 10 m first, SRTM 30 m for
+    /// points NED does not cover. OpenTopoData fills each point from the first
+    /// dataset with a non-null elevation.
+    static let datasetCascade = "ned10m,srtm30m"
+
+    /// One answered point: its elevation and the dataset that supplied it.
+    struct ElevationPoint: Equatable {
+        let elevation: Double
+        let dataset: String
     }
 
     /// Query terrain elevation for the given GPS track and compute
@@ -95,17 +110,42 @@ enum TopoElevationService {
         guard !track.isEmpty else { throw ServiceError.emptyTrack }
         let sampledIndices = downsampleIndices(count: track.count, target: maxSamples)
         let coords = sampledIndices.map { track[$0].coordinate }
-        let elevations = try await fetchElevations(for: coords, transport: transport)
-        guard elevations.count == coords.count else {
-            throw ServiceError.badResponse("Elevation count mismatch: got \(elevations.count), expected \(coords.count)")
-        }
-        let climb = sustainedClimb(in: elevations, threshold: sustainedClimbThreshold)
+        let points = try await fetchFromOpenTopoData(coords: coords, transport: transport)
+        let climb = sustainedClimbPerDataset(in: points, threshold: sustainedClimbThreshold)
         return Result(
             gainMeters: climb.gain,
             lossMeters: climb.loss,
-            elevations: elevations,
+            elevations: points.map(\.elevation),
             sampledIndices: sampledIndices
         )
+    }
+
+    /// Sums sustained climb within each contiguous run of points from the same
+    /// dataset. The step between two runs from different datasets is not
+    /// counted: NED and SRTM model the same ground differently, so the jump at
+    /// a coverage edge is a dataset offset, not terrain. Both datasets use the
+    /// one calibrated `threshold`.
+    static func sustainedClimbPerDataset(
+        in points: [ElevationPoint],
+        threshold: Double
+    ) -> (gain: Double, loss: Double) {
+        datasetRuns(points).reduce((gain: 0.0, loss: 0.0)) { total, run in
+            let climb = sustainedClimb(in: run.map(\.elevation), threshold: threshold)
+            return (total.gain + climb.gain, total.loss + climb.loss)
+        }
+    }
+
+    /// Splits points into contiguous runs that share a dataset.
+    private static func datasetRuns(_ points: [ElevationPoint]) -> [[ElevationPoint]] {
+        var runs: [[ElevationPoint]] = []
+        for point in points {
+            if let last = runs.last?.last, last.dataset == point.dataset {
+                runs[runs.count - 1].append(point)
+            } else {
+                runs.append([point])
+            }
+        }
+        return runs
     }
 
     /// Sustained-climb accumulation for DEM data. Same-sign deltas are summed
@@ -192,60 +232,17 @@ enum TopoElevationService {
         return out
     }
 
-    /// DEM-dataset cascade. For US coords prefer USGS NED 10 m (higher
-    /// resolution than SRTM 30 m — matches barometric truth more closely
-    /// on rolling-neighborhood terrain). For non-US, or when NED fails,
-    /// SRTM 30 m. When SRTM fails too the error goes to the caller. After a
-    /// failed NED call the SRTM call waits `requestSpacingNanoseconds`, so
-    /// the pair stays within the operator's one-call-per-second limit.
+    /// One OpenTopoData query over `datasetCascade`.
+    /// Docs: https://www.opentopodata.org/
     ///
     /// Empirical calibration against iSmoothRun / Apple Fitness / FITIV
     /// (all barometric) on the same rolling-hills loop: SRTM
     /// 30 m with 10 m threshold overcounts by ~25 %; NED 10 m with a
     /// 15 m threshold matches barometric gain within ~6 %.
-    private static func fetchElevations(
-        for coords: [CLLocationCoordinate2D], transport: HTTPTransport
-    ) async throws -> [Double] {
-        // Try NED 10m first (US-only, higher resolution). It returns HTTP
-        // 400 for points outside US; fall through to SRTM on any error.
-        if let coord = coords.first, isLikelyUS(coord: coord) {
-            do {
-                return try await fetchFromOpenTopoData(coords: coords, dataset: "ned10m", transport: transport)
-            } catch {
-                debugLog("[TopoElevation] NED 10 m lookup failed, trying SRTM 30 m: \(error.localizedDescription)", level: .info)
-            }
-            try await Task.sleep(nanoseconds: requestSpacingNanoseconds)
-        }
-        return try await fetchFromOpenTopoData(coords: coords, dataset: "srtm30m", transport: transport)
-    }
-
-    /// The gap kept between two calls to the public endpoint, whose stated
-    /// limit is one call per second.
-    private static let requestSpacingNanoseconds: UInt64 = 1_000_000_000
-
-    /// Cheap bounding-box check for "is this point in the continental US
-    /// or Alaska / Hawaii?" — NED 10m coverage area. No need to call a
-    /// proper geocoder; wrong answers just mean we fall through to SRTM. The
-    /// continental box takes in southern Canada (Toronto, Montreal,
-    /// Vancouver) and northern Mexico, which then cost one rejected NED call
-    /// and the paced SRTM retry.
-    private static func isLikelyUS(coord: CLLocationCoordinate2D) -> Bool {
-        let lat = coord.latitude, lon = coord.longitude
-        // Continental US
-        if (24 ... 50).contains(lat), (-125 ... -66).contains(lon) { return true }
-        // Alaska
-        if (54 ... 72).contains(lat), (-170 ... -130).contains(lon) { return true }
-        // Hawaii
-        if (18 ... 23).contains(lat), (-162 ... -154).contains(lon) { return true }
-        return false
-    }
-
-    /// Generic OpenTopoData query. Dataset is the URL path segment
-    /// (`srtm30m`, `ned10m`, `aster30m`, etc.).
-    /// Docs: https://www.opentopodata.org/
     private static func fetchFromOpenTopoData(
-        coords: [CLLocationCoordinate2D], dataset: String, transport: HTTPTransport
-    ) async throws -> [Double] {
+        coords: [CLLocationCoordinate2D], transport: HTTPTransport
+    ) async throws -> [ElevationPoint] {
+        let dataset = datasetCascade
         // NOT %.6f, which is ~11 cm. These coordinates are the user's actual
         // workout route, sent to a third party in a URL query string (and so
         // into its access logs), and the FIRST point of a track is typically a
@@ -255,9 +252,8 @@ enum TopoElevationService {
         // %.4f is ~11 m: still finer than the elevation data itself.
         let locations = coords.map { String(format: "%.4f,%.4f", $0.latitude, $0.longitude) }
             .joined(separator: "|")
-        // URLComponents init? returns nil for invalid strings, and
-        // `dataset` is caller-supplied, so throw a typed error rather than
-        // force-unwrap.
+        // URLComponents init? returns nil for invalid strings, so throw a
+        // typed error rather than force-unwrap.
         let url = try openTopoDataURL(dataset: dataset, locations: locations)
         let data = try await fetchJSON(from: url, label: "OpenTopoData \(dataset)", transport: transport)
         return try decodeOpenTopoData(data, expecting: coords.count, dataset: dataset)
@@ -300,16 +296,23 @@ enum TopoElevationService {
         return data
     }
 
-    private static func decodeOpenTopoData(_ data: Data, expecting count: Int, dataset: String) throws -> [Double] {
+    /// Decodes one reply. A point that neither dataset covers comes back with
+    /// a null elevation and throws `noElevation`.
+    static func decodeOpenTopoData(_ data: Data, expecting count: Int, dataset: String) throws -> [ElevationPoint] {
         struct Envelope: Decodable {
-            struct Point: Decodable { let elevation: Double? }
+            struct Point: Decodable {
+                let elevation: Double?
+                let dataset: String?
+            }
             let results: [Point]
         }
         let env = try JSONDecoder().decode(Envelope.self, from: data)
-        let values = env.results.compactMap(\.elevation)
-        guard values.count == count else {
-            throw ServiceError.badResponse("OpenTopoData \(dataset) count mismatch \(values.count)/\(count)")
+        guard env.results.count == count else {
+            throw ServiceError.badResponse("OpenTopoData \(dataset) count mismatch \(env.results.count)/\(count)")
         }
-        return values
+        return try env.results.map { point in
+            guard let elevation = point.elevation, let source = point.dataset else { throw ServiceError.noElevation }
+            return ElevationPoint(elevation: elevation, dataset: source)
+        }
     }
 }

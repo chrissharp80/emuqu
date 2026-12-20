@@ -8,53 +8,55 @@ PROJECT="${2:-Emuqu.xcodeproj}"
 
 # The snapshot references were recorded on this simulator. A machine lists
 # several iPhones and iOS versions, and the first one listed may be neither, so
-# it is asked for by name. Without it, the first iPhone listed is used.
-SNAPSHOT_SIMULATOR="OS:27.2, name:iPhone 17e }"
+# it is asked for by name. There is no fallback: a render on another model or
+# iOS version can differ from the references, and a run there would report
+# those differences as snapshot failures.
+SNAPSHOT_SIMULATOR_NAME="iPhone 17e"
+SNAPSHOT_SIMULATOR_OS="27.2"
+SNAPSHOT_SIMULATOR="OS:${SNAPSHOT_SIMULATOR_OS}, name:${SNAPSHOT_SIMULATOR_NAME} }"
+
+LISTED=""
 
 # On a freshly started runner the simulator service can still be coming up,
 # and `-showdestinations` then lists only placeholders. Ask again a few times
 # before calling the machine unusable.
-find_destination() {
+list_simulators() {
     {
         xcodebuild "$XCODEBUILD_PINNED" -project "$PROJECT" -scheme "$SCHEME" -showdestinations 2>/dev/null || true
-    } | awk -v preferred="$SNAPSHOT_SIMULATOR" '
-        /platform:iOS Simulator/ && $0 !~ /placeholder/ {
-            if (match($0, /id:[^,]*/)) {
-                id = substr($0, RSTART + 3, RLENGTH - 3)
-                gsub(/^[[:space:]]+|[[:space:]]+$/, "", id)
-                if (fallback == "") {
-                    fallback = id
-                }
-                if (index($0, preferred)) {
-                    exact = id
-                }
-                if (iphone == "" && $0 ~ /name:iPhone/) {
-                    iphone = id
-                }
-            }
-        }
-        END {
-            if (exact != "") {
-                print exact
-            } else if (iphone != "") {
-                print iphone
-            } else if (fallback != "") {
-                print fallback
-            }
+    } | awk '/platform:iOS Simulator/ && $0 !~ /placeholder/'
+}
+
+find_destination() {
+    printf '%s\n' "$LISTED" | awk -v preferred="$SNAPSHOT_SIMULATOR" '
+        index($0, preferred) && match($0, /id:[^,]*/) {
+            id = substr($0, RSTART + 3, RLENGTH - 3)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", id)
+            print id
+            exit
         }
     '
 }
 
-DESTINATION_ID=""
 for attempt in 1 2 3 4 5; do
-    DESTINATION_ID="$(find_destination)"
-    [[ -n "$DESTINATION_ID" || $attempt -eq 5 ]] && break
+    LISTED="$(list_simulators)"
+    [[ -n "$LISTED" || $attempt -eq 5 ]] && break
     echo "No simulator listed yet (attempt $attempt of 5); retrying in 20 s." >&2
     sleep 20
 done
 
-if [[ -z "$DESTINATION_ID" ]]; then
+if [[ -z "$LISTED" ]]; then
     echo "No usable iOS Simulator destination found for scheme '$SCHEME'." >&2
+    exit 1
+fi
+
+DESTINATION_ID="$(find_destination)"
+if [[ -z "$DESTINATION_ID" ]]; then
+    {
+        echo "No ${SNAPSHOT_SIMULATOR_NAME} simulator on iOS ${SNAPSHOT_SIMULATOR_OS} found for scheme '$SCHEME'."
+        echo "The snapshot references are recorded on that simulator, and a run on another model"
+        echo "or iOS version would compare against renders it cannot reproduce. Simulators listed:"
+        printf '%s\n' "$LISTED"
+    } >&2
     exit 1
 fi
 

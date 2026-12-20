@@ -51,7 +51,7 @@ final class VoiceConversationControllerTests: XCTestCase {
         let held = HeldTranscription()
         let turnsBefore = controller.assistantViewModel.turns.count
         controller.state = .listening
-        controller.audio.transcribeTurn { await held.transcribe() }
+        controller.audio.transcribeTurn(source: .whisperKit) { await held.transcribe() }
         let oldTranscription = controller.transcriptionTask
         for _ in 0..<100 where !held.isWaiting { await Task.yield() }
         XCTAssertTrue(held.isWaiting, "the transcription is running when voice ends")
@@ -286,7 +286,7 @@ final class CoachCueSpeechTests: XCTestCase {
     /// The fallback is said once: taking it clears it.
     func testTheFallbackIsTakenOnce() {
         let manager = BackgroundAudioManager(session: CountingCueSession(), observesInterruptions: false)
-        let cue = CoachCueSpeech(synthesizer: AVSpeechSynthesizer(), audio: { manager })
+        let cue = CoachCueSpeech(output: SpeechPlaybackSink(synthesizer: AVSpeechSynthesizer()), audio: { manager })
         cue.fallback = "Interval 2 of 5"
         XCTAssertEqual(cue.takeFallback(), "Interval 2 of 5")
         XCTAssertNil(cue.takeFallback())
@@ -303,7 +303,7 @@ final class CoachCueSpeechTests: XCTestCase {
         defer { session.releaseActivation() }
         let manager = BackgroundAudioManager(session: session, observesInterruptions: false)
         let synthesizer = AVSpeechSynthesizer()
-        let cue = CoachCueSpeech(synthesizer: synthesizer, audio: { manager })
+        let cue = CoachCueSpeech(output: SpeechPlaybackSink(synthesizer: synthesizer), audio: { manager })
         cue.fallback = "Interval 2 of 5"
         cue.speak(AVSpeechUtterance(string: "Coach alert")) {}
         XCTAssertNil(cue.fallback)

@@ -20,6 +20,7 @@ final class StrapTransferTests: XCTestCase {
     private func linkedManager(_ radio: FakeStrapRadio, type: PolarDeviceType = .h10) -> PolarManager {
         let manager = PolarManager()
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(defaults: isolatedDefaults())
+        manager.deviceRecording.verityLedger = VerityRecordingLedger(defaults: isolatedDefaults())
         manager.radio.radioForTesting = radio
         manager.setConnectedDeviceForTesting(id: deviceId, type: type)
         manager.linkState.readiness.linkEstablished()

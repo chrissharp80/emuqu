@@ -22,8 +22,20 @@ enum StrapFeedHealth {
         case settingUp
         /// Beats are arriving.
         case live
+        /// Samples are arriving, and the strap reports that its sensor is
+        /// not touching the skin. Status only: the feed is not silent, so
+        /// nothing here re-subscribes or resets the link.
+        case noContact
         /// Linked, and the strap has gone quiet past the allowance.
         case stalled
+
+        /// Samples are arriving, with or without skin contact.
+        var isDelivering: Bool { self == .live || self == .noContact }
+
+        /// The status of a feed whose latest sample said `contact`.
+        static func delivering(_ contact: StrapSkinContact) -> Status {
+            contact == .notTouching ? .noContact : .live
+        }
     }
 
     enum Action: Equatable, Sendable {
@@ -46,6 +58,8 @@ enum StrapFeedHealth {
         /// When the SDK's readiness summary arrived (or the link settled without one).
         var settledAt: Date?
         var lastSampleAt: Date?
+        /// What the latest sample said about skin contact.
+        var lastSampleContact: StrapSkinContact = .notReported
         var lastResubscribeAt: Date?
         /// Survives reconnects: the cooldown is about the strap, not one link.
         var lastLinkResetAt: Date?
@@ -75,7 +89,7 @@ enum StrapFeedHealth {
             return Decision(status: .waitingForStrap, action: .none)
         }
         if let last = inputs.lastSampleAt, inputs.now.timeIntervalSince(last) <= liveSilenceSec {
-            return Decision(status: .live, action: .none)
+            return Decision(status: .delivering(inputs.lastSampleContact), action: .none)
         }
         // With a sample seen, the stall starts exactly where `.live` ended
         // above, so only a link still waiting for its first beat can be

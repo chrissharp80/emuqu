@@ -404,7 +404,7 @@ GetMeBackView UI:
 **Score-architecture facts** — let the AI answer
 questions about the v3.oct2026 score change without inferring from
 indirect signals. Live-evaluated, no caching:
-- `score.algorithm.version` — `"v3.37.dec2026"`. Carries the description
+- `score.algorithm.version` — `"v3.38.dec2026"`. Carries the description
   of what changed and the citation behind it (Impellizzeri 2020/2021)
   so the AI has full context when the user asks.
 - `score.history.recomputed_under_v2` — Bool. False when an upgrading
@@ -634,7 +634,7 @@ but the contract is stricter:
    operation (`ActionWritePolicy`): an operation it does not declare is
    refused before it runs, and the few that change something without asking
    (pausing or resuming a workout, unmuting the coach, starting a trail,
-   downloading the strap's recording, opening a report email, routing to a
+   downloading the strap's recording, opening the Reports screen on a report, routing to a
    place the app holds while no directions are engaged) say why. The question names every field that
    will be stored (a contact's notes, an artifact's kind, the text a replace
    overwrites, the directions a new route stops), and the request is bound
@@ -693,8 +693,14 @@ the mic hot the entire time so you can interrupt the AI mid-sentence.
 ### Audio session
 
 On voice start, the `AVAudioSession` is configured as `.playAndRecord`
-with mode `.measurement` (no input signal processing — Apple's
-recommendation for speech recognition). The category claim goes
+with mode `.voiceChat`, and the session's `AVAudioEngine` runs with voice
+processing on (`setVoiceProcessingEnabled(true)`), which cancels the
+app's own speech out of the microphone signal. Replies are played through
+that same engine: `SpeechPlaybackSink` renders each utterance with
+`AVSpeechSynthesizer.write`, converts it to the output's rate and schedules
+it on an `AVAudioPlayerNode`, so voice processing sees what is being played.
+Other apps' audio is ducked as little as the system allows (`.min`).
+Dictation in the composer keeps `.measurement`. The category claim goes
 through `AudioSessionCoordinator`, the single owner of
 `setCategory` calls. Voice and `BackgroundAudioManager` (which claims
 `.workoutCue` only while a spoken workout cue — the start announcement or a
@@ -709,9 +715,26 @@ is audible.
 No other component calls `setCategory` directly: a direct
 `setCategory(.playback, ...)` call clobbers the voice recording config and
 produces `kAFAssistantErrorDomain:1110 No speech detected` until full app
-restart. The mode stays `.measurement` rather than `.voiceChat`; software echo
-rejection (the gate-4 Jaccard overlap below) covers what hardware AEC would do
-on AirPods.
+restart.
+
+The engine is built once per session, not per turn. Listening reopens when
+the player reports the reply's last buffer played back (not when the
+synthesizer finishes rendering), so there is no fixed drain delay. When the
+route or hardware format changes (AirPods connect or drop), the engine stops
+itself and posts `AVAudioEngineConfigurationChange`; voice cuts the reply in
+flight (`reply cut by route change` in the log), rebuilds the engine on the
+new route and listens again. A rebuild that fails ends voice with "Couldn't
+restart the mic". If the player cannot be connected, or rendering an
+utterance produces no audio, the line is spoken with `speak()` instead and
+the log says so.
+
+Echo cancellation counts as running only while voice processing is on and
+every line since the engine was built played through it
+(`VoiceConversationController.echoCancelled`). While it is not (voice
+processing failed to turn on, the player could not connect or start, or a
+line fell back to `speak()`), voice works the older way: each turn rebuilds
+the engine (`no echo cancellation this turn: rebuilding the engine` in the
+log), and the transcript echo guards run (below).
 
 If the recogniser errors with `1110` or `kLSRErrorDomain:301` mid-
 session we auto-restart the recognition task (once per 1.5 s cooldown
@@ -727,26 +750,31 @@ silently resuming is worse than making you choose.
 
 ### Barge-in (interrupting the AI)
 
-Four gates, **all required**, fire an interrupt while the AI is
-speaking:
+Three gates, **all required**, fire an interrupt while the AI's speech is
+playing:
 
-1. **Grace period**: 600 ms after TTS starts, to stop the AI's own
-   first syllables from tripping barge-in via echo.
+1. **Grace period**: 600 ms after speech audio starts playing (and again
+   when it resumes after a pause), before the user could realistically
+   have decided to speak.
 2. **Sustained RMS**: input level above threshold for 300 ms of
    continuous voice. Rules out single pops, footsteps, car horns.
 3. **≥ 2 recognized words** in your locale since TTS started. This is
    the critical gate. Wind and passing traffic produce sustained
    loud RMS but decode to zero words; "hey stop" decodes to two.
    If you want to interrupt, say at least two words.
-4. **Echo rejection**: if the "new words" overlap what the AI has
-   streamed so far by 0.65 or more
-   (`VoiceEchoHeuristics.isEchoOfInFlightResponse`), we treat them as
-   mic leakage and ignore them. The exception is a message the input
-   guard answers with the crisis, symptom or injury reply
-   (`VoiceEchoHeuristics.mustReachGuard`): it skips this gate unless the
-   reply being spoken is that same reply, interrupts, and is sent to the
-   guard as the user's turn (`interrupt(answering:)`), so it is answered
-   instead of dropped.
+
+With echo cancellation running, no text comparison with the reply decides
+whether words are the user's: voice processing removes the reply from the
+mic signal. Without it, a fourth gate applies: new words that overlap what
+the reply has streamed so far (`VoiceEchoHeuristics.isEchoOfInFlightResponse`)
+do not interrupt, and a finished turn that repeats the last reply
+(`VoiceEchoHeuristics.looksLikeEcho`) is dropped with a "likely echo"
+banner. A plain yes or no to a confirmation the user heard is never dropped.
+A message the input
+guard answers with the crisis, symptom or injury reply
+(`VoiceEchoHeuristics.mustReachGuard`) is sent to the guard as the user's
+turn when it interrupts (`interrupt(answering:)`), so it is answered
+instead of dropped, unless the reply being spoken is that same reply.
 
 Push-to-talk fallback: there's a **Send now** button in the voice
 status pill (visible whenever the controller is listening). Tap it
@@ -757,9 +785,9 @@ VAD/silence logic. Use it if the recognizer stalls in wind or noise.
 
 Both the chat **Stop** button and the voice **mic toggle** (when the
 AI is speaking) fully tear down the response: they cancel the LLM
-stream, stop the AVSpeechSynthesizer immediately, drop any pending
-TTS buffer, and block late-arriving tool-use chunks from firing
-resolvers after the fact.
+stream, stop the synthesizer and the speech player immediately, drop any
+pending TTS buffer, and block late-arriving tool-use chunks from firing
+resolvers after the fact. The chat's Stop reopens the mic in the same call.
 
 This required explicit `Task.checkCancellation()` between every
 streaming event and every tool round — Apple's `for try await` loops
@@ -770,8 +798,9 @@ do **not** throw `CancellationError` on `Task.cancel()` by default.
 - **30 s max turn**: `SFSpeechRecognizer` can silently stall in
   sustained noise. At 30 s we force-finalize whatever transcript
   exists. A silent turn on a live mic (audio arriving, no voice, no
-  transcript) is not finalised empty every 30 s; it is left to the 45 s
-  recognizer restart, so a few quiet minutes do not end voice.
+  transcript) is not finalised empty every 30 s; it is left to the
+  recognizer's own task end (`handleTaskEnded`), which replaces the task
+  with a fresh one, so a few quiet minutes do not end voice.
 - **3 s no-partial activity**: if the recognizer has gone 3 s without
   new partials but we have ≥ 4 characters captured, commit. Catches
   the case where ambient noise keeps VAD alive but actual speech
@@ -865,10 +894,11 @@ which models take as permission to put those tags in the visible reply.
 
 ### Barge-in false positives
 
-- On phone speaker (no AirPods) the TTS leakage is louder; gate 4
-  Jaccard echo detection helps but occasionally lets the AI's own
-  words register as "new speech." Result: the AI cuts itself off
-  mid-sentence. If this happens often, use AirPods.
+- On phone speaker (no AirPods) the reply is loud at the mic; voice
+  processing removes it, but any residue that decodes to two words would
+  register as "new speech" and the AI cuts itself off mid-sentence. If
+  this happens, the log shows `barge-in` lines during the reply; use
+  AirPods.
 
 ### Tool-use accuracy
 
@@ -974,7 +1004,7 @@ are designed to respect user-reported observations.
 
 **Voice MVP items live:**
 
-- Four-gate barge-in (grace, RMS, words, echo)
+- Three-gate barge-in (grace, RMS, words) over a voice-processed mic
 - Tool use with deterministic schema serialization
 - Interrupt cancellation including late-chunk drops
 - Streaming glitch prevention (pre-tool-use text rewind)
@@ -984,11 +1014,15 @@ are designed to respect user-reported observations.
 - Recogniser auto-restart on 1110 / 301 with cooldown
 - **First-partial 5 s watchdog** — recogniser restart if no partial
   arrives despite detected voice.
-- **45 s long-idle restart** — pre-empt SFSpeechRecognizer's silent
-  self-termination.
-- **Full audio-engine restart per turn** — stops-resets-restarts the
-  engine on every `beginUserTurn()` so iOS's post-TTS mic feedback-
-  protection mute can't persist across turns.
+- **Task-end handling** — a recognition task that ends on its own while
+  listening (its `isFinal` result) sends a non-empty final as the turn and
+  replaces an empty one with a fresh task.
+- **Final result on finalize** — the Apple path ends the task's audio
+  (`endAudio()`) and sends the recognizer's final result, falling back to the
+  partial after `SpeechFinalResultPolicy.finalResultTimeout` (1.5 s).
+- **One engine per session** — built at the first turn with voice
+  processing and the speech player; rebuilt only on an engine
+  configuration change.
 - **Per-error diagnostic enrichment** — `buffers`, `peakRMS`,
   `engine`, `route`, `state` attached to every recogniser warning in
   the error catalog for field diagnosis.

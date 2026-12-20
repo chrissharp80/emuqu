@@ -241,6 +241,19 @@ extension HealthKitManager {
     }
 }
 
+extension RecoveryScoreCalculator.ScoreOutcome {
+    /// The breakdown of a pass the test expects to score. An unscored pass
+    /// fails the test and hands back its display copy, so the assertions
+    /// after it still run and report what they see.
+    var scoredForTest: RecoveryScoreCalculator.ScoreBreakdown {
+        guard let breakdown else {
+            XCTFail("expected a scored pass; the calculator returned .notScored")
+            return displayBreakdown
+        }
+        return breakdown
+    }
+}
+
 extension RecoveryScoreOutcome {
     /// A score of `score` with the sleep and vitals it was scored against:
     /// what a merge's scoring returns when it read those before a refresh
@@ -257,7 +270,7 @@ extension RecoveryScoreOutcome {
                 enableSleepIntegration: false, penalizeMissingSleep: false, userAge: 40
             ),
             referenceDate: Date()
-        )
+        ).scoredForTest
         return RecoveryScoreOutcome(score: score, breakdown: breakdown, sleepSnapshot: sleep, vitalsSnapshot: vitals, trainingContext: nil)
     }
 }

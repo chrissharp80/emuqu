@@ -462,9 +462,11 @@ extension WorkoutSessionLifecycle {
     }
 
     /// Holistic report (workout + recovery + the loop) when today has an
-    /// overnight session (`todayOvernight`, one that ended today); otherwise the upgraded standalone workout PDF with
-    /// hero verdict + status arrows + What This Means page. A render failure
-    /// stages the email without an attachment rather than dropping it.
+    /// overnight session (`todayOvernight`, one that ended today): the daily
+    /// report's cover pages, then the workout's full report. Otherwise the
+    /// standalone workout PDF with hero verdict + status arrows + What This
+    /// Means page. A render failure stages the email without an attachment
+    /// rather than dropping it.
     private static func renderCoachReportPDF(
         _ inputs: CoachReportInputs,
         liveLoadSnapshot: TrainingLoadRegistry.TrainingLoad?
@@ -472,14 +474,9 @@ extension WorkoutSessionLifecycle {
         let track = coachReportTrack(for: inputs.session)
         do {
             if inputs.todayOvernight != nil {
-                try await holisticReport(inputs, track: track, liveLoadSnapshot: liveLoadSnapshot).generate(to: inputs.pdfURL)
-                debugLog("[CoachReport] generated HOLISTIC report (workout + overnight + loop)")
+                try await renderCoachDailyPDF(inputs, track: track, liveLoadSnapshot: liveLoadSnapshot)
             } else {
-                try await WorkoutPDFReport(
-                    session: inputs.session, track: track, userMaxHR: inputs.maxHR,
-                    userRestingHR: inputs.restingHR, userLTHR: inputs.lthr,
-                    userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units, hrrBaseline: inputs.hrrBaseline
-                ).generate(to: inputs.pdfURL)
+                try await workoutReport(inputs, track: track).generate(to: inputs.pdfURL)
                 debugLog("[CoachReport] generated standalone workout PDF (no overnight session for today)")
             }
             return inputs.pdfURL
@@ -489,13 +486,51 @@ extension WorkoutSessionLifecycle {
         }
     }
 
+    /// The daily report's two cover pages followed by every page of the
+    /// workout's full report, joined into one PDF (`PDFMerge`). The parts are
+    /// temporary files, removed whatever happens. When the join fails, the
+    /// workout report alone is attached (logged).
+    private static func renderCoachDailyPDF(
+        _ inputs: CoachReportInputs, track: [CLLocation], liveLoadSnapshot: TrainingLoadRegistry.TrainingLoad?
+    ) async throws {
+        let cover = coachPartURL("cover"), workout = coachPartURL("workout")
+        defer { [cover, workout].forEach { removeCoachPart($0) } }
+        try await holisticReport(inputs, liveLoadSnapshot: liveLoadSnapshot).generate(to: cover)
+        try await workoutReport(inputs, track: track).generate(to: workout)
+        do {
+            try PDFMerge.merge([cover, workout], to: inputs.pdfURL)
+            debugLog("[CoachReport] generated HOLISTIC report (workout + overnight + loop)")
+        } catch {
+            debugLog("[CoachReport] joining the daily report failed (\(error)); attaching the workout report alone", level: .warning)
+            try FileManager.default.copyItem(at: workout, to: inputs.pdfURL)
+        }
+    }
+
+    private static func coachPartURL(_ part: String) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("coach-\(part)-\(UUID().uuidString.prefix(8)).pdf")
+    }
+
+    private static func removeCoachPart(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        attempt("CoachReport.removePart") { try FileManager.default.removeItem(at: url) }
+    }
+
+    private static func workoutReport(_ inputs: CoachReportInputs, track: [CLLocation]) -> WorkoutPDFReport {
+        WorkoutPDFReport(
+            session: inputs.session, track: track, userMaxHR: inputs.maxHR,
+            userRestingHR: inputs.restingHR, userLTHR: inputs.lthr,
+            userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units, hrrBaseline: inputs.hrrBaseline
+        )
+    }
+
+    /// The daily report's cover pages only (`summarizedWorkouts` empty): the
+    /// workout's full report follows them in the email's PDF.
     private static func holisticReport(
         _ inputs: CoachReportInputs,
-        track: [CLLocation],
         liveLoadSnapshot: TrainingLoadRegistry.TrainingLoad?
     ) -> HolisticDailyReport {
         HolisticDailyReport(
-            workoutSession: inputs.session, workoutTrack: track,
+            workoutSession: inputs.session, summarizedWorkouts: [],
             overnightSession: inputs.todayOvernight, recentOvernightSessions: inputs.recentOvernight,
             userMaxHR: inputs.maxHR, userRestingHR: inputs.restingHR, userLTHR: inputs.lthr,
             userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units, hrrBaseline: inputs.hrrBaseline,

@@ -154,23 +154,21 @@ final class RoadGeocodingService {
     /// 1 s floor, the backoff and the one-at-a-time rule apply across all
     /// paths.
     ///
-    /// Returns nil on rate-limit, timeout, or no-placemark, each counted as
-    /// a failure, as the ambient path counts them. Caller is expected to
-    /// fall back to a cached value gracefully.
+    /// Returns nil on rate-limit, timeout, error, cancellation or
+    /// no-placemark; each but the app's own cancellation counts toward the
+    /// backoff, as the ambient path counts them (`noteFailure`). Caller is
+    /// expected to fall back to a cached value gracefully.
     func reverseGeocodeQueued(_ location: CLLocation) async -> CLPlacemark? {
-        // `runWithTimeout` swallows CLGeocoder errors and timeouts,
-        // returning nil for both — so there's no throwing path here.
-        let placemarks: [CLPlacemark]? = await queuedGeocoderCall {
+        let outcome = await queuedGeocoderCall {
             await self.geocoderRequest {
                 try await self.geocoder.reverseGeocodeLocation(location)
             }
         }
-        guard let placemark = placemarks?.first else {
-            noteFailure(reason: placemarks == nil ? "timeout-or-network" : "no placemark")
+        guard case let .placemarks(found) = outcome, let placemark = found.first else {
+            noteFailure(outcome, context: "reverse")
             return nil
         }
-        consecutiveFailures = 0
-        backoffStartedAt = nil
+        noteSuccess()
         return placemark
     }
 
@@ -179,32 +177,42 @@ final class RoadGeocodingService {
     /// address" / "I'm at 1600 Pennsylvania Ave" action) and by
     /// `DirectionsService` for "take me to <X>" routing.
     func forwardGeocodeQueued(_ query: String) async -> [CLPlacemark]? {
-        let placemarks: [CLPlacemark]? = await queuedGeocoderCall(honoringBackoff: false) {
+        let outcome = await queuedGeocoderCall(honoringBackoff: false) {
             await self.geocoderRequest {
                 try await self.geocoder.geocodeAddressString(query)
             }
         }
-        if placemarks == nil {
-            noteFailure(reason: "forward-timeout")
-        } else {
-            consecutiveFailures = 0
-            backoffStartedAt = nil
+        guard case let .placemarks(found) = outcome else {
+            noteFailure(outcome, context: "forward")
+            return nil
         }
-        return placemarks
+        noteSuccess()
+        return found
     }
 
-    /// One CLGeocoder request, given up on after 5 s (`runWithTimeout`).
-    /// Giving up stops the waiting but not the request, and a CLGeocoder
-    /// serves one request at a time: the next queued call, a second later,
-    /// failed against the one still running and counted toward the backoff.
-    /// So a request still running when it is given up on is cancelled here,
-    /// before the queue's next turn. Nil on a timeout or an error.
-    func geocoderRequest<T: Sendable>(_ request: @Sendable @escaping () async throws -> T) async -> T? {
-        let result = await runWithTimeout(seconds: 5.0, operation: request)
-        if result == nil, geocoder.isGeocoding {
+    /// Seconds one CLGeocoder request may take before it is given up on.
+    private static let geocoderRequestTimeoutSec: TimeInterval = 5.0
+
+    /// One CLGeocoder request, given up on after `geocoderRequestTimeoutSec`
+    /// (`Deadline.race`), with its result or failure kept as a
+    /// `GeocodeOutcome`. Giving up stops the waiting but not the request,
+    /// and a CLGeocoder serves one request at a time: the next queued call,
+    /// a second later, would fail against the one still running. So a
+    /// request still running when no placemarks came back is cancelled here,
+    /// before the queue's next turn; that cancellation reaches the next call
+    /// as `kCLErrorGeocodeCanceled`, which the backoff does not count.
+    func geocoderRequest(_ request: @Sendable @escaping () async throws -> [CLPlacemark]) async -> GeocodeOutcome {
+        let outcome: GeocodeOutcome
+        do {
+            let timeout = DeadlineExpired(seconds: Self.geocoderRequestTimeoutSec)
+            outcome = GeocodeOutcome(placemarks: try await Deadline.race(seconds: Self.geocoderRequestTimeoutSec, timeout: timeout, operation: request))
+        } catch {
+            outcome = GeocodeOutcome(error: error)
+        }
+        if !outcome.isAnswer, geocoder.isGeocoding {
             geocoder.cancelGeocode()
         }
-        return result
+        return outcome
     }
 
     /// Sleep just enough to honor the cross-call floor + active
@@ -219,12 +227,25 @@ final class RoadGeocodingService {
         await sleepQuietly(UInt64(wait * 1_000_000_000), context: "respectRateFloor")
     }
 
-    func noteFailure(reason: String) {
+    /// Counts a call that gave no placemark toward the backoff, unless it
+    /// was cancelled by the app itself (`GeocodeOutcome.countsTowardBackoff`).
+    /// The log carries the outcome, with the error code for a failure.
+    func noteFailure(_ outcome: GeocodeOutcome, context: String) {
+        guard outcome.countsTowardBackoff else {
+            debugLog("[RoadGeocoding] geocoder call \(context) \(outcome.logDescription) — not counted toward backoff", level: .info)
+            return
+        }
         consecutiveFailures += 1
         if consecutiveFailures >= Self.backoffAfterFailures, backoffStartedAt == nil {
             backoffStartedAt = Date()
         }
-        debugLog("[RoadGeocoding] geocoder call failed (\(reason)) — consecutiveFailures=\(consecutiveFailures) backoffDelay=\(Int(backoffDelaySec()))s", level: .info)
+        debugLog("[RoadGeocoding] geocoder call \(context) failed (\(outcome.logDescription)) — consecutiveFailures=\(consecutiveFailures) backoffDelay=\(Int(backoffDelaySec()))s", level: .info)
+    }
+
+    /// A call answered with placemarks: the backoff resets.
+    func noteSuccess() {
+        consecutiveFailures = 0
+        backoffStartedAt = nil
     }
 
     /// Primary AI-tool accessor. Returns the cached

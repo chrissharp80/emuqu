@@ -37,7 +37,7 @@ extension RecordView {
         do {
             try await startCapture(mode: extendedCaptureMode)
         } catch {
-            debugLog("[RecordView] ⚠️ Failed to start recording: \(error)")
+            debugLog("[RecordView] ⚠️ Failed to start recording: \(error)", level: .warning)
             await MainActor.run { sessionState.lastError = error }
         }
     }
@@ -70,7 +70,7 @@ extension RecordView {
                 try collector.control.resumeOvernightStreaming(linkedSessionId: pausedSession.id)
             } catch {
                 // `resumeOvernightStreaming` doesn't set lastError itself.
-                debugLog("[RecordView] ⚠️ Failed to resume recording: \(error)")
+                debugLog("[RecordView] ⚠️ Failed to resume recording: \(error)", level: .warning)
                 sessionState.lastError = error
             }
         }
@@ -123,7 +123,7 @@ extension RecordView {
             do {
                 try collector.control.resumeOvernightStreaming(linkedSessionId: session.id)
             } catch {
-                debugLog("[RecordView] ⚠️ Failed to start linked recording: \(error)")
+                debugLog("[RecordView] ⚠️ Failed to start linked recording: \(error)", level: .warning)
                 sessionState.lastError = error
             }
         }
@@ -257,9 +257,9 @@ extension RecordView {
             do {
                 try await collector.morning.acceptSession()
             } catch RRCollector.CollectorError.noSessionToAccept {
-                debugLog("[RecordView] ⚠️ No complete session to accept")
+                debugLog("[RecordView] ⚠️ No complete session to accept", level: .warning)
             } catch {
-                debugLog("[RecordView] ⚠️ Failed to accept session: \(error)")
+                debugLog("[RecordView] ⚠️ Failed to accept session: \(error)", level: .warning)
                 return
             }
             await MainActor.run {

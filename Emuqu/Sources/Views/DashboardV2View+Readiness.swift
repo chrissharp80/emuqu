@@ -31,8 +31,8 @@ extension DashboardV2View {
     private var readinessStrip: ReadinessStrip? {
         guard ScoreAppearancePolicy.showsScore(baselineNights: baselineNights), let session = latestOvernightComplete,
               Calendar.current.isDate(session.endDate ?? session.startDate, inSameDayAs: currentDate()),
-              let score01 = session.recoveryScore ?? session.readinessScore else { return nil }
-        let recovery = ScoreVerdict.clampedDisplayScore(score01 * 10)
+              let score01 = session.recoveryScore ?? session.readinessScore,
+              let recovery = ScoreVerdict.shownValue(score01 * 10) else { return nil }
         let context = session.trainingSnapshot ?? session.analysisResult?.trainingContext
         let live = liveReadiness
         let preferred: TrainingAdviceGate.Load? = live?.adviceLoad ?? TrainingAdviceGate.Load.preferring(live: nil, frozen: context)

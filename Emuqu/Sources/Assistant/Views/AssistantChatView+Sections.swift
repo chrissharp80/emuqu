@@ -522,6 +522,7 @@ extension AssistantChatView {
             composerState: viewModel.composerState,
             isAppleActive: isAppleActive,
             audioSession: dependencies.services.audioSessionCoordinator,
+            cueAudio: dependencies.collection.backgroundAudioManager,
             onSend: { viewModel.send(text: $0) },
             onSendPrefab: { viewModel.send(prefab: $0) }
         )
@@ -546,7 +547,7 @@ extension AssistantChatView {
     /// saved default recipients when set. Skipped on screen-capture.
     fileprivate func presentEmail(for turn: ChatTurn) {
         if UIScreen.main.isCaptured { explainCaptureBlock(); return }
-        perMessageEmailItem = ShareableText(body: forwardingBody(for: turn))
+        presentEmailDraft(body: forwardingBody(for: turn))
     }
 
     /// Nothing to share for a turn with no text (the attribution line alone

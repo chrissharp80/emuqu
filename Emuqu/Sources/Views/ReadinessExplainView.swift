@@ -24,16 +24,17 @@ struct ReadinessExplainView: View {
     /// through this page.
     var showsLoadLink = false
 
-    private var scoreInt: Int { RecoveryScoreCalculator.displayScore(readiness.score) }
+    /// Nil when the readiness is not a finite number (`ScoreVerdict.shownScore`).
+    private var scoreInt: Int? { ScoreVerdict.shownScore(readiness.score) }
     private var verdict: ScoreVerdict { ScoreVerdict(score: readiness.score) }
     private var readinessLabel: String {
         ReadinessScoring.readinessLabel(
             for: RecoveryScoreCalculator.toTenScale(readiness.score), recoveryScore: readiness.morningRecovery, load: readiness.adviceLoad
         )
     }
-    /// Through the same trap-proof clamp as `scoreInt`: the raw morning
-    /// score is passed through unclamped and may be non-finite.
-    private var morningInt: Int { RecoveryScoreCalculator.displayScore(readiness.morningRecovery) }
+    /// Through the same check as `scoreInt`: the raw morning score is passed
+    /// through unclamped and may be non-finite, which shows as "—".
+    private var morningInt: Int? { ScoreVerdict.shownScore(readiness.morningRecovery) }
     private var morningVerdict: ScoreVerdict { ScoreVerdict(score: readiness.morningRecovery) }
 
     var body: some View {
@@ -61,9 +62,17 @@ struct ReadinessExplainView: View {
 
     // MARK: - Hero recap
 
+    /// The readiness, or "Score unavailable" when it is not a finite number.
+    private var heroRingState: ScoreRing.DisplayState {
+        guard let scoreInt else {
+            return .error(message: String(localized: "Score unavailable", bundle: LanguageManager.appBundle))
+        }
+        return .default(score: scoreInt, verdict: verdict)
+    }
+
     private var heroRecap: some View {
         HStack(spacing: 16) {
-            ScoreRing(state: .default(score: scoreInt, verdict: verdict), size: .card, metric: .readiness, spokenWord: ReadinessScoring.displayLabel(readinessLabel))
+            ScoreRing(state: heroRingState, size: .card, metric: .readiness, spokenWord: ReadinessScoring.displayLabel(readinessLabel))
             VStack(alignment: .leading, spacing: 4) {
                 // Readiness's own words, as the Training Readiness card has
                 // them; the recovery ladder names the morning score below.
@@ -97,7 +106,7 @@ struct ReadinessExplainView: View {
     private var morningRow: some View {
         row(
             label: String(localized: "This morning", bundle: LanguageManager.appBundle),
-            value: "\(morningInt) · \(morningVerdict.localizedWord)",
+            value: morningInt.map { "\($0) · \(morningVerdict.localizedWord)" } ?? "—",
             tint: morningVerdict.color
         )
     }

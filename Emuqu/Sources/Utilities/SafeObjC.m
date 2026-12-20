@@ -232,3 +232,85 @@ BOOL FRSafeStopSpeaking(AVSpeechSynthesizer *synthesizer,
         return NO;
     }
 }
+
+BOOL FRSafeWriteUtterance(AVSpeechSynthesizer *synthesizer,
+                          AVSpeechUtterance *utterance,
+                          void (^onBuffer)(AVAudioBuffer *buffer),
+                          NSError * _Nullable __autoreleasing *outError) {
+    @try {
+        [synthesizer writeUtterance:utterance toBufferCallback:onBuffer];
+        return YES;
+    }
+    @catch (NSException *ex) {
+        if (outError) {
+            *outError = _FRSafeErrorFromException(ex, -74, @"write raised NSException");
+        }
+        return NO;
+    }
+}
+
+BOOL FRSafeConnectPlayer(AVAudioEngine *engine,
+                         AVAudioPlayerNode *player,
+                         AVAudioFormat *format,
+                         NSError * _Nullable __autoreleasing *outError) {
+    @try {
+        if (player.engine == nil) { [engine attachNode:player]; }
+        [engine connect:player to:engine.mainMixerNode format:format];
+        return YES;
+    }
+    @catch (NSException *ex) {
+        if (outError) {
+            *outError = _FRSafeErrorFromException(ex, -75, @"player connect raised NSException");
+        }
+        return NO;
+    }
+}
+
+BOOL FRSafePlayerPlay(AVAudioPlayerNode *player,
+                      NSError * _Nullable __autoreleasing *outError) {
+    @try {
+        [player play];
+        return YES;
+    }
+    @catch (NSException *ex) {
+        if (outError) {
+            *outError = _FRSafeErrorFromException(ex, -76, @"player play raised NSException");
+        }
+        return NO;
+    }
+}
+
+BOOL FRSafePlayerStop(AVAudioPlayerNode *player,
+                      NSError * _Nullable __autoreleasing *outError) {
+    @try {
+        [player stop];
+        return YES;
+    }
+    @catch (NSException *ex) {
+        if (outError) {
+            *outError = _FRSafeErrorFromException(ex, -77, @"player stop raised NSException");
+        }
+        return NO;
+    }
+}
+
+BOOL FRSafeScheduleBufferPlayedBack(AVAudioPlayerNode *player,
+                                    AVAudioPCMBuffer *buffer,
+                                    void (^onPlayedBack)(void),
+                                    NSError * _Nullable __autoreleasing *outError) {
+    @try {
+        [player scheduleBuffer:buffer
+        completionCallbackType:AVAudioPlayerNodeCompletionDataPlayedBack
+             completionHandler:^(AVAudioPlayerNodeCompletionCallbackType callbackType) {
+            (void)callbackType;
+            onPlayedBack();
+        }];
+        return YES;
+    }
+    @catch (NSException *ex) {
+        if (outError) {
+            *outError = _FRSafeErrorFromException(ex, -78, @"scheduleBuffer raised NSException");
+        }
+        return NO;
+    }
+}

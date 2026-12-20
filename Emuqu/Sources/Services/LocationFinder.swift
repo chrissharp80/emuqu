@@ -13,8 +13,10 @@ import Foundation
 ///
 /// **Permission posture.** Uses whatever authorization the user already
 /// granted (When-In-Use suffices). When the user has never been asked, it
-/// shows the system prompt and waits up to 10 s for an answer; a denial
-/// returns `.permissionDenied` so the AI can point the user at Settings.
+/// shows the system prompt and waits for CoreLocation's
+/// `locationManagerDidChangeAuthorization` callback carrying the answer; a
+/// denial returns `.permissionDenied` so the AI can point the user at
+/// Settings. The wait holds no timer: callers bound it with their own ceiling.
 @MainActor
 enum LocationFinder {
     // MARK: - Detached one-shot path
@@ -24,7 +26,7 @@ enum LocationFinder {
     // needs no runloop on the caller. The authorization probe and prompt are
     // NOT main-actor free: `CLLocationManager` must be created on the main
     // thread, so they hop to the main actor (`locationAuthorizationStatus()`,
-    // `requestAuthorizationOnMainActor()`). That is safe for today's callers,
+    // `requestAndAwaitAnswer()`). That is safe for today's callers,
     // which all `await` from a task, and would deadlock a caller that blocked
     // the main thread on a semaphore waiting for this.
 
@@ -52,42 +54,49 @@ enum LocationFinder {
         }
     }
 
-    /// Trigger the iOS prompt. The user sees the dialog; we wait up to 10 s
-    /// for a response. Allow → proceed. Don't Allow or dismiss →
-    /// permissionDenied.
+    /// Trigger the iOS prompt and wait for the user's answer. Allow →
+    /// proceed. Don't Allow → permissionDenied.
     nonisolated private static func promptForAuthorization() async throws {
-        await requestAuthorizationOnMainActor()
-        for _ in 0 ..< 40 { // 40 × 250ms = 10s
-            await sleepQuietly(250_000_000, context: "promptForAuthorization")
-            let status = await locationAuthorizationStatus()
-            if status == .authorizedWhenInUse || status == .authorizedAlways { return }
-            if status == .denied || status == .restricted {
-                throw LookupError.permissionDenied
-            }
+        let status = await requestAndAwaitAnswer()
+        guard status == .authorizedWhenInUse || status == .authorizedAlways else {
+            throw LookupError.permissionDenied
         }
-        throw LookupError.permissionDenied
     }
+
+    /// Answers waiting on the retained manager's delegate. Main actor: the
+    /// manager is created on main, so CoreLocation delivers its callbacks there.
+    private static let authorizationWaiter = LocationAuthorizationWaiter()
 
     /// The manager that asked for permission. Kept for the life of the
     /// process: releasing the manager that raised the system prompt dismisses
     /// the prompt. Also the one the status is read from.
     private static var authorizationManager: CLLocationManager?
 
-    /// The retained manager, created on first use. Apple's docs:
-    /// CLLocationManager init + requestWhenInUseAuthorization must happen on
-    /// the main thread.
+    /// The retained manager, created on first use with the waiter as its
+    /// delegate. Apple's docs: CLLocationManager init +
+    /// requestWhenInUseAuthorization must happen on the main thread.
     private static func mainThreadManager() -> CLLocationManager {
-        let manager = authorizationManager ?? CLLocationManager()
+        if let manager = authorizationManager { return manager }
+        let manager = CLLocationManager()
+        manager.delegate = authorizationWaiter
         authorizationManager = manager
         return manager
     }
 
-    private static func locationAuthorizationStatus() -> CLAuthorizationStatus {
+    /// The current authorization status, read on the main actor. The
+    /// assistant also reads it after its own ceiling to say whether the
+    /// system prompt is still waiting for an answer.
+    static func locationAuthorizationStatus() -> CLAuthorizationStatus {
         mainThreadManager().authorizationStatus
     }
 
-    private static func requestAuthorizationOnMainActor() {
-        mainThreadManager().requestWhenInUseAuthorization()
+    /// Registers a waiter, then shows the prompt. Both run on the main actor,
+    /// where the delegate callback lands, so no answer can slip between them.
+    private static func requestAndAwaitAnswer() async -> CLAuthorizationStatus {
+        let manager = mainThreadManager()
+        return await authorizationWaiter.awaitAnswer(currentStatus: manager.authorizationStatus) {
+            manager.requestWhenInUseAuthorization()
+        }
     }
 
     /// First-fix latency. The 30 s budget is long enough
@@ -159,5 +168,48 @@ enum LocationFinder {
         case locationServicesDisabled
         case timeout
         case noFix
+    }
+}
+
+/// Waits for the user's answer to the location permission prompt.
+///
+/// CLLocationManagerDelegate.h: `locationManagerDidChangeAuthorization` is
+/// "Invoked when either the authorizationStatus or accuracyAuthorization
+/// properties change". Callbacks that keep `.notDetermined` (manager creation,
+/// accuracy changes) are ignored; the first one with an answer resumes every
+/// waiter once and clears the list. All state lives on the main actor.
+@MainActor
+final class LocationAuthorizationWaiter: NSObject, CLLocationManagerDelegate {
+    private var waiters: [CheckedContinuation<CLAuthorizationStatus, Never>] = []
+
+    /// Number of callers still waiting for an answer.
+    var pendingCount: Int { waiters.count }
+
+    /// Returns `currentStatus` at once when it is already an answer;
+    /// otherwise registers a waiter, runs `request`, and suspends until
+    /// `receive(_:)` delivers an answer.
+    func awaitAnswer(
+        currentStatus: CLAuthorizationStatus,
+        request: () -> Void
+    ) async -> CLAuthorizationStatus {
+        guard currentStatus == .notDetermined else { return currentStatus }
+        return await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+            request()
+        }
+    }
+
+    /// Resumes every waiter with `status` when it is an answer.
+    func receive(_ status: CLAuthorizationStatus) {
+        guard status != .notDetermined, !waiters.isEmpty else { return }
+        let answered = waiters
+        waiters.removeAll()
+        debugLog("[LocationFinder] authorization answered (\(status.rawValue)) — resuming \(answered.count) waiter(s)", level: .info)
+        answered.forEach { $0.resume(returning: status) }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in self.receive(status) }
     }
 }

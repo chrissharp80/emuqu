@@ -32,6 +32,11 @@ enum WorkoutRecoveryService {
         /// User-facing reason copy, suitable for the launch alert
         /// success message ("Recovered 24 min, 1.28 mi at TRIMP 87.").
         let summaryLine: String
+        /// The exact beats the trailing-rest trim cut from the beats the
+        /// rebuild worked from (`resolvedRR`), on the workout's clock; empty
+        /// when it cut none. Not in `session`: a caller that marks a strap
+        /// recording saved keeps these first.
+        let droppedTail: [RRPoint]
     }
 
     /// Run the same analyzer the live path uses. It's pure-value, so
@@ -156,6 +161,7 @@ enum WorkoutRecoveryService {
             meanHR: Self.plausibleMeanHeartRate(rrPoints),
             userMaxHR: settings.effectiveMaxHR,
             bodyWeightKg: settings.effectiveBodyWeightKg,
+            activeKilocalories: metadata.activeKilocalories,
             samples: metadata.samples ?? [],
             splits: metadata.splits ?? [],
             load: metadata.preferredTrainingLoad(ftp: .current(settings), heartRate: WorkoutLoadRestingHR.anchors)?.value,
@@ -368,6 +374,8 @@ enum WorkoutRecoveryService {
         /// The pauses the crash backup holds, ended at `endDate`.
         let pauses: PauseTimeline
         let rrPoints: [RRPoint]
+        /// The beats the trailing-rest trim cut (`ResolvedRR.droppedTail`).
+        let droppedTail: [RRPoint]
         let track: [CLLocation]
         /// The fixes of `track` that begin a new recorded segment
         /// (`TrackSegments`); empty for the phone's own continuous track.
@@ -402,7 +410,7 @@ enum WorkoutRecoveryService {
         let durationSec = max(1, Double(pauses.activeSeconds(sessionStart: startDate, now: endDate)))
         return RecoveredWorkout(
             sport: Self.recoveredSport(prepared), startDate: startDate, endDate: endDate,
-            durationSec: durationSec, pauses: pauses, rrPoints: rr.points,
+            durationSec: durationSec, pauses: pauses, rrPoints: rr.points, droppedTail: rr.droppedTail,
             track: Self.clipTrack(rawTrack, isOverride: overrides.track != nil, endDate: endDate), trackSegmentStarts: streams.trackSegmentStarts,
             backupHealthKitHROffsets: streams.healthKitHROffsets,
             liveSamples: liveSamples.filter { Double($0.offsetSec) <= durationSec },
@@ -522,10 +530,10 @@ enum WorkoutRecoveryService {
             debugLog("[WorkoutRecovery] archived session \(session.id.uuidString.prefix(8)) sport=\(recovered.sport.rawValue) duration=\(Int(recovered.durationSec))s distance=\(Int(metadata.distanceMeters ?? 0))m TRIMP=\(Int(metadata.luciaTRIMP ?? 0))" + (metadata.extrapolatedTRIMP.map { " extrap=\(Int($0))" } ?? ""))
             let cloudSyncManager = deps.cloudSyncManager
             Task(priority: .utility) { await cloudSyncManager.uploadSession(session) }
-            return Outcome(session: session, wasArchived: true, summaryLine: summary)
+            return Outcome(session: session, wasArchived: true, summaryLine: summary, droppedTail: recovered.droppedTail)
         } catch {
             debugLog("[WorkoutRecovery] Archive failed for \(session.id.uuidString.prefix(8)): \(error.localizedDescription)", level: .warning)
-            return Outcome(session: session, wasArchived: false, summaryLine: summary)
+            return Outcome(session: session, wasArchived: false, summaryLine: summary, droppedTail: recovered.droppedTail)
         }
     }
 
@@ -641,32 +649,6 @@ enum WorkoutRecoveryService {
         ).points
     }
 
-    /// The beats, and whether their end is the workout's end: a user's trim
-    /// (`overridePoints`), or a trailing rest cut off the strap's beats,
-    /// says where the workout stopped, which outlasting GPS or samples
-    /// (the phone left recording after it) must not move.
-    static func resolvedRR(
-        diskPoints: [RRPoint],
-        strapPoints: [RRPoint]?,
-        overridePoints: [RRPoint]?,
-        autoTrimOverride: Bool,
-        sessionId: UUID,
-        startDate: Date
-    ) -> (points: [RRPoint], endIsFinal: Bool) {
-        if let override = overridePoints {
-            return (autoTrimOverride ? trimTrailingRest(override) : override, true)
-        }
-        let merged = mergedPoints(
-            diskPoints: diskPoints, strapPoints: strapPoints,
-            sessionId: sessionId, startDate: startDate
-        )
-        let trimmed = trimTrailingRest(merged)
-        if trimmed.count < merged.count {
-            debugLog("[WorkoutRecovery] trimmed \(merged.count - trimmed.count) trailing rest beats (\(merged.count) → \(trimmed.count))")
-        }
-        return (trimmed, trimmed.count < merged.count)
-    }
-
     /// Prefer the merged strap + disk series; when the selector can't judge
     /// them, the recovery tie-break decides (`SessionRecoveryMath.longerRecording`).
     private static func mergedPoints(
@@ -680,7 +662,7 @@ enum WorkoutRecoveryService {
             sessionId: sessionId,
             sessionStart: startDate
         ) {
-            debugLog("[WorkoutRecovery] merged strap(\(strap.count)) + disk(\(diskPoints.count)) → \(selection.points.count) [\(selection.normalizedSource)]")
+            debugLog("[WorkoutRecovery] merged strap(\(strap.count)) + disk(\(diskPoints.count)) → \(selection.points.count) [\(selection.source.rawValue)]")
             return selection.points
         }
         return SessionRecoveryMath.longerRecording(existing: diskPoints, strapRR: strap)
@@ -768,5 +750,56 @@ enum WorkoutRecoveryService {
         let formatter = ListFormatter()
         formatter.locale = LanguageManager.appLocale
         return formatter
+    }
+}
+
+// MARK: - The beats a rebuild keeps and cuts
+
+extension WorkoutRecoveryService {
+    /// The beats a rebuild keeps, the beats its trailing-rest trim cut, and
+    /// whether the kept beats' end is the workout's end.
+    struct ResolvedRR {
+        let points: [RRPoint]
+        /// Exactly the beats the trim removed, on the same clock as
+        /// `points`; `points + droppedTail` is the series it trimmed.
+        let droppedTail: [RRPoint]
+        let endIsFinal: Bool
+    }
+
+    /// The beats, and whether their end is the workout's end: a user's trim
+    /// (`overridePoints`), or a trailing rest cut off the strap's beats,
+    /// says where the workout stopped, which outlasting GPS or samples
+    /// (the phone left recording after it) must not move. A user's trim
+    /// passed in as `overridePoints` was cut by its caller, so only the
+    /// auto-trim's cut is returned as `droppedTail`.
+    static func resolvedRR(
+        diskPoints: [RRPoint],
+        strapPoints: [RRPoint]?,
+        overridePoints: [RRPoint]?,
+        autoTrimOverride: Bool,
+        sessionId: UUID,
+        startDate: Date
+    ) -> ResolvedRR {
+        if let override = overridePoints {
+            guard autoTrimOverride else { return ResolvedRR(points: override, droppedTail: [], endIsFinal: true) }
+            let split = splitTrailingRest(override)
+            return ResolvedRR(points: split.kept, droppedTail: split.dropped, endIsFinal: true)
+        }
+        let merged = mergedPoints(
+            diskPoints: diskPoints, strapPoints: strapPoints,
+            sessionId: sessionId, startDate: startDate
+        )
+        let split = splitTrailingRest(merged)
+        if !split.dropped.isEmpty {
+            debugLog("[WorkoutRecovery] trimmed \(split.dropped.count) trailing rest beats (\(merged.count) → \(split.kept.count))")
+        }
+        return ResolvedRR(points: split.kept, droppedTail: split.dropped, endIsFinal: !split.dropped.isEmpty)
+    }
+
+    /// `trimTrailingRest`, with the exact beats it cut: the trim keeps a
+    /// prefix, so the cut is the rest of the series.
+    static func splitTrailingRest(_ points: [RRPoint]) -> (kept: [RRPoint], dropped: [RRPoint]) {
+        let kept = trimTrailingRest(points)
+        return (kept, Array(points[kept.count...]))
     }
 }

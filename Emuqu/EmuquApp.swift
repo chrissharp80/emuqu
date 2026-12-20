@@ -136,6 +136,10 @@ struct EmuquApp: App {
     /// the bridge is shared, so two `.sheet(item:)` modifiers across
     /// the tree behave correctly — only one presents at a time.
     @State private var emailBridge = AppDependencies.current.assistant.assistantEmailBridge
+    /// The assistant's staged email as a draft built before its sheet opens.
+    @State private var assistantMail: MailDraft?
+    /// A staged email that could not be opened, or a send Mail reported as failed.
+    @State private var assistantMailError: String?
     /// The services the launch work in `AppLaunchTasks.swift` uses. Taking
     /// them resolves nothing: each is built when that work first reaches it.
     let launchServices = AppDependencies.current.launchServices
@@ -154,7 +158,7 @@ struct EmuquApp: App {
     /// transition `handleScenePhaseChange` sees on arrival starts at
     /// `.inactive`; this remembers where it came from.
     @State private var returningFromBackground = false
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.scenePhase) var scenePhase
 
     // MARK: Launch diagnostics
 
@@ -186,6 +190,11 @@ struct EmuquApp: App {
         NSLog("[App][launch] EmuquApp.init() — entry")
         debugLog("[App][launch] EmuquApp.init() entry", level: .info)
         Self.observeMemoryWarnings()
+        // Builds the ambient location service, and its CLLocationManager, on
+        // the main thread before any off-main reader can touch it first:
+        // Core Location delivers delegate calls on the run loop of the thread
+        // that created the manager. App init runs on main in every launch.
+        _ = AppDependencies.current.location.ambientLocationService
         // A share sheet from the previous run may have left its export file
         // (`ShareLink` reports no completion); nothing can still read it now.
         // A few files in tmp, removed before any export of this run exists.
@@ -314,7 +323,15 @@ struct EmuquApp: App {
             // App-root observer for the email bridge.
             // Lets the auto Coach Report pop the composer no
             // matter which tab is active.
-            .sheet(item: $emailBridge.pendingDraft) { mailComposer(for: $0) }
+            .onChange(of: emailBridge.pendingDraft, initial: true) { _, staged in presentAssistantMail(staged) }
+            .sheet(item: $assistantMail, onDismiss: { emailBridge.clear() }, content: { assistantMailSheet($0) })
+            .alert(
+                String(localized: "Email failed", bundle: LanguageManager.appBundle),
+                isPresented: Binding(get: { assistantMailError != nil }, set: { if !$0 { assistantMailError = nil } }),
+                presenting: assistantMailError
+            ) { _ in
+                Button(String(localized: "OK", bundle: LanguageManager.appBundle), role: .cancel) {}
+            } message: { Text($0) }
     }
 
     /// The view behind each full-screen launch modal.
@@ -331,7 +348,7 @@ struct EmuquApp: App {
         case .paywall:
             PaywallView(isGate: true)
         case .trialReminder:
-            TrialReminderView()
+            TrialReminderView(onEvent: { activeModal = LaunchModalFlow.next(after: $0, from: activeModal) })
                 .environment(settingsManager)
         case .scoreArchitectureChange:
             ScoreArchitectureChangeSheet(isPresented: scoreArchitectureChangeBinding)
@@ -355,16 +372,27 @@ struct EmuquApp: App {
         )
     }
 
-    /// The mail composer the assistant's email bridge raises.
-    private func mailComposer(for draft: AssistantEmailDraft) -> some View {
-        MailComposerView(
-            subject: draft.subject,
-            body: draft.body,
-            recipients: draft.recipients,
-            ccRecipients: draft.ccRecipients,
-            attachmentURL: draft.attachmentURL,
-            onDismiss: { emailBridge.clear() }
-        )
+    /// The assistant's staged email as a mail draft (its attachment read
+    /// now); a draft that cannot be built is shown and the stage cleared.
+    private func presentAssistantMail(_ staged: AssistantEmailDraft?) {
+        guard let staged else { return }
+        do throws(MailDraftError) {
+            assistantMail = try MailDraft.make(
+                route: .current, subject: staged.subject, body: staged.body,
+                recipients: staged.recipients, ccRecipients: staged.ccRecipients, attachmentURL: staged.attachmentURL
+            )
+        } catch {
+            assistantMailError = error.message
+            emailBridge.clear()
+        }
+    }
+
+    /// The mail sheet for the assistant's draft; a send Mail reports as
+    /// failed is shown in the alert.
+    private func assistantMailSheet(_ draft: MailDraft) -> some View {
+        MailComposerView(draft: draft) { finish in
+            if case .failed(let message) = finish { assistantMailError = message }
+        }
     }
 
     /// Reactions to state owned elsewhere: disclaimer, onboarding, purchase,
@@ -424,14 +452,10 @@ struct EmuquApp: App {
         }
     }
 
-    /// The launch gate stops at the paywall or the trial reminder before it
-    /// checks for an interrupted recording, and the check holds its alert
-    /// while the score-architecture disclosure is on screen, so that check
-    /// runs once the gate closes instead: when any of those is dismissed with
-    /// nothing after it.
+    /// Runs the interrupted-recording check once the launch gate closes
+    /// (`LaunchModalFlow.runsInterruptedCheck`).
     private func handleLaunchModalChange(from oldModal: LaunchModal?, to newModal: LaunchModal?) {
-        guard newModal == nil,
-              oldModal == .paywall || oldModal == .trialReminder || oldModal == .scoreArchitectureChange else { return }
+        guard LaunchModalFlow.runsInterruptedCheck(from: oldModal, to: newModal) else { return }
         checkForInterruptedSession()
     }
 
@@ -453,12 +477,20 @@ struct EmuquApp: App {
         }
         guard newPhase == .active else { return }
         rescheduleMorningNotification()
+        requestHealthAccessWhenVisible(sceneIsActive: true)
+        retryAppTransactionOnActive()
         if settingsManager.settings.hasCompletedOnboarding {
             refreshHealthKitWriteAuthorization()
         }
         if returningFromBackground {
             resumeAfterBackground()
         }
+    }
+
+    /// An App Store lookup that failed offline retries at the latest when the
+    /// scene is active again (`AppTransactionRetry`).
+    private func retryAppTransactionOnActive() {
+        Task { await storeKitManager.appTransactionSceneBecameActive() }
     }
 
     /// The first active phase after a background: clears the mark, keeps or
@@ -670,7 +702,6 @@ struct EmuquApp: App {
         content
             .task { await runLaunchTask() }
             .task { await runPostFirstFrameSetup() }
-            .task { await observeTrialPaywallRequests() }
             .task { await rescheduleMorningPushOnSettingsChange() }
             .task { await recomputeLoadOnSettingsChange() }
             .task { await updateFTPEstimateOnWorkoutChange() }
@@ -714,14 +745,19 @@ struct EmuquApp: App {
     /// tap recognizer that resigns the first responder on any tap that is NOT
     /// inside a text field. Works on every screen with no per-view modifier.
     ///
+    /// The recognizer is installed at once; a window that becomes key later
+    /// gets it then (`GlobalKeyboardDismissal.install`).
+    ///
     /// 600 ms after launch it also prewarms the keyboard, warm-and-release: an
     /// offscreen field takes first responder and resigns on the next runloop,
-    /// so it never holds the responder slot and no keyboard appears.
+    /// so it never holds the responder slot and no keyboard appears. Whether
+    /// the prewarm helps at all is open until measured on a phone
+    /// (`KeyboardPerfSignpost`), so its timing is left as it is.
     private func installGlobalKeyboardDismissal() {
+        let keyboardDismissal = AppDependencies.current.app.globalKeyboardDismissal
+        keyboardDismissal.install()
         Task { @MainActor in
-            await sleepQuietly(600_000_000, context: "keyboard dismissal install")
-            let keyboardDismissal = AppDependencies.current.app.globalKeyboardDismissal
-            keyboardDismissal.install()
+            await sleepQuietly(600_000_000, context: "keyboard prewarm")
             keyboardDismissal.prewarmKeyboard()
         }
     }
@@ -855,16 +891,6 @@ struct EmuquApp: App {
         return nil
     }
 
-    /// Show the paywall when the trial reminder's "Unlock Now" is tapped.
-    private func observeTrialPaywallRequests() async {
-        // Listen for trial reminder "Unlock Now" → show paywall
-        for await _ in NotificationCenter.default.notifications(named: .showPaywallFromTrial).map({ _ in () }) {
-            // Brief delay so fullScreenCover dismissal finishes first
-            await sleepQuietly(400_000_000, context: "paywall after trial reminder")
-            activeModal = .paywall
-        }
-    }
-
     /// Bind the recorder and push settings to iCloud, off the launch path,
     /// then install the app-level Watch workout listeners.
     private func runWatchAndSyncWiring() async {
@@ -888,8 +914,8 @@ struct EmuquApp: App {
     /// be recovered from
     /// Settings → Diagnostics → "Restore from iCloud".
     ///
-    /// Pauses briefly first so the launch critical path is not contending with
-    /// CloudKit setup; the push itself is fire-and-forget after that.
+    /// `pushImmediately` serializes with other pushes and confirms the
+    /// iCloud account itself, so it is called at once, fire-and-forget.
     ///
     /// Runs on every launch, including the first, while onboarding is still on
     /// screen. `performPush` is what refuses to upload before onboarding is
@@ -897,7 +923,6 @@ struct EmuquApp: App {
     /// per-change push share one gate.
     private func pushSettingsToCloudAfterLaunch() {
         Task { @MainActor in
-            await sleepQuietly(5_000_000_000, context: "settings push after launch")
             await AppDependencies.current.storage.cloudKitSettingsSync.pushImmediately()
         }
     }

@@ -140,7 +140,9 @@ enum DeterministicIntent {
                 // Without the ×10 every voice answer would read "8 — Very low".
                 // The verdict is of the number spoken, as the dashboard does: judging
                 // 74.8 would say "75 — Fair" while the ring shows 75 Good.
-                let score100 = RecoveryScoreCalculator.displayScore(score * 10)
+                guard let score100 = ScoreVerdict.shownScore(score * 10) else {
+                    return String(localized: "Your recovery score is unavailable.", bundle: LanguageManager.appBundle)
+                }
                 let verdict = ScoreVerdict(score: Double(score100)).localizedWord
                 return String(localized: "Your recovery is \(score100) — \(verdict).", bundle: LanguageManager.appBundle)
             }
@@ -263,7 +265,9 @@ enum DeterministicIntent {
                     let label = LanguageManager.appBundle.localizedString(forKey: factor.label, value: factor.label, table: nil)
                     return "\(label) \(Int(factor.score.rounded()))"
                 }.formatted(.list(type: .and).locale(LanguageManager.appLocale))
-                let overall = ScoreVerdict.safeDisplayScore(breakdown.compositeScore)
+                guard let overall = ScoreVerdict.shownScore(breakdown.compositeScore) else {
+                    return String(localized: "\(summary). Overall score unavailable.", bundle: LanguageManager.appBundle)
+                }
                 return String(localized: "\(summary). Overall score \(overall).", bundle: LanguageManager.appBundle)
             }
         ),
@@ -283,8 +287,8 @@ enum DeterministicIntent {
                       let session = ctx.archive.retrieveLightweightOrLog(entry.sessionId),
                       let sleep = session.sleepSnapshot
                 else { return nil }
-                // The night alone, as the Sleep page's headline shows it; a
-                // qualifying nap is said on its own. The stages are the night's.
+                // The night first, since the stages are the night's; a
+                // qualifying nap is said after it, so both parts are heard.
                 let total = spokenDuration(minutes: sleep.nightSleepMinutes)
                 let napLine = sleep.napSleepMinutes
                     .flatMap { sleep.napSpokenLine(duration: spokenDuration(minutes: $0)) }

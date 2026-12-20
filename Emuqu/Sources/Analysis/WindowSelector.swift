@@ -51,6 +51,8 @@ final class WindowSelector: Sendable {
         let hrStability: Double
         /// Reason this window was selected
         let selectionReason: String
+        /// The same, typed: the method and the numbers `selectionReason` names
+        let selection: WindowSelection
         /// Relative position of window midpoint within sleep episode (0.0 = sleep start, 1.0 = wake)
         /// Used for temporal representativeness - ideally between 0.30 and 0.70
         let relativePosition: Double?

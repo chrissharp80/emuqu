@@ -10,20 +10,19 @@ import HealthKit
 extension MorningProcessingService {
     /// `pollForSleepData` with the wall-clock delta logged, so the morning
     /// timing trace attributes the wait correctly.
+    /// The request supplies the beat count, the background flag, the sleep
+    /// read policy, the schedule, the prefetch and the status callback.
     func timedSleepPoll(
         series: RRSeries,
         effectiveStartDate: Date,
-        totalBeats: Int,
-        isBackgroundRefinement: Bool,
-        sleepSchedule: SleepSchedule,
-        prefetchedSleepData: SleepData?,
-        statusCallback: StatusCallback?
+        request: OvernightRequest
     ) async -> SleepPollResult {
         let started = Date()
         let sleepResult = await pollForSleepData(
-            series: series, effectiveStartDate: effectiveStartDate, totalBeats: totalBeats,
-            isBackgroundRefinement: isBackgroundRefinement, sleepSchedule: sleepSchedule,
-            prefetchedSleepData: prefetchedSleepData, statusCallback: statusCallback
+            series: series, effectiveStartDate: effectiveStartDate, totalBeats: request.points.count,
+            isBackgroundRefinement: request.isBackgroundRefinement, sleepReadPolicy: request.sleepReadPolicy,
+            sleepSchedule: request.settings.sleepSchedule, prefetchedSleepData: request.prefetchedSleepData,
+            statusCallback: request.statusCallback
         )
         let sleepMs = Int(Date().timeIntervalSince(started) * 1000)
         debugLog("[MorningTiming] sleep poll: \(sleepMs)ms (source=\(sleepResult.sleepBoundarySource), totalSleepMin=\(sleepResult.fetchedSleepData?.nightSleepMinutes ?? -1))")
@@ -41,6 +40,7 @@ extension MorningProcessingService {
         effectiveStartDate: Date,
         totalBeats: Int,
         isBackgroundRefinement: Bool,
+        sleepReadPolicy: SleepReadPolicy,
         sleepSchedule: SleepSchedule,
         prefetchedSleepData: SleepData? = nil,
         statusCallback: StatusCallback?
@@ -51,7 +51,7 @@ extension MorningProcessingService {
         ) { return ready }
         var result = await pollHealthKitSleep(
             series: series, effectiveStartDate: effectiveStartDate, recordingEnd: recordingEnd,
-            totalBeats: totalBeats, isBackgroundRefinement: isBackgroundRefinement, statusCallback: statusCallback
+            totalBeats: totalBeats, policy: sleepReadPolicy, statusCallback: statusCallback
         )
         await applySleepEstimates(
             to: &result, series: series, effectiveStartDate: effectiveStartDate, sleepSchedule: sleepSchedule
@@ -104,23 +104,39 @@ extension MorningProcessingService {
         debugLog("[MorningProcessingService] Using cached sleep data: \(cached.nightSleepMinutes) min — skipping poll loop")
         return buildSleepPollResult(from: cached, effectiveStartDate: effectiveStartDate)
     }
-    /// 15 × 2s = 30s max poll. A longer poll leaves a streaming-only user
-    /// (no device backup, e.g. Verity Sense) staring at a spinner every
-    /// morning while we wait for Apple Watch sleep data that may never
-    /// arrive (Watch not worn / sync delayed). The SleepDetail
-    /// "Refresh Sleep Data" button + the vitals/sleep observers handle
-    /// late arrivals without forcing the user to wait synchronously.
+    /// How the morning pass reads Apple Health sleep, chosen by the caller.
+    enum SleepReadPolicy: Sendable {
+        /// One read: background refinement and the merge repair, which
+        /// rework a night already read.
+        case singleRead
+        /// Up to `watchSyncAttempts` reads `watchSyncInterval` apart: every
+        /// foreground morning pass (the night's final streaming or device
+        /// pass, and a paused segment), whose window is chosen inside the
+        /// Watch's sleep bounds when the Watch syncs within the wait.
+        case waitForWatchSync
+    }
+
+    /// Reads for `.waitForWatchSync`: 15 × 2 s = 30 s at most. A longer wait
+    /// leaves a streaming-only user (no device backup, e.g. Verity Sense)
+    /// staring at a spinner while waiting for Apple Watch sleep that may
+    /// never arrive (Watch not worn / sync delayed).
+    static let watchSyncAttempts = 15
+    /// Gap between `.waitForWatchSync` reads, in nanoseconds (2 s).
+    static let watchSyncInterval: UInt64 = 2_000_000_000
+
+    /// Reads Apple Health sleep once per attempt the policy allows. Later
+    /// arrivals are handled by acceptance's re-read, the SleepDetail
+    /// "Refresh Sleep Data" button and the vitals/sleep observers.
     func pollHealthKitSleep(
         series: RRSeries,
         effectiveStartDate: Date,
         recordingEnd: Date,
         totalBeats: Int,
-        isBackgroundRefinement: Bool,
+        policy: SleepReadPolicy,
         statusCallback: StatusCallback?
     ) async -> SleepPollResult {
         var result = Self.emptyPollResult
-        let maxAttempts = isBackgroundRefinement ? 1 : 15
-        let pollInterval: UInt64 = 2_000_000_000 // 2 seconds
+        let maxAttempts = policy == .waitForWatchSync ? Self.watchSyncAttempts : 1
         for attempt in 1 ... maxAttempts {
             let outcome = await fetchSleepAttempt(
                 series: series, effectiveStartDate: effectiveStartDate, recordingEnd: recordingEnd, attempt: attempt
@@ -131,10 +147,8 @@ extension MorningProcessingService {
             }
             if outcome.abortRetries || skipSleepWait { break }
             guard attempt < maxAttempts else { Self.logPollExhausted(maxAttempts); break }
-            if !isBackgroundRefinement {
-                statusCallback?(.waitingForSleep(beats: totalBeats, attempt: attempt))
-            }
-            await sleep(pollInterval)
+            statusCallback?(.waitingForSleep(beats: totalBeats, attempt: attempt))
+            await sleep(Self.watchSyncInterval)
         }
         return result
     }

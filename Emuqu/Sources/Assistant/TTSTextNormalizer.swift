@@ -159,7 +159,7 @@ enum TTSTextNormalizer {
     /// Rewrite every match of one pattern. Iterates in reverse so the
     /// remaining match ranges stay valid as the string shrinks and grows.
     private static func expandPaces(in text: String, pattern: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        guard let regex = DebugLogger.compiledPattern(pattern, purpose: .speechText) else { return text }
         var out = text
         let ns = out as NSString
         for match in regex.matches(in: out, range: NSRange(location: 0, length: ns.length)).reversed() {
@@ -235,7 +235,7 @@ enum TTSTextNormalizer {
         // by a unit is a count, not a year: "1205 steps" stays a number
         // rather than "twelve oh five steps". Nor is a ZIP+4 suffix (above).
         let pattern = #"(?<![\d.,:$])(?<!\d{5}-)\b(1[1-9]\d{2}|20\d{2})\b(?![\d.,:])"# + Self.notFollowedByUnit
-        guard let regex = try? NSRegularExpression(pattern: pattern) else {
+        guard let regex = DebugLogger.compiledPattern(pattern, purpose: .speechText) else {
             return input
         }
         let ns = input as NSString

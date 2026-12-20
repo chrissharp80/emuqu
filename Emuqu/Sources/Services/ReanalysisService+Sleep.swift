@@ -12,7 +12,7 @@ extension ReanalysisService {
     /// night's sleep to attach.
     func retroApplySleepSettings(
         sessions: ArchivedSessions,
-        progress: @escaping (Int, Int) -> Void = { _, _ in }
+        progress: @escaping @MainActor (Int, Int) -> Void = { _, _ in }
     ) async -> Int {
         let filtered = sessions.filter { $0.sessionType == .overnight }
         var successCount = 0
@@ -286,10 +286,7 @@ extension ReanalysisService {
     /// Keep frozen snapshots so manual reanalysis remains deterministic and local.
     private func applyDeterministicScore(to session: inout HRVSession, result: HRVAnalysisResult) {
         guard !Self.keepsStoredScore(session, baseline: scoringBaseline(for: session)) else { return }
-        let scored = deterministicRecoveryScore(for: session, result: result)
-        session.recoveryScore = scored.score
-        session.scoreBreakdown = scored.breakdown
-        session.frozenReadiness = Self.computeFrozenReadiness(compositeScore: scored.breakdown.compositeScore)
+        session.applyScore(deterministicRecoveryScore(for: session, result: result))
     }
 
     /// Preserve the AUTO-selected result + score BEFORE the
@@ -472,7 +469,7 @@ extension ReanalysisService {
 
     func repairTrainingSnapshots(
         sessions: ArchivedSessions,
-        progress: @escaping (Int, Int) -> Void = { _, _ in }
+        progress: @escaping @MainActor (Int, Int) -> Void = { _, _ in }
     ) async -> TrainingRepairResult {
         // An analysed session has a mean RMSSD in the index.
         let analysed = sessions.filter { $0.meanRMSSD != nil }

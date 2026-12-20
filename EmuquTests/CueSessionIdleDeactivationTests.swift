@@ -16,10 +16,10 @@ final class CueSessionIdleDeactivationTests: XCTestCase {
 
     /// A cue speaking when the voice chat ends keeps the session; its own end
     /// deactivates it afterwards.
-    func testSpeakingCueKeepsTheSession() {
+    func testSpeakingCueKeepsTheSession() throws {
         let session = IdleRecordingSession()
         let manager = BackgroundAudioManager(session: session, observesInterruptions: false)
-        let token = manager.beginCue()
+        let token = try XCTUnwrap(manager.beginCue())
         XCTAssertNil(deactivate(manager))
         XCTAssertEqual(session.deactivations, 0, "a playing cue was cut off")
         manager.endCue(token)

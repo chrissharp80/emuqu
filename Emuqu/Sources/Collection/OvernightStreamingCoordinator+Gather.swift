@@ -55,7 +55,7 @@ extension OvernightStreamingCoordinator {
             internalCount: internalPoints?.count ?? 0,
             isResumedChild: isResumedChild
         ) else {
-            debugLog("[RRCollector] ❌ Overnight recording FAILED: insufficient data from both sources")
+            debugLog("[RRCollector] ❌ Overnight recording FAILED: insufficient data from both sources", level: .error)
             debugLog("[RRCollector] Streaming: \(streamingPoints.count) beats, Internal: \(internalPoints?.count ?? 0) beats")
             await failRescuingDownload(internalPoints, baseSession: baseSession)
             return nil
@@ -112,9 +112,9 @@ private func selectOvernightSource(
         sessionId: baseSession.id,
         sessionStart: baseSession.startDate
     ) {
-        return (selection.points, selection.normalizedSource, selection.usesDeviceBeats)
+        return (selection.points, selection.source.rawValue, selection.usesDeviceBeats)
     }
     guard isResumedChild, !streamingPoints.isEmpty else { return nil }
     debugLog("[RRCollector] Resumed child: using \(streamingPoints.count) new beats (parent merge pending)")
-    return (streamingPoints, "streaming", false)
+    return (streamingPoints, DataSource.streaming.rawValue, false)
 }

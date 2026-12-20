@@ -71,10 +71,8 @@ final class SessionDataMigrations {
         ArchivedSessions(archive: archive, caller: "SessionDataMigrations")
     }
 
-    /// Run every deferred repair from background priority, staggered so they do
-    /// not all contend for the archive lock at once.
-    ///
-    /// Timings are tuned against cold-launch traces.
+    /// Run every deferred repair from background priority, one after another,
+    /// stopping between them if the launch task is cancelled.
     func runAllIfNeeded() async {
         // An index that did not load lists no sessions: each pass would find
         // nothing to do and set its flag having read nothing.
@@ -83,22 +81,22 @@ final class SessionDataMigrations {
             return
         }
         for step in migrationSchedule {
-            await sleepQuietly(step.delay, context: "SessionDataMigrations")
-            // `sleepQuietly` swallows a cancellation; the chain stops on it.
             guard !Task.isCancelled else { return }
-            await step.run()
+            await step()
         }
     }
 
-    /// Each migration with the pause before it.
-    private var migrationSchedule: [(delay: UInt64, run: @MainActor () async -> Void)] {
+    /// The migrations, in the order they run. They start once the launch's
+    /// housekeeping phase does, after the dashboard's first load, and their
+    /// archive reads run off the main actor (`archivedSessions`).
+    private var migrationSchedule: [@MainActor () async -> Void] {
         [
-            (1_500_000_000, { await self.runInsufficientDataMigrationIfNeeded() }),
-            (1_000_000_000, { await self.runTrainingRecalibrationIfNeeded() }),
-            (500_000_000, { await self.runTrimpRepairMigrationIfNeeded() }),
-            (500_000_000, { await self.runWorkoutSleepCleanupIfNeeded() }),
-            (500_000_000, { await self.runNapRepairMigrationIfNeeded() }),
-            (500_000_000, { await self.runTimeInBedRepairIfNeeded() })
+            { await self.runInsufficientDataMigrationIfNeeded() },
+            { await self.runTrainingRecalibrationIfNeeded() },
+            { await self.runTrimpRepairMigrationIfNeeded() },
+            { await self.runWorkoutSleepCleanupIfNeeded() },
+            { await self.runNapRepairMigrationIfNeeded() },
+            { await self.runTimeInBedRepairIfNeeded() }
         ]
     }
 }

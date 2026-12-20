@@ -8,7 +8,8 @@ import Foundation
 /// Each line claims the workout-cue audio session before it is spoken, as
 /// `BackgroundAudioManager` asks of every spoken workout cue: `beginCue()`
 /// runs off the main actor (activation can block for seconds after a phone
-/// call), the line is handed to the synthesizer once the session is up, and
+/// call), the line is handed to the conversation's speech output once the
+/// session is up, and
 /// the line's finish or cancel callback ends its hold (`lineEnded(_:)`). With
 /// voice chat idle that activates the session for the line and deactivates
 /// it afterwards, so other apps' audio is told to resume; with voice chat on,
@@ -33,11 +34,11 @@ final class CoachCueSpeech {
         let audio: BackgroundAudioManager
     }
 
-    private let synthesizer: AVSpeechSynthesizer
+    private let output: any SpeechOutput
     private let audio: @MainActor () -> BackgroundAudioManager
     /// Lines waiting for the session, oldest first.
     private var waiting: [Waiting] = []
-    /// Lines handed to the synthesizer, by utterance identity, with the hold
+    /// Lines handed to the speech output, by utterance identity, with the hold
     /// each one ends. The entry keeps the utterance alive, so its identity
     /// can't be reused before its callback ends the hold.
     private var held: [ObjectIdentifier: Held] = [:]
@@ -59,18 +60,19 @@ final class CoachCueSpeech {
     static let fallbackDeadlineNanoseconds: UInt64 = 6_000_000_000
 
     init(
-        synthesizer: AVSpeechSynthesizer,
+        output: any SpeechOutput,
         audio: @escaping @MainActor () -> BackgroundAudioManager
     ) {
-        self.synthesizer = synthesizer
+        self.output = output
         self.audio = audio
     }
 
-    /// True while the synthesizer speaks or a coach line waits for the session.
-    var isBusy: Bool { synthesizer.isSpeaking || !waiting.isEmpty }
+    /// True while the speech output has audio to play or a coach line waits
+    /// for the session.
+    var isBusy: Bool { output.hasUnplayedAudio || !waiting.isEmpty }
 
     /// Speak `utterance` once the cue session is up. `onUnqueued` runs when
-    /// the synthesizer refuses it, so no finish callback is coming.
+    /// the speech output refuses it, so no finish callback is coming.
     func speak(_ utterance: AVSpeechUtterance, onUnqueued: @escaping @MainActor @Sendable () -> Void) {
         fallback = nil
         waiting.append(Waiting(utterance: utterance, onUnqueued: onUnqueued))
@@ -80,20 +82,25 @@ final class CoachCueSpeech {
     }
 
     /// One line at a time, in order: claim, then speak. A line dropped while
-    /// its claim came up (`stopAll`) gives its hold straight back.
+    /// its claim came up (`stopAll`) gives its hold straight back. A line
+    /// whose claim failed (`beginCue()` returned nil) is skipped, as when the
+    /// speech output refuses it.
     private func claimAndSpeakWaitingLines() async {
         let manager = audio()
         while let next = waiting.first {
             let token = await Task.detached(priority: .userInitiated) { manager.beginCue() }.value
             guard let line = waiting.first, line.utterance === next.utterance else {
-                manager.endCue(token)
+                _ = token.map(manager.endCue)
                 continue
             }
             waiting.removeFirst()
+            guard let token else {
+                line.onUnqueued()
+                continue
+            }
             held[ObjectIdentifier(line.utterance)] = Held(utterance: line.utterance, token: token, audio: manager)
-            var speakErr: NSError?
-            guard !FRSafeSpeak(synthesizer, line.utterance, &speakErr) else { continue }
-            debugLog("[VoiceConv] synthesizer.speak failed (skipping coach line): \(speakErr?.localizedDescription ?? "?")", level: .warning)
+            guard !output.speak(line.utterance) else { continue }
+            debugLog("[VoiceConv] coach line not queued (skipping it)", level: .warning)
             lineEnded(ObjectIdentifier(line.utterance))
             line.onUnqueued()
         }
@@ -101,14 +108,14 @@ final class CoachCueSpeech {
     }
 
     /// The line with this identity finished or was cancelled: end its hold.
-    /// Lines this object never handed to the synthesizer are ignored.
+    /// Lines this object never handed to the speech output are ignored.
     func lineEnded(_ utterance: ObjectIdentifier) {
         guard let line = held.removeValue(forKey: utterance) else { return }
         line.audio.endCue(line.token)
     }
 
     /// The conversation stopped its speech: drop the waiting lines and the
-    /// fallback, and end the holds of the lines the synthesizer was told to
+    /// fallback, and end the holds of the lines the speech output was told to
     /// stop, whether or not it reports each cancel.
     func stopAll() {
         waiting.removeAll()

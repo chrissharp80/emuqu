@@ -97,12 +97,11 @@ final class BackgroundAudioManager: Sendable {
     /// off the main actor just before `speak`, and end the returned token
     /// exactly once — through `CueAudioSessionReleaser`, or with `endCue(_:)`
     /// when the utterance is never queued.
-    func beginCue() -> CueToken {
-        transitions.sync {
-            let hold = state.withLock { $0.holdNewCue() }
-            if hold.isFirst { activateForCues() }
-            return CueToken(id: hold.id)
-        }
+    ///
+    /// Nil when the playback category could not be claimed (logged): the cue
+    /// holds nothing and is skipped, not spoken.
+    func beginCue() -> CueToken? {
+        transitions.sync { holdAndActivate() }
     }
 
     /// End one cue's hold. When it was the last, release the claim and
@@ -175,15 +174,34 @@ final class BackgroundAudioManager: Sendable {
 
     // MARK: - Session
 
-    /// Runs on `transitions`. A failed activation still leaves the cue held:
-    /// its finish or cancel callback releases it like any other.
-    private func activateForCues() {
-        session.claimCuePlayback()
+    /// Runs on `transitions`. Holds a new cue, activating the session for the
+    /// first; gives the hold back when that cue's claim fails.
+    private func holdAndActivate() -> CueToken? {
+        let hold = state.withLock { $0.holdNewCue() }
+        if hold.isFirst, !activateForCues() {
+            _ = state.withLock { $0.endHold(hold.id) }
+            return nil
+        }
+        return CueToken(id: hold.id)
+    }
+
+    /// Runs on `transitions`. False when the playback claim failed: the
+    /// coordinator dropped it, so the cue is skipped. A failed activation
+    /// still leaves the cue held: its finish or cancel callback releases it
+    /// like any other.
+    private func activateForCues() -> Bool {
+        do {
+            try session.claimCuePlayback()
+        } catch {
+            debugLog("BackgroundAudioManager: claiming cue playback failed, cue skipped - \(error.localizedDescription)", level: .warning)
+            return false
+        }
         do {
             try session.activate()
         } catch {
             debugLog("BackgroundAudioManager: activating the session for a cue failed - \(error.localizedDescription)")
         }
+        return true
     }
 
     /// Runs on `transitions`. Release the cue claim FIRST so a still-active
@@ -232,8 +250,9 @@ final class BackgroundAudioManager: Sendable {
 /// What `BackgroundAudioManager` does to the shared audio session. The app
 /// uses `SystemCueAudioSession`; tests record the calls.
 protocol CueAudioSession: Sendable {
-    /// Claim `.workoutCue` playback through the coordinator.
-    func claimCuePlayback()
+    /// Claim `.workoutCue` playback through the coordinator. Throws when the
+    /// category could not be applied; the claim is then not held.
+    func claimCuePlayback() throws
     /// Release the `.workoutCue` claim.
     func releaseCuePlayback()
     /// Whether any claimant (voice chat, dictation, breathing guide, cues)
@@ -252,8 +271,8 @@ struct SystemCueAudioSession: CueAudioSession {
 
     private var coordinator: AudioSessionCoordinator { coordinatorProvider() }
 
-    func claimCuePlayback() {
-        coordinator.claim(.workoutCue, mode: .playback)
+    func claimCuePlayback() throws {
+        try coordinator.claim(.workoutCue, mode: .playback)
     }
 
     func releaseCuePlayback() {

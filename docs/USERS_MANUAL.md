@@ -91,7 +91,7 @@ Below Today's Loop: how you said you felt this morning (for example "Felt good �
 ### HRV / Sleep / Vitals / Load Chips
 A row of four chips, each opening its detail view:
 - **HRV** — last night's RMSSD. Opens the HRV Detail View.
-- **Sleep** — last night's sleep duration. Opens the Sleep Detail View.
+- **Sleep** — last night's sleep duration. When a daytime nap from Apple Health counts toward that night's score, the nap shows under it (for example "4h 13m" over "+ 2h 16m nap"). Opens the Sleep Detail View.
 
 When your latest night is older than last night, the HRV and Sleep chips say when it was recorded ("yesterday", "3 days ago", or the date after a week).
 - **Vitals** — overall vitals status, plus any vital that stands out (respiratory rate, wrist temperature or SpO₂), or "No data". Opens the Vitals Detail View.
@@ -122,11 +122,11 @@ Three icons live in the top-right toolbar:
 
 - **🔔 Notifications** — opens the Notifications settings page. Its **Daily morning report** has a **Format** picker: **Teaser** never shows the score; **Full readout** always does; **Auto** (the default) keeps the score out of the push until you have said how you feel that morning, until you have 30 nights of readings, and while Show Previews in iPhone Settings → Notifications is set to Always, so it usually sends the teaser: the score never reaches you before the feeling question or onto a Lock Screen that shows previews.
 - **📤 Send Report** (paperplane icon) — menu offering:
-  - **Send recovery report** — today's overnight session as a PDF. Disabled if no overnight session exists.
-  - **Send daily report** — today's combined daily summary as a PDF (recovery + workout pairing for the day). Disabled if no daily pair exists.
-  - **Send workout report** — most recent workout as a PDF. Disabled if no workout exists.
-  - **Browse all reports** — opens the full report list view.
-  Choosing any of the first three renders the PDF off the main actor (so the AI chat keeps working during render) and opens the system mail composer with the PDF attached for review before sending. A spinner replaces the paperplane while the render is in flight.
+  - **Send recovery report** — opens **Reports** on your newest Recovery report.
+  - **Send daily report** — opens **Reports** on your newest Daily report.
+  - **Send workout report** — opens **Reports** on your newest Workout report.
+  - **Browse all reports** — opens **Reports** on its Recovery list.
+  Each report is previewed, emailed or copied from its page there (see *Reports*).
 - **✨ Ask Flo** (sparkles icon, shown while the AI Assistant is on) — one-tap shortcuts to common Flo questions:
   - *Why is my score this?*
   - *Should I train today?*
@@ -153,6 +153,7 @@ With no readings yet, a **Get started** checklist (Pair device, Connect Apple He
 - An artifact banner when more than 10% of beats were corrected
 
 ### Sleep Detail View
+- **Header**: the sleep that counts toward the score. With a qualifying daytime nap that is the night plus the nap: the total leads (for example "6h 29m"), the line under it splits it ("4h 13m night + 2h 16m nap"), and a last line names when the nap ran and that it came from Apple Health.
 - **Sleep Score Card**: Composite 0-100 score using six weighted sections:
   - Duration (25%) — hours slept, including a qualifying daytime nap, vs your typical sleep target
   - Efficiency (20%) — percentage of in-bed time actually asleep
@@ -239,7 +240,7 @@ The wizard collects just the minimum needed to render the first dashboard. For a
 - **Max heart rate** — falls back to 208 − 0.7 × age (Tanaka) if not set, or to 180 without a birthday. Override with a known lab or field-test value for accurate zones and TRIMP.
 - **Resting heart rate** — auto-estimated from HealthKit over time, but a manual value from a lab / watch nightly-low is more accurate and feeds the HR-reserve denominator.
 - **Lactate threshold HR (LTHR)** — falls back to 0.88 × max HR (never below 120). Set this to a lab value or a field-test result for accurate HRSS. The α1 aerobic-threshold estimate a workout shows is not your LTHR; it sits well below it.
-- **Body weight** — if you skipped it on the Profile page; defaults to 75 kg for MET / calorie estimates.
+- **Body weight** — if you skipped it on the Profile page. A workout's calories use the weight in effect on the workout's date: your Settings weight once you have set one, otherwise your Apple Health weight history. With neither, calories use 75 kg.
 - **Units** (Settings → Profile → Units) — one Distance & Pace picker (metric or imperial, which also sets elevation) and a Temperature picker. Distance and pace follow your device region until you change them.
 
 The Fitness tab and overnight-session scoring all work without these, but the numbers get more accurate the more of them you fill in.
@@ -690,12 +691,11 @@ While the AI is speaking you can interrupt by saying **at least two
 words**. One word ("stop!") won't fire — the gate deliberately requires
 two to avoid cutting the AI off every time you cough, take a loud step,
 or pass a truck. Sustained loud noise alone (wind, traffic) never
-triggers an interrupt; only decoded speech does. Words that look like
-an echo of what the AI is saying don't interrupt either, with one
-exception: a message about self-harm, an injury or an emergency symptom
-interrupts even when it shares the AI's words (unless the AI is already
-giving that reply), and it is answered at once with the crisis or
-emergency reply, so you don't have to say it again.
+triggers an interrupt; only decoded speech does. The phone takes the
+AI's own voice out of what the mic hears. A message about self-harm, an
+injury or an emergency symptom that interrupts is answered at once with
+the crisis or emergency reply (unless the AI is already giving that
+reply), so you don't have to say it again.
 
 The mic button (when the AI is speaking) also forces an immediate
 interrupt. The chat's **Stop** button does the same — it stops
@@ -709,10 +709,9 @@ been captured.
 
 #### Known voice limitations
 
-- AirPods are strongly recommended. Phone speaker mixes TTS back into
-  the mic; the software echo rejection helps, but occasionally the AI
-  will cut itself off mid-sentence when its own words register as
-  "new speech."
+- AirPods are recommended. On the phone speaker the AI's voice is
+  loud at the mic; the phone's echo cancellation removes it, but if the
+  AI still cuts itself off mid-sentence, use AirPods.
 - Whispers below ~−40 dBFS won't cross the voice-activity threshold and
   won't register as speech. Speak normally or tap **Send now**.
 - System interruptions (phone call, Siri, alarm) tear voice mode down
@@ -988,12 +987,28 @@ Chart labels adapt to context: "Overnight Summary" / "Heart Rate Overnight" / "H
 - Notes and tag changes are saved when you tap **Done** or close the report (a swipe down included). **Discard** first asks you to confirm, saying what you lose (a night is left out of your baseline and, if it was already saved, moves to the Trash, while a night that was in your history before this recording stays as it was; a quick reading moves to the Trash; an import is dropped unsaved), then throws the reading away, and its tag and note changes with it
 
 ### Action Buttons
-- **"Email Report"**: Choose the sections; Emuqu builds a PDF report and attaches it to a new email:
-  - **Metrics & Data**: Summary card (RMSSD hero, readiness gauge, HR stats), overnight stats, sleep analysis (duration, efficiency, stages), training load (CTL/ATL/TSB/ACWR), recovery vitals (respiratory rate, SpO2, temperature, resting HR), full metrics grids (time domain, frequency domain, nonlinear, ANS), tags and notes
-  - **Visualizations** (only for sessions with raw RR data): Overnight HR chart with analysis window highlight, Poincaré plot with SD1/SD2 ellipse, PSD graph with VLF/LF/HF band coloring, RR tachogram with artifact markers, data quality summary, window selection info
-  - **Analysis Summary**: Full narrative analysis from the summary generator
+- **"Export PDF"**: opens **Reports** on this night's Recovery report, where you pick its sections and preview, email or copy it (see *Reports*). A reading that isn't saved yet has no report.
+- **"Export RR"**: this reading's beats as a CSV, in the same format as **Settings → Export Data → Export RR Intervals (CSV)**, one row per beat with the recording's start, type, arrival time and removed-beat mark.
 - **"Delete"** (if viewing from History): after a confirmation, moves the reading to the Trash. You can restore it from **Settings → iCloud & Data → Trash** for 90 days; after that it is deleted
 - **"Reanalyze"**: Re-runs analysis using the current window selection method. Useful when algorithm updates improve scoring. It asks first, because the new score replaces the saved one (the beat data is not changed); if the re-analysis cannot run, an alert says so and the score stays as it was.
+
+---
+
+## Reports
+
+One screen holds every report. Open it from the Dashboard's paperplane menu, **Export PDF** on a morning report, **Share PDF Report** on a workout summary, **Settings → Reports → View All Reports**, or ask Flo to open one. Pick the report at the top:
+
+- **Recovery** — one night: recovery score and its breakdown, RMSSD, sleep, vitals, training load, charts and methodology, from what was stored with the night. **Report Sections** picks what it holds: the **Summary**, **Full Report** and **Sleep Report** presets, or single sections; sections the night has no data for are greyed out. **Generate** opens the report made with them.
+- **Workout** — one workout: hero verdict, autonomic and cardiopulmonary analysis, route map, splits and methodology.
+- **Daily** — one day with a workout: the morning's recovery summary, sleep, training load and readiness, then a one-page summary of each workout that day. A day with no night before it shows "No morning data" on its first page.
+
+The list covers the last 90 days, newest first. Tap a report to open its page:
+
+- **Preview** — the PDF, with the share button in its corner.
+- **Email Report** — always shown. With Apple Mail set up, the mail composer opens with the PDF attached, addressed from **Settings → Profile**: the Recovery report to your recovery recipients, the Workout and Daily reports to your training recipients. Without Apple Mail, your own mail app opens with the same To, Cc and subject and the report's first page as text, and the share sheet opens with the PDF, because iOS attaches files only through Apple Mail.
+- **Copy as text** — the report's text on the clipboard. This one copy can reach your other Apple devices through Universal Clipboard; everything else Emuqu copies stays on this iPhone.
+
+A report's PDF stays on the iPhone while the app runs, so its page opens it again without remaking it, and is deleted the next time the app starts.
 
 ---
 
@@ -1326,6 +1341,13 @@ Cards shown (each appears only if its underlying data is present):
 - **Map** with your route.
 - **Headline stats** — distance, duration, avg pace, top speed, elevation
   gain, HR avg/peak, cadence, power, METs, calories, training load (LOAD), HRSS.
+  Avg HR is the mean of the per-second heart rate, the readings each split
+  averages. Calories are active energy from your speed (Compendium METs)
+  plus the climb: 1.8 mL of oxygen per kg for each meter of measured
+  elevation gain on a walk or hike, 0.9 on a run (the ACSM metabolic
+  equations), worked out just after the workout is saved, once your weight
+  for that date is read. Until then, or when Apple Health does not answer,
+  calories use the METs at your Settings weight, with no climb.
 - **Heart Rate Recovery** — 1-min and 2-min drops from your heart rate at Stop, with
   colour-coded thresholds. Each workout keeps both drops: from the heart
   rate at Stop and from its highest heart rate (the Peak HR above). With
@@ -1364,6 +1386,8 @@ Cards shown (each appears only if its underlying data is present):
   etc. A workout recorded with this version keeps the time of each GPS
   fix, so the GPX and TCX points carry when you were there; for an older
   workout the times are spread evenly and the file says so.
+- **Share PDF Report** — opens **Reports** on this workout's report (see
+  *Reports*).
 - **Generate & Email Coach Report** — builds the coach report PDF and
   stages an email with it. While it is being prepared the button says so
   and can't be tapped again; then a line under it says "The coach report
@@ -1682,9 +1706,9 @@ readings only, one per night. Sessions and workouts built from Apple Health
 data never write their readings back; a workout rebuilt from Apple Health
 adds only the workout itself. A workout's active energy is written net of
 your resting metabolism (which Apple Watch already records as resting
-energy), so Apple Health shows less active energy than the gross calories
-in the app's own summary. When a reading or workout is exported again (after you
-trim a workout, for example, or from another of your devices), the new copy
+energy), the same active calories the app's own summary shows. When a
+reading or workout is exported again (after you trim a workout, for
+example, or from another of your devices), the new copy
 replaces Emuqu's earlier one in Apple Health; samples from other apps and
 devices are never touched. A workout saved while your iPhone was locked,
 when Apple Health would not show the earlier copy, has that copy removed
@@ -1750,7 +1774,7 @@ API keys are stored in the iOS Keychain on this device only — they are never s
   - An imported overnight or nap gets its recovery score when it is saved, scored as a recorded one is, against your nights before it (in a batch, the batch's earlier nights included, oldest first); quick readings and workouts are saved unscored, as when recorded. Slash dates are read day/month when any date in the file has a day over 12, and month/day (the US order) when every date could be either. If a batch import fails partway, the sessions it saved still join your baseline and iCloud
   - Minimum 60 RR intervals required; at least three-quarters of them must be in the 300–2000 ms physiological range. A file is rejected as damaged when its intervals add up to more than a week, or (Emuqu exports) when a session's timestamps cannot belong to one recording
 - **Export Data**: Opens export options view with three formats:
-  - **Export RR Intervals (CSV)** — Raw RR data with timestamps. Each row carries its recording's start as an exact time, to the second, with its UTC offset, so importing the file on a phone in another time zone keeps every start, and two recordings that began at the same clock time on the night the clocks go back stay two. Files from older versions, which wrote the start to the minute with no offset, still import; recordings they wrote under one start time are imported as separate recordings
+  - **Export RR Intervals (CSV)** — Raw RR data with timestamps, for every session (a morning report's **Export RR** writes the same format for its one reading). Each row carries its recording's start as an exact time, to the second, with its UTC offset, so importing the file on a phone in another time zone keeps every start, and two recordings that began at the same clock time on the night the clocks go back stay two. Files from older versions, which wrote the start to the minute with no offset, still import; recordings they wrote under one start time are imported as separate recordings
   - **Export Summary (CSV)** — Session summaries with date, type, score, RMSSD, tags, notes
   - **Export All Sessions (JSON)** — Complete session data including analysis results
 - **Recover RR from Strap**: Downloads missed data from your Polar device (only when connected). A recording no session of the app started is filed by its length: at least 4,000 beats over at least an hour is a night, merged into the night already saved when there is one; a shorter one is saved as a quick reading of its own

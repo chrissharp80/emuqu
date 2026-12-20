@@ -49,7 +49,7 @@ struct QuickResultsCard: View {
     }
 
     private var scoredVerdict: ScoreVerdict? {
-        score10.map { ScoreVerdict(score: Double(ScoreVerdict.safeDisplayScore($0 * 10))) }
+        shownScore.map { ScoreVerdict(score: Double($0)) }
     }
 
     /// What `score10` is, so VoiceOver does not read the ANS readiness
@@ -58,9 +58,20 @@ struct QuickResultsCard: View {
         session.recoveryScore == nil ? .readiness : .recovery
     }
 
+    /// The 0–100 score shown, nil when there is none or it is not a finite
+    /// number.
+    private var shownScore: Int? {
+        score10.flatMap { ScoreVerdict.shownScore($0 * 10) }
+    }
+
+    /// No data without a score; "Score unavailable" for a score that is not a
+    /// finite number.
     private var ringState: ScoreRing.DisplayState {
-        guard let score10, let verdict = scoredVerdict else { return .noData }
-        return .default(score: ScoreVerdict.safeDisplayScore(score10 * 10), verdict: verdict)
+        guard score10 != nil else { return .noData }
+        guard let score = shownScore, let verdict = scoredVerdict else {
+            return .error(message: String(localized: "Score unavailable", bundle: LanguageManager.appBundle))
+        }
+        return .default(score: score, verdict: verdict)
     }
 
     private var quickResultsHeader: some View {

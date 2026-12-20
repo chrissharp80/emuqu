@@ -777,6 +777,7 @@ STORED_ROOTS = {
     "Emuqu/Sources/Collection/VitalsHealthQueries+Queries.swift": [
         "VitalsHealthQueries.fetchRecoveryVitals",
     ],
+    "Emuqu/Sources/Models/HRVSession+ApplyScore.swift": ["HRVSession.applyScore"],
     "Emuqu/Sources/Models/HRVSession+SleepHeartRate.swift": [
         "HRVSession.withSleepHeartRate",
         "HRVSession.refreshSleepHeartRate",

@@ -255,8 +255,8 @@ extension ImportDataView {
     }
 
     /// Tags & Notes edited on the imported reading's report, handed over as
-    /// the report closes. Done closes it before saving
-    /// (`saveAfterResultsClose`), so they land on the reading Done saves. A
+    /// the report's Done runs (`MorningResultsView.onKeep`), before the save,
+    /// so they land on the reading Done saves. A
     /// copy already archived is updated too, under the id of the night the
     /// archive merged it into when it did (`SessionArchive.archivedId(of:)`);
     /// a reading not saved (or discarded) has no archived copy, and that
@@ -278,18 +278,6 @@ extension ImportDataView {
             debugLog("[ImportDataView] Report tags not written to the archive for \(sessionId.uuidString.prefix(8)): \(error)")
             guard ReadingEditFailure.mustReport(error, acceptanceSavesEdit: false) else { return }
             errorMessage = String(localized: "Couldn't save: \(error.localizedDescription)", bundle: LanguageManager.appBundle)
-        }
-    }
-
-    /// The results screen closed. After Done, the reading is saved now: the
-    /// report hands its Tags & Notes edits over as it disappears, and the
-    /// save waits a turn of the main actor so they are on `importedSession`.
-    func saveAfterResultsClose() {
-        guard saveOnResultsClose else { return }
-        saveOnResultsClose = false
-        Task {
-            await Task.yield()
-            await saveImportedSession()
         }
     }
 

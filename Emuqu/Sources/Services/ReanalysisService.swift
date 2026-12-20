@@ -496,34 +496,22 @@ final class ReanalysisService {
         if let frozen = frozenTraining {
             session.analysisResult?.trainingContext = frozen
         }
-        guard !Self.keepsStoredScore(originalSession, baseline: scoringBaseline(for: session)) else {
-            session.recoveryScore = originalSession.recoveryScore
-            session.scoreBreakdown = originalSession.scoreBreakdown
-            session.frozenReadiness = originalSession.frozenReadiness
+        let keepsStored = Self.keepsStoredScore(originalSession, baseline: scoringBaseline(for: session))
+        let outcome = keepsStored ? nil : deterministicRecoveryScore(for: session, result: analysisResult)
+        guard let outcome, outcome.breakdown != nil else {
+            Self.keepScore(of: originalSession, on: &session)
             return
         }
-        let scored = deterministicRecoveryScore(for: session, result: analysisResult)
-        session.recoveryScore = scored.score
-        session.scoreBreakdown = scored.breakdown
-        session.frozenReadiness = Self.computeFrozenReadiness(compositeScore: scored.breakdown.compositeScore)
-        applyScoreFallbacks(to: &session, analysisResult: analysisResult, originalSession: originalSession)
+        session.applyScore(outcome)
     }
 
-    /// Fallback chain: never let a reanalyzed session end up without a
-    /// readiness score.
-    private func applyScoreFallbacks(
-        to session: inout HRVSession, analysisResult: HRVAnalysisResult, originalSession: HRVSession
-    ) {
-        if let score = session.recoveryScore, score.isNaN || score.isInfinite {
-            debugLog("[ReanalysisService] Recovery score was NaN/Inf — falling back")
-            session.recoveryScore = originalSession.recoveryScore
-            session.scoreBreakdown = originalSession.scoreBreakdown
-            session.frozenReadiness = originalSession.frozenReadiness
-        }
-        if session.recoveryScore == nil, let readiness = analysisResult.ansMetrics?.readinessScore {
-            debugLog("[ReanalysisService] No composite score — using ANS readiness: \(String(format: "%.1f", readiness))")
-            session.recoveryScore = readiness
-        }
+    /// The stored score, breakdown and frozen readiness of `original`, put
+    /// back on `session`: a pass that keeps or cannot produce a score leaves
+    /// the night's stored one as it was.
+    nonisolated static func keepScore(of original: HRVSession, on session: inout HRVSession) {
+        session.recoveryScore = original.recoveryScore
+        session.scoreBreakdown = original.scoreBreakdown
+        session.frozenReadiness = original.frozenReadiness
     }
 
     /// Determine which sleep segment the analysis window falls in and label it.
@@ -630,9 +618,9 @@ final class ReanalysisService {
     }
 
     /// `session` with the healed training context stamped on and the score,
-    /// breakdown and frozen readiness rebuilt against it. Nil when the
-    /// composite is NaN/Inf, so the stored score is left in place rather
-    /// than archived and uploaded broken.
+    /// breakdown and frozen readiness rebuilt against it. Nil when the pass
+    /// does not score, so the stored score is left in place rather than
+    /// archived and uploaded broken.
     private func rescored(
         _ session: HRVSession, result: HRVAnalysisResult, training: TrainingContext?
     ) -> HRVSession? {
@@ -641,16 +629,14 @@ final class ReanalysisService {
             updated.trainingSnapshot = healed
             updated.analysisResult?.trainingContext = healed
         }
-        let breakdown = rescoredBreakdown(
+        let outcome = rescoredBreakdown(
             of: session, result: result, training: training, referenceDate: session.endDate ?? session.startDate
         )
-        guard breakdown.compositeScore.isFinite else {
-            debugLog("[ReanalysisService] recomputeScoreOnly: composite score was NaN/Inf — leaving the stored score in place")
+        guard outcome.breakdown != nil else {
+            debugLog("[ReanalysisService] recomputeScoreOnly: not scored; leaving the stored score in place", level: .warning)
             return nil
         }
-        updated.recoveryScore = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
-        updated.scoreBreakdown = breakdown
-        updated.frozenReadiness = Self.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
+        updated.applyScore(outcome)
         return updated
     }
 
@@ -702,7 +688,7 @@ final class ReanalysisService {
     /// deterministic.
     func rescoredBreakdown(
         of session: HRVSession, result: HRVAnalysisResult, training: TrainingContext?, referenceDate: Date
-    ) -> RecoveryScoreCalculator.ScoreBreakdown {
+    ) -> RecoveryScoreCalculator.ScoreOutcome {
         Self.rescoredBreakdown(
             of: session, result: result, training: training, referenceDate: referenceDate, context: rescoreContext(for: session)
         )
@@ -745,14 +731,13 @@ final class ReanalysisService {
     /// `rescoredBreakdown` against the frozen training context (the stored
     /// snapshot, else the result's, else the one built for the session date),
     /// anchored to the session date. No live HealthKit fetches.
-    /// Returns (score on 0-10 scale, breakdown).
-    func deterministicRecoveryScore(for session: HRVSession, result: HRVAnalysisResult) -> (score: Double, breakdown: RecoveryScoreCalculator.ScoreBreakdown) {
+    /// Store it with `HRVSession.applyScore(_:)`.
+    func deterministicRecoveryScore(for session: HRVSession, result: HRVAnalysisResult) -> RecoveryScoreCalculator.ScoreOutcome {
         let sessionDate = session.endDate ?? session.startDate
         let trainingContext = session.trainingSnapshot ?? result.trainingContext ?? trainingContextProvider(sessionDate)
-        let breakdown = rescoredBreakdown(
+        return rescoredBreakdown(
             of: session, result: result, training: trainingContext, referenceDate: sessionDate
         )
-        return (RecoveryScoreCalculator.toTenScale(breakdown.compositeScore), breakdown)
     }
 
     /// The sessions that started in a date range, by the index alone.
@@ -781,7 +766,7 @@ final class ReanalysisService {
         sessions: ArchivedSessions,
         from: Date? = nil,
         to: Date? = nil,
-        progress: @escaping (Int, Int) -> Void = { _, _ in }
+        progress: @escaping @MainActor (Int, Int) -> Void = { _, _ in }
     ) async -> (updated: Int, skipped: Int) {
         await reanalyzeAllSessions(
             sessions: sessions, from: from, to: to,
@@ -801,7 +786,7 @@ final class ReanalysisService {
         from: Date?,
         to: Date?,
         reanalyzeOne: (HRVSession) async -> HRVSession?,
-        progress: @escaping (Int, Int) -> Void
+        progress: @escaping @MainActor (Int, Int) -> Void
     ) async -> (updated: Int, skipped: Int) {
         let filtered = Self.sessionsInRange(sessions, from: from, to: to)
 
@@ -843,7 +828,7 @@ extension ReanalysisService {
     nonisolated static func rescoredBreakdown(
         of session: HRVSession, result: HRVAnalysisResult, training: TrainingContext?, referenceDate: Date,
         context: RescoreContext
-    ) -> RecoveryScoreCalculator.ScoreBreakdown {
+    ) -> RecoveryScoreCalculator.ScoreOutcome {
         RecoveryScoreCalculator.calculateWithBreakdown(
             RecoveryScoreCalculator.ScoreInputs(
                 hrvReadiness: result.ansMetrics?.readinessScore, rmssd: result.timeDomain.rmssd,

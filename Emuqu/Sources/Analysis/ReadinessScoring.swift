@@ -89,7 +89,10 @@ enum ReadinessScoring {
         let acuteFatigue = computeAcuteFatigue(todayTrimp: todayTrimp, recentWorkoutLoads: recentWorkoutLoads)
         let readiness = recoveryScore - trainingPenalty(ctl: ctl, acuteFatigue: acuteFatigue)
         // `min(100, .nan)` is 100, so a NaN must be caught before the clamp.
-        guard readiness.isFinite else { return 50 }
+        guard readiness.isFinite else {
+            debugLog("[ReadinessScoring] calculateReadiness: non-finite readiness mapped to the midpoint", level: .error)
+            return 50
+        }
         return max(0, min(100, readiness))
     }
 
@@ -222,7 +225,10 @@ enum ReadinessScoring {
     /// Clamp a value onto the 0...10 readiness display scale.
     /// Non-finite degrades to the midpoint rather than to "Ready".
     static func tenScaleClamped(_ score: Double) -> Double {
-        guard score.isFinite else { return RecoveryScoreConstants.ReadinessLabels.tenScaleMax / 2 }
+        guard score.isFinite else {
+            debugLog("[ReadinessScoring] tenScaleClamped: non-finite score mapped to the midpoint", level: .error)
+            return RecoveryScoreConstants.ReadinessLabels.tenScaleMax / 2
+        }
         return min(RecoveryScoreConstants.ReadinessLabels.tenScaleMax, max(0, score))
     }
 

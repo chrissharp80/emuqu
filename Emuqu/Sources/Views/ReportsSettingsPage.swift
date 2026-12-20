@@ -6,15 +6,11 @@ import SwiftUI
 //   • Auto-email toggle (controls scheduleCoachReportEmail post-workout)
 //   • Default training-email recipient (cross-references the Profile
 //     page's email-defaults section so users only set it once).
-//   • Direct link into the ReportsListView so the same archive is
-//     reachable from both Dashboard and Settings.
+//   • Direct link into the Reports screen (`ReportsListView`), the one
+//     place every report is previewed, emailed or copied.
 //
-// The auto-email toggle is the single switch that historically lived
-// inside `enableAutoCoachReport` (controlling both PDF generation +
-// email staging). For v1 it remains one switch — splitting "generate"
-// from "email" would require persisting PDFs to a known location and
-// adds storage management we don't need yet (reports are generated
-// on-demand from the Dashboard card and Reports list anyway).
+// The auto-email toggle is one switch (`enableAutoCoachReport`) for both the
+// PDF and the email staging; the Reports screen makes any report on demand.
 
 struct ReportsSettingsPage: View {
     var settingsManager: SettingsManager
@@ -163,7 +159,7 @@ struct ReportsSettingsPage: View {
             Divider()
             Label(String(localized: "Daily report", bundle: LanguageManager.appBundle), systemImage: "doc.text.image")
                 .font(.subheadline.weight(.semibold))
-            Text(String(localized: "Combines this morning's HRV / sleep / training balance with today's workout. Generated when both exist for the same day; otherwise produces a workout-only PDF.", bundle: LanguageManager.appBundle))
+            Text(String(localized: "One day: the morning's recovery summary, sleep, training load and readiness, and a one-page summary of each workout that day. Made for every day with a workout.", bundle: LanguageManager.appBundle))
                 .font(.caption)
                 .foregroundStyle(AppTheme.textSecondary)
             Divider()

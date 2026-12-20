@@ -136,15 +136,23 @@ extension ScoreVerdict {
     /// with nil DFA-α1 / frequency-domain, or an older compute path).
     /// `Int(NaN)` / `Int(Inf)` is a hard `Fatal error`,
     /// and a NaN fed into SwiftUI `.trim`/frame geometry corrupts the render.
-    /// This is the ONE place the raw→display clamp lives, so every score render
-    /// site is trap-proof by construction rather than each re-deriving the guard.
-    static func clampedDisplayScore(_ value: Double) -> Double {
+    /// Used only to pick a verdict tier without trapping; every site that
+    /// shows a number uses `shownScore` / `shownValue`, which give nil for a
+    /// non-finite value instead of 0.
+    private static func clampedDisplayScore(_ value: Double) -> Double {
         value.isFinite ? min(max(value, 0), 100) : 0
     }
 
-    /// `clampedDisplayScore` rounded to the `0…100` `Int` the ScoreRing consumes.
-    /// Never traps on a non-finite input.
-    static func safeDisplayScore(_ value: Double) -> Int {
-        Int(clampedDisplayScore(value).rounded())
+    /// The score a person is shown for `value` (on the 0–100 display scale):
+    /// clamped to `0…100` and rounded, or nil when `value` is not finite. A
+    /// nil is shown as "Score unavailable", never as a number.
+    static func shownScore(_ value: Double) -> Int? {
+        shownValue(value).map { Int($0.rounded()) }
+    }
+
+    /// `shownScore` before rounding, for the sites that show or compare the
+    /// unrounded value. Nil when `value` is not finite.
+    static func shownValue(_ value: Double) -> Double? {
+        value.isFinite ? min(max(value, 0), 100) : nil
     }
 }

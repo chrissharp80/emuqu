@@ -206,10 +206,10 @@ enum SessionMerger {
     /// session keeps the role its beats had.
     private static func isStreamed(_ summary: HRVSession.DataSourceSummary?) -> Bool {
         guard let summary else { return false }
-        switch summary.selectedSource {
-        case "streaming": return true
-        case "composite": return summary.streamingBeats > (summary.deviceBeats ?? 0)
-        default: return false
+        switch summary.source {
+        case .streaming?: return true
+        case .composite?: return summary.streamingBeats > (summary.deviceBeats ?? 0)
+        case .internal?, nil: return false
         }
     }
 
@@ -219,7 +219,7 @@ enum SessionMerger {
     private static func beatSources(
         _ summary: HRVSession.DataSourceSummary?, count: Int, streamed: Bool
     ) -> (streaming: Int, device: Int) {
-        if let summary, summary.selectedSource == "composite" {
+        if let summary, summary.source == .composite {
             return (summary.streamingBeats, summary.deviceBeats ?? 0)
         }
         return streamed ? (count, 0) : (0, count)
@@ -236,7 +236,7 @@ enum SessionMerger {
             ? Double(mergedPoints.count - existingPoints.count) / Double(existingPoints.count) * 100.0
             : baseSummary?.beatDifferencePercent
         return HRVSession.DataSourceSummary(
-            selectedSource: "composite",
+            selectedSource: DataSource.composite.rawValue,
             streamingBeats: beats.streaming,
             deviceBeats: beats.device,
             totalBeats: mergedPoints.count,

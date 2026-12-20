@@ -132,11 +132,13 @@ extension StrapRecordingCoordinator {
                 try requireArmingAllowed(stillWanted)
                 switch step {
                 case .rescueExisting: rescued = await rescueUnrecoveredOfflineRecordings()
-                case .clearExisting where rescued: await clearExistingTolerantly(label: "recordings")
+                case .clearExisting where rescued: await clearSavedOfflinePpiRecordings()
                 // A night that did not download stays on the strap: deleting
                 // it here lost it for good. The new recording starts beside it.
                 case .clearExisting: break
-                case .beginRecording: try await startOfflinePpiRecording()
+                case .beginRecording:
+                    await noteListingBeforeStart()
+                    try await startOfflinePpiRecording()
                 }
             }
         }
@@ -169,10 +171,10 @@ extension StrapRecordingCoordinator {
         /// Rescue any existing offline recordings BEFORE clearing.
         /// Previous data may not have been downloaded yet (e.g. app crashed, user
         /// kicked off a standalone session on the device). Download → backup → clear.
-        /// Only recordings the app does not already hold are read
-        /// (`isRecordingSaved`): the sensor keeps a recording after its
-        /// download, and reading it again filed last night as a new rescue
-        /// backup on every arming.
+        /// Only recordings the app does not already hold at the bytes the
+        /// sensor lists are read (`fetchUnsavedOfflinePpiRecordings`): the
+        /// sensor keeps a recording after its download, and reading it again
+        /// filed last night as a new rescue backup on every arming.
         /// True when the strap holds nothing that still needs downloading, so
         /// it is safe to clear.
         private func rescueUnrecoveredOfflineRecordings() async -> Bool {
@@ -347,7 +349,7 @@ extension StrapRecordingCoordinator {
         /// a low battery becomes `strapBatteryTooLow`, which callers act on.
         /// Both straps' start failures come through here.
         func surfaceStartFailure(_ error: Error) -> Error {
-            debugLog("[PolarManager] ERROR starting recording: \(error)")
+            debugLog("[PolarManager] ERROR starting recording: \(error)", level: .error)
             device.recordingState = .idle
             guard Self.isBatteryTooLow(error) else {
                 linkState.lastError = PolarManager.PolarError.recordingFailed(PolarErrorMessages.humanizeStartFailure(error))
@@ -370,9 +372,11 @@ extension StrapRecordingCoordinator {
         }
     #endif
 
-    /// Clear any existing exercises/recordings from the connected device before starting
-    /// a new recording. H10: removes stored exercises (prevents error 106). Verity Sense:
-    /// removes offline PPI recordings. This is also the user-initiated "discard" path.
+    /// Clear any existing exercises/recordings from the connected device. H10:
+    /// removes stored exercises before a start (prevents error 106). Verity
+    /// Sense: removes every offline PPI recording, which only the
+    /// user-initiated "discard" asks for; a Verity start clears only what it
+    /// saved (`clearSavedOfflinePpiRecordings`).
     func clearAnyExistingExercises() async throws {
         #if canImport(PolarBleSdk)
             guard linkState.connectedDeviceId != nil else { return }
@@ -426,11 +430,118 @@ extension StrapRecordingCoordinator {
         /// Runs off the main actor so the SDK's entry values (not `Sendable`)
         /// stay in one region from listing to removal.
         nonisolated static func listPpiEntries(api: any StrapRadio, deviceId: String) async throws -> [PolarOfflineRecordingEntry] {
+            try await listPpiRecordings(api: api, deviceId: deviceId).entries
+        }
+
+        /// `listPpiEntries`, with each recording's listed bytes summed over its
+        /// sub-files (`StrapOfflineRecordingEntries.listedBytes`).
+        nonisolated static func listPpiRecordings(api: any StrapRadio, deviceId: String) async throws -> VerityListing {
             var entries: [PolarOfflineRecordingEntry] = []
-            for try await entry in api.listOfflineRecordings(deviceId) {
+            for try await entry in api.listOfflineRecordings(deviceId) where entry.type == .ppi {
                 entries.append(entry)
             }
-            return StrapOfflineRecordingEntries.onePerRecording(entries.filter { $0.type == .ppi }, path: \.path)
+            return VerityListing(
+                entries: StrapOfflineRecordingEntries.onePerRecording(entries, path: \.path),
+                bytes: StrapOfflineRecordingEntries.listedBytes(entries, path: \.path, size: \.size)
+            )
+        }
+
+        /// `listPpiRecordings` as values that cross isolation.
+        nonisolated static func listPpiSummary(api: any StrapRadio, deviceId: String) async throws -> VerityListingSummary {
+            let listing = try await listPpiRecordings(api: api, deviceId: deviceId)
+            let starts = listing.entries.map { (StrapOfflineRecordingEntries.recordingKey(forPath: $0.path), $0.date) }
+            return VerityListingSummary(bytes: listing.bytes, starts: Dictionary(starts) { first, _ in first })
+        }
+
+        /// Before a new recording: removes each recording the saved record
+        /// says the app wrote to disk with every beat its parse gave, while
+        /// the sensor lists it at the same bytes
+        /// (`VeritySavedRecording.mayClear`), and only once the sensor says it
+        /// is not recording (`StrapRecordingPolicy.verityMayClear`). Every
+        /// other recording, and everything when the sensor cannot be asked,
+        /// stays. Never throws: a recording left on the sensor never stops
+        /// the start.
+        private func clearSavedOfflinePpiRecordings() async {
+            guard let api = strapAPI, let deviceId = linkState.connectedDeviceId else { return }
+            guard await Self.verityMayClear(api: api, deviceId: deviceId) else { return }
+            let saved = device.verityLedger.saved(deviceId: deviceId)
+            let removed = await Self.removeSavedPpiRecordings(api: api, deviceId: deviceId, saved: saved)
+            for key in removed {
+                device.verityLedger.forget(deviceId: deviceId, key: key)
+            }
+        }
+
+        /// Lists, checks and removes in one region, so the SDK's entries (not
+        /// `Sendable`) never leave it. Returns the keys removed; a failure
+        /// stops the clear and leaves the rest on the sensor.
+        nonisolated static func removeSavedPpiRecordings(
+            api: any StrapRadio, deviceId: String, saved: [String: VeritySavedRecording]
+        ) async -> [String] {
+            var removed: [String] = []
+            do {
+                let listing = try await listPpiRecordings(api: api, deviceId: deviceId)
+                try await removeEachSaved(listing, saved: saved, api: api, deviceId: deviceId) { removed.append($0) }
+            } catch {
+                debugLog("[PolarManager] Verity Sense clear stopped, the rest stays on the sensor: \(error)", level: .warning)
+            }
+            return removed
+        }
+
+        /// `removeIfSaved` for every recording listed, reporting each key removed.
+        nonisolated private static func removeEachSaved(
+            _ listing: VerityListing, saved: [String: VeritySavedRecording], api: any StrapRadio, deviceId: String,
+            removed: (String) -> Void
+        ) async throws {
+            for entry in listing.entries {
+                if let key = try await removeIfSaved(entry, listing: listing, saved: saved, api: api, deviceId: deviceId) { removed(key) }
+            }
+        }
+
+        /// Removes `entry` when the saved record allows it and returns its
+        /// key; logs it kept and returns nil otherwise.
+        nonisolated private static func removeIfSaved(
+            _ entry: PolarOfflineRecordingEntry, listing: VerityListing, saved: [String: VeritySavedRecording],
+            api: any StrapRadio, deviceId: String
+        ) async throws -> String? {
+            let key = StrapOfflineRecordingEntries.recordingKey(forPath: entry.path)
+            let listed = listing.bytes[key] ?? 0
+            guard let record = saved[key], record.mayClear(listed: listed) else {
+                debugLog("[PolarManager] Kept on the Verity Sense: \(key) (\(listed) bytes) has no saved copy holding every parsed beat")
+                return nil
+            }
+            try await api.removeOfflineRecord(deviceId, entry: entry)
+            debugLog("[PolarManager] Cleared from the Verity Sense: \(key) (\(record.savedBeats) beats from \(record.parsedSamples) samples on disk)")
+            return key
+        }
+
+        /// Whether the sensor says its PPI recording is stopped: the status
+        /// read must answer, and `.ppi` must not read as running.
+        nonisolated private static func verityMayClear(api: any StrapRadio, deviceId: String) async -> Bool {
+            let answer: StrapRecordingPolicy.VerityRecordingAnswer
+            do {
+                answer = try await StrapRecordingPolicy.verityRecordingAnswer(ppiRunning: api.getOfflineRecordingStatus(deviceId)[.ppi])
+            } catch {
+                debugLog("[PolarManager] Verity Sense recording status could not be read — \(error)", level: .warning)
+                answer = .unanswered
+            }
+            let mayClear = StrapRecordingPolicy.verityMayClear(answer)
+            if !mayClear { debugLog("[PolarManager] Verity Sense not cleared: its recording status is \(answer)", level: .warning) }
+            return mayClear
+        }
+
+        /// The keys the sensor lists just before its recording begins, kept
+        /// so tonight's read leaves those recordings out
+        /// (`VerityRecordingLedger.armingListing`). A listing that fails
+        /// keeps none and never stops the start.
+        private func noteListingBeforeStart() async {
+            guard let api = strapAPI, let deviceId = linkState.connectedDeviceId else { return }
+            do {
+                let keys = try await Self.listPpiSummary(api: api, deviceId: deviceId).bytes.keys
+                device.verityLedger.storeArmingListing(deviceId: deviceId, keys: Set(keys))
+            } catch {
+                debugLog("[PolarManager] Verity Sense listing before the start failed; tonight's read takes every recording since the start: \(error)")
+                device.verityLedger.storeArmingListing(deviceId: deviceId, keys: nil)
+            }
         }
 
         /// Lists and removes every offline PPI recording; returns the count removed.

@@ -88,9 +88,11 @@ extension WorkoutRecoveryService {
 
     /// Kept only where the rebuild had nothing and covers the same time: its
     /// own figures, from the recovered data, win. That includes the route
-    /// fields (`backfillRouteFields`).
+    /// fields (`backfillRouteFields`) and the active energy the workout was
+    /// saved with.
     private static func carryMeasuredFields(from old: WorkoutMetadata, into new: inout WorkoutMetadata) {
         backfillRouteFields(into: &new, from: old)
+        new.activeKilocalories = new.activeKilocalories ?? old.activeKilocalories
         new.hrrSamples = new.hrrSamples ?? old.hrrSamples
         new.sensorTrace = new.sensorTrace ?? old.sensorTrace
         new.liveMarkers = new.liveMarkers ?? old.liveMarkers

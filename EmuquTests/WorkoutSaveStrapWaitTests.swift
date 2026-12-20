@@ -44,6 +44,7 @@ final class WorkoutSaveStrapWaitTests: XCTestCase {
         if silent { radio.hang("requestRecordingStatus") }
         let manager = PolarManager()
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(defaults: isolatedDefaults())
+        manager.deviceRecording.verityLedger = VerityRecordingLedger(defaults: isolatedDefaults())
         manager.radio.radioForTesting = radio
         manager.setConnectedDeviceForTesting(id: "H10-SAVE", type: .h10)
         manager.linkState.readiness.linkEstablished()

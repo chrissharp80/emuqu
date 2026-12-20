@@ -170,9 +170,26 @@ final class NapSleepCreditTests: XCTestCase {
         XCTAssertNil(night.creditingNap(.none).napEpisodes)
     }
 
-    /// Every screen's headline is the night; the nap is named on its own line,
-    /// with its time when stored and without it for older nights.
-    func testHeadlineIsTheNightAndTheNapIsNamedApart() {
+    /// The Sleep page leads with the night plus the nap and splits that total
+    /// into its parts; a night with no nap leads with the night alone.
+    func testCreditedFigureIsTheNightPlusTheNap() {
+        let night = SleepData(
+            date: baseDate, totalSleepMinutes: 253, inBedMinutes: 270,
+            awakeMinutes: 17, sleepEfficiency: 94, boundarySource: .healthKit
+        )
+        let napped = night.withNapSleepMinutes(136, episodes: [DateInterval(start: baseDate, duration: 137 * 60)])
+        XCTAssertEqual(night.creditedSleepFormatted, night.nightSleepFormatted)
+        XCTAssertNil(night.nightPlusNapLine)
+        XCTAssertEqual(napped.totalSleepIncludingNapMinutes, 389)
+        XCTAssertNotEqual(napped.creditedSleepFormatted, napped.nightSleepFormatted)
+        let parts = napped.nightPlusNapLine ?? "missing parts"
+        XCTAssertTrue(parts.contains(napped.nightSleepFormatted))
+        XCTAssertTrue(parts.contains(napped.napSleepFormatted ?? "missing nap"))
+    }
+
+    /// The night's own figure stays the night; the nap is named on its own
+    /// line, with its time when stored and without it for older nights.
+    func testNightFigureStaysTheNightAndTheNapIsNamedApart() {
         let night = SleepData(
             date: baseDate, totalSleepMinutes: 240, inBedMinutes: 260,
             awakeMinutes: 20, sleepEfficiency: 92, boundarySource: .healthKit

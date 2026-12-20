@@ -506,18 +506,12 @@ struct TroubleshootingPage: View {
         let from = reanalyzeDateRange ? Calendar.current.startOfDay(for: reanalyzeFromDate) : nil
         let to = reanalyzeDateRange ? reanalyzeToDate : nil
         reanalyzeTask = Task {
-            let result = await dependencies.collection.sessionReanalysis.reanalyzeAllSessions(from: from, to: to) {
-                publishReanalyzeProgress($0, total: $1)
+            let result = await dependencies.collection.sessionReanalysis.reanalyzeAllSessions(from: from, to: to) { completed, total in
+                reanalyzeProgress = completed
+                reanalyzeTotal = total
             }
             let stopped = Task.isCancelled
             await MainActor.run { finishReanalysis(result, stopped: stopped) }
-        }
-    }
-
-    private func publishReanalyzeProgress(_ completed: Int, total: Int) {
-        Task { @MainActor in
-            reanalyzeProgress = completed
-            reanalyzeTotal = total
         }
     }
 
@@ -547,19 +541,11 @@ struct TroubleshootingPage: View {
         trainingRepairProgress = 0
         trainingRepairTotal = 0
         Task {
-            let r = await dependencies.collection.sessionReanalysis.repairTrainingSnapshots {
-                publishTrainingRepairProgress($0, total: $1)
+            let r = await dependencies.collection.sessionReanalysis.repairTrainingSnapshots { completed, total in
+                trainingRepairProgress = completed
+                trainingRepairTotal = total
             }
             await MainActor.run { finishTrainingRepair(r) }
-        }
-    }
-
-    /// The callback arrives off the main actor, so the published counters are
-    /// updated in a hop rather than assigned directly.
-    private func publishTrainingRepairProgress(_ completed: Int, total: Int) {
-        Task { @MainActor in
-            trainingRepairProgress = completed
-            trainingRepairTotal = total
         }
     }
 

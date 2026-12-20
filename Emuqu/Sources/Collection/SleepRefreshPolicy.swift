@@ -55,6 +55,9 @@ enum SleepRefreshPolicy {
         /// The stored night has no nap credit and the fresh fetch has one
         /// (`fillsUnknownNapCredit`).
         let napCreditFilled: Bool
+        /// The stored night has no sleep bounds and the fresh fetch has a
+        /// start (`fillsUnknownSleepBounds`).
+        let sleepBoundsFilled: Bool
     }
 
     /// ONSET-MOVE + SOURCE-UPGRADE gating (once Apple Watch sleep syncs it
@@ -89,6 +92,11 @@ enum SleepRefreshPolicy {
     /// own minutes did not change: the nap read may have gone unanswered
     /// when the night was first scored, and the credit counts toward the
     /// score's 24 h sleep duration.
+    ///
+    /// A fresh fetch that brings a sleep start to a night stored with no
+    /// bounds (`fillsUnknownSleepBounds`) updates and rescores too: the sleep
+    /// read for window selection may have gone unanswered when the night was
+    /// scored, though its minutes match.
     static func sleepRefreshVerdict(
         session: HRVSession,
         fresh: SleepData
@@ -102,15 +110,16 @@ enum SleepRefreshPolicy {
         let onsetMovedMaterially = onsetMovedMin >= 15 // beyond typical SOL; shifts the HRV band
         let sourceUpgradedToWatch = isSourceUpgradeToWatch(session: session, fresh: fresh)
         let delta = abs(newMinutes - priorMinutes)
-        let napCreditFilled = fillsUnknownNapCredit(session: session, fresh: fresh)
+        let (napFilled, boundsFilled) = (fillsUnknownNapCredit(session: session, fresh: fresh), fillsUnknownSleepBounds(session: session, fresh: fresh))
+        let filled = napFilled || boundsFilled
         return SleepRefreshVerdict(
             shouldUpdate: firstSnapshot || endMovedLater || newMinutes > priorMinutes
-                || onsetMovedMaterially || sourceUpgradedToWatch || napCreditFilled,
-            needsRescore: firstSnapshot || delta >= 20 || onsetMovedMaterially || sourceUpgradedToWatch || napCreditFilled,
+                || onsetMovedMaterially || sourceUpgradedToWatch || filled,
+            needsRescore: firstSnapshot || delta >= 20 || onsetMovedMaterially || sourceUpgradedToWatch || filled,
             priorMinutes: priorMinutes, newMinutes: newMinutes, delta: delta,
             endMovedLater: endMovedLater, firstSnapshot: firstSnapshot,
             onsetMovedMin: onsetMovedMin, onsetMovedMaterially: onsetMovedMaterially,
-            sourceUpgradedToWatch: sourceUpgradedToWatch, napCreditFilled: napCreditFilled
+            sourceUpgradedToWatch: sourceUpgradedToWatch, napCreditFilled: napFilled, sleepBoundsFilled: boundsFilled
         )
     }
 
@@ -118,6 +127,12 @@ enum SleepRefreshPolicy {
     /// unanswered) and the fresh fetch carries some.
     static func fillsUnknownNapCredit(session: HRVSession, fresh: SleepData) -> Bool {
         session.sleepSnapshot != nil && session.sleepSnapshot?.napSleepMinutes == nil && (fresh.napSleepMinutes ?? 0) > 0
+    }
+
+    /// The stored night has no sleep bounds, its sleep was not set by hand,
+    /// and the fresh fetch has a sleep start.
+    static func fillsUnknownSleepBounds(session: HRVSession, fresh: SleepData) -> Bool {
+        session.sleepStartMs == nil && session.sleepEndMs == nil && session.sleepUserAdjusted != true && fresh.sleepStart != nil
     }
 
     static func onsetMoveMinutes(session: HRVSession, fresh: SleepData) -> Int {

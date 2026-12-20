@@ -67,4 +67,21 @@ final class HeartRateMeasurementTests: XCTestCase {
         XCTAssertNil(parse([0x01, 60])) // 16-bit rate needs a third byte
         XCTAssertNil(parse([0x08, 60, 0x00])) // energy flagged, one byte short
     }
+    // MARK: - Skin contact, read as the SDK reads it
+
+    /// Bit 2 alone: the strap reports contact and does not detect it.
+    func testContactReportedButNotDetectedIsNoContact() {
+        XCTAssertEqual(parse([0x04, 0])?.skinContact, .notTouching)
+    }
+
+    /// Bits 1 and 2: contact reported and detected.
+    func testContactReportedAndDetectedIsTouching() {
+        XCTAssertEqual(parse([0x16, 60, 0x00, 0x04])?.skinContact, .touching)
+    }
+
+    /// Bit 1 without bit 2 says nothing: contact is not reported.
+    func testContactNotReportedSaysNothingEitherWay() {
+        XCTAssertEqual(parse([0x02, 60])?.skinContact, .notReported)
+        XCTAssertEqual(parse([0x10, 60, 0x00, 0x04])?.skinContact, .notReported)
+    }
 }

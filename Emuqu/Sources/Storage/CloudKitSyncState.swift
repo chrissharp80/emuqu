@@ -26,6 +26,11 @@ struct CloudKitSyncState {
     /// `CloudKitSyncManager.quarantinedCount`. No silent data loss.
     var quarantinedSessionIds: Set<UUID> = []
 
+    /// Why each quarantined session was held back. A quarantined id with no
+    /// reason (quarantined by an older build) reads as `.unknown`
+    /// (`quarantineReason(of:)`). Written with the quarantine queue.
+    private(set) var quarantineReasons: [UUID: QuarantineReason] = [:]
+
     /// Session IDs that stay on this device because they were read out of
     /// Apple Health whole (`CloudSessionPayload.isHealthKitSourced`). Kept out
     /// of every push, so each is examined once rather than on every cycle.
@@ -75,6 +80,10 @@ struct CloudKitSyncState {
         syncStateURL.deletingLastPathComponent().appendingPathComponent("quarantined_uploads.json")
     }
 
+    private var quarantineReasonsURL: URL {
+        syncStateURL.deletingLastPathComponent().appendingPathComponent("quarantine_reasons.json")
+    }
+
     private var localOnlyURL: URL {
         syncStateURL.deletingLastPathComponent().appendingPathComponent("local_only_sessions.json")
     }
@@ -97,6 +106,7 @@ struct CloudKitSyncState {
         loadSyncState()
         loadPendingQueue()
         loadQuarantineQueue()
+        quarantineReasons.merge(Self.readQuarantineReasons(at: quarantineReasonsURL)) { current, _ in current }
         localOnlySessionIds.formUnion(Self.readUUIDs(at: localOnlyURL, label: "local-only list"))
         recordVersions.merge(Self.readVersions(at: recordVersionsURL)) { current, _ in current }
         isLoaded = true
@@ -173,7 +183,7 @@ struct CloudKitSyncState {
     /// on disk is older than what this sync did. A sync that ends with this
     /// set is not reported as done (`CloudKitSyncManager.finishSuccessfulSync`).
     var hasUnsavedBookkeeping: Bool {
-        let paths = Set([syncStateURL, pendingQueueURL, quarantineQueueURL, localOnlyURL, recordVersionsURL].map(\.path))
+        let paths = Set([syncStateURL, pendingQueueURL, quarantineQueueURL, quarantineReasonsURL, localOnlyURL, recordVersionsURL].map(\.path))
         return Self.failedWrites.withLock { !$0.isDisjoint(with: paths) }
     }
 
@@ -248,17 +258,24 @@ struct CloudKitSyncState {
 
     func saveQuarantineQueue() {
         guard isLoaded else { return Self.logSkippedSave("quarantine queue") }
-        let (snapshot, url) = (quarantinedSessionIds, quarantineQueueURL)
-        Self.writeQueue.sync { _ = Self.writeUUIDsSync(snapshot, to: url, label: "quarantine queue") }
+        let write = quarantineWrite()
+        Self.writeQueue.sync { write() }
     }
 
     @MainActor
     func saveQuarantineQueueAsync() async {
         guard isLoaded else { return Self.logSkippedSave("quarantine queue") }
-        let snapshot = quarantinedSessionIds
-        let url = quarantineQueueURL
-        await Self.enqueueWrite {
-            Self.writeUUIDsSync(snapshot, to: url, label: "quarantine queue")
+        await Self.enqueueWrite(quarantineWrite())
+    }
+
+    /// Writes the quarantined ids and their reasons as they are now.
+    private func quarantineWrite() -> @Sendable () -> Void {
+        let (ids, idsURL) = (quarantinedSessionIds, quarantineQueueURL)
+        let reasons = quarantineReasons.mapValues(\.rawValue)
+        let reasonsURL = quarantineReasonsURL
+        return {
+            Self.writeUUIDsSync(ids, to: idsURL, label: "quarantine queue")
+            Self.writeStringMapSync(reasons, to: reasonsURL, label: "quarantine reasons")
         }
     }
 
@@ -306,13 +323,31 @@ struct CloudKitSyncState {
     }
 
     private static func writeVersionsSync(_ versions: [UUID: String], to url: URL) {
+        writeStringMapSync(versions, to: url, label: "record versions")
+    }
+
+    private static func writeStringMapSync(_ map: [UUID: String], to url: URL, label: String) {
         do {
-            let stored = Dictionary(uniqueKeysWithValues: versions.map { ($0.key.uuidString, $0.value) })
+            let stored = Dictionary(uniqueKeysWithValues: map.map { ($0.key.uuidString, $0.value) })
             try JSONEncoder().encode(stored).write(to: url, options: .atomic)
             noteWrite(of: url, succeeded: true)
         } catch {
-            debugLog("[CloudKit] Failed to save record versions: \(error)", level: .error)
+            debugLog("[CloudKit] Failed to save \(label): \(error)", level: .error)
             noteWrite(of: url, succeeded: false)
+        }
+    }
+
+    /// The reasons stored at `url`, a raw value this build does not know as
+    /// `.unknown`; empty, with the failure logged, when the file is missing
+    /// or unreadable (every quarantined id then reads as `.unknown`).
+    private static func readQuarantineReasons(at url: URL) -> [UUID: QuarantineReason] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        do {
+            return keyedByUUID(try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url)))
+                .mapValues(QuarantineReason.init(stored:))
+        } catch {
+            debugLog("[CloudKit] Failed to load quarantine reasons: \(error)")
+            return [:]
         }
     }
 
@@ -379,11 +414,13 @@ struct CloudKitSyncState {
         uploadFailureCounts.removeValue(forKey: sessionId)
     }
 
-    /// Quarantine a session whose upload prep hit a PERMANENT error (corrupt
-    /// file / newer schema). Removes it from the retry set so it stops spamming
-    /// the sync every cycle; the file on disk is left intact (reversible).
-    mutating func markQuarantined(_ sessionId: UUID) {
+    /// Quarantine a session whose upload prep hit a PERMANENT error (no key
+    /// opens it, corrupt file, newer schema), keeping why. Removes it from the
+    /// retry set so it stops spamming the sync every cycle; the file on disk
+    /// is left intact (reversible).
+    mutating func markQuarantined(_ sessionId: UUID, reason: QuarantineReason) {
         _ = quarantinedSessionIds.insert(sessionId)
+        quarantineReasons[sessionId] = reason
         removePending(sessionId)
         uploadFailureCounts.removeValue(forKey: sessionId)
     }
@@ -393,9 +430,16 @@ struct CloudKitSyncState {
     mutating func clearQuarantine(_ sessionId: UUID? = nil) {
         if let sessionId {
             _ = quarantinedSessionIds.remove(sessionId)
+            quarantineReasons.removeValue(forKey: sessionId)
         } else {
             quarantinedSessionIds.removeAll()
+            quarantineReasons.removeAll()
         }
+    }
+
+    /// Why `sessionId` was quarantined; `.unknown` when no reason was kept.
+    func quarantineReason(of sessionId: UUID) -> QuarantineReason {
+        quarantineReasons[sessionId] ?? .unknown
     }
 
     /// "Upload it again." Pending as well as not-uploaded: the pull re-marks
@@ -437,6 +481,7 @@ struct CloudKitSyncState {
         uploadedSessionIds.removeAll()
         pendingUploadIds.removeAll()
         quarantinedSessionIds.removeAll()
+        quarantineReasons.removeAll()
         localOnlySessionIds.removeAll()
         uploadFailureCounts.removeAll()
         recordVersions.removeAll()
@@ -445,7 +490,7 @@ struct CloudKitSyncState {
         UserDefaults.standard.removeObject(forKey: UserDefaultsKeys.cloudKitChangeToken)
         // On the write queue, behind any save still queued: one landing after
         // the removal would write the bookkeeping back.
-        let urls = [syncStateURL, pendingQueueURL, quarantineQueueURL, localOnlyURL, recordVersionsURL]
+        let urls = [syncStateURL, pendingQueueURL, quarantineQueueURL, quarantineReasonsURL, localOnlyURL, recordVersionsURL]
         Self.writeQueue.sync { Self.removeFiles(urls) }
     }
 

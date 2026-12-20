@@ -186,7 +186,7 @@ extension SessionRecoveryCoordinator {
         }
         let maxReasonableBeats = (parentBeatCount + childSeries.points.count) * 2
         guard mergedPoints.count <= maxReasonableBeats, mergedPoints.count < 200_000 else {
-            debugLog("[Recovery] ❌ Session \(entry.sessionId.uuidString.prefix(8)) has unreasonable beat count (\(mergedPoints.count)) — skipping")
+            debugLog("[Recovery] ❌ Session \(entry.sessionId.uuidString.prefix(8)) has unreasonable beat count (\(mergedPoints.count)) — skipping", level: .error)
             return nil
         }
         return mergedPoints
@@ -207,10 +207,11 @@ extension SessionRecoveryCoordinator {
         )
         let repaired = await morning.processOvernightData(
             points: mergedPoints, baseSession: baseSession,
-            dataSource: session.dataSourceSummary?.selectedSource ?? "streaming",
+            dataSource: session.dataSourceSummary?.selectedSource ?? DataSource.streaming.rawValue,
             reconnectCount: session.dataSourceSummary?.reconnectCount ?? 0,
             streamingBeats: session.dataSourceSummary?.streamingBeats ?? 0,
             deviceBeats: session.dataSourceSummary?.deviceBeats,
+            sleepReadPolicy: .singleRead,
             isBackgroundRefinement: true
         )
         return await archiveRepaired(repaired, originalId: session.id, beatCount: mergedPoints.count)

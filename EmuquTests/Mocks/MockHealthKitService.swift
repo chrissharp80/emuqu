@@ -20,6 +20,11 @@ final class MockHealthKitService: HealthKitServiceProtocol {
     /// What `fetchDaytimeRestingHR(for:)` returns.
     var daytimeRestingHR: Double?
 
+    /// How many times `fetchSleepData` was asked.
+    private(set) var sleepFetchCount = 0
+    /// What `fetchSleepData` throws; nil, the default, answers no sleep.
+    var sleepError: (any Error)?
+
     func fetchSleepData(
         for _: Date,
         recordingEnd _: Date,
@@ -27,7 +32,9 @@ final class MockHealthKitService: HealthKitServiceProtocol {
         autoSleepExtension _: SleepResolver.AutoSleepExtension?,
         rrStart _: Date?
     ) async throws -> SleepData {
-        .empty
+        sleepFetchCount += 1
+        if let sleepError { throw sleepError }
+        return .empty
     }
 
     func fetchDaytimeRestingHR(for _: Date) async throws -> Double? {

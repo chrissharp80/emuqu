@@ -21,10 +21,10 @@ final class BackgroundOperationsTests: XCTestCase {
 
     // MARK: - One cue
 
-    func testCueHoldsTheSessionOnlyWhileSpeaking() {
+    func testCueHoldsTheSessionOnlyWhileSpeaking() throws {
         XCTAssertFalse(manager.isRunning, "No cue is held initially")
 
-        let token = manager.beginCue()
+        let token = try XCTUnwrap(manager.beginCue())
         XCTAssertTrue(manager.isRunning, "A cue holds the session while it speaks")
         XCTAssertEqual(session.events, [.claim, .activate], "The session is up before the utterance is queued")
 
@@ -34,9 +34,9 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertEqual(session.events, [.claim, .activate, .release, .deactivate])
     }
 
-    func testOverlappingCuesActivateOnceAndReleaseOnTheLastEnd() {
-        let first = manager.beginCue()
-        let second = manager.beginCue()
+    func testOverlappingCuesActivateOnceAndReleaseOnTheLastEnd() throws {
+        let first = try XCTUnwrap(manager.beginCue())
+        let second = try XCTUnwrap(manager.beginCue())
         manager.endCue(first)
         manager.waitForPendingTransitions()
         XCTAssertTrue(manager.isRunning, "One cue is still speaking")
@@ -48,9 +48,9 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertEqual(session.events, [.claim, .activate, .release, .deactivate])
     }
 
-    func testRepeatedEndOfOneTokenCannotEndAnotherCue() {
-        let first = manager.beginCue()
-        let second = manager.beginCue()
+    func testRepeatedEndOfOneTokenCannotEndAnotherCue() throws {
+        let first = try XCTUnwrap(manager.beginCue())
+        let second = try XCTUnwrap(manager.beginCue())
         manager.endCue(first)
         manager.endCue(first)
         manager.waitForPendingTransitions()
@@ -62,9 +62,9 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertFalse(manager.isRunning)
     }
 
-    func testAnotherClaimantKeepsTheSessionActive() {
+    func testAnotherClaimantKeepsTheSessionActive() throws {
         session.setOtherClaimant(true)
-        let token = manager.beginCue()
+        let token = try XCTUnwrap(manager.beginCue())
         manager.endCue(token)
         manager.waitForPendingTransitions()
         XCTAssertFalse(manager.isRunning)
@@ -72,6 +72,21 @@ final class BackgroundOperationsTests: XCTestCase {
             session.events, [.claim, .activate, .release],
             "With a voice chat or the breathing guide holding the session, the cue drops only its claim"
         )
+    }
+
+    /// A cue whose playback claim fails is skipped: no token, no hold, no
+    /// activation. The next cue claims afresh.
+    func testFailedClaimSkipsTheCue() throws {
+        session.setFailsClaim(true)
+        XCTAssertNil(manager.beginCue(), "A cue without the playback category is not spoken")
+        XCTAssertFalse(manager.isRunning, "The skipped cue holds nothing")
+        XCTAssertEqual(session.events, [], "No activation without a claim")
+
+        session.setFailsClaim(false)
+        let token = try XCTUnwrap(manager.beginCue())
+        XCTAssertEqual(session.events, [.claim, .activate], "The next cue is the first held one again")
+        manager.endCue(token)
+        manager.waitForPendingTransitions()
     }
 
     // MARK: - Interruptions
@@ -86,10 +101,10 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertEqual(session.events, [.claim, .activate, .release, .deactivate], "The same release path as a finished cue")
     }
 
-    func testLateCancelAfterInterruptionDoesNotReleaseTheNextCue() {
-        let interrupted = manager.beginCue()
+    func testLateCancelAfterInterruptionDoesNotReleaseTheNextCue() throws {
+        let interrupted = try XCTUnwrap(manager.beginCue())
         manager.interruptionBegan()
-        let next = manager.beginCue()
+        let next = try XCTUnwrap(manager.beginCue())
         XCTAssertFalse(manager.wasInterrupted, "A new cue clears the interrupted flag")
 
         manager.endCue(interrupted)
@@ -112,8 +127,8 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertFalse(manager.wasInterrupted)
     }
 
-    func testStopLeavesASpeakingCueToFinish() {
-        let token = manager.beginCue()
+    func testStopLeavesASpeakingCueToFinish() throws {
+        let token = try XCTUnwrap(manager.beginCue())
         manager.stopBackgroundAudio()
         manager.waitForPendingTransitions()
         XCTAssertTrue(manager.isRunning, "A cue mid-sentence isn't cut off")
@@ -142,7 +157,7 @@ final class BackgroundOperationsTests: XCTestCase {
         let session = session
         let violations = OSAllocatedUnfairLock(initialState: 0)
         DispatchQueue.concurrentPerform(iterations: 400) { @Sendable _ in
-            let token = manager.beginCue()
+            guard let token = manager.beginCue() else { return violations.withLock { $0 += 1 } }
             if !session.isActive { violations.withLock { $0 += 1 } }
             manager.endCue(token)
         }
@@ -155,11 +170,11 @@ final class BackgroundOperationsTests: XCTestCase {
 
     // MARK: - Releaser
 
-    func testReleaserEndsOnlyTheTrackedUtterancesCue() {
+    func testReleaserEndsOnlyTheTrackedUtterancesCue() throws {
         let releaser = CueAudioSessionReleaser()
         let synthesizer = AVSpeechSynthesizer()
         let tracked = AVSpeechUtterance(string: "Run started")
-        releaser.track(tracked, token: manager.beginCue(), on: manager)
+        try releaser.track(tracked, token: XCTUnwrap(manager.beginCue()), on: manager)
 
         releaser.speechSynthesizer(synthesizer, didFinish: AVSpeechUtterance(string: "Other"))
         manager.waitForPendingTransitions()
@@ -173,6 +188,9 @@ final class BackgroundOperationsTests: XCTestCase {
     }
 }
 
+/// The coordinator could not apply the playback category.
+private struct ClaimRefused: Error {}
+
 /// Records what `BackgroundAudioManager` does to the session.
 private final class RecordingCueSession: CueAudioSession {
     enum Event: Equatable, Sendable {
@@ -184,6 +202,7 @@ private final class RecordingCueSession: CueAudioSession {
         var cueClaimed = false
         var otherClaimant = false
         var active = false
+        var failsClaim = false
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -207,8 +226,18 @@ private final class RecordingCueSession: CueAudioSession {
         state.withLock { $0.otherClaimant = holds }
     }
 
-    func claimCuePlayback() {
-        state.withLock { $0.cueClaimed = true; $0.events.append(.claim) }
+    func setFailsClaim(_ fails: Bool) {
+        state.withLock { $0.failsClaim = fails }
+    }
+
+    func claimCuePlayback() throws {
+        let fails = state.withLock { (state: inout State) -> Bool in
+            guard !state.failsClaim else { return true }
+            state.cueClaimed = true
+            state.events.append(.claim)
+            return false
+        }
+        if fails { throw ClaimRefused() }
     }
 
     func releaseCuePlayback() {

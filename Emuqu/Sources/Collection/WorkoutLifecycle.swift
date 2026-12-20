@@ -43,6 +43,21 @@ final class WorkoutLifecycle {
     /// shows them, so they are not dropped.
     var unsavedHRR: [UUID: [HRRSample]] = [:]
 
+    /// The start-up steps still to run for the workout in progress; the
+    /// recording view mounts its heavy cards once none is left.
+    var startWork = StartWorkLedger(pending: [])
+
+    /// Where each heart-rate-recovery capture started in this process stands,
+    /// by workout id. Kept for the life of the process, across later
+    /// workouts, so a summary opened from History still knows a capture is
+    /// running; a workout with no entry has no capture running here.
+    var hrrCaptures: [UUID: HRRCaptureState] = [:]
+
+    /// Whether any heart-rate-recovery capture is still running.
+    var isCapturingHRR: Bool {
+        hrrCaptures.values.contains { if case .capturing = $0 { true } else { false } }
+    }
+
     /// Whether the workout with `id` is waiting for its save to be retried.
     func isUnsaved(_ id: UUID) -> Bool {
         unsavedSessions.contains { $0.id == id }
@@ -110,6 +125,41 @@ final class WorkoutLifecycle {
     /// Open correlation scope for the workout in progress, `nil` when idle.
     /// Plumbing lives in `WorkoutLifecycle+Correlation.swift`.
     var logCorrelation: LogCorrelation.Token?
+}
+
+/// The start-up steps `start()` hands to their own main-actor tasks
+/// (`WorkoutSessionLifecycle.launchDeferredStartWork`). Each scheduled step
+/// is inserted before its task is created and removed when the task ends,
+/// whether it ran or returned early because the workout already stopped.
+struct StartWorkLedger: Equatable, Sendable {
+    /// A start-up step that runs in a task of its own.
+    enum StartStep: Hashable, Sendable {
+        /// `sensors.location.startTracking` for a GPS sport.
+        case location
+        /// The Concept2 rower's reconnect.
+        case secondarySensors
+        /// Diagnostics sampler, Watch workout session, interval plan, ticker.
+        case tail
+    }
+
+    var pending: Set<StartStep>
+
+    /// Whether every scheduled step has run.
+    var isLive: Bool { pending.isEmpty }
+}
+
+/// Where a heart-rate-recovery capture started at Stop stands
+/// (`WorkoutRecorder.startHRRCapture`, `rearchiveCapturedHRR`). Every capture
+/// ends in one of the three terminal states.
+enum HRRCaptureState: Equatable, Sendable {
+    /// The capture is running; it began at the workout's `stopDate`.
+    case capturing(stopDate: Date)
+    /// The samples (possibly none) are written to the saved workout.
+    case stored
+    /// The capture read nothing and an Apple Health read failed or timed out.
+    case healthUnanswered
+    /// The samples reached the summary but the archive did not take them.
+    case notStored
 }
 
 /// Wall-clock length of each pause, keyed by the elapsed second it began at.

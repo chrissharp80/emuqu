@@ -54,8 +54,9 @@ struct AssistantChatView: View {
     @State var lastStreamingScrollAt: Date = .distantPast
     /// Per-message Email + Share state. The app-root
     /// email-bridge sheet is for AI-composed emails; these are the
-    /// per-bubble forwards. Both use `ShareableText` items.
-    @State var perMessageEmailItem: ShareableText?
+    /// per-bubble forwards. Email carries a `MailDraft` built before the
+    /// sheet opens (`presentEmailDraft(body:)`); Share a `ShareableText`.
+    @State var perMessageEmail: MailDraft?
     /// Not a `String?` + `Bool` pair: with those, the sheet body
     /// re-evaluates `if let body = perMessageShareText` at present
     /// time, and if @State batching lands the bool flip BEFORE the
@@ -240,7 +241,7 @@ struct AssistantChatView: View {
             .sheet(item: $citationSession) { citationSheet($0) }
             .sheet(isPresented: $disclaimerPresented, onDismiss: showAppleLimitNoticeIfDue) { disclaimerSheet }
             .sheet(item: pendingConsentBinding) { consentSheet($0) }
-            .sheet(item: $perMessageEmailItem) { perMessageEmailSheet(body: $0.body) }
+            .sheet(item: $perMessageEmail) { perMessageEmailSheet($0) }
             .sheet(item: $perMessageShareItem) { ShareSheet(activityItems: [$0.body]) }
             .sheet(item: exportShareBinding) { ShareSheet(activityItems: [$0.url]) }
             .sheet(isPresented: $floSettingsPresented, onDismiss: { registry.keysChanged() }, content: { floSettingsSheet })
@@ -312,8 +313,8 @@ struct AssistantChatView: View {
     /// both bind to the same `observable pendingDraft`. When
     /// a draft is staged, both sheets try to present; iOS
     /// resolves the conflict by dismissing one of them, which
-    /// fires that sheet's `onDismiss { emailBridge.clear() }`,
-    /// which nils out `pendingDraft`, which re-evaluates the
+    /// clears `pendingDraft` through that sheet's binding,
+    /// which re-evaluates the
     /// OTHER sheet's binding to nil and dismisses IT too —
     /// cascading early dismiss with the user's draft still
     /// in the composer. The app-root sheet is sufficient
@@ -323,23 +324,29 @@ struct AssistantChatView: View {
     /// Distinct from the AI-staged email bridge above; these
     /// fire on long-press of any chat bubble. Driven by
     /// `.sheet(item:)` like Share, so the sheet never presents without
-    /// its text.
-    private func perMessageEmailSheet(body: String) -> some View {
-        // Pre-fill the To / CC fields from
-        // the user's saved defaults, so the per-message
-        // email path doesn't open blank when the user has
-        // configured a default address. The resolver tries the
-        // generic default, then the recovery default,
-        // then training — stops at the first set value.
+    /// its draft. A send Mail reports as failed is shown in the chat's
+    /// error banner.
+    private func perMessageEmailSheet(_ draft: MailDraft) -> some View {
+        MailComposerView(draft: draft) { finish in
+            if case .failed(let message) = finish { viewModel.errorMessage = message }
+        }
+    }
+
+    /// Builds the forward of `body` and opens its sheet. To / CC are
+    /// pre-filled from the user's saved defaults (generic, then recovery,
+    /// then training: the first set value). A draft that cannot be built is
+    /// shown in the chat's error banner.
+    func presentEmailDraft(body: String) {
         let defaults = dependencies.app.settingsManager.settings
-        return MailComposerView(
-            subject: String(localized: "Note from Emuqu", bundle: LanguageManager.appBundle),
-            body: body,
-            recipients: defaults.resolvedDefaultEmailRecipient.map { [$0] } ?? [],
-            ccRecipients: defaults.resolvedDefaultEmailCC,
-            attachmentURL: nil,
-            onDismiss: { perMessageEmailItem = nil }
-        )
+        do throws(MailDraftError) {
+            perMessageEmail = try MailDraft.make(
+                route: .current, subject: String(localized: "Note from Emuqu", bundle: LanguageManager.appBundle),
+                body: body, recipients: defaults.resolvedDefaultEmailRecipient.map { [$0] } ?? [],
+                ccRecipients: defaults.resolvedDefaultEmailCC
+            )
+        } catch {
+            viewModel.errorMessage = error.message
+        }
     }
 
     /// Paired with the Export-chat button in the

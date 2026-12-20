@@ -10,10 +10,8 @@ import Foundation
 /// reads as the whole history, and a report over it is measured against
 /// nights it never saw. The export is refused with the reason instead.
 ///
-/// Used by Export Data's three exports (`ExportDataView`), the Send-Report
-/// menu (`MainTabView.prepareAndSendReport`), Reports → Browse
-/// (`ReportsListView.renderReport`) and a night's PDF report
-/// (`MorningReanalysisControls.exportPDF`, `emailReport`).
+/// Used by Export Data's three exports (`ExportDataView`) and every report
+/// that reads past nights (`ReportBuilder.render`).
 enum HistoryExportGate {
     /// Nil when the export may run; otherwise what to tell the user.
     static func refusal(indexComplete: Bool) -> String? {

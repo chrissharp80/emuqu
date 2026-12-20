@@ -14,8 +14,9 @@ import Foundation
 /// comparable with nights recorded through the SDK.
 ///
 /// Layout:
-///   - byte 0: flags — bit 0 rate width (8/16-bit), bit 3 energy expended
-///     present, bit 4 RR intervals present
+///   - byte 0: flags — bit 0 rate width (8/16-bit), bits 1-2 sensor contact
+///     (bit 2 set: contact is reported; both set: contact detected), bit 3
+///     energy expended present, bit 4 RR intervals present
 ///   - the rate, 1 or 2 bytes little-endian
 ///   - energy expended, 2 bytes, when flagged (unused here)
 ///   - RR intervals, 2 bytes each little-endian, in 1/1024 s, when flagged
@@ -36,7 +37,13 @@ enum HeartRateMeasurement {
         }
         let rrPresent = flags & 0x10 != 0
         let rrsMs = rrPresent ? intervals(in: bytes, from: offset) : []
-        return StrapHRSample(hr: hr, rrsMs: rrsMs, rrAvailable: rrPresent)
+        return StrapHRSample(hr: hr, rrsMs: rrsMs, rrAvailable: rrPresent, skinContact: skinContact(flags))
+    }
+
+    /// The contact bits read as the SDK reads them (`BleHrClient`: supported
+    /// when bit 2 is set, detected when bits 1 and 2 are both set).
+    private static func skinContact(_ flags: UInt8) -> StrapSkinContact {
+        .reported(supported: flags & 0x04 != 0, detected: (flags & 0x06) == 0x06)
     }
 
     /// Each 1/1024 s interval in whole milliseconds, rounded as the SDK rounds.

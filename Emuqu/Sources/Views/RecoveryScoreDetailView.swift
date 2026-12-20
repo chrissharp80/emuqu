@@ -148,7 +148,7 @@ struct RecoveryScoreDetailView: View {
         self.liveLoad = liveLoad
         self.onReanalyze = onReanalyze
         self.onReanalyzeAt = onReanalyzeAt
-        _selectedWindowSegment = State(initialValue: RecoveryDetailCopy.initialSegment(forWindowReason: result.windowSelectionReason))
+        _selectedWindowSegment = State(initialValue: RecoveryDetailCopy.initialSegment(for: result.windowSelection, reason: result.windowSelectionReason))
     }
 
     // MARK: - Computed score / breakdown
@@ -205,7 +205,7 @@ struct RecoveryScoreDetailView: View {
             perceivedReadiness: session.perceivedReadiness,
             ansBalance: ansBalance,
             referenceDate: session.endDate ?? session.startDate
-        )
+        ).displayBreakdown
     }
 
     var ansBalance: Double? {

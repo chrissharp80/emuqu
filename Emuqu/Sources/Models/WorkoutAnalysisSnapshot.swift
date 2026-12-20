@@ -88,8 +88,8 @@ struct WorkoutAnalysisSnapshot: Codable, Equatable {
     let movingTimeSec: Int?
     let movingTimePercent: Int?
     let vamMetersPerHour: Double?           // vertical ascent rate
-    let calorieRatePerHour: Double?         // kcal/hr
-    let estimatedTotalCalories: Double?
+    private(set) var calorieRatePerHour: Double?         // kcal/hr
+    private(set) var estimatedTotalCalories: Double?
     let strideLengthMeters: Double?
     let powerHRRatio: Double?               // W/bpm (running economy proxy)
     let gradeAdjustedPaceSecPerKm: Double?
@@ -188,5 +188,16 @@ struct WorkoutAnalysisSnapshot: Codable, Equatable {
         self.howYouDidNarrative = howYouDidNarrative?.isEmpty == true ? nil : howYouDidNarrative
         self.heroNarrative = heroNarrative?.isEmpty == true ? nil : heroNarrative
         self.narrativeLanguage = narrativeLanguage
+    }
+
+    /// This snapshot with its calories set to the energy the workout was
+    /// saved with (`WorkoutMetadata.activeKilocalories`), the rate scaled
+    /// over the same moving time. Unchanged when it had no calories.
+    func withActiveEnergy(_ kilocalories: Double) -> WorkoutAnalysisSnapshot {
+        guard let total = estimatedTotalCalories, total > 0 else { return self }
+        var copy = self
+        copy.estimatedTotalCalories = kilocalories
+        copy.calorieRatePerHour = calorieRatePerHour.map { $0 * kilocalories / total }
+        return copy
     }
 }

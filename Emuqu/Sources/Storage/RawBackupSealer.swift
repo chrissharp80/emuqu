@@ -15,7 +15,9 @@ protocol SealableBackupStore: AnyObject {
     /// Writes `points` as the session's one-shot backup and indexes it.
     /// The caller is on the store's `appendQueue`.
     @discardableResult
-    func backupOnAppendQueue(points: [RRPoint], sessionId: UUID, deviceId: String?, captureDate: Date?) throws -> RawRRBackup.BackupEntry
+    func backupOnAppendQueue(
+        points: [RRPoint], sessionId: UUID, deviceId: String?, captureDate: Date?, leftOutOf: UUID?
+    ) throws -> RawRRBackup.BackupEntry
     /// Sets the archived flag of the session's row.
     func markAsArchived(_ sessionId: UUID)
 }
@@ -104,7 +106,7 @@ struct RawBackupSealer {
         do {
             try FileManager.default.removeItem(at: directory.appendingPathComponent(old))
         } catch {
-            debugLog("[RawRRBackup] ⚠️ Failed to remove replaced backup \(old): \(error)")
+            debugLog("[RawRRBackup] ⚠️ Failed to remove replaced backup \(old): \(error)", level: .warning)
             if wasPending { PendingEncryptionLedger.record(sessionId, in: .rawBackup) }
         }
     }
@@ -185,7 +187,10 @@ struct RawBackupSealer {
         do {
             guard let indexed = store.existingIndexEntry(sessionId),
                   let fuller = try OneShotBackupName.fullerUnindexedBackup(than: indexed, in: directory, encryption: encryption) else { return }
-            try store.backupOnAppendQueue(points: fuller.points, sessionId: sessionId, deviceId: fuller.deviceId, captureDate: fuller.captureDate)
+            try store.backupOnAppendQueue(
+                points: fuller.points, sessionId: sessionId, deviceId: fuller.deviceId,
+                captureDate: fuller.captureDate, leftOutOf: fuller.leftOutOf
+            )
             if indexed.archived { store.markAsArchived(sessionId) }
         } catch {
             debugLog("[RawRRBackup] adopting a fuller backup of \(sessionId.uuidString.prefix(8)) failed: \(error)", level: .warning)

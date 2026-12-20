@@ -322,6 +322,10 @@ enum VitalsScoring {
     /// facts when it carries them, else from its stored line, which is in
     /// the language it was scored in (English for breakdowns scored before
     /// the lines were localized, else the app language of that night).
+    /// Both strings are legacy formats: the English literal is the stored
+    /// line of a breakdown with no facts, and the localized `rrNoData` is the
+    /// same clause in the night's language. The parse only refreshes a frozen
+    /// factor's display, never a score.
     private static func reportsNoRespiration(_ factor: RecoveryScoreCalculator.ScoreFactor) -> Bool {
         if let vitals = factor.facts?.vitals { return vitals.respiratoryScore == nil }
         return factor.detail.contains("RR — no data") || factor.detail.contains(rrNoData)

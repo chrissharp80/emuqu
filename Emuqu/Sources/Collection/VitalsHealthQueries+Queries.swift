@@ -454,15 +454,48 @@ extension VitalsHealthQueries {
     /// `days` includes today, so days=7 returns today + 6 previous.
     func fetchDailyActivity(days: Int = 7) async -> [HealthKitManager.DailyActivity] {
         guard access.isAvailable else { return [] }
-        let cal = Calendar.current
-        let now = Date()
         var out: [HealthKitManager.DailyActivity] = []
-        for offset in 0 ..< max(1, days) {
-            guard let dayStart = cal.date(byAdding: .day, value: -offset, to: cal.startOfDay(for: now)) else { continue }
-            let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) ?? now
-            await out.append(dailyActivity(dayStart: dayStart, dayEnd: min(dayEnd, now)))
+        for (dayStart, dayEnd) in Self.activityDays(days, now: Date()) {
+            await out.append(dailyActivity(dayStart: dayStart, dayEnd: dayEnd))
         }
         return out
+    }
+
+    /// Last `days` days of HealthKit-aggregated activity, most-recent first,
+    /// each day answered or not: a day any of whose three sums failed or
+    /// timed out is `.unanswered`, never a day of zeros.
+    func fetchDailyActivityAnswer(days: Int = 7) async -> [HealthKitManager.DayActivityAnswer] {
+        guard access.isAvailable else { return [] }
+        var out: [HealthKitManager.DayActivityAnswer] = []
+        for (dayStart, dayEnd) in Self.activityDays(days, now: Date()) {
+            await out.append(dailyActivityAnswer(dayStart: dayStart, dayEnd: dayEnd))
+        }
+        return out
+    }
+
+    /// The day windows `fetchDailyActivity` reads: today first, each from
+    /// its start to the next day's start or `now`.
+    nonisolated static func activityDays(_ days: Int, now: Date) -> [(start: Date, end: Date)] {
+        let cal = Calendar.current
+        return (0 ..< max(1, days)).compactMap { offset in
+            guard let dayStart = cal.date(byAdding: .day, value: -offset, to: cal.startOfDay(for: now)) else { return nil }
+            let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) ?? now
+            return (dayStart, min(dayEnd, now))
+        }
+    }
+
+    private func dailyActivityAnswer(dayStart: Date, dayEnd: Date) async -> HealthKitManager.DayActivityAnswer {
+        guard dayEnd > dayStart,
+              let stepType = HKQuantityType.quantityType(forIdentifier: .stepCount),
+              let distType = HKQuantityType.quantityType(forIdentifier: .distanceWalkingRunning),
+              let flightsType = HKQuantityType.quantityType(forIdentifier: .flightsClimbed) else {
+            return .answered(HealthKitManager.DailyActivity(date: dayStart, stepCount: 0, distanceMeters: 0, flightsClimbed: 0))
+        }
+        async let steps = sumActivityQuantity(type: stepType, unit: .count(), from: dayStart, to: dayEnd)
+        async let distance = sumActivityQuantity(type: distType, unit: .meter(), from: dayStart, to: dayEnd)
+        async let flights = sumActivityQuantity(type: flightsType, unit: .count(), from: dayStart, to: dayEnd)
+        guard let stepSum = await steps, let distanceSum = await distance, let flightSum = await flights else { return .unanswered(dayStart) }
+        return .answered(HealthKitManager.DailyActivity(date: dayStart, stepCount: Int(stepSum), distanceMeters: distanceSum, flightsClimbed: Int(flightSum)))
     }
 
     private func dailyActivity(dayStart: Date, dayEnd: Date) async -> HealthKitManager.DailyActivity {
@@ -525,12 +558,14 @@ extension VitalsHealthQueries {
         return sum
     }
 
-    /// No samples (`errorNoData`, or no sum) is a real 0; any other error is nil.
-    nonisolated private static func activitySum(_ statistics: HKStatistics?, error: Error?, unit: HKUnit, typeName: String) -> Double? {
+    /// An error that answers the read with none
+    /// (`TrainingHealthQueries.answersAsNone`: no samples, access refused or
+    /// never asked, Health not on the device) and no sum are a real 0; any
+    /// other error is nil.
+    nonisolated static func activitySum(_ statistics: HKStatistics?, error: Error?, unit: HKUnit, typeName: String) -> Double? {
         if let error {
-            let nsError = error as NSError
-            guard nsError.domain == HKErrorDomain, nsError.code == HKError.Code.errorNoData.rawValue else {
-                debugLog("[HealthKitManager] \(typeName) sum query error: \(error.localizedDescription)")
+            guard TrainingHealthQueries.answersAsNone(error) else {
+                debugLog("[HealthKitManager] \(typeName) sum query error: \(error.localizedDescription)", level: .warning)
                 return nil
             }
             return 0

@@ -1,12 +1,11 @@
 import CoreLocation
 import MapKit
-import MessageUI
 import SwiftUI
 import UIKit
 
-// Recap-card generation, PDF mail/share and the share-sheet rows. These
-// produce artifacts the user sends elsewhere; the cards in
-// `FitnessSummaryCards+Cards.swift` are what the screen renders.
+// Recap-card generation, the PDF report row (which opens the Reports screen)
+// and the share-sheet rows. These produce artifacts the user sends elsewhere;
+// the cards in `FitnessSummaryCards+Cards.swift` are what the screen renders.
 
 extension FitnessSummaryCards {
 
@@ -102,35 +101,26 @@ extension FitnessSummaryCards {
         return url
     }
 
-    /// Share and Email buttons for the PDF report. When a PDF for this
-    /// session is already cached (`pdfURL`, cleared whenever the archived
-    /// session changes), the render is skipped and the file is shared as is.
-    /// The sheets show `reportShare.presentedURL`, not the cache, so an archive
-    /// refresh while a sheet is open cannot empty it.
-    @ViewBuilder
+    /// The workout's PDF report: opens the Reports screen on this workout's
+    /// report, where it is previewed, emailed or copied as text. Its
+    /// failures are shown there; the recap card's render failure keeps its
+    /// own alert here.
     var pdfShareButton: some View {
-        withPDFAlerts(
-            VStack(spacing: 6) {
-                sharePDFButton
-
-                emailPDFButton
+        withRecapAlert(
+            Button {
+                reportRequest = ReportRequest(kind: .workout, sessionID: session.id)
+            } label: {
+                sharePDFLabel
             }
-            .sheet(isPresented: $pdfSharePresented) {
-                pdfShareSheet
-            }
-            .sheet(isPresented: $pdfMailPresented) { pdfMailSheet }
+            .buttonStyle(.plain)
+            .sheet(item: $reportRequest) { ReportsSheet(request: $0) }
         )
     }
 
-    /// The mail-failure alert, and the alert for a failed PDF or recap-card
-    /// render (kept out of `exportError`, which every export rebuild rewrites).
-    private func withPDFAlerts(_ content: some View) -> some View {
+    /// The alert for a failed recap-card render (kept out of `exportError`,
+    /// which every export rebuild rewrites).
+    private func withRecapAlert(_ content: some View) -> some View {
         content
-            .alert(String(localized: "Email failed", bundle: LanguageManager.appBundle), isPresented: pdfMailErrorBinding) {
-                Button(String(localized: "OK", bundle: LanguageManager.appBundle), role: .cancel) {}
-            } message: {
-                Text(pdfMailError ?? "")
-            }
             .alert(String(localized: "Export failed", bundle: LanguageManager.appBundle), isPresented: reportShareErrorBinding) {
                 Button(String(localized: "OK", bundle: LanguageManager.appBundle), role: .cancel) {}
             } message: {
@@ -145,236 +135,24 @@ extension FitnessSummaryCards {
         )
     }
 
-    @ViewBuilder
-    private var pdfMailSheet: some View {
-        if let url = reportShare.presentedURL {
-            MailComposerView(
-                subject: pdfMailSubject,
-                recipients: trainingMailRecipients,
-                ccRecipients: trainingMailCC,
-                attachmentURL: url
-            )
-        }
-    }
-
-    private var pdfMailErrorBinding: Binding<Bool> {
-        Binding(
-            get: { pdfMailError != nil },
-            set: { if !$0 { pdfMailError = nil } }
-        )
-    }
-
-    @ViewBuilder
-    private var pdfShareSheet: some View {
-        if let url = reportShare.presentedURL {
-            ShareSheet(activityItems: [url])
-        }
-    }
-
-    /// Primary: Share PDF (system share sheet — Apple Mail, Files,
-    /// Messages, AirDrop, etc.)
-    private var sharePDFButton: some View {
-        Button {
-            Task { await generateAndShowPDFShare() }
-        } label: {
-            sharePDFLabel
-        }
-        .buttonStyle(.plain)
-        .disabled(pdfGenerating)
-    }
-
     private var sharePDFLabel: some View {
         HStack(spacing: 12) {
-            sharePDFGlyph
-            sharePDFText
-            Spacer()
-            sharePDFTrailingGlyph
-        }
-    }
-
-    @ViewBuilder
-    private var sharePDFGlyph: some View {
-        if pdfGenerating {
-            ProgressView().scaleEffect(0.9)
-        } else {
             Image(systemName: "doc.richtext.fill")
                 .font(.title3)
                 .foregroundStyle(AppTheme.primary)
                 .frame(width: 28)
-        }
-    }
-
-    private var sharePDFText: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(pdfGenerating
-                ? String(localized: "Preparing PDF…", bundle: LanguageManager.appBundle)
-                : String(localized: "Share PDF Report", bundle: LanguageManager.appBundle))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppTheme.textPrimary)
-            Text(String(localized: "α1 centerpiece · route map · charts · splits", bundle: LanguageManager.appBundle))
-                .font(.caption)
-                .foregroundStyle(AppTheme.textSecondary)
-        }
-    }
-
-    @ViewBuilder
-    private var sharePDFTrailingGlyph: some View {
-        if !pdfGenerating {
-            Image(systemName: "square.and.arrow.up")
-                .foregroundStyle(AppTheme.textTertiary)
-        }
-    }
-
-    /// Direct: Email PDF — pre-fills To / Cc from the user's
-    /// training-email defaults (Settings →
-    /// Profile → Training emails). One tap to send when defaults
-    /// are set; composer opens with empty To/Cc when not.
-    private var emailPDFButton: some View {
-        Button {
-            Task { await generateAndShowPDFMail() }
-        } label: {
-            emailPDFLabel
-        }
-        .buttonStyle(.plain)
-        .disabled(pdfGenerating)
-    }
-
-    private var emailPDFLabel: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "envelope.fill")
-                .font(.callout)
-                .foregroundStyle(AppTheme.fitnessAccent)
-                .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Email PDF Report", bundle: LanguageManager.appBundle))
-                    .font(.subheadline.weight(.medium))
+                Text(String(localized: "Share PDF Report", bundle: LanguageManager.appBundle))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppTheme.textPrimary)
-                Text(emailDestinationHint)
+                Text(String(localized: "α1 centerpiece · route map · charts · splits", bundle: LanguageManager.appBundle))
                     .font(.caption)
                     .foregroundStyle(AppTheme.textSecondary)
             }
             Spacer()
-            Image(systemName: "chevron.forward")
-                .accessibilityHidden(true)
-                .font(.caption2)
+            Image(systemName: "square.and.arrow.up")
                 .foregroundStyle(AppTheme.textTertiary)
         }
-    }
-
-    /// Hint shown under the "Email PDF Report" button so the user knows
-    /// what destination is pre-filled (or that defaults aren't set yet).
-    var emailDestinationHint: String {
-        let to = trainingMailRecipients.first ?? ""
-        let cc = trainingMailCC.joined(separator: ", ")
-        if to.isEmpty, cc.isEmpty {
-            return String(localized: "Set defaults in Profile to skip typing addresses", bundle: LanguageManager.appBundle)
-        }
-        if cc.isEmpty {
-            return String(localized: "to \(to)", bundle: LanguageManager.appBundle)
-        }
-        if to.isEmpty {
-            return String(localized: "cc \(cc)", bundle: LanguageManager.appBundle)
-        }
-        return String(localized: "to \(to) · cc \(cc)", bundle: LanguageManager.appBundle)
-    }
-
-    /// Training → recovery → legacy generic, blank fields skipped
-    /// (`UserSettings.resolvedTrainingEmailRecipient`).
-    var trainingMailRecipients: [String] {
-        settingsManager.settings.resolvedTrainingEmailRecipient.map { [$0] } ?? []
-    }
-
-    var trainingMailCC: [String] {
-        settingsManager.settings.resolvedTrainingEmailCC
-    }
-
-    var pdfMailSubject: String {
-        let dateStr = session.startDate.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(LanguageManager.appLocale))
-        let sport = session.workoutMetadata?.sport.localizedName ?? String(localized: "Workout", bundle: LanguageManager.appBundle)
-        return "Emuqu — \(sport), \(dateStr)"
-    }
-
-    /// Same generate flow as `generateAndShowPDFShare`, but presents the
-    /// mail composer instead of the system share sheet on completion.
-    /// Reuses the cached `pdfURL` when one exists for this session.
-    func generateAndShowPDFMail() async {
-        guard MFMailComposeViewController.canSendMail() else {
-            pdfMailError = String(localized: "Mail isn't set up on this device. Use Share PDF Report and pick Mail from the share sheet to compose without a Emuqu default account.", bundle: LanguageManager.appBundle)
-            return
-        }
-        guard let outcome = await cachedOrRenderedPDF() else { return }
-        switch outcome {
-        case .success(let url):
-            reportShare.presentedURL = url
-            pdfMailPresented = true
-        case .failure(let error):
-            pdfMailError = String(localized: "PDF render failed: \(error.localizedDescription)", bundle: LanguageManager.appBundle)
-        }
-    }
-
-    func generateAndShowPDFShare() async {
-        guard let outcome = await cachedOrRenderedPDF() else { return }
-        switch outcome {
-        case .success(let url):
-            reportShare.presentedURL = url
-            pdfSharePresented = true
-        case .failure(let error):
-            reportShare.error = String(localized: "PDF failed: \(error.localizedDescription)", bundle: LanguageManager.appBundle)
-        }
-    }
-
-    /// The cached PDF when it is still on disk (fast path: already rendered
-    /// for this session and not invalidated), else a fresh render. The fresh
-    /// file is cached only when no archive refresh invalidated the cache
-    /// while it rendered — it was drawn from the pre-refresh session, so it
-    /// is shown this once but never reused. Nil when the summary closed
-    /// while it rendered: the file is deleted and nothing is presented.
-    private func cachedOrRenderedPDF() async -> Result<URL, Error>? {
-        if let url = pdfURL, FileManager.default.fileExists(atPath: url.path) {
-            return .success(url)
-        }
-        let generation = reportShare.cacheGeneration
-        pdfGenerating = true
-        let outcome = await renderWorkoutPDF()
-        pdfGenerating = false
-        guard reportShare.summaryOnScreen else {
-            removeClosedSummaryPDF(outcome)
-            return nil
-        }
-        if case .success(let url) = outcome, generation == reportShare.cacheGeneration {
-            pdfURL = url
-        }
-        return outcome
-    }
-
-    /// CRITICAL: run the entire PDF render on a background task.
-    /// `WorkoutPDFReport` is NOT @MainActor; it's self-contained with
-    /// value-type inputs. A plain `Task { … }` inherits the calling actor and
-    /// would pin the UI thread for every CoreGraphics draw call in the 6-page
-    /// report — a user-visible freeze of 500 ms–2 s. The drawing happens on a
-    /// utility queue and the caller only hops back to MainActor for the final
-    /// state-flip that presents.
-    private func renderWorkoutPDF() async -> Result<URL, Error> {
-        let s = settingsManager.settings
-        let snapshotSession = session
-        let snapshotTrack = track
-        let snapshotUnits = units
-        let base = "emuqu-workout-\(Int(session.startDate.timeIntervalSince1970))"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(base).pdf")
-        return await Task.detached(priority: .userInitiated) {
-            let report = WorkoutPDFReport(
-                session: snapshotSession, track: snapshotTrack,
-                userMaxHR: s.effectiveMaxHR, userRestingHR: s.effectiveRestingHR,
-                userLTHR: s.effectiveLTHR, userBodyWeightKg: s.effectiveBodyWeightKg, units: snapshotUnits,
-                hrrBaseline: s.hrrBaseline
-            )
-            do {
-                try await report.generate(to: url)
-                return .success(url)
-            } catch {
-                return .failure(error)
-            }
-        }.value
     }
 
     /// Share row for an export built in memory when the summary opened. The
@@ -568,11 +346,4 @@ private func shareRowCaption(title: String, subtitle: String) -> some View {
             .foregroundStyle(AppTheme.textTertiary)
             .lineLimit(1)
     }
-}
-
-/// The PDF a render wrote after the summary closed: nothing will show it.
-/// At file scope: it reads nothing of the view.
-private func removeClosedSummaryPDF(_ outcome: Result<URL, Error>) {
-    guard case .success(let url) = outcome else { return }
-    attempt("FitnessSummaryCards.removeClosedSummaryPDF") { try FileManager.default.removeItem(at: url) }
 }

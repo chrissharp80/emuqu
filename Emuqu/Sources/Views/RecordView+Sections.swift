@@ -492,7 +492,7 @@ extension RecordView {
             do {
                 try await dependencies.storage.sessionDeletion.moveToTrash(session.id)
             } catch {
-                debugLog("[RecordView] ⚠️ Failed to delete discarded session \(session.id.uuidString.prefix(8)): \(error)")
+                debugLog("[RecordView] ⚠️ Failed to delete discarded session \(session.id.uuidString.prefix(8)): \(error)", level: .warning)
                 quickDiscardFailed = true
                 return
             }

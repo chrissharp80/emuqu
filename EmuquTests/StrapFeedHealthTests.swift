@@ -24,7 +24,8 @@ final class StrapFeedHealthTests: XCTestCase {
         lastSampleAt: TimeInterval? = nil,
         lastResubscribeAt: TimeInterval? = nil,
         lastLinkResetAt: TimeInterval? = nil,
-        sessionActive: Bool = true
+        sessionActive: Bool = true,
+        lastSampleContact: StrapSkinContact = .notReported
     ) -> Health.Inputs {
         Health.Inputs(
             now: at(now),
@@ -32,6 +33,7 @@ final class StrapFeedHealthTests: XCTestCase {
             linkedAt: isLinked ? linkedAt : nil,
             settledAt: settledAt.map(at),
             lastSampleAt: lastSampleAt.map(at),
+            lastSampleContact: lastSampleContact,
             lastResubscribeAt: lastResubscribeAt.map(at),
             lastLinkResetAt: lastLinkResetAt.map(at),
             sessionActive: sessionActive
@@ -147,6 +149,24 @@ final class StrapFeedHealthTests: XCTestCase {
         XCTAssertEqual(Health.resubscribeDelay(afterFailures: 2), 3)
         XCTAssertEqual(Health.resubscribeDelay(afterFailures: 3), 5)
         XCTAssertEqual(Health.resubscribeDelay(afterFailures: 1_000), 5)
+    }
+
+    // MARK: - Skin contact
+
+    /// Samples arriving with the sensor off the skin: shown, never acted on.
+    func testSamplesWithoutSkinContactShowNoContactAndDoNothing() {
+        XCTAssertEqual(
+            decide(inputs(now: 105, lastSampleAt: 100, lastSampleContact: .notTouching)),
+            Health.Decision(status: .noContact, action: .none)
+        )
+    }
+
+    /// Silence after a no-contact sample escalates exactly as any silence.
+    func testSilenceAfterANoContactSampleStillEscalates() {
+        let quiet = decide(inputs(now: 200, lastSampleAt: 100, lastSampleContact: .notTouching))
+        let plain = decide(inputs(now: 200, lastSampleAt: 100))
+        XCTAssertEqual(quiet, plain)
+        XCTAssertEqual(quiet.status, .stalled)
     }
 }
 

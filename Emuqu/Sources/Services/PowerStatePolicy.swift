@@ -16,10 +16,10 @@ import UIKit
 /// via the system notification and exposes observable state for SwiftUI.
 ///
 /// The launch housekeeping (`AppLaunchTasks.scheduleLaunchHousekeeping`)
-/// stretches only its road-context and workout-haptics prewarm sleeps by
-/// `launchDelayMultiplier`; migrations, backfill, rescore and sync are ordered
-/// by `LaunchCoordinator` phases, which take no delay, and its optional jobs
-/// are skipped in Low Power Mode. Recording sessions (HRV, workouts) ignore this — once the user
+/// reads `launchDelayMultiplier` only to tell Low Power Mode apart: its
+/// migrations, backfill, rescore, sync and road prewarm are ordered by
+/// `LaunchCoordinator` phases, which take no delay, and its optional jobs are
+/// skipped in Low Power Mode. Recording sessions (HRV, workouts) ignore this — once the user
 /// explicitly starts a recording, we run it through to completion.
 @Observable
 @MainActor

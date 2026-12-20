@@ -38,17 +38,16 @@ extension MorningResultsView {
         )
     }
 
-    /// Reanalysis, manual-window, strap-merge and report-export controls.
+    /// Reanalysis, manual-window, strap-merge and RR-export controls.
     var reanalysis: MorningReanalysisControls {
         MorningReanalysisControls(
-            vm: vm, sessionBox: HeapValue(session), result: result, recentSessions: recentSessions, collector: collector,
+            vm: vm, sessionBox: HeapValue(session), resultBox: HeapValue(result), collector: collector,
             sessionReanalysis: dependencies.collection.sessionReanalysis,
-            trainingMetricsCache: dependencies.analysis.trainingMetricsCache, settingsManager: dependencies.app.settingsManager,
+            settingsManager: dependencies.app.settingsManager,
             onReanalyze: onReanalyze,
             onReanalyzeAt: onReanalyzeAt,
             onApplyManualResult: onApplyManualResult,
             exportURL: $exportURL,
-            emailURL: $emailURL,
             isManualWindowMode: $isManualWindowMode,
             manualResult: $manualResult,
             manualPickMessage: $manualPickMessage,

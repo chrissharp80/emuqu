@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 
 /// The single place the app writes to the pasteboard.
 ///
-/// Every write sets `[.localOnly: true]`. A 60-second expiry is added only
+/// Every write sets `[.localOnly: true]`, except a report's Copy as text
+/// (`copyReportText`), which the user asks for to paste the report elsewhere. A 60-second expiry is added only
 /// when the caller passes the user's `preserveClipboardForPaste` as false;
 /// that setting is on by default, so by default the copy does not expire. Scattered write
 /// sites drift: a bare
@@ -39,6 +40,26 @@ enum PasteboardWriter {
         if !preserveForPaste {
             options[.expirationDate] = Date().addingTimeInterval(expirySeconds)
         }
+        return options
+    }
+
+    /// Copy a report's text for the user's other Apple devices too: the one
+    /// write without `.localOnly`, so Universal Clipboard can carry it. Only
+    /// a report's Copy as text calls it, an explicit request to copy that
+    /// report; every other copy stays local (`copy`). The expiry follows the
+    /// same setting as `copy`.
+    @MainActor
+    static func copyReportText(_ text: String, preserveForPaste: Bool) {
+        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: text]],
+                                      options: reportTextOptions(preserveForPaste: preserveForPaste))
+    }
+
+    /// The options `copyReportText` writes with: `pasteboardOptions` without
+    /// `.localOnly`.
+    @MainActor
+    static func reportTextOptions(preserveForPaste: Bool) -> [UIPasteboard.OptionsKey: Any] {
+        var options = pasteboardOptions(preserveForPaste: preserveForPaste)
+        options.removeValue(forKey: .localOnly)
         return options
     }
 

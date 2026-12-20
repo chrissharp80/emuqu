@@ -417,8 +417,8 @@ struct HistoryView: View {
     private func askAssistantAbout(entry: SessionArchiveEntry) {
         let dateString = entry.displayDate.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(LanguageManager.appLocale))
         var bits: [String] = []
-        if let score = entry.recoveryScore { // the 0-100 number the row shows
-            bits.append(String(localized: "recovery score \(historyDisplayScore(score).composite)/100", bundle: LanguageManager.appBundle))
+        if let score = entry.recoveryScore, let composite = historyDisplayScore(score).composite { // the 0-100 number the row shows
+            bits.append(String(localized: "recovery score \(composite)/100", bundle: LanguageManager.appBundle))
         }
         if let rmssd = entry.meanRMSSD {
             bits.append(String(localized: "RMSSD \(String(format: "%.1f", locale: LanguageManager.appLocale, rmssd))ms", bundle: LanguageManager.appBundle))
@@ -729,7 +729,8 @@ extension HistoryView {
 /// imports (RMSSD × stability) are scaled and clamped into 0-10. The one
 /// conversion of a stored score for display in History and its calendar
 /// (`HistoryCalendarView`'s day sheet), so the two show the same number.
-func historyDisplayScore(_ rawScore: Double) -> (readiness: Double, composite: Int) {
+/// The composite is nil when the stored score is not a finite number.
+func historyDisplayScore(_ rawScore: Double) -> (readiness: Double, composite: Int?) {
     let readiness = rawScore > 10 ? min(10, rawScore / 5.0) : rawScore
-    return (readiness, ScoreVerdict.safeDisplayScore(readiness * 10))
+    return (readiness, ScoreVerdict.shownScore(readiness * 10))
 }

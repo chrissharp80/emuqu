@@ -200,7 +200,10 @@ final class RedactionPatternTests: XCTestCase {
         "Emuqu/Sources/Utilities/DebugLog.swift",
         "Emuqu/Sources/Assistant/MetricsVerifier.swift",
         "Emuqu/Sources/Assistant/MetricsVerifier+Scope.swift",
-        "Emuqu/Sources/Assistant/MetricsVerifier+Turn.swift"
+        "Emuqu/Sources/Assistant/MetricsVerifier+Turn.swift",
+        "Emuqu/Sources/Assistant/TTSTextNormalizer.swift",
+        "Emuqu/Sources/Assistant/PhoneticOverrides.swift",
+        "Emuqu/Sources/Assistant/UserAssertedValuesParser.swift"
     ]
 
     /// `MedicalTermLexicon` fails open the same way — both guards reach its
@@ -241,6 +244,17 @@ final class RedactionPatternTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(checked, 10, "Scraped implausibly few patterns; the scan regex probably stopped matching")
+    }
+
+    /// The user-value patterns are built per metric at runtime, so the source
+    /// scrape above cannot see them; compile each one as the parser does.
+    func testEveryUserValuePatternCompiles() {
+        for metric in UserCorrectionDetector.knownMetrics {
+            for connectorRequired in [false, true] {
+                let pattern = UserCorrectionDetector.valuePattern(for: metric, connectorRequired: connectorRequired)
+                XCTAssertNoThrow(try NSRegularExpression(pattern: pattern), "\(metric) value pattern does not compile: \(pattern)")
+            }
+        }
     }
 
     private func sourceOfDebugLog() throws -> String {

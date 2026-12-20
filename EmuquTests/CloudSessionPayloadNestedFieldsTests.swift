@@ -38,7 +38,7 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         "HRVAnalysisResult": [
             "windowStart", "windowEnd", "timeDomain", "frequencyDomain", "nonlinear", "ansMetrics", "artifactPercentage",
             "cleanBeatCount", "analysisDate", "windowStartMs", "windowEndMs", "windowMeanHR", "windowHRStability",
-            "windowSelectionReason", "windowRelativePosition", "isConsolidated", "isOrganizedRecovery", "windowClassification",
+            "windowSelectionReason", "windowSelection", "windowRelativePosition", "isConsolidated", "isOrganizedRecovery", "windowClassification",
             "organizedRecoveryZones", "peakCapacity", "trainingContext", "isReanalysis", "overnightNadirHR",
             "overnightNadirTimeMs", "overnightMinHR", "overnightMaxHR", "overnightMeanHR", "estimatedMetrics"
         ],
@@ -47,6 +47,7 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         "NonlinearMetrics": ["sd1", "sd2", "sd1Sd2Ratio", "sampleEntropy", "approxEntropy", "dfaAlpha1", "dfaAlpha2", "dfaAlpha1R2"],
         "ANSMetrics": ["stressIndex", "pnsIndex", "snsIndex", "readinessScore", "respirationRate", "nocturnalHRDip", "nocturnalMedianHR"],
         "TimeRange": ["startMs", "endMs"],
+        "WindowSelection": ["method", "valueMs", "alpha1", "hrCVPercent", "positionPercent"],
         "PeakCapacity": ["peakRMSSD", "peakSDNN", "peakTotalPower", "windowDurationMinutes", "windowRelativePosition", "windowMeanHR"],
         "TrainingContext": ["recordedATL", "recordedCTL", "recordedTSB", "recordedYesterdayLoad", "daysSinceHardWorkout", "loadScale"],
         "WorkoutSnapshot": ["date", "type", "durationMinutes", "trimp"],
@@ -62,13 +63,14 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         ],
         "ReadingTag": ["id", "name", "colorHex", "isSystem"],
         "ImportedMetrics": ["rmssd", "rmssdRaw", "artifactPercent", "source", "sdnn"],
-        "DeviceProvenance": ["deviceId", "deviceModel", "firmwareVersion", "recordingMode", "appVersion", "osVersion", "capturedAt"],
+        "DeviceProvenance": ["deviceId", "deviceModel", "firmwareVersion", "recordingMode", "appVersion", "osVersion", "capturedAt", "deviceType"],
+        "StoredDeviceType": ["type"],
         "DataSourceSummary": ["selectedSource", "streamingBeats", "deviceBeats", "totalBeats", "beatDifferencePercent", "reconnectCount", "deviceModel"],
         "WorkoutMetadata": [
             "sport", "unrecognizedSportRawValue", "gpsPolyline", "gpsFixTimes", "gpsSegmentStarts", "distanceMeters",
             "elevationGainMeters", "elevationLossMeters", "splits", "laps", "liveMarkers", "pauseSpans", "activeSeconds",
             "samples", "healthKitHROffsets", "decouplingPercent", "efficiencyFactor", "luciaTRIMP", "hrTSS",
-            "analysisSnapshot", "partialDataReason", "recoveredAt", "extrapolatedTRIMP", "extrapolationConfidence",
+            "activeKilocalories", "analysisSnapshot", "partialDataReason", "recoveredAt", "extrapolatedTRIMP", "extrapolationConfidence",
             "extrapolationRouteName", "recognizedRouteName", "weatherSnapshot", "workoutFeeling", "workoutFeelingNote",
             "averagePowerWatts", "normalizedPowerWatts", "peakPowerWatts", "powerTSS", "intensityFactor", "variabilityIndex",
             "ftpAtTimeOfSession", "strokeCount", "averageSplitSecPer500m", "dragFactor", "sensorTrace", "effortTags"
@@ -159,7 +161,7 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         session.importedMetrics = HRVSession.ImportedMetrics(rmssd: 45, rmssdRaw: 46, artifactPercent: 1, source: "Test")
         session.deviceProvenance = DeviceProvenance(
             deviceId: CloudSessionPayload.appleWatchDeviceId, deviceModel: "Test", firmwareVersion: "1",
-            recordingMode: .streaming, appVersion: "1", osVersion: "1", capturedAt: earlier
+            recordingMode: .streaming, appVersion: "1", osVersion: "1", capturedAt: earlier, deviceType: StoredDeviceType(.h10)
         )
         session.dataSourceSummary = HRVSession.DataSourceSummary(
             selectedSource: "streaming", streamingBeats: 4, deviceBeats: 4, totalBeats: 4, beatDifferencePercent: 0, reconnectCount: 0
@@ -173,6 +175,7 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
     private func makeAnalysis() -> HRVAnalysisResult {
         var result = SnapshotFixtures.analysisResult()
         result.organizedRecoveryZones = [.init(startMs: 1_000, endMs: 301_000)]
+        result.windowSelection = WindowSelection(method: .organizedRecovery, valueMs: 48, alpha1: 0.9, hrCVPercent: 4, positionPercent: 50)
         result.peakCapacity = PeakCapacity(
             peakRMSSD: 60, peakSDNN: 70, peakTotalPower: 2_500, windowDurationMinutes: 5, windowRelativePosition: 0.4, windowMeanHR: 55
         )

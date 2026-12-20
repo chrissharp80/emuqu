@@ -357,17 +357,24 @@ struct SleepDetailV2View: View {
         }
     }
 
-    /// The hero is the night alone, the sleep the strap and the Watch
-    /// measured. A qualifying nap is named on its own line with when it ran
-    /// and where it came from, never folded into this number.
+    /// The hero is the sleep the score credits: the night plus any
+    /// qualifying nap. With a nap, the line under it splits that total into
+    /// the night and the nap, and the source line names when the nap ran and
+    /// where it came from.
     @ViewBuilder
     private func sleepHero(_ sleep: SleepData) -> some View {
         Text(verbatim: verdict.localizedWord)
             .font(.system(size: dt17, weight: .semibold))
             .foregroundStyle(verdict.textColor)
-        Text(verbatim: sleep.nightSleepFormatted)
+        Text(verbatim: sleep.creditedSleepFormatted)
             .font(.system(size: dt22, weight: .semibold, design: .rounded).monospacedDigit())
             .foregroundStyle(AppTheme.textPrimary)
+        if let parts = sleep.nightPlusNapLine {
+            Text(verbatim: parts)
+                .font(.system(size: dt13))
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         goalProgressBar(sleep: sleep)
         if let napLine = sleep.napSourceLine {
             Text(verbatim: napLine)

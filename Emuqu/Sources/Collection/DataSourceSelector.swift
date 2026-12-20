@@ -1,5 +1,19 @@
 import Foundation
 
+/// Which beats a night was analysed from. The raw values are the tags stored
+/// in `HRVSession.DataSourceSummary.selectedSource`.
+enum DataSource: String, Sendable {
+    /// The live stream alone.
+    case streaming
+    /// The strap's own recording alone.
+    case `internal`
+    /// The strap's recording with the stream filling its gaps.
+    case composite
+
+    /// Whether the strap's recorded beats are in the night.
+    var usesDeviceBeats: Bool { self != .streaming }
+}
+
 /// Selects the best data source when both streaming and internal recording are available
 /// Following Single Responsibility Principle: data source selection is separate from session management
 enum DataSourceSelector {
@@ -19,19 +33,15 @@ enum DataSourceSelector {
     /// Result of data source selection
     struct SelectionResult {
         let points: [RRPoint]
+        let source: DataSource
+        /// Why this source was chosen, for the log.
         let sourceDescription: String
-        let isComposite: Bool
 
-        /// Normalized source key for dashboard display ("composite", "internal", or "streaming")
-        var normalizedSource: String {
-            if isComposite { return "composite" }
-            if sourceDescription.contains("streaming") { return "streaming" }
-            return "internal"
-        }
+        var isComposite: Bool { source == .composite }
 
         /// Whether the strap's recorded beats are in `points`: the internal
         /// recording alone, or merged with the stream.
-        var usesDeviceBeats: Bool { isComposite || !sourceDescription.contains("streaming") }
+        var usesDeviceBeats: Bool { source.usesDeviceBeats }
     }
 
     /// Select the best data source from streaming and internal recording data.
@@ -66,7 +76,7 @@ enum DataSourceSelector {
             return nil
         }
         debugLog("[DataSourceSelector] Using streaming data (internal failed)")
-        return SelectionResult(points: streamingPoints, sourceDescription: "streaming (internal failed)", isComposite: false)
+        return SelectionResult(points: streamingPoints, source: .streaming, sourceDescription: "streaming (internal failed)")
     }
 
     private static func logBothSourcesFailed(streamingPoints: [RRPoint], internalPoints: [RRPoint]?) {
@@ -117,7 +127,7 @@ enum DataSourceSelector {
         let missingBeats = hasValidStreaming && logComparison(internalCount: internalData.count, streamingCount: streamingPoints.count)
         guard reachesPast || missingBeats else {
             debugLog("[DataSourceSelector] Using internal recording (\(hasValidStreaming ? "preferred" : "streaming failed"))")
-            return SelectionResult(points: internalData, sourceDescription: "internal", isComposite: false)
+            return SelectionResult(points: internalData, source: .internal, sourceDescription: "internal")
         }
         if reachesPast { debugLog("[DataSourceSelector] The stream runs past the internal recording's span - keeping its beats outside it") }
         return compositeOrStreaming(
@@ -152,12 +162,12 @@ enum DataSourceSelector {
             debugLog("[DataSourceSelector] Composite created: \(composite.count) beats")
             return SelectionResult(
                 points: composite,
-                sourceDescription: "composite (internal + streaming gap-fill)",
-                isComposite: true
+                source: .composite,
+                sourceDescription: "composite (internal + streaming gap-fill)"
             )
         }
         debugLog("[DataSourceSelector] Composite failed, using streaming (more beats: \(streamingPoints.count) vs internal: \(internalData.count))")
-        return SelectionResult(points: streamingPoints, sourceDescription: "streaming (composite failed)", isComposite: false)
+        return SelectionResult(points: streamingPoints, source: .streaming, sourceDescription: "streaming (composite failed)")
     }
 
     private static func compareDataSources(internalCount: Int, streamingCount: Int) -> DataSourceComparison {

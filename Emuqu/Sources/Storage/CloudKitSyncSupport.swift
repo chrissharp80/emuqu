@@ -800,6 +800,16 @@ enum CloudSyncMessages {
     static var historyFromAnotherPhone: String {
         String(localized: "History from your previous iPhone can't be opened on this one. If iCloud Keychain and iCloud Sync were on there, turn both on here to bring it back. Those readings are kept on this iPhone.", bundle: LanguageManager.appBundle)
     }
+    /// iCloud refused this build's container or entitlement; uploads wait
+    /// for the next launch (`PushStop.Cause.configuration`).
+    static var backupUnavailableInThisVersion: String {
+        String(localized: "iCloud backup isn't available in this version of the app. Sessions stay on this iPhone.", bundle: LanguageManager.appBundle)
+    }
+    /// Sessions iCloud refused one by one (`CloudErrorKind.heldBack`): kept
+    /// on this iPhone and sent again after an edit or a relaunch.
+    static func heldBackByICloud(_ count: Int) -> String {
+        String(localized: "Sessions iCloud refused, kept on this iPhone: \(count)", bundle: LanguageManager.appBundle)
+    }
     static var previousSyncTimedOut: String {
         String(localized: "Previous sync timed out — retrying", bundle: LanguageManager.appBundle)
     }

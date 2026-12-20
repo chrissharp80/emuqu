@@ -253,9 +253,20 @@ final class WorkoutTickLogicTests: XCTestCase {
     func testTheStrapsBeatsAreCutAtTheStop() {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         let strap = (0 ..< 400).map { RRPoint(t_ms: Int64($0) * 1000, rr_ms: 1000) }
-        let bounded = boundedToWorkoutWindow(strap, startDate: start, stopDate: start.addingTimeInterval(300))
+        let bounded = boundedToWorkoutWindow(strap, startDate: start, stopDate: start.addingTimeInterval(300)).kept
         XCTAssertEqual(bounded.count, 301)
         XCTAssertEqual(bounded.last?.t_ms, 300_000)
+    }
+
+    /// The beats the window leaves out are returned exactly, so the stop can
+    /// keep them before the strap's recording is marked saved: the 99 after
+    /// the stop, none twice and none lost.
+    func testTheWindowReturnsExactlyTheStrapBeatsItLeavesOut() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let strap = (0 ..< 400).map { RRPoint(t_ms: Int64($0) * 1000, rr_ms: 1000) }
+        let window = boundedToWorkoutWindow(strap, startDate: start, stopDate: start.addingTimeInterval(300))
+        XCTAssertEqual(window.dropped.map(\.t_ms), (301 ..< 400).map { Int64($0) * 1000 })
+        XCTAssertEqual((window.kept + window.dropped).map(\.t_ms), strap.map(\.t_ms))
     }
 
     // MARK: - Device-fetch density gate: decisions

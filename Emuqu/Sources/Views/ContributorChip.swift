@@ -19,7 +19,9 @@ import SwiftUI
 struct ContributorChip: View {
     enum Variant {
         case hrv(value: String, trend: Trend?)
-        case sleep(duration: String, efficiency: String?)
+        /// `nap` is a credited nap's duration, shown under the night as
+        /// "+ 2h 16m nap"; nil when the night has no nap credit.
+        case sleep(duration: String, efficiency: String?, nap: String? = nil)
         case vitals(status: VitalsStatus, leadVital: String?)
         case load(verdict: TrajectoryVerdict, subline: String)
     }
@@ -247,7 +249,7 @@ struct ContributorChip: View {
     private var primaryValue: String {
         switch variant {
         case let .hrv(value, _): value
-        case let .sleep(duration, _): duration
+        case let .sleep(duration, _, _): duration
         case let .vitals(status, _): status.word
         case let .load(verdict, _): verdict.localizedChipLabel
         }
@@ -266,10 +268,17 @@ struct ContributorChip: View {
     private var variantSubline: String? {
         switch variant {
         case let .hrv(_, trend): trend.map { trendSubline($0) }
-        case let .sleep(_, eff): eff.map { String(localized: "Eff \($0)", bundle: LanguageManager.appBundle) }
+        case let .sleep(_, eff, nap): Self.sleepSubline(efficiency: eff, nap: nap)
         case let .vitals(_, lead): lead
         case let .load(_, sub): sub
         }
+    }
+
+    /// A credited nap takes the subline, so the night and the nap show
+    /// together; the efficiency shows only when there is no nap.
+    private static func sleepSubline(efficiency: String?, nap: String?) -> String? {
+        if let nap { return String(localized: "+ \(nap) nap", bundle: LanguageManager.appBundle) }
+        return efficiency.map { String(localized: "Eff \($0)", bundle: LanguageManager.appBundle) }
     }
 
     private func trendSubline(_ trend: Trend) -> String {
@@ -316,9 +325,13 @@ struct ContributorChip: View {
         switch variant {
         case let .hrv(value, trend):
             [label, value, trend.map { Self.trendPhrase($0) }].compactMap { $0 }.joined(separator: ", ")
-        case let .sleep(duration, eff):
-            [label, duration, eff.map { String(localized: "efficiency \($0)", bundle: LanguageManager.appBundle) }]
-                .compactMap { $0 }.joined(separator: ", ")
+        case let .sleep(duration, eff, nap):
+            [
+                label, duration,
+                nap.map { String(localized: "plus \($0) nap", bundle: LanguageManager.appBundle) },
+                eff.map { String(localized: "efficiency \($0)", bundle: LanguageManager.appBundle) }
+            ]
+            .compactMap { $0 }.joined(separator: ", ")
         case let .vitals(status, lead):
             [label, status.word, lead].compactMap { $0 }.joined(separator: ", ")
         case let .load(verdict, sub):

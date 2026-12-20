@@ -26,6 +26,9 @@ final class RawRRBackup: @unchecked Sendable {
         let deviceId: String?
         let points: [RRPoint]
         let hash: String // SHA256 of the RR data for integrity verification
+        /// The workout whose trim or window cut left these beats out
+        /// (`keepDroppedBeats`); nil for a recording's own backup.
+        var leftOutOf: UUID?
 
         /// Duration in seconds
         var duration: TimeInterval {
@@ -119,15 +122,25 @@ final class RawRRBackup: @unchecked Sendable {
         var lastBackupTime: Date?
         /// How many points have been written to the append-only file (nil = legacy format)
         var backedUpCount: Int?
+        /// The workout whose trim or window cut left these beats out
+        /// (`BackupEntry.leftOutOf`); nil for a recording's own backup. Such
+        /// a backup holds no recording of its own, so it never stands for a
+        /// strap recording being saved (`holdsBackup`). It is still a Lost
+        /// Sessions entry, and counted as one.
+        let leftOutOf: UUID?
 
         // MARK: - Codable with defaults for new fields
 
         enum CodingKeys: String, CodingKey {
             case schemaVersion
-            case id, captureDate, fileName, beatCount, hash, archived, lastBackupTime, backedUpCount
+            case id, captureDate, fileName, beatCount, hash, archived, lastBackupTime, backedUpCount, leftOutOf
         }
 
-        init(id: UUID, captureDate: Date, fileName: String?, beatCount: Int, hash: String, archived: Bool, lastBackupTime: Date?, backedUpCount: Int? = nil) {
+        init(
+            id: UUID, captureDate: Date, fileName: String?, beatCount: Int, hash: String, archived: Bool,
+            lastBackupTime: Date?, backedUpCount: Int? = nil, leftOutOf: UUID? = nil
+        ) {
+            self.leftOutOf = leftOutOf
             self.id = id
             self.captureDate = captureDate
             self.fileName = fileName
@@ -151,6 +164,7 @@ final class RawRRBackup: @unchecked Sendable {
             archived = try container.decode(Bool.self, forKey: .archived)
             lastBackupTime = try container.decodeIfPresent(Date.self, forKey: .lastBackupTime)
             backedUpCount = try container.decodeIfPresent(Int.self, forKey: .backedUpCount)
+            leftOutOf = try container.decodeIfPresent(UUID.self, forKey: .leftOutOf)
         }
 
         func encode(to encoder: Encoder) throws {
@@ -164,6 +178,7 @@ final class RawRRBackup: @unchecked Sendable {
             try container.encode(archived, forKey: .archived)
             try container.encodeIfPresent(lastBackupTime, forKey: .lastBackupTime)
             try container.encodeIfPresent(backedUpCount, forKey: .backedUpCount)
+            try container.encodeIfPresent(leftOutOf, forKey: .leftOutOf)
         }
     }
 
@@ -357,23 +372,29 @@ final class RawRRBackup: @unchecked Sendable {
     /// could rewrite the file this replaces, or write a points file this
     /// removes back as an orphan. The body is `backupOnAppendQueue`.
     @discardableResult
-    func backup(points: [RRPoint], sessionId: UUID, deviceId: String? = nil, captureDate: Date? = nil) throws -> BackupEntry {
+    func backup(
+        points: [RRPoint], sessionId: UUID, deviceId: String? = nil, captureDate: Date? = nil, leftOutOf: UUID? = nil
+    ) throws -> BackupEntry {
         try appendQueue.sync {
-            try backupOnAppendQueue(points: points, sessionId: sessionId, deviceId: deviceId, captureDate: captureDate)
+            try backupOnAppendQueue(
+                points: points, sessionId: sessionId, deviceId: deviceId, captureDate: captureDate, leftOutOf: leftOutOf
+            )
         }
     }
 
     /// Body of `backup`, run on `appendQueue`; the re-seal, already there,
     /// calls it directly (`SealableBackupStore`).
     @discardableResult
-    func backupOnAppendQueue(points: [RRPoint], sessionId: UUID, deviceId: String?, captureDate: Date?) throws -> BackupEntry {
+    func backupOnAppendQueue(
+        points: [RRPoint], sessionId: UUID, deviceId: String?, captureDate: Date?, leftOutOf: UUID?
+    ) throws -> BackupEntry {
         guard !points.isEmpty else {
             throw BackupError.noDataToBackup
         }
         let existing = try replaceableIndexEntry(sessionId, newCount: points.count)
         let entry = BackupEntry(
             id: sessionId, captureDate: captureDate ?? existing?.captureDate ?? Date(), deviceId: deviceId,
-            points: points, hash: try Self.integrityHash(of: points)
+            points: points, hash: try Self.integrityHash(of: points), leftOutOf: leftOutOf
         )
         let wasPending = RawBackupSealer.isPending(sessionId)
         // The old files go only once the new row is on disk.
@@ -437,7 +458,8 @@ final class RawRRBackup: @unchecked Sendable {
             hash: entry.hash,
             archived: false,
             lastBackupTime: Date(),
-            backedUpCount: nil // nil = legacy format
+            backedUpCount: nil, // nil = legacy format
+            leftOutOf: entry.leftOutOf
         )
         replaceIndexRow(sessionId, with: indexEntry)
         do {
@@ -521,7 +543,7 @@ final class RawRRBackup: @unchecked Sendable {
             try appendBackup(points: points, sessionId: sessionId, deviceId: deviceId, captureDate: captureDate)
             return true
         } catch {
-            debugLog("[RawRRBackup] ❌ Incremental backup failed: \(error)")
+            debugLog("[RawRRBackup] ❌ Incremental backup failed: \(error)", level: .error)
             return false
         }
     }
@@ -532,7 +554,8 @@ final class RawRRBackup: @unchecked Sendable {
         return Date().timeIntervalSince(lastBackup) >= interval
     }
 
-    /// Get count of unarchived backups (potential data recovery candidates)
+    /// Count of unarchived backups, the Lost Sessions entries (potential data
+    /// recovery candidates).
     var unarchivedBackupCount: Int {
         indexLock.lock()
         let count = index.filter { !$0.archived }.count
@@ -615,7 +638,7 @@ final class RawRRBackup: @unchecked Sendable {
         do {
             return try retrieve(sessionId)
         } catch {
-            debugLog("[RawRRBackup] WARNING: Failed to retrieve backup \(sessionId.uuidString.prefix(8)): \(error)")
+            debugLog("[RawRRBackup] WARNING: Failed to retrieve backup \(sessionId.uuidString.prefix(8)): \(error)", level: .warning)
             return nil
         }
     }
@@ -733,11 +756,13 @@ final class RawRRBackup: @unchecked Sendable {
 extension RawRRBackup: SealableBackupStore {
     /// Whether any backup's capture date lies within `window` of `date`.
     /// The strap's start sequence asks this before it clears a recording: a
-    /// rescue backup is dated by the recording's own start.
+    /// rescue backup is dated by the recording's own start. A workout's
+    /// left-out beats (`leftOutOf`) are dated by that workout's start, not a
+    /// recording's, so they never count.
     func holdsBackup(capturedWithin window: TimeInterval, of date: Date) -> Bool {
         indexLock.lock()
         defer { indexLock.unlock() }
-        return index.contains { abs($0.captureDate.timeIntervalSince(date)) <= window }
+        return index.contains { $0.leftOutOf == nil && abs($0.captureDate.timeIntervalSince(date)) <= window }
     }
 
     /// Writes `entry` under a file name no earlier write used, then indexes it.

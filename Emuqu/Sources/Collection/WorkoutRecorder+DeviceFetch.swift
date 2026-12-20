@@ -112,6 +112,10 @@ extension WorkoutRecorder {
         /// recording is stopped after the summary shows
         /// (`StrapRecordingCoordinator.stopRecordingAfterSave`).
         let stopAfterSave: Bool
+        /// The downloaded strap beats the workout window left out
+        /// (`boundedToWorkoutWindow`), kept as a backup before the
+        /// recording is marked saved; empty when nothing was downloaded.
+        let droppedByWindow: [RRPoint]
     }
 
     /// Fetch the H10's internal recording (if any) and merge with the
@@ -139,40 +143,42 @@ extension WorkoutRecorder {
         startDate: Date,
         stopDate: Date
     ) async -> StrapAtStop {
-        guard strapRecordsThisWorkout() else { return StrapAtStop(points: streamingPoints, stopAfterSave: false) }
+        guard strapRecordsThisWorkout() else { return StrapAtStop(points: streamingPoints, stopAfterSave: false, droppedByWindow: []) }
         guard shouldFetchDeviceRecording(streamingPoints: streamingPoints, startDate: startDate, stopDate: stopDate) else {
-            return StrapAtStop(points: streamingPoints, stopAfterSave: true)
+            return StrapAtStop(points: streamingPoints, stopAfterSave: true, droppedByWindow: [])
         }
-        guard await strapIsBackForTransfer() else { return StrapAtStop(points: streamingPoints, stopAfterSave: false) }
-        let points = await mergeWorkoutRRWithDeviceFetch(
+        guard await strapIsBackForTransfer() else { return StrapAtStop(points: streamingPoints, stopAfterSave: false, droppedByWindow: []) }
+        let merged = await mergeWorkoutRRWithDeviceFetch(
             session: session, streamingPoints: streamingPoints, startDate: startDate, stopDate: stopDate
         )
-        return StrapAtStop(points: points, stopAfterSave: false)
+        return StrapAtStop(points: merged.points, stopAfterSave: false, droppedByWindow: merged.droppedByWindow)
     }
 
-    /// The download and merge for a stream that lacks beats.
+    /// The download and merge for a stream that lacks beats, with the
+    /// downloaded beats the workout window left out.
     private func mergeWorkoutRRWithDeviceFetch(
         session: HRVSession?,
         streamingPoints: [RRPoint],
         startDate: Date,
         stopDate: Date
-    ) async -> [RRPoint] {
+    ) async -> (points: [RRPoint], droppedByWindow: [RRPoint]) {
         debugLog("[Recorder.finalize] fetching H10 internal RR for workout merge…")
         guard let recording = await core.strapRecorder.fetchRecordingIfAvailable(recordedSince: startDate),
               !recording.points.isEmpty
         else {
             debugLog("[Recorder.finalize] H10 fetch returned no points — using streaming only (\(streamingPoints.count) beats)")
-            return streamingPoints
+            return (streamingPoints, [])
         }
         let onClock = recording.points(onClockOf: startDate, fallbackStart: lifecycle.deviceBackupArmedAt)
-        let bounded = boundedToWorkoutWindow(onClock, startDate: startDate, stopDate: stopDate)
-        guard !bounded.isEmpty else {
+        let window = boundedToWorkoutWindow(onClock, startDate: startDate, stopDate: stopDate)
+        guard !window.kept.isEmpty else {
             debugLog("[Recorder.finalize] no H10 points fell inside workout window — using streaming only (\(streamingPoints.count) beats)")
-            return streamingPoints
+            return (streamingPoints, window.dropped)
         }
-        return selectMergedWorkoutRR(
-            streamingPoints: streamingPoints, bounded: bounded, session: session, startDate: startDate
+        let merged = selectMergedWorkoutRR(
+            streamingPoints: streamingPoints, bounded: window.kept, session: session, startDate: startDate
         )
+        return (merged, window.dropped)
     }
 
     /// A strap workout whose backup was armed, or whose strap says it is
@@ -314,7 +320,7 @@ private func selectMergedWorkoutRR(
         debugLog("[Recorder.finalize] DataSourceSelector returned nil — streaming \(streamingPoints.count) + device \(bounded.count) → \(kept.count) beats")
         return kept
     }
-    debugLog("[Recorder.finalize] workout RR merged: streaming=\(streamingPoints.count) device=\(bounded.count) → \(selection.points.count) (\(selection.normalizedSource))")
+    debugLog("[Recorder.finalize] workout RR merged: streaming=\(streamingPoints.count) device=\(bounded.count) → \(selection.points.count) (\(selection.source.rawValue))")
     return selection.points
 }
 
@@ -333,13 +339,17 @@ private func selectMergedWorkoutRR(
 /// `clearAnyExistingExercises()` failed before this workout and the H10
 /// still has unrelated samples (e.g. last night's overnight) attached to
 /// the same fetch.
-func boundedToWorkoutWindow(_ devicePoints: [RRPoint], startDate: Date, stopDate: Date) -> [RRPoint] {
+///
+/// `dropped` is exactly the beats the window left out, on the same clock,
+/// so the caller can keep them before the strap's copy is marked saved.
+func boundedToWorkoutWindow(_ devicePoints: [RRPoint], startDate: Date, stopDate: Date) -> (kept: [RRPoint], dropped: [RRPoint]) {
     let workoutDurationMs = MillisecondOffset.between(stopDate, and: startDate, fallback: 0)
-    let bounded = zip(devicePoints, BeatTimeline.ms(devicePoints))
-        .filter { $0.1 >= 0 && $0.1 <= workoutDurationMs }
-        .map(\.0)
-    if bounded.count != devicePoints.count {
-        debugLog("[Recorder.finalize] H10 fetch returned \(devicePoints.count) points, \(devicePoints.count - bounded.count) outside workout window — discarded")
+    let timed = Array(zip(devicePoints, BeatTimeline.ms(devicePoints)))
+    let isInside: ((RRPoint, Int64)) -> Bool = { $0.1 >= 0 && $0.1 <= workoutDurationMs }
+    let kept = timed.filter(isInside).map(\.0)
+    let dropped = timed.filter { !isInside($0) }.map(\.0)
+    if !dropped.isEmpty {
+        debugLog("[Recorder.finalize] H10 fetch returned \(devicePoints.count) points, \(dropped.count) outside workout window — left out of the workout")
     }
-    return bounded
+    return (kept, dropped)
 }

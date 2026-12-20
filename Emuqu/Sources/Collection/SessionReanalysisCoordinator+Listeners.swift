@@ -184,12 +184,30 @@ extension SessionReanalysisCoordinator {
         })
     }
 
-    /// Runs on each HealthKit sleep-data bump (`observeHealthKitSleep`) and on
-    /// foreground. If today's morning session was scored without sleep (the
-    /// 30 s sleep poll at finalize time gave up before the Watch synced) or
-    /// the new sleep is materially better than the frozen snapshot, it updates
-    /// the snapshot and posts `.flowRecoveryRescoreNeeded`, which the rescore
-    /// listener (`installRescoreListener`) acts on.
+    /// Each unlock or activation (`NotificationTokens.protectedDataMayBeAvailable`)
+    /// runs `rereadHealthAfterUnlock`.
+    func observeUnlockForHealthRereads(on center: NotificationCenter) {
+        notificationObservers.observeProtectedDataMayBeAvailable(on: center) { [weak self] in
+            Task { @MainActor in await self?.rereadHealthAfterUnlock() }
+        }
+    }
+
+    /// Re-reads what a locked store may have left unanswered: today's sleep
+    /// and nap (`autoRefreshTodaysSleepIfImproved`), and the pulled sessions
+    /// still queued (`backfillSnapshotsForPulledSessions`). No HealthKit bump
+    /// follows a store opening, so nothing else would read them again.
+    func rereadHealthAfterUnlock() async {
+        await autoRefreshTodaysSleepIfImproved()
+        await backfillSnapshotsForPulledSessions([])
+    }
+
+    /// Runs on each HealthKit sleep-data bump (`observeHealthKitSleep`), on
+    /// unlock (`observeUnlockForHealthRereads`) and on foreground. If today's
+    /// morning session was scored without sleep (the Watch had not synced
+    /// when the morning read Health) or the new sleep is materially better
+    /// than the frozen snapshot, it updates the snapshot and posts
+    /// `.flowRecoveryRescoreNeeded`, which the rescore listener
+    /// (`installRescoreListener`) acts on.
     ///
     /// Conservative gate: only today's morning session, only when the delta is
     /// ≥ 20 min or the prior snapshot was empty. Repeated bumps with no
@@ -411,14 +429,22 @@ extension SessionReanalysisCoordinator {
     /// `await` here yields the main actor between sessions. Capped by
     /// the caller's `maxPerCycle` so the per-pull cost stays bounded.
     ///
-    /// Returns false when Health had nothing yet, or the write failed, so the
-    /// session is tried again on a later pass. The result is applied to the
-    /// archived copy as it is after the Health reads, not to the copy read
-    /// before them, so an edit made meanwhile is kept.
+    /// Returns false when Health had nothing yet, the sleep read went
+    /// unanswered (`PulledSleep.unanswered`), or the write failed, so the session is
+    /// tried again on a later pass. Vitals are written either way. The result
+    /// is applied to the archived copy as it is after the Health reads, not
+    /// to the copy read before them, so an edit made meanwhile is kept.
     private func backfillOneSession(_ session: HRVSession, sessionId: UUID) async -> Bool {
         let sessionEnd = session.endDate ?? session.startDate
-        let sleep = await pulledSessionSleep(session: session, sessionEnd: sessionEnd, sessionId: sessionId)
+        let pulled = await pulledSessionSleep(session: session, sessionEnd: sessionEnd, sessionId: sessionId)
         let vitals = await pulledSessionVitals(session: session, sessionEnd: sessionEnd)
+        let written = writeBackfill(sleep: pulled.sleep, vitals: vitals, sessionId: sessionId)
+        return written && !pulled.isUnanswered
+    }
+
+    /// Writes what Health answered; false when it answered nothing or the
+    /// write failed.
+    private func writeBackfill(sleep: SleepData?, vitals: HealthKitManager.RecoveryVitals, sessionId: UUID) -> Bool {
         guard sleep != nil || !vitals.isEmpty else {
             debugLog("[CloudKitBackfill] no HK sleep/vitals yet for \(sessionId.uuidString.prefix(8)) — skipping")
             return false
@@ -453,8 +479,8 @@ extension SessionReanalysisCoordinator {
         session: HRVSession,
         sessionEnd: Date,
         sessionId: UUID
-    ) async -> SleepData? {
-        let sleep: SleepData?
+    ) async -> PulledSleep {
+        let sleep: SleepData
         do {
             sleep = try await healthKit.fetchNightSleep(
                 for: session.startDate, recordingEnd: sessionEnd, rrPoints: session.rrSeries?.points,
@@ -462,14 +488,14 @@ extension SessionReanalysisCoordinator {
             )
         } catch {
             debugLog("[CloudKitBackfill] sleep fetch failed for \(sessionId.uuidString.prefix(8)): \(error.localizedDescription)", level: .warning)
-            return nil
+            return PulledSleep.failed(with: error)
         }
-        guard let sleep, sleep.nightSleepMinutes > 0 else { return nil }
+        guard sleep.nightSleepMinutes > 0 else { return .noSleep }
         guard sleep.plausiblyBelongsToRecording(start: session.startDate, end: sessionEnd) else {
             debugLog("[CloudKitBackfill] rejected implausible sleep for \(sessionId.uuidString.prefix(8)) — \(sleep.nightSleepMinutes)m does not overlap the \(Int(sessionEnd.timeIntervalSince(session.startDate) / 60))m recording", level: .warning)
-            return nil
+            return .noSleep
         }
-        return sleep
+        return .found(sleep)
     }
 }
 
@@ -490,6 +516,8 @@ private func postSleepRescoreRequest(
         "onset moved \(verdict.onsetMovedMin)m"
     } else if verdict.napCreditFilled {
         "nap credit filled"
+    } else if verdict.sleepBoundsFilled {
+        "unknown sleep bounds filled"
     } else {
         "Δtotal \(verdict.delta)m"
     }
@@ -502,4 +530,33 @@ private func postSleepRescoreRequest(
             "detail": "auto-refresh on HK sleep arrival: \(verdict.priorMinutes)m → \(verdict.newMinutes)m (Δ \(verdict.delta)m), \(rescoreReason)"
         ]
     )
+}
+
+/// What a pulled session's sleep read gave.
+enum PulledSleep {
+    case found(SleepData)
+    /// Health answered with no sleep for the night, or with an error that
+    /// answers as none (`TrainingHealthQueries.answersAsNone`): the session
+    /// is done.
+    case noSleep
+    /// Health did not answer: the store was locked, the read timed out, or
+    /// any other error. The session stays queued and is read again on a
+    /// later pass.
+    case unanswered
+
+    var sleep: SleepData? {
+        if case let .found(sleep) = self { return sleep }
+        return nil
+    }
+
+    var isUnanswered: Bool {
+        if case .unanswered = self { return true }
+        return false
+    }
+
+    /// `.noSleep` for an error that answers as none
+    /// (`TrainingHealthQueries.answersAsNone`); `.unanswered` for any other.
+    static func failed(with error: any Error) -> PulledSleep {
+        TrainingHealthQueries.answersAsNone(error) ? .noSleep : .unanswered
+    }
 }

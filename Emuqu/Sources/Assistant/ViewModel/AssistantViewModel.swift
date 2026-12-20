@@ -658,8 +658,16 @@ final class AssistantViewModel: ToolRunnerHost, TurnRouterHost {
     ///
     /// Also tears down voice TTS if it's mid-utterance. Without this, Stop
     /// cancels the LLM but the synthesizer keeps reading whatever it had
-    /// already buffered — the user taps Stop and the AI keeps talking.
+    /// already buffered — the user taps Stop and the AI keeps talking. A
+    /// voice reply cut off here reopens the mic (`stopAnyOngoingSpeech`).
     func cancel() {
+        cancelStream()
+        services.voiceConversationController.stopAnyOngoingSpeech()
+    }
+
+    /// `cancel()` without touching voice: for voice's own teardown and
+    /// interrupt, which silence the reply themselves.
+    func cancelStream() {
         // Bump the generation BEFORE cancelling so the cancelled task's
         // eventual `finishStream` no-ops instead of trampling state for
         // any new send the user kicks off in the meantime.
@@ -674,7 +682,6 @@ final class AssistantViewModel: ToolRunnerHost, TurnRouterHost {
         // immediately on cancel so a stop-button tap during an Apple
         // turn doesn't leave the registry retained until the next send.
         services.appleToolDispatcher.setRegistry(nil)
-        services.voiceConversationController.stopAnyOngoingSpeech()
     }
 
     /// Chat-bar dismiss for the error banner. Lets

@@ -814,7 +814,23 @@ extension WatchSessionManager: WCSessionDelegate {
             self.log.info("[WatchSession] activationDidComplete state=\(state) error=\(errDesc)")
             self.isActivated = activated
             self.isReachable = reachable
+            if activated { self.advertiseLiveStateReply() }
             self.applyActivation(activated: activated, reachable: reachable)
+        }
+    }
+
+    /// Puts the reply-support key (`liveStateReplyKey`) into the context the
+    /// iPhone reads, keeping any queued request already there. The key stays
+    /// in `applicationContext` once written, so later launches write nothing.
+    @MainActor
+    private func advertiseLiveStateReply() {
+        let session = WCSession.default
+        guard session.applicationContext[Self.liveStateReplyKey] as? Bool != true else { return }
+        do {
+            try session.updateApplicationContext(Self.withLiveStateReplySupport(session.applicationContext))
+            log.info("[WatchSession] advertised live-state reply support")
+        } catch {
+            log.error("[WatchSession] couldn't advertise live-state reply support: \(error.localizedDescription)")
         }
     }
 
@@ -869,9 +885,20 @@ extension WatchSessionManager: WCSessionDelegate {
         Task { @MainActor in self.apply(snapshot) }
     }
 
+    /// The iPhone sends live state with a reply handler once this build has
+    /// advertised `liveStateReplyKey`. The empty reply goes back at once: it
+    /// is the iPhone's signal that the send arrived, so it can send the next.
+    nonisolated func session(
+        _ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void
+    ) {
+        replyHandler([:])
+        let snapshot = InboundMessage(message)
+        Task { @MainActor in self.apply(snapshot) }
+    }
+
     /// Handle the `transferUserInfo` channel — iOS's
     /// reliable fallback for `sendMessage` when the live channel keeps
-    /// timing out (`WCErrorCodeTransferTimedOut`). Routes through the
+    /// timing out (`WCErrorCodeMessageReplyTimedOut`). Routes through the
     /// same `apply` so strap state / live state / any future message
     /// type lands uniformly regardless of which transport got there.
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {

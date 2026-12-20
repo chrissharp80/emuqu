@@ -288,6 +288,9 @@ jobs:
       - name: Logger never logs through itself
         run: ./scripts/check_logger_self_reference.sh
 
+      - name: Log severity is the level, not the text
+        run: ./scripts/check_log_level_markers.sh
+
 
       - name: No .shared read outside the composition root
         run: ./scripts/check_no_shared_outside_root.sh
@@ -555,7 +558,9 @@ jobs:
 
       - name: Resolve simulator destination
         id: destination
-        run: echo "value=$(./scripts/select_simulator_destination.sh $SCHEME $PROJECT)" >> "$GITHUB_OUTPUT"
+        run: |
+          destination="$(./scripts/select_simulator_destination.sh $SCHEME $PROJECT)"
+          echo "value=$destination" >> "$GITHUB_OUTPUT"
 
       # Scope comes from the job `env:` above, which reads the dispatch input.
       # Do not set `TEST_SCOPE` in a step `env:`: a step `env:` beats a job

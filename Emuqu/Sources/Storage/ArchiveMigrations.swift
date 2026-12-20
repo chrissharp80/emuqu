@@ -33,7 +33,7 @@ extension ArchiveMigrations {
             do {
                 try archive.fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
             } catch {
-                debugLog("[Archive] ⚠️ Failed to create QuarantinedDuplicates directory: \(error)")
+                debugLog("[Archive] ⚠️ Failed to create QuarantinedDuplicates directory: \(error)", level: .warning)
                 return
             }
         }
@@ -43,7 +43,7 @@ extension ArchiveMigrations {
             try Self.quarantineReadme.data(using: .utf8)?
                 .write(to: readme, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
-            debugLog("[Archive] ⚠️ Failed to write quarantine README: \(error)")
+            debugLog("[Archive] ⚠️ Failed to write quarantine README: \(error)", level: .warning)
         }
     }
 

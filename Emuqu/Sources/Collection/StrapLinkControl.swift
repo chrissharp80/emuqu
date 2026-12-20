@@ -211,19 +211,21 @@ struct StrapLinkControl {
         #endif
     }
 
-    /// A sample arrived on the feed.
+    /// A sample arrived on the feed, saying `skinContact` about the sensor.
     ///
     /// The first one on a link is logged with how long the link took to
     /// deliver it — the number a slow connect is judged by.
     ///
     /// A beat past the end of a background hold wakes the hold to let go.
-    func noteSample(at date: Date = Date()) {
+    func noteSample(at date: Date, skinContact: StrapSkinContact) {
         runtime.lastSampleAt = date
+        runtime.lastSampleContact = skinContact
         state.setupSlowedByAnotherApp = false
         if let releaseAt = runtime.backgroundReleaseAt, date >= releaseAt { runtime.signal.fire() }
-        guard state.feedStatus != .live else { return }
+        let status = StrapFeedHealth.Status.delivering(skinContact)
+        guard state.feedStatus != status else { return }
         let wasSettingUp = state.feedStatus == .settingUp
-        state.feedStatus = .live
+        state.feedStatus = status
         guard wasSettingUp, let linkedAt = runtime.linkedAt else { return }
         let seconds = date.timeIntervalSince(linkedAt)
         debugLog("[PolarManager] First heart-rate sample \(String(format: "%.1f", seconds)) s after the link came up")

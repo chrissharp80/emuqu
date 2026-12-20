@@ -1,5 +1,3 @@
-import MessageUI
-import QuickLook
 import SwiftUI
 
 // MARK: - MorningResultsView Actions
@@ -42,12 +40,12 @@ extension MorningResultsView {
     /// say "Recovery Needed" under a ring that says "Good". The app documents
     /// one score.
     private func diagnosticCard(_ summary: AnalysisSummaryGenerator.AnalysisSummary) -> some View {
-        let verdict = ScoreVerdict(score: vm.compositeRecoveryScore)
+        let verdict = vm.compositeRecoveryScore.map { ScoreVerdict(score: $0) }
         return DiagnosticCard(
-            title: verdict.localizedWord,
+            title: verdict?.localizedWord ?? String(localized: "Score unavailable", bundle: LanguageManager.appBundle),
             explanation: summary.analysisExplanation,
-            icon: verdict.glyphName,
-            color: verdict.color
+            icon: verdict?.glyphName ?? "exclamationmark.circle",
+            color: verdict?.color ?? AppTheme.textSecondary
         )
     }
 
@@ -135,58 +133,28 @@ extension MorningResultsView {
         .padding(.top, 8)
     }
 
-    /// Primary row: Export PDF and Export RR
+    /// Primary row: Export PDF (the Reports screen on this night's report)
+    /// and Export RR.
     private var exportButtonsRow: some View {
         HStack(spacing: 12) {
-            generatingButton
-            emailReportButton
+            reportButton
             exportRRButton
         }
     }
 
-    @ViewBuilder
-    private var emailReportButton: some View {
-        if MFMailComposeViewController.canSendMail() {
-            emailReportAction
-        }
-    }
-
-    private var emailReportAction: some View {
+    /// Opens the Reports screen on this night's Recovery report, where it is
+    /// previewed, emailed or copied. Reports are made from the archive, so
+    /// the button waits until this night is saved there (an import before
+    /// Done is not).
+    private var reportButton: some View {
         Button {
-            showEmailSectionPicker = true
+            reportRequest = ReportRequest(kind: .recovery, sessionID: session.id)
         } label: {
-            emailReportLabel
-        }
-        .buttonStyle(.zenSecondary)
-        .disabled(vm.isGeneratingEmailPDF)
-        .sheet(isPresented: $showEmailSectionPicker) {
-            emailSectionPickerSheet
-        }
-    }
-
-    @ViewBuilder
-    private var emailReportLabel: some View {
-        if vm.isGeneratingEmailPDF {
-            HStack {
-                ProgressView()
-                    .scaleEffect(0.8)
-                Text(String(localized: "Preparing...", bundle: LanguageManager.appBundle))
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            Label(String(localized: "Email Report", bundle: LanguageManager.appBundle), systemImage: "envelope.fill")
+            Label(String(localized: "Export PDF", bundle: LanguageManager.appBundle), systemImage: "doc.fill")
                 .frame(maxWidth: .infinity)
         }
-    }
-
-    private var emailSectionPickerSheet: some View {
-        ReportSectionPicker(
-            onGenerate: { style, sections in
-                reanalysis.emailReport(style: style, sections: sections, onFailure: showExportError)
-            },
-            availableSections: reanalysis.availableReportSections
-        )
-        .presentationDetents([.medium, .large])
+        .buttonStyle(.zenSecondary)
+        .disabled(collector.archive.entryById(session.id) == nil)
     }
 
     /// Where every export from this screen reports a failure: the alert
@@ -294,47 +262,5 @@ extension MorningResultsView {
             }
             .buttonStyle(.zenSecondary)
         }
-    }
-
-    private var generatingButton: some View {
-        generatePDFButton
-    }
-
-    private var generatePDFButton: some View {
-        Button {
-            showReportSectionPicker = true
-        } label: {
-            generatePDFLabel
-        }
-        .buttonStyle(.zenSecondary)
-        .disabled(vm.isGeneratingPDF)
-        .sheet(isPresented: $showReportSectionPicker) {
-            reportSectionPickerSheet
-        }
-    }
-
-    @ViewBuilder
-    private var generatePDFLabel: some View {
-        if vm.isGeneratingPDF {
-            HStack {
-                ProgressView()
-                    .scaleEffect(0.8)
-                Text(String(localized: "Generating...", bundle: LanguageManager.appBundle))
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            Label(String(localized: "Export PDF", bundle: LanguageManager.appBundle), systemImage: "doc.fill")
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var reportSectionPickerSheet: some View {
-        ReportSectionPicker(
-            onGenerate: { style, sections in
-                reanalysis.exportPDF(style: style, sections: sections, onFailure: showExportError)
-            },
-            availableSections: reanalysis.availableReportSections
-        )
-        .presentationDetents([.medium, .large])
     }
 }

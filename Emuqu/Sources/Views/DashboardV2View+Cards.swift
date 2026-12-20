@@ -7,14 +7,14 @@ extension DashboardV2View {
     // MARK: - Score-changed-while-away banner
 
     @ViewBuilder
-    func scoreChangedBanner(_ change: PendingScoreChange.Entry) -> some View {
+    func scoreChangedBanner(_ change: PendingScoreChange.Entry, shown: ShownScoreChange) -> some View {
         let delta = change.newScore - change.priorScore
         let tint: Color = delta >= 0 ? AppTheme.primary : .orange
         HStack(spacing: 12) {
             Image(systemName: delta >= 0 ? "arrow.up.right" : "arrow.down.right")
                 .scaledFont(size: 16, weight: .semibold)
                 .foregroundStyle(tint)
-            scoreChangeCaption(change)
+            scoreChangeCaption(change, shown: shown)
             Spacer()
             dismissScoreChangeButton
         }
@@ -43,11 +43,24 @@ extension DashboardV2View {
         }
     }
 
+    /// The two scores a score-changed banner shows.
+    struct ShownScoreChange {
+        let prior: Int
+        let new: Int
+    }
+
     /// The stored scores are on the 0–10 scale; the ring shows ×10, so the
-    /// banner does too ("67 → 74", not "7 → 7").
-    func scoreChangeCaption(_ change: PendingScoreChange.Entry) -> some View {
-        let priorInt = ScoreVerdict.safeDisplayScore(change.priorScore * 10)
-        let newInt = ScoreVerdict.safeDisplayScore(change.newScore * 10)
+    /// banner does too ("67 → 74", not "7 → 7"). Nil when either score is not
+    /// a finite number: no banner is shown for it.
+    static func shownScores(_ change: PendingScoreChange.Entry) -> ShownScoreChange? {
+        guard let prior = ScoreVerdict.shownScore(change.priorScore * 10),
+              let new = ScoreVerdict.shownScore(change.newScore * 10) else { return nil }
+        return ShownScoreChange(prior: prior, new: new)
+    }
+
+    func scoreChangeCaption(_ change: PendingScoreChange.Entry, shown: ShownScoreChange) -> some View {
+        let priorInt = shown.prior
+        let newInt = shown.new
         return VStack(alignment: .leading, spacing: 2) {
             Text(String(localized: "\(Self.scoreChangeReason(change.reason)) — score updated", bundle: LanguageManager.appBundle))
                 .font(.subheadline.weight(.semibold))
@@ -329,21 +342,33 @@ extension DashboardV2View {
     @ViewBuilder
     var heroRing: some View {
         if daysCollected == 0 {
-            ScoreRing(state: .noData, size: .hero)
+            ScoreRing(state: .noData, size: .hero, onRevealed: heroRevealed)
         } else if !ScoreAppearancePolicy.showsScore(baselineNights: baselineNights) {
-            ScoreRing(state: .buildingBaseline(day: baselineNights, target: ScoreAppearancePolicy.provisionalBaselineNights), size: .hero)
+            ScoreRing(
+                state: .buildingBaseline(day: baselineNights, target: ScoreAppearancePolicy.provisionalBaselineNights),
+                size: .hero, onRevealed: heroRevealed
+            )
+        } else if heroScoreUnavailable {
+            ScoreRing(state: .error(message: String(localized: "Score unavailable", bundle: LanguageManager.appBundle)), size: .hero, onRevealed: heroRevealed)
         } else if let score = displayedScore, let verdict {
-            ScoreRing(state: .default(score: score, verdict: verdict), size: .hero, snappy: ScoreAppearancePolicy.stage(baselineNights: baselineNights) == .full)
-                .onTapGesture { openMorningReport() }
-                // Tapping opens the morning report; VoiceOver has to know
-                // it is a button to offer it.
-                .accessibilityAddTraits(.isButton)
-                // Long-press hero ring → context
-                // menu with Share recovery card / Re-analyze / Copy data.
-                .contextMenu { heroContextMenu }
+            scoredHeroRing(score: score, verdict: verdict)
         } else {
-            ScoreRing(state: .loading, size: .hero)
+            ScoreRing(state: .loading, size: .hero, onRevealed: heroRevealed)
         }
+    }
+
+    private func scoredHeroRing(score: Int, verdict: ScoreVerdict) -> some View {
+        ScoreRing(
+            state: .default(score: score, verdict: verdict), size: .hero,
+            snappy: ScoreAppearancePolicy.stage(baselineNights: baselineNights) == .full, onRevealed: heroRevealed
+        )
+            .onTapGesture { openMorningReport() }
+            // Tapping opens the morning report; VoiceOver has to know
+            // it is a button to offer it.
+            .accessibilityAddTraits(.isButton)
+            // Long-press hero ring → context
+            // menu with Share recovery card / Re-analyze / Copy data.
+            .contextMenu { heroContextMenu }
     }
 
     /// Tap on the morning hero opens the morning report — matches the strip

@@ -453,7 +453,7 @@ extension WorkoutLiveCoachingNamespace {
         let safetyFirst = medicalSafetyNotice(for: destination)
         if let ask = routeUnconfirmed(destination, typed: destinationKey == "address") { return Self.withSafetyNotice(ask, safetyFirst) }
         guard let userLoc = await routingUserLocation() else {
-            let noFix = FactValue.missing(reason: .notRecorded, detail: "couldn't get a current location fix to route from — open the app foreground or start a workout to warm up the GPS pipeline")
+            let noFix = Self.noRoutingFixValue(status: LocationFinder.locationAuthorizationStatus())
             return Self.withSafetyNotice(noFix, safetyFirst)
         }
         let outcome = routeOutcome(await computeRoute(from: userLoc, to: destination, mode: mode), destination: destination)
@@ -511,6 +511,9 @@ extension WorkoutLiveCoachingNamespace {
         case let .success(route)?:
             return .record(routeRecord(route))
         case let .failure(error)?:
+            if case DirectionsError.trailNotReadableYet = error {
+                return .missing(reason: .unreadable, detail: ActiveTrailRead.unlockToContinueDetail)
+            }
             return .missing(reason: .notRecorded, detail: routeFailureDetail(error, destination: destination))
         case nil:
             return .missing(reason: .notRecorded, detail: "route lookup timed out — check connectivity and try again")
@@ -594,36 +597,6 @@ extension WorkoutLiveCoachingNamespace {
             return .failed(.missing(reason: .notRecorded, detail: "no home address saved — tell the user to set it in Settings → Biometrics → Home Address, then ask again"))
         }
         return .resolved(.address(saved))
-    }
-
-    // Fast-path the cache. Workout running
-    // with phone locked = AmbientLocationService /
-    // WorkoutLocationManager have been keeping fresh fixes
-    // in `services.roadGeocodingService.current` and
-    // `services.ambientLocationService.latestLocation`. No
-    // reason to cold-fetch.
-    @MainActor private func routingUserLocation() async -> CLLocation? {
-        if let cached = services.ambientLocationService.cachedLocation(maxAgeSec: 60) {
-            return cached
-        }
-        return await coldGPSFix()
-    }
-
-    // Cold-GPS fix as a suspending timeout race (no
-    // semaphore bridge). Budgets:
-    // 7 s outer ceiling around LocationFinder's own 5 s
-    // fix timeout; failure or timeout falls into the
-    // same "couldn't get a fix" envelope. Fix only: routing
-    // needs no address, so no reverse geocode is spent here.
-    @MainActor private func coldGPSFix() async -> CLLocation? {
-        await FactResolveTimeout.withTimeout(seconds: 7) {
-            do {
-                return try await LocationFinder.detachedFirstUsableLocation(timeoutSec: 5)
-            } catch {
-                debugLog("[directions.routeTo] cold GPS fix failed: \(error.localizedDescription)")
-                return nil
-            }
-        }
     }
 
     // Compute the route with a 4 s budget: well under the ~10 s main-thread
@@ -895,26 +868,18 @@ extension WorkoutLiveCoachingNamespace {
             """,
             valueType: "String"
         ) {
-            // HRR capture state isn't published anywhere, so this derives a
-            // coarse signal: the live-workout broker has a snapshot while a
-            // workout runs, and the archive shows the post-Stop window.
+            // The live-workout broker has a snapshot while a workout runs;
+            // the recorder holds each post-Stop capture's state.
             let open = services.liveWorkoutBroker.currentSnapshot() != nil || postStopHRRWindowOpen()
             return .string(open ? "capturing_or_active" : "idle")
         }
     }
 
-    /// True while the most recent workout ended within the HRR capture window
-    /// (plus the write grace the summary allows) and its drops have not been
-    /// written yet. The broker is cleared at Stop, before the capture starts,
-    /// so it cannot show this window.
-    @MainActor private func postStopHRRWindowOpen(now: Date = Date()) -> Bool {
-        let window = Double(WorkoutStatsCards.hrrCaptureWindowSec + WorkoutStatsCards.hrrWriteGraceSec)
-        let archive = services.sessionArchive
-        guard let entry = archive.store.entries.filter({ $0.sessionType == .workout }).max(by: { $0.date < $1.date }),
-              let end = entry.endDate, now.timeIntervalSince(end) <= window,
-              let session = archive.retrieveLightweightOrLog(entry.sessionId, caller: "WorkoutLiveCoachingNamespace.hrrCaptureStatus")
-        else { return false }
-        return session.workoutMetadata?.hrrSamples == nil
+    /// True while a post-Stop heart-rate-recovery capture is running in this
+    /// process (`WorkoutLifecycle.hrrCaptures`). The broker is cleared at
+    /// Stop, before the capture starts, so it cannot show this window.
+    @MainActor private func postStopHRRWindowOpen() -> Bool {
+        services.recorderBox.recorder?.lifecycle.isCapturingHRR ?? false
     }
 
     // MARK: - location.journey
@@ -936,8 +901,11 @@ extension WorkoutLiveCoachingNamespace {
     }
 
     private func resolveJourney() -> FactValue {
-        let trail = services.breadcrumbStore.load()
-        guard let trail else {
+        let read = services.breadcrumbStore.readActive()
+        if case .unreadableForNow = read {
+            return .missing(reason: .unreadable, detail: ActiveTrailRead.unlockToContinueDetail)
+        }
+        guard let trail = read.trail else {
             return .missing(reason: .notRecorded, detail: "no active breadcrumb trail — journey intelligence runs on a Get Me Back trail; engage Get Me Back from the Fitness tab (a workout alone does not record one)")
         }
         guard let snap = JourneyIntelligenceService.snapshot(for: trail) else {

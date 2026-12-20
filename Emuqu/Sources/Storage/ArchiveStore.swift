@@ -33,4 +33,26 @@ struct ArchiveStore {
             throw error
         }
     }
+
+    /// The `schemaVersion` the held session file states, read on its own, so
+    /// a file a newer build wrote still answers when the rest of it does not
+    /// decode here. Nil (logged) when the session is not indexed or its file
+    /// cannot be read, opened or parsed; 0 when it states none.
+    func statedSchemaVersion(_ id: UUID) -> Int? {
+        state.archiveLock.lock()
+        defer { state.archiveLock.unlock() }
+        guard let entry = entryById(id) else { return nil }
+        do {
+            let plaintext = try Self.plaintextBytes(try readSessionBytes(for: entry, id: id), id: id, encryption: state.encryption)
+            return try JSONDecoder().decode(StatedSchemaVersion.self, from: plaintext).schemaVersion ?? 0
+        } catch {
+            debugLog("[Archive] Could not read the schema version of session \(id.uuidString.prefix(8)): \(error)", level: .warning)
+            return nil
+        }
+    }
+
+    /// Only the top-level `schemaVersion` of a session file.
+    private struct StatedSchemaVersion: Decodable {
+        let schemaVersion: Int?
+    }
 }

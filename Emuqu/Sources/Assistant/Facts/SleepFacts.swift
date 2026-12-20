@@ -261,23 +261,34 @@ struct SleepNamespace: FactNamespaceResolver {
         if session.sleepSnapshot != nil {
             return Self.sleepRecord(for: session, userAge: userAge, typicalSleepHours: typicalSleepHours)
         }
-        let live: FactValue? = await FactResolveTimeout.withTimeout(seconds: 5) {
-            await liveSleepRecord(for: session, userAge: userAge, typicalSleepHours: typicalSleepHours)
+        let queries = services.healthKitManager.sleepQueries
+        let start = session.startDate, end = session.endDate ?? services.now
+        return await Self.sleepRecordFromRead(session: session, userAge: userAge, typicalSleepHours: typicalSleepHours) {
+            try await queries.fetchSleepData(for: start, recordingEnd: end)
         }
-        return live.map { OvernightArchive.labeled($0, session) }
-            ?? .missing(reason: .notRecorded, detail: "no sleep snapshot and HealthKit returned no sleep for that window")
     }
 
-    /// Nil on a query failure or a night HealthKit has no sleep for.
-    private func liveSleepRecord(for session: HRVSession, userAge: Int?, typicalSleepHours: Double) async -> FactValue? {
-        do {
-            let data = try await services.healthKitManager.sleepQueries.fetchSleepData(
-                for: session.startDate, recordingEnd: session.endDate ?? services.now
-            )
-            guard data.nightSleepMinutes > 0 else { return nil }
-            return Self.sleepRecordFromData(data, session: session, userAge: userAge, typicalSleepHours: typicalSleepHours, live: true)
-        } catch {
-            return nil
+    /// The ceiling on a live sleep read, in seconds.
+    static let liveSleepReadTimeoutSec: Double = 5
+
+    /// The live sleep record `read` returns, labeled with `session`. A night
+    /// Health has no sleep for, or a read Health answered with none
+    /// (`HealthFactAnswer`), is `.notRecorded`; any other failure and a read
+    /// that does not finish within `timeout` are unanswered
+    /// (`.notYetComputed`), never "no sleep".
+    static func sleepRecordFromRead(
+        session: HRVSession, userAge: Int?, typicalSleepHours: Double,
+        timeout: Double = liveSleepReadTimeoutSec,
+        read: @escaping @Sendable () async throws -> SleepData
+    ) async -> FactValue {
+        let noSleep = "no sleep snapshot and HealthKit returned no sleep for that window"
+        switch await HealthFactAnswer.boundedRead(seconds: timeout, read) {
+        case nil: return HealthFactAnswer.unanswered
+        case let .failure(error)?: return HealthFactAnswer.missing(forFailure: error, noneDetail: noSleep)
+        case let .success(data)?:
+            guard data.nightSleepMinutes > 0 else { return .missing(reason: .notRecorded, detail: noSleep) }
+            let record = sleepRecordFromData(data, session: session, userAge: userAge, typicalSleepHours: typicalSleepHours, live: true)
+            return OvernightArchive.labeled(record, session)
         }
     }
 
@@ -736,39 +747,11 @@ struct VitalsNamespace: FactNamespaceResolver {
             """,
             valueType: "Record"
         ) {
-            let result = await latestHeartRateSample()
-            guard let result else {
-                return .missing(reason: .notRecorded, detail: "no HR sample in the last 10 minutes — wear your Apple Watch or start a workout to get a live reading")
+            let heartRate = services.healthKitManager.heartRate
+            let now = services.now
+            return await Self.heartRateNowFromRead(now: now) {
+                try await heartRate.fetchHeartRateSamplesDetailed(from: now.addingTimeInterval(-Self.heartRateNowWindowSec), to: now)
             }
-            return .record([
-                "bpm": .double(result.bpm),
-                "observed_at": .date(result.at),
-                "age_seconds": .double(services.now.timeIntervalSince(result.at)),
-                "source": .string(result.source)
-            ])
-        }
-    }
-
-    /// A suspending fetch, not a Task.detached + semaphore
-    /// bridge (which would park the calling thread for up to 5 s). 5 s ceiling;
-    /// thrown HealthKit errors are swallowed, because absence
-    /// is what `notRecorded` means to the caller.
-    private func latestHeartRateSample() async -> (bpm: Double, at: Date, source: String)? {
-        await FactResolveTimeout.withTimeout(seconds: 5) { await newestHeartRateInLastTenMinutes() }
-    }
-
-    /// nil on any failure. A thrown HealthKit error is swallowed on purpose:
-    /// absence is exactly what `notRecorded` means to the caller.
-    private func newestHeartRateInLastTenMinutes() async -> (bpm: Double, at: Date, source: String)? {
-        let now = services.now
-        do {
-            let samples = try await services.healthKitManager
-                .heartRate.fetchHeartRateSamplesDetailed(from: now.addingTimeInterval(-600), to: now)
-            guard let latest = samples.max(by: { $0.date < $1.date }) else { return nil }
-            return (bpm: latest.hr, at: latest.date, source: latest.source)
-        } catch {
-            // Swallow — the caller treats absence as notRecorded.
-            return nil
         }
     }
 }
@@ -824,11 +807,13 @@ struct RecoveryNamespace: FactNamespaceResolver {
 
     /// The score on the dashboard's 0-100 scale, and the frozen training
     /// readiness. Stored as 0-10; sent raw, the model would read 7.2 while
-    /// the ring shows 72. Empty for an unscored night.
+    /// the ring shows 72. Empty for an unscored night; a non-finite stored
+    /// score is said to be unavailable, never 0.
     static func scoreFields(_ session: HRVSession) -> [String: FactValue] {
         var out: [String: FactValue] = [:]
         if let score = session.recoveryScore {
-            out["score"] = .integer(RecoveryScoreCalculator.displayScore(score * 10))
+            out["score"] = ScoreVerdict.shownScore(score * 10).map(FactValue.integer)
+                ?? .missing(reason: .unreadable, detail: "score unavailable: the stored score is not a number")
             out["scale"] = .string("0-100 (higher = more recovered)")
         }
         if let readiness = session.frozenReadiness { out["training_readiness"] = .double(readiness) }

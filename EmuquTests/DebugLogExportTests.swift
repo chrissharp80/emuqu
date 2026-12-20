@@ -95,9 +95,22 @@ final class InMemoryDebugLoggerTests: XCTestCase {
         ]
         let logger = DebugLogger(inMemory: entries)
         XCTAssertEqual(logger.entries.map(\.message), entries.map(\.message))
-        XCTAssertEqual(logger.errorCatalog.map(\.message), ["[Sync] Upload failed", "⚠️ low battery"])
+        XCTAssertEqual(logger.errorCatalog.map(\.message), ["[Sync] Upload failed"])
         XCTAssertFalse(logger.persistentLoggingEnabled, "a fixture logger must never write a log file")
         XCTAssertFalse(logger === DebugLogger.shared)
+    }
+
+    /// The level alone decides what Recent Problems lists: an `.info` line
+    /// with a marker in its text is not a problem, a `.warning` line without
+    /// one is.
+    func testTheCatalogReadsTheLevelNotTheText() {
+        let at = Date(timeIntervalSince1970: 1_622_534_400)
+        let entries: [DebugLogger.LogEntry] = [
+            .init(timestamp: at, message: "[Import] ERROR column not found, using default", category: "Import", level: .info),
+            .init(timestamp: at, message: "[Polar] ❌ scan retried", category: "Polar", level: .info),
+            .init(timestamp: at, message: "[Sync] quota reached", category: "CloudKit", level: .warning)
+        ]
+        XCTAssertEqual(DebugLogger(inMemory: entries).errorCatalog.map(\.message), ["[Sync] quota reached"])
     }
 
     /// A Mac copies files from a cabled iPhone's app-group container only

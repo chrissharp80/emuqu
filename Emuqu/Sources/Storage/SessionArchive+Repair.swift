@@ -38,7 +38,7 @@ extension SessionArchive {
         do {
             try state.saveIndex()
         } catch {
-            debugLog("[Archive] ⚠️ Failed to save index after repair: \(error)")
+            debugLog("[Archive] ⚠️ Failed to save index after repair: \(error)", level: .warning)
             throw error
         }
         return state.index.count

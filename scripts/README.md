@@ -6,7 +6,9 @@ Utility scripts for the Emuqu project.
 
 ### `select_simulator_destination.sh`
 
-Selects the first usable iOS Simulator destination for the `Emuqu` scheme.
+Selects the iPhone 17e iOS 27.2 simulator, the one the snapshot references are
+recorded on, for the `Emuqu` scheme. Exits non-zero, listing the simulators it
+found, when that simulator is missing.
 
 ```bash
 ./scripts/select_simulator_destination.sh

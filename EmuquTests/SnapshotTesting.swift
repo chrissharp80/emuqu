@@ -79,9 +79,14 @@ extension SnapshotTesting {
     /// renders as that sign and its test compares the sign with itself. A
     /// hosting view's layer rendered without a window draws a flat colour.
     /// `isBlank` and `isUnsupportedPlaceholder` below refuse both captures.
+    ///
+    /// `view` is built inside the render, after the isolated dependencies are
+    /// installed and the time zone pinned: a view model a view makes in its
+    /// `init` from `AppDependencies.current` would otherwise read the app
+    /// host's settings (a birthday, a sleep target) from the simulator.
     @MainActor
-    static func render(
-        _ view: some View,
+    static func render<V: View>(
+        _ view: @autoclosure () -> V,
         size: CGSize = defaultSize
     ) -> (pixels: [UInt8], width: Int, height: Int)? {
         let hostTimeZone = NSTimeZone.default
@@ -94,6 +99,12 @@ extension SnapshotTesting {
         UIView.setAnimationsEnabled(false)
         let isolated = isolatedDependencies()
         let installed = AppDependencies.install(isolated.dependencies)
+        // The palette reads the appearance and colour themes from the
+        // settings manager it follows, which the app host set at launch to the
+        // simulator's own settings; a simulator left on the dark theme would
+        // draw every card dark. It follows the isolated, default settings for
+        // the render and the host's again after it.
+        AppTheme.follow(isolated.dependencies.app.settingsManager)
         let window = SnapshotWindow(size: size)
         let previousKey = window.windowScene?.keyWindow
         defer {
@@ -105,11 +116,12 @@ extension SnapshotTesting {
             }
             previousKey?.makeKey()
             installed.end()
+            AppTheme.follow(AppDependencies.current.app.settingsManager)
             isolated.discard()
             UIView.setAnimationsEnabled(animated)
         }
-        let pinnedView = pinned(view, size: size).environment(\.dependencies, isolated.dependencies)
-        window.rootViewController = UIHostingController(rootView: pinnedView)
+        let pinnedView = pinned(view(), size: size).environment(\.dependencies, isolated.dependencies)
+        window.rootViewController = SnapshotHost(rootView: pinnedView)
         window.makeKeyAndVisible()
         guard let image = settle(window) else { return nil }
         return rgba(image)
@@ -172,9 +184,13 @@ extension SnapshotTesting {
     /// is on: the app's views then skip their reveal, digit-roll and
     /// breathing animations and draw their final state, which is the state a
     /// reference should hold (the setter is the underscored one; the public
-    /// property is read-only).
+    /// property is read-only). Scroll edge effects are hidden: the soft edge
+    /// a scroll view draws at the top is as tall as the device's top safe
+    /// area (about 47 pt on an iPhone 17e, 63 pt on an iPhone 18 Pro Max),
+    /// even with the inset taken out of the layout.
     private static func pinned(_ view: some View, size: CGSize) -> some View {
         view
+            .modifier(HiddenScrollEdgeEffects())
             .frame(width: size.width, height: size.height)
             .background(Color(.systemBackground))
             .environment(\.colorScheme, .light)
@@ -321,9 +337,12 @@ extension SnapshotTesting {
 }
 
 /// The window a snapshot is drawn in: `size` points, light, left to right,
-/// at `SnapshotTesting.scale`, with no safe area. Without the override the
-/// insets would be the simulator's notch and home indicator, which differ by
-/// device, so a reference would hold whichever device recorded it.
+/// at `SnapshotTesting.scale`, reporting no safe area. The override alone does
+/// not keep the device out of a render: the root view controller still takes
+/// a top inset from the scene (47 pt on an iPhone 17e, 62 pt on an iPhone 18
+/// Pro Max), and a navigation bar still makes room for the status bar (47 pt
+/// and 54 pt). `SnapshotHost` removes both, so a reference does not depend on
+/// which simulator recorded it.
 @MainActor
 final class SnapshotWindow: UIWindow {
     override var safeAreaInsets: UIEdgeInsets { .zero }
@@ -345,6 +364,35 @@ final class SnapshotWindow: UIWindow {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+}
+
+/// The root view controller of a `SnapshotWindow`. It hides the status bar,
+/// which takes the scene's top inset and the status bar's height out of the
+/// hosted view and every navigation bar in it, and its `safeAreaRegions` is
+/// empty, so SwiftUI lays the view out with no inset either.
+@MainActor
+final class SnapshotHost<Content: View>: UIHostingController<Content> {
+    override var prefersStatusBarHidden: Bool { true }
+
+    override init(rootView: Content) {
+        super.init(rootView: rootView)
+        safeAreaRegions = []
+    }
+
+    @available(*, unavailable)
+    required init?(coder aDecoder: NSCoder) { nil }
+}
+
+/// Hides every scroll edge effect in the view, on the iOS versions that
+/// draw one.
+private struct HiddenScrollEdgeEffects: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .all)
+        } else {
+            content
+        }
+    }
 }
 
 // MARK: - The unsupported-content placeholder
@@ -566,15 +614,15 @@ extension XCTestCase {
     /// pixel reference would fail on timing alone. The check still runs the
     /// whole screen, its `onAppear` and `task` included.
     @MainActor
-    func assertRenders(
-        of view: some View,
+    func assertRenders<V: View>(
+        of view: @autoclosure () -> V,
         named name: String,
         size: CGSize = SnapshotTesting.defaultSize,
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
         pinEnglishLanguage()
-        guard let shot = renderWithinStack(view, size: size, check: "render check '\(name)'", file: file, line: line) else { return }
+        guard let shot = renderWithinStack(view(), size: size, check: "render check '\(name)'", file: file, line: line) else { return }
         if let refusal = SnapshotTesting.refusal(of: shot.pixels, width: shot.width, size: size) {
             XCTFail("render check '\(name)': \(refusal)", file: file, line: line)
         }
@@ -585,11 +633,11 @@ extension XCTestCase {
     /// the simulator too (`-stack_size` in the project), so a screen past it
     /// crashes here; past half of it fails here first, with its size.
     @MainActor
-    func renderWithinStack(
-        _ view: some View, size: CGSize, check: String, file: StaticString, line: UInt
+    func renderWithinStack<V: View>(
+        _ view: @autoclosure () -> V, size: CGSize, check: String, file: StaticString, line: UInt
     ) -> (pixels: [UInt8], width: Int, height: Int)? {
         var rendered: (pixels: [UInt8], width: Int, height: Int)?
-        let stack = StackHighWater.bytesUsed { rendered = SnapshotTesting.render(view, size: size) }
+        let stack = StackHighWater.bytesUsed { rendered = SnapshotTesting.render(view(), size: size) }
         guard let shot = rendered else {
             XCTFail("\(check): view failed to render", file: file, line: line)
             return nil
@@ -608,8 +656,8 @@ extension XCTestCase {
     /// a small header). Raw rather than PNG so the comparison is over exactly
     /// the bytes rendered, with no encoder version in the path.
     @MainActor
-    func assertSnapshot(
-        of view: some View,
+    func assertSnapshot<V: View>(
+        of view: @autoclosure () -> V,
         named name: String,
         size: CGSize = SnapshotTesting.defaultSize,
         file: StaticString = #filePath,
@@ -618,7 +666,7 @@ extension XCTestCase {
         // Copy comes from `LanguageManager.appBundle`, which the SwiftUI
         // environment does not reach; references hold the English copy.
         pinEnglishLanguage()
-        guard let shot = renderWithinStack(view, size: size, check: "snapshot '\(name)'", file: file, line: line) else { return }
+        guard let shot = renderWithinStack(view(), size: size, check: "snapshot '\(name)'", file: file, line: line) else { return }
         if let refusal = SnapshotTesting.refusal(of: shot.pixels, width: shot.width, size: size) {
             XCTFail("snapshot '\(name)': \(refusal)", file: file, line: line)
             return

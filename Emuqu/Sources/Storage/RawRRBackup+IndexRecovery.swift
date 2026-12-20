@@ -99,7 +99,7 @@ extension RawRRBackup {
         guard let entry = attempt("RawRRBackup.decodeOneShot", { try Self.decodeLegacyBackup(at: url, encryption: encryption) }) else { return nil }
         return BackupIndex(
             id: entry.id, captureDate: entry.captureDate, fileName: name, beatCount: entry.points.count,
-            hash: entry.hash, archived: false, lastBackupTime: nil, backedUpCount: nil
+            hash: entry.hash, archived: false, lastBackupTime: nil, backedUpCount: nil, leftOutOf: entry.leftOutOf
         )
     }
 

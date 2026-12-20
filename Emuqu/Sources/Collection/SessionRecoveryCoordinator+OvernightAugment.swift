@@ -21,7 +21,7 @@ extension SessionRecoveryCoordinator {
     ) async -> OvernightAugmentResult {
         guard let session = archive.retrieveOrLog(sessionId) else { return .failed }
         // Nothing to add if the device recording is already in the mix.
-        if let src = session.dataSourceSummary?.selectedSource, src == "internal" || src == "composite" {
+        if session.dataSourceSummary?.source?.usesDeviceBeats == true {
             return .alreadyMerged
         }
         guard await reconnectStrapForAugment() else { return .notReachable }
@@ -97,7 +97,7 @@ extension SessionRecoveryCoordinator {
         reanalysis.service.reexportIfReadingsChanged(from: before, to: rescored)
         let mergedBeatCount = rescored.rrSeries?.points.count ?? 0
         debugLog("[RRCollector] augmentOvernight: merged \(strap.points.count) strap + \(streamedCount) streamed → \(mergedBeatCount) beats, source=\(rescored.dataSourceSummary?.selectedSource ?? "?")")
-        return .merged(source: rescored.dataSourceSummary?.selectedSource ?? "internal", beats: mergedBeatCount, score: rescored.recoveryScore)
+        return .merged(source: rescored.dataSourceSummary?.selectedSource ?? DataSource.internal.rawValue, beats: mergedBeatCount, score: rescored.recoveryScore)
     }
 
     /// A night whose beats an edit changed, analysed again: in full, or, for
@@ -216,7 +216,7 @@ extension SessionRecoveryCoordinator {
     private func keepDownload(_ strap: PulledStrapRecording, after step: AugmentStep) {
         switch Self.downloadKeeping(after: step, leftBeatsOut: strap.leftBeatsOut) {
         case .markSaved:
-            strapRecorder.device.noteSaved(strap.recording)
+            strapRecorder.device.noteSaved(strap.recording, beatsWritten: strap.recording.points.count)
         case .rescue where step == .failed:
             keepUnsavedDownload(strap.recording)
         case .rescue:
@@ -251,7 +251,7 @@ extension SessionRecoveryCoordinator {
         session: HRVSession, mergedCount: Int, selection: DataSourceSelector.SelectionResult?, existingCount: Int, strapCount: Int
     ) -> HRVSession.DataSourceSummary {
         HRVSession.DataSourceSummary(
-            selectedSource: selection?.normalizedSource ?? "internal",
+            selectedSource: (selection?.source ?? .internal).rawValue,
             streamingBeats: existingCount,
             deviceBeats: strapCount,
             totalBeats: mergedCount,

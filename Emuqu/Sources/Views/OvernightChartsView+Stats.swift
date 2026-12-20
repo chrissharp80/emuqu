@@ -69,18 +69,16 @@ struct OvernightStatsComputer: Sendable {
     /// Assemble the rendered stats. Everything here is projection and
     /// formatting — the analysis itself already happened. The peak-HRV search
     /// stays inside the 30-70% band of the resolved sleep window. With no HR,
-    /// the HR fields are 0 with an empty nadir time (the HealthKit gap fill
-    /// treats 0 as missing); with no rolling RMSSD, the peak time is empty.
+    /// the nadir and max are nil (the HealthKit gap fill fills them); with no
+    /// rolling RMSSD in the band, the peak is nil.
     private func makeStats(_ inputs: StatsInputs) -> OvernightStats {
         let band = Self.peakSearchBand(sleepStartMs: inputs.sleepStartMs, sleepEndMs: inputs.sleepEndMs)
         let (peakHRV, avgRMSSD) = findPeakHRV(rollingRMSSD: inputs.rollingRMSSD, band: band)
         let (window, sleep) = (windowFields(inputs), sleepFields(inputs, durationMs: inputs.series.clockSpanMs))
-        let (rolling, nadir) = (inputs.rollingRMSSD.map { ($0.index, $0.rmssd) }, inputs.nadirPoint ?? (index: 0, hr: 0, timeMs: 0))
+        let rolling = inputs.rollingRMSSD.map { ($0.index, $0.rmssd) }
         return OvernightStats(
-            nadirHR: nadir.hr, nadirIndex: nadir.index, nadirTimeMs: nadir.timeMs,
-            nadirTimeFormatted: inputs.nadirPoint.map { formatClockTime(inputs.series.wallClockTime(forTMs: $0.timeMs)) } ?? "",
-            minHR: nadir.hr, maxHR: inputs.peakPoint?.hr ?? 0, avgHR: Self.trimmedMeanHR(inputs.hrValues), peakRMSSD: peakHRV?.rmssd ?? 0,
-            peakHRVIndex: peakHRV?.index ?? 0, peakHRVTimeMs: peakHRV?.timeMs ?? 0, peakHRVTimeFormatted: peakHRV.map { formatClockTime(inputs.series.wallClockTime(forTMs: $0.timeMs)) } ?? "",
+            nadir: nadirPoint(inputs), maxHR: inputs.peakPoint?.hr, avgHR: Self.trimmedMeanHR(inputs.hrValues),
+            peak: peakHRV.map { peakPoint($0, series: inputs.series) },
             avgRMSSD: avgRMSSD, rollingRMSSD: rolling, hrValues: inputs.hrValues.map { ($0.index, $0.hr) },
             allHrValues: inputs.allHrValues.map { ($0.index, $0.hr) }, allRollingRMSSD: rolling,
             windowStartIndex: result.windowStart, windowEndIndex: result.windowEnd, windowStartMs: window.startMs, windowEndMs: window.endMs,
@@ -91,6 +89,23 @@ struct OvernightStatsComputer: Sendable {
             chartEndMs: Self.chartEnd(lastPoint: inputs.lastPoint, segmentRanges: inputs.segmentRanges), healthKitHR: [],
             organizedRecoveryZones: organizedZones(series: inputs.series, flags: inputs.flags),
             peakSearchBandMs: hasKnownSleepBoundaries ? band : nil, asleepMeanHR: asleepMeanHR(inputs)
+        )
+    }
+
+    /// The sleeping heart rate's lowest point, with its clock time.
+    private func nadirPoint(_ inputs: StatsInputs) -> OvernightStats.HRPoint? {
+        inputs.nadirPoint.map {
+            OvernightStats.HRPoint(
+                hr: $0.hr, index: $0.index, timeMs: $0.timeMs,
+                timeFormatted: formatClockTime(inputs.series.wallClockTime(forTMs: $0.timeMs))
+            )
+        }
+    }
+
+    private func peakPoint(_ sample: OvernightPeakHRV.Sample, series: RRSeries) -> OvernightStats.PeakHRV {
+        OvernightStats.PeakHRV(
+            rmssd: sample.rmssd, index: sample.index, timeMs: sample.timeMs,
+            timeFormatted: formatClockTime(series.wallClockTime(forTMs: sample.timeMs))
         )
     }
 

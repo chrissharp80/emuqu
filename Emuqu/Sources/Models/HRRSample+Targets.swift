@@ -6,6 +6,11 @@ extension HRRSample {
     /// The offsets after Stop the capture aims for: one and two minutes.
     static let targetOffsetsSec = [60, 120]
 
+    /// Seconds after Stop that the recorder captures recovery for: through
+    /// the two-minute target, the last of `targetOffsetsSec`. The capture
+    /// service, the summary's countdowns and the card all use it.
+    static let captureWindowSec = 120
+
     /// How far a reading may lie from its target and still stand as that
     /// target's reading. The one tolerance the capture accepts a late or
     /// sparse reading by and the summary reads it back with

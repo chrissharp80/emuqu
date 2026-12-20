@@ -89,6 +89,8 @@ final class StrapLinkRuntime {
     var linkedPeripheralId: UUID?
     var settledAt: Date?
     var lastSampleAt: Date?
+    /// What the latest sample said about skin contact.
+    var lastSampleContact: StrapSkinContact = .notReported
     var lastResubscribeAt: Date?
     var lastLinkResetAt: Date?
 
@@ -150,6 +152,7 @@ final class StrapLinkRuntime {
         linkedAt = nil
         settledAt = nil
         lastSampleAt = nil
+        lastSampleContact = .notReported
         lastResubscribeAt = nil
         linkWasAlreadyOpen = false
     }

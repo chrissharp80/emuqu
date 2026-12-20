@@ -122,7 +122,7 @@ final class DebugLogger {
         logFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("debug_log-\(UUID().uuidString).txt")
         logFile = BoundedLogFile(url: logFileURL, bound: Self.maxFileSize, trimTarget: Self.maxFileSize / 2)
         _entries = entries
-        _errorCatalog = entries.filter { Self.shouldCatalog(message: $0.message, level: $0.level) }
+        _errorCatalog = entries.filter { Self.shouldCatalog(level: $0.level) }
     }
 
     /// Resolve the log file path once: `logFileLocation`, with a log left at
@@ -262,10 +262,10 @@ final class DebugLogger {
         }
         guard !batch.isEmpty else { return }
         appendToRingBuffer(batch)
-        if batch.contains(where: { Self.isSignificant(message: $0.message, level: $0.level) }) {
+        if batch.contains(where: { Self.isSignificant(level: $0.level) }) {
             NotificationCenter.default.post(name: DebugLogger.significantLogPosted, object: nil)
         }
-        let problems = batch.filter { Self.shouldCatalog(message: $0.message, level: $0.level) }
+        let problems = batch.filter { Self.shouldCatalog(level: $0.level) }
         guard !problems.isEmpty else { return }
         errorCatalog.append(contentsOf: problems)
         if errorCatalog.count > 1000 {
@@ -304,20 +304,18 @@ final class DebugLogger {
         exportBuffer.withLock { change(&$0) }
     }
 
-    /// Worth waking the Diagnostics badge for.
-    nonisolated private static func isSignificant(message: String, level: LogLevel) -> Bool {
-        level >= .warning ||
-            message.contains("❌") || message.contains("✅") ||
-            message.contains("⚠️") || message.contains("disconnected")
+    /// Worth waking the Diagnostics badge for: a `.warning` or `.error`
+    /// line. The level alone decides; the text is never read for it
+    /// (`scripts/check_log_level_markers.sh` keeps a marker from standing in
+    /// for a level).
+    nonisolated private static func isSignificant(level: LogLevel) -> Bool {
+        level >= .warning
     }
 
-    /// Error catalog (user-facing "Recent Problems") — only genuine issues.
-    /// Catches: explicit .warning/.error level, emoji markers developers
-    /// already use for real failures, and all-caps ERROR/WARNING labels.
-    nonisolated private static func shouldCatalog(message: String, level: LogLevel) -> Bool {
-        if level >= .warning { return true }
-        return message.contains("❌") || message.contains("⚠️") ||
-            message.contains("ERROR") || message.contains("WARNING")
+    /// Error catalog (user-facing "Recent Problems"): the `.warning` and
+    /// `.error` lines, by level alone.
+    nonisolated private static func shouldCatalog(level: LogLevel) -> Bool {
+        level >= .warning
     }
 
     // MARK: - Disk I/O
@@ -514,19 +512,33 @@ final class DebugLogger {
     nonisolated private static let compiledPatterns =
         OSAllocatedUnfairLock<[String: NSRegularExpression]>(initialState: [:])
 
+    /// What a compiled pattern is for, named in the log line when it fails
+    /// to compile.
+    enum PatternPurpose: String, Sendable {
+        /// Log redaction: a failure leaves the log un-redacted.
+        case redaction = "REDACTION PATTERN FAILED TO COMPILE — redaction is degraded"
+        /// Rewriting text before it is spoken: a failure leaves it unrewritten.
+        case speechText = "SPEECH TEXT PATTERN FAILED TO COMPILE — spoken text is not rewritten"
+        /// Reading values the user stated: a failure reads none.
+        case userValues = "USER VALUE PATTERN FAILED TO COMPILE — stated values are not read"
+    }
+
     nonisolated static func compiledPattern(
         _ pattern: String,
-        options: NSRegularExpression.Options = []
+        options: NSRegularExpression.Options = [],
+        purpose: PatternPurpose = .redaction
     ) -> NSRegularExpression? {
         let key = "\(options.rawValue)|\(pattern)"
         if let cached = compiledPatterns.withLock({ $0[key] }) { return cached }
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else {
-            // Deliberately not silent: redaction failing open is a privacy bug.
-            NSLog("[DebugLog] REDACTION PATTERN FAILED TO COMPILE — redaction is degraded: %@", pattern)
+        do {
+            let regex = try NSRegularExpression(pattern: pattern, options: options)
+            compiledPatterns.withLock { $0[key] = regex }
+            return regex
+        } catch {
+            // Deliberately not silent: a pattern that fails to compile fails open.
+            NSLog("[DebugLog] %@: %@ (%@)", purpose.rawValue, pattern, error.localizedDescription)
             return nil
         }
-        compiledPatterns.withLock { $0[key] = regex }
-        return regex
     }
 
     nonisolated private static func replacing(_ text: String, _ pattern: String, with template: String) -> String {

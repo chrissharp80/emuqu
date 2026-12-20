@@ -132,11 +132,11 @@ final class TopoElevationServiceTests: XCTestCase {
 
     // MARK: - Lookup
 
-    /// Outside the US only SRTM 30 m is asked, through the injected transport,
-    /// with four-decimal coordinates, and the reply's elevations become gain
-    /// and loss.
-    func testLookupAsksSRTMThroughTheTransportAndParsesTheReply() async throws {
-        let body = Data(#"{"results": [{"elevation": 10.0}, {"elevation": 30.0}, {"elevation": 12.0}], "status": "OK"}"#.utf8)
+    /// One request over the NED-then-SRTM cascade, through the injected
+    /// transport, with four-decimal coordinates, and the reply's elevations
+    /// become gain and loss.
+    func testLookupAsksTheCascadeThroughTheTransportAndParsesTheReply() async throws {
+        let body = reply([(10, "srtm30m"), (30, "srtm30m"), (12, "srtm30m")])
         let stub = StubHTTPTransport(body: body)
         let track = [
             CLLocation(latitude: 51.5, longitude: -0.12),
@@ -150,11 +150,45 @@ final class TopoElevationServiceTests: XCTestCase {
             .queryItems?.first { $0.name == "locations" }?.value
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(url.host, "api.opentopodata.org")
-        XCTAssertEqual(url.path, "/v1/srtm30m")
+        XCTAssertEqual(url.path, "/v1/ned10m,srtm30m")
         XCTAssertEqual(locations, "51.5000,-0.1200|51.5100,-0.1210|51.5200,-0.1220")
         XCTAssertEqual(result.elevations, [10, 30, 12])
         XCTAssertEqual(result.sampledIndices, [0, 1, 2])
         XCTAssertEqual(result.gainMeters, 20)
         XCTAssertEqual(result.lossMeters, 18)
+    }
+
+    /// A track near the US border (Toronto) is one request; the service picks
+    /// the dataset per point.
+    func testBorderTrackMakesOneRequest() async throws {
+        let stub = StubHTTPTransport(body: reply([(80, "ned10m"), (100, "srtm30m")]))
+        let track = [CLLocation(latitude: 43.65, longitude: -79.38), CLLocation(latitude: 43.66, longitude: -79.39)]
+        _ = try await TopoElevationService.elevations(for: track, transport: stub.transport)
+        let sent = await stub.requests
+        XCTAssertEqual(sent.count, 1)
+    }
+
+    /// The step between two datasets is an offset between models, not climb.
+    func testStepAcrossDatasetsIsNotCounted() {
+        let points = [("ned10m", 0.0), ("ned10m", 20.0), ("srtm30m", 60.0), ("srtm30m", 80.0)]
+            .map { TopoElevationService.ElevationPoint(elevation: $0.1, dataset: $0.0) }
+        let climb = TopoElevationService.sustainedClimbPerDataset(in: points, threshold: 15)
+        XCTAssertEqual(climb.gain, 40, accuracy: 0.001)
+        XCTAssertEqual(climb.loss, 0, accuracy: 0.001)
+    }
+
+    /// A point neither dataset covers is a typed failure, not a dropped point.
+    func testNullElevationThrowsNoElevation() {
+        let body = Data(#"{"results": [{"elevation": 10.0, "dataset": "srtm30m"}, {"elevation": null, "dataset": null}]}"#.utf8)
+        XCTAssertThrowsError(try TopoElevationService.decodeOpenTopoData(body, expecting: 2, dataset: "ned10m,srtm30m")) { error in
+            guard case TopoElevationService.ServiceError.noElevation = error else {
+                return XCTFail("expected noElevation, got \(error)")
+            }
+        }
+    }
+
+    private func reply(_ points: [(Double, String)]) -> Data {
+        let results = points.map { #"{"elevation": \#($0.0), "dataset": "\#($0.1)"}"# }.joined(separator: ", ")
+        return Data(#"{"results": [\#(results)], "status": "OK"}"#.utf8)
     }
 }

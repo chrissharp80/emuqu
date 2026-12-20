@@ -93,9 +93,22 @@ struct SleepData: Codable, Sendable {
         return Self.hoursMinutes(nap)
     }
 
-    /// "Xh Ym" for the night alone, the figure every headline shows.
+    /// "Xh Ym" for the night alone.
     var nightSleepFormatted: String {
         Self.hoursMinutes(nightSleepMinutes)
+    }
+
+    /// "Xh Ym" for the sleep the score credits: the night plus any qualifying
+    /// nap. The Sleep page leads with this figure.
+    var creditedSleepFormatted: String {
+        Self.hoursMinutes(totalSleepIncludingNapMinutes)
+    }
+
+    /// The credited figure split into its parts, "4h 13m night + 2h 16m
+    /// nap"; nil when there is no nap credit.
+    var nightPlusNapLine: String? {
+        guard let nap = napSleepFormatted else { return nil }
+        return String(localized: "\(nightSleepFormatted) night + \(nap) nap", bundle: LanguageManager.appBundle)
     }
 
     /// The nap's clock times in the app's language ("11:20 AM–1:10 PM"),

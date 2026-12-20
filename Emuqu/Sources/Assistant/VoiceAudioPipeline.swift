@@ -5,10 +5,10 @@ import Foundation
 /// ended, and the watchdogs that notice when a recognition task has quietly
 /// died.
 ///
-/// Capture and playback fight over one audio session; capture lives here
-/// (`VoiceAudioPipeline+Engine.swift` and `+Audio.swift`), while
-/// playback — the synthesizer and its delegate — stays on the controller
-/// (`VoiceConversationController+Speech.swift`).
+/// Capture and playback share one audio session and one engine; capture and
+/// the engine's life live here (`VoiceAudioPipeline+Engine.swift` and
+/// `+Audio.swift`), playback in `SpeechPlaybackSink`, and the synthesizer's
+/// delegate on the controller (`VoiceConversationController+Speech.swift`).
 ///
 /// What capture reads from the controller is the conversation state machine,
 /// the partial transcript, and the published properties the chat view binds

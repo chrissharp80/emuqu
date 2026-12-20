@@ -83,27 +83,43 @@ struct RecordStatus {
         return [recorded, steps.isFound ? steps.text : nil].compactMap { $0 }.joined(separator: " ")
     }
 
-    /// Apple Health's steps; Emuqu shows today and the six days before.
+    /// Apple Health's steps; Emuqu shows today and the six days before. A
+    /// lookup Apple Health did not answer says so, and days it did not answer
+    /// for are named rather than counted.
     private func steps(_ days: RecordDays?) async -> (text: String, isFound: Bool) {
         let span = days ?? RecordDays(first: records.today, last: records.today)
-        let week = await records.rows("app.healthkit.activity_week") ?? []
+        guard let week = await records.rows("app.healthkit.activity_week") else { return (RecordAnswerer.healthUnanswered, false) }
         guard !week.isEmpty else { return ("Apple Health has no steps Emuqu can read for the last seven days.", false) }
-        let found = week.compactMap { item -> (day: String, item: RecordAnswerer.Fields)? in
+        let inSpan = week.compactMap { item -> (day: String, item: RecordAnswerer.Fields)? in
             guard let day = RecordAnswerer.date(item["date"]).map({ FactLocalDay.formatter().string(from: $0) }), day >= span.first, day <= span.last else { return nil }
             return (day, item)
         }
+        let unread = inSpan.filter { Self.isUnanswered($0.item) }.map(\.day)
+        let found = inSpan.filter { !Self.isUnanswered($0.item) }
         let isOlder = span.first < RecordTimes.shifted(records.today, by: -6)
-        guard !found.isEmpty else { return (isOlder ? "Emuqu shows Apple Health's steps for the last seven days only." : "Apple Health has no steps for that day.", false) }
+        guard !found.isEmpty else { return (unread.isEmpty ? (isOlder ? "Emuqu shows Apple Health's steps for the last seven days only." : "Apple Health has no steps for that day.") : Self.unreadDays(unread), false) }
         func sum(_ key: String) -> Double { found.compactMap { RecordAnswerer.number($0.item[key]) }.reduce(0, +) }
         let english = Locale(identifier: "en_US_POSIX")
         let when = found.count == 1 ? (found[0].day == records.today ? "so far today" : "on \(RecordAnswerer.longDay(found[0].day))") : "over \(found.count) days"
         let distance = records.units.length.formatDistance(meters: sum("walking_running_distance_meters"))
         let flights = Int(sum("flights_climbed"))
         let text = "Apple Health has \(Int(sum("step_count")).formatted(.number.locale(Locale(identifier: "en_US")))) steps \(when), \(distance) on foot and \(flights.formatted(.number.locale(english))) \(flights == 1 ? "flight" : "flights") climbed."
-            + (isOlder ? " Emuqu shows the last seven days only." : "")
+            + (isOlder ? " Emuqu shows the last seven days only." : "") + (unread.isEmpty ? "" : " " + Self.unreadDays(unread))
         return (text, true)
     }
 
+    /// An `activity_week` item for a day Apple Health did not answer.
+    private static func isUnanswered(_ item: RecordAnswerer.Fields) -> Bool {
+        if case .boolean(true)? = item["unanswered"] { return true }
+        return false
+    }
+
+    private static func unreadDays(_ days: [String]) -> String {
+        "Emuqu couldn't read Apple Health for \(days.sorted().map(RecordAnswerer.shortDay).joined(separator: ", ")) just now; those days aren't counted."
+    }
+
+    /// The profile the user entered. When Apple Health did not answer for
+    /// age or weight, the reply says so rather than calling those empty.
     private func profile() async -> String? {
         var parts: [String] = []
         for (name, key, unit) in [("age", "age", ""), ("max heart rate", "max_hr", " bpm"), ("threshold heart rate", "lthr", " bpm"), ("cycling FTP", "cycling_ftp", " W"), ("running FTP", "running_ftp", " W")] {
@@ -114,7 +130,20 @@ struct RecordStatus {
         if let kilograms = await amount(of: "user.profile.weight_kg") {
             parts.append("weight \(records.units.length.resolved == .imperial ? "\(Int((kilograms * 2.20462).rounded())) lb" : "\(Int(kilograms.rounded())) kg")")
         }
-        return parts.isEmpty ? "Your profile is empty. You can fill it in under Settings." : "Your profile in Emuqu: \(parts.joined(separator: ", "))."
+        let unanswered = await healthProfileUnanswered()
+        guard !parts.isEmpty else { return unanswered ? RecordAnswerer.healthUnanswered : "Your profile is empty. You can fill it in under Settings." }
+        let listed = "Your profile in Emuqu: \(parts.joined(separator: ", "))."
+        return unanswered ? "\(listed) \(RecordAnswerer.healthUnanswered)" : listed
+    }
+
+    /// Whether the age or weight lookup went unanswered (Apple Health failed
+    /// or timed out).
+    private func healthProfileUnanswered() async -> Bool {
+        for key in ["user.profile.age", "user.profile.weight_kg"] {
+            let value = await records.registry.resolveAsync(key)
+            guard !RecordAnswerer.isUnanswered(value) else { return true }
+        }
+        return false
     }
 
     private func device() async -> String? {
@@ -124,7 +153,9 @@ struct RecordStatus {
     }
 
     private func heartRateNow() async -> String? {
-        guard let found = await fields("vitals.hr_now"), let bpm = RecordAnswerer.number(found["bpm"]) else { return "There's no heart rate from the last 10 minutes." }
+        let value = await records.registry.resolveAsync("vitals.hr_now")
+        if RecordAnswerer.isUnanswered(value) { return RecordAnswerer.healthUnanswered }
+        guard case let .record(found) = value, let bpm = RecordAnswerer.number(found["bpm"]) else { return "There's no heart rate from the last 10 minutes." }
         let seconds = RecordAnswerer.number(found["age_seconds"]) ?? 0
         return "Your heart rate was \(Int(bpm.rounded())) bpm \(seconds < 60 ? "just now" : "about \(Int(seconds / 60)) min ago")."
     }

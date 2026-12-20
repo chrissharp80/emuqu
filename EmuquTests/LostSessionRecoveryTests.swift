@@ -27,9 +27,7 @@ final class LostSessionRecoveryTests: XCTestCase {
         }
     }
 
-    /// `SessionRecoveryService`'s rate limit on the iCloud backup pull and
-    /// the per-workout auto-recovery attempt count.
-    private static let cloudPullKey = "sessionRecoveryLastCloudPull"
+    /// The per-workout auto-recovery attempt count.
     private static let attemptsKey = "autoRecoverAttempts"
     private var hostDefaults: HostDefaults?
 
@@ -37,10 +35,7 @@ final class LostSessionRecoveryTests: XCTestCase {
         try await super.setUp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         isolateFromHostRecordingState()
-        hostDefaults = HostDefaults.setAside([Self.cloudPullKey, Self.attemptsKey] + HostDefaults.cloudSyncBookkeeping)
-        // A pull made just now: the scan reads only the local backups and
-        // never asks iCloud for live ones.
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.cloudPullKey)
+        hostDefaults = HostDefaults.setAside([Self.attemptsKey] + HostDefaults.cloudSyncBookkeeping)
     }
 
     override func tearDown() async throws {
@@ -58,12 +53,15 @@ final class LostSessionRecoveryTests: XCTestCase {
             archive: archive, healthKit: MockHealthKitService(), baselineTracker: tracker, rawBackup: rawBackup,
             onCloudSync: { _ in }, onCloudDelete: { _ in }
         )
-        return RRCollector(
+        let collector = RRCollector(
             polarManager: PolarManager(), healthKit: HealthKitManager.forTests(), archive: archive, rawBackup: rawBackup,
             baselineTracker: tracker,
             settingsManager: AppDependencies.current.app.settingsManager, cloudSyncManager: sync, acceptanceService: acceptance,
             services: CollectorServices(.current)
         )
+        // Scans read only the local backups: no scan here reaches iCloud.
+        collector.recovery.recoveryService.fetchCloudBackups = { nil }
+        return collector
     }
 
     private func beats(_ count: Int) -> [RRPoint] {
@@ -366,6 +364,23 @@ final class LostSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(SessionRecoveryService.cloudBackupDisposition(of: unseen, beats: 300, holdings: holdings), .save)
     }
 
+    /// Two scans in a row, with a backup reaching iCloud between them: the
+    /// second scan pulls it and lists it. Every scan reads iCloud.
+    func testASecondScanSeesABackupAddedToICloudSinceTheFirst() async throws {
+        let iCloud = ICloudStandIn()
+        collector.recovery.recoveryService.fetchCloudBackups = { iCloud.backups }
+        let first = await collector.recovery.checkForLostSessions()
+        XCTAssertTrue(first.isEmpty)
+        let id = UUID()
+        iCloud.backups = [LiveBackupSummary(
+            sessionId: id, beatCount: 300, captureDate: Date(timeIntervalSince1970: 1_790_000_000), points: beats(300)
+        )]
+
+        let second = await collector.recovery.checkForLostSessions()
+
+        XCTAssertEqual(second.map(\.id), [id])
+    }
+
     // MARK: - Recovery over an archived copy
 
     /// A backup recovered again for a night the archive holds with more beats
@@ -386,4 +401,10 @@ final class LostSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(recovered?.rrSeries?.points.count, 300, "recovery returned the backup's fragment")
         XCTAssertEqual(try archive.retrieve(id)?.rrSeries?.points.count, 300, "the archived night lost the beats only it held")
     }
+}
+
+/// The live backups iCloud holds, as a test sets them.
+@MainActor
+private final class ICloudStandIn {
+    var backups: [LiveBackupSummary] = []
 }

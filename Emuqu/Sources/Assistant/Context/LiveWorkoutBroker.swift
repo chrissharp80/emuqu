@@ -52,7 +52,8 @@ final class LiveWorkoutBroker: Sendable {
     /// seconds of correlated HR / elevation / pace / power / α1 / METs
     /// samples from any thread without touching main-actor state. The
     /// buffer is a copy-on-write array, so keeping it costs a reference.
-    typealias SamplesProvider = @Sendable () -> [WorkoutSample]
+    /// `@MainActor`, like the buffer it reads and the only caller, `publish`.
+    typealias SamplesProvider = @MainActor @Sendable () -> [WorkoutSample]
 
     /// The app publishes to `shared` through its container. A container built
     /// for a test may hold a broker of its own
@@ -62,6 +63,7 @@ final class LiveWorkoutBroker: Sendable {
 
     /// Called by WorkoutRecorder each tick while recording, on the main
     /// actor, where the samples provider can read the recorder's buffer.
+    @MainActor
     func publish(_ snapshot: AssistantContext.LiveWorkoutSnapshot) {
         let provider = lock.withLock { state in state.samplesProvider }
         let samples = provider?() ?? []

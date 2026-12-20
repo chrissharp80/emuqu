@@ -17,7 +17,8 @@ struct AppStatusNamespace: FactNamespaceResolver {
             key: "app.sync.status",
             description: """
             iCloud sync as Settings → Data shows it: enabled, state ('idle', 'syncing' or 'error' with its message), up_to_date, uploads_waiting, failed_uploads_waiting, \
-            records_awaiting_key (sessions from another phone this one can't read yet), last_sync. Use for 'is my data backed up', 'did my phone sync'.
+            records_awaiting_key (sessions from another phone this one can't read yet), held_back_by_icloud (sessions iCloud refused, kept on this phone), \
+            uploads_stopped (why every upload is paused, when one is), last_sync. Use for 'is my data backed up', 'did my phone sync'.
             """,
             valueType: "Record"
         ) { syncStatus() }
@@ -29,8 +30,10 @@ struct AppStatusNamespace: FactNamespaceResolver {
         let sync = services.cloudKitSyncManager
         var record: [String: FactValue] = [
             "enabled": .boolean(true), "up_to_date": .boolean(sync.isUpToDate), "uploads_waiting": .integer(sync.uploadsWaitingCount),
-            "failed_uploads_waiting": .integer(sync.failedUploadsWaitingCount), "records_awaiting_key": .integer(sync.recordsAwaitingKeyCount)
+            "failed_uploads_waiting": .integer(sync.failedUploadsWaitingCount), "records_awaiting_key": .integer(sync.recordsAwaitingKeyCount),
+            "held_back_by_icloud": .integer(sync.heldBackCount)
         ]
+        if let stop = sync.pushStop, stop.holds(at: Date()) { record["uploads_stopped"] = .string(stop.message) }
         switch sync.syncState {
         case .idle: record["state"] = .string("idle")
         case .syncing: record["state"] = .string("syncing")

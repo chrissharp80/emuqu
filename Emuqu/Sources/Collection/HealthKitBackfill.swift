@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 // `@preconcurrency`: HealthKit query and predicate types predate Sendable.
 @preconcurrency import HealthKit
@@ -29,20 +30,16 @@ final class HealthKitBackfill {
     /// `healthKitExportedAt == nil`, and stamps each one on success
     /// so a follow-up call doesn't duplicate. Idempotent.
     ///
-    /// Runs serially with a small delay between writes so HealthKit's
-    /// rate limiter doesn't bounce the batch — observed limit on iOS
-    /// 17 is ~1 workout/sec sustained. A one-year archive of 4
-    /// workouts/week takes ~3 minutes; we yield to the runloop on
-    /// each iteration so the UI stays responsive.
+    /// Runs serially, yielding to the run loop on each iteration so the UI
+    /// stays responsive.
     ///
     /// This runs on EVERY foreground and, without the watermark
     /// gate, would do a full `archive.retrieve` (disk + AES-GCM decrypt + JSON
     /// decode) for every workout just to read the `healthKitExportedAt` flag —
     /// dozens of decrypts per foreground even when everything is already
     /// exported. The whole scan is skipped when the workout set is unchanged
-    /// since the last clean (failed==0) backfill, judged by the count AND the
-    /// newest workout's date: deleting one workout and recording another
-    /// leaves the count alone, but not the newest date.
+    /// since the last clean (failed==0) backfill, judged by the set of
+    /// workout ids (`backfillWatermark`).
     ///
     /// First, before the watermark: a workout saved while the phone was
     /// locked has its earlier copies deleted (`PendingWorkoutReplacements`).
@@ -139,10 +136,14 @@ final class HealthKitBackfill {
         UserDefaults.standard.removeObject(forKey: backfillWatermarkKey)
     }
 
-    /// "count-newestDate" for the workout entries; see `backfillWorkoutsToHealthKit`.
-    nonisolated private static func backfillWatermark(_ entries: [SessionArchiveEntry]) -> String {
-        let newest = entries.map(\.date).max()?.timeIntervalSince1970 ?? 0
-        return "\(entries.count)-\(Int(newest))"
+    /// SHA-256 of the workout entries' sorted session ids; see
+    /// `backfillWorkoutsToHealthKit`. Any workout added, removed or replaced
+    /// under a new id changes it, even when the count and newest date match.
+    /// A watermark stored in another form never matches, so the first pass
+    /// after it scans every workout once.
+    nonisolated static func backfillWatermark(_ entries: [SessionArchiveEntry]) -> String {
+        let ids = entries.map(\.sessionId.uuidString).sorted().joined(separator: ",")
+        return SHA256.hash(data: Data(ids.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Gives up after N failed attempts. Without this gate, the
@@ -226,9 +227,9 @@ final class HealthKitBackfill {
         }
     }
 
-    /// Polite pacing after each write — HealthKit's writer accepts ~1/sec
-    /// sustained without throwing, so a 1 s pause after each export keeps
-    /// the batch at or below that.
+    /// Exports one workout and stamps it exported. HealthKit has no throttle
+    /// error (`HKError.Code`), so exports run back to back; a failed one is
+    /// logged with its code (`logBackfillFailure`).
     private func exportAndStamp(_ session: inout HRVSession, archive: SessionArchive, bodyWeightKg: Double) async throws {
         try await HealthKitWorkoutExport.export(
             session: session, healthStore: access.store, sampleStore: sampleReplacer.store, bodyWeightKg: bodyWeightKg,
@@ -246,7 +247,6 @@ final class HealthKitBackfill {
             Self.noteExportedUnstamped(session.id, pending: true)
             debugLog("[HealthKit] Export stamp not persisted for \(session.id.uuidString.prefix(8)): \(error.localizedDescription)", level: .warning)
         }
-        await sleepQuietly(1_000_000_000, context: "exportAndStamp")
     }
 
     /// Only the stamp, onto the copy as stored now: the export takes a
@@ -329,6 +329,7 @@ final class HealthKitBackfill {
         let isAuthNotDetermined = (error as? HKError)?.code == .errorAuthorizationNotDetermined
         guard !isAuthNotDetermined || ceilingHit else { return }
         let suffix = ceilingHit ? " — giving up after \(newFails) attempts" : ""
-        debugLog("[HealthKitManager] backfill export failed for \(sessionId.uuidString.prefix(8)): \(desc)\(suffix)", level: .warning)
+        let nsError = error as NSError
+        debugLog("[HealthKitManager] backfill export failed for \(sessionId.uuidString.prefix(8)) (domain=\(nsError.domain) code=\(nsError.code)): \(desc)\(suffix)", level: .warning)
     }
 }

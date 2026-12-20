@@ -533,4 +533,36 @@ final class DataSourceSelectorTests: XCTestCase {
         let merged = DataSourceSelector.mergeAddingOnlyUncoveredBeats(internal: internalPoints, streaming: streaming)
         XCTAssertEqual(merged.map(\.t_ms), [10_000, 10_800, 11_600, 12_400])
     }
+
+    // MARK: - The stored source tag
+
+    /// Each known tag reads as its source, and only the stream alone leaves
+    /// the strap's beats out.
+    func testEachStoredTagReadsAsItsSource() {
+        XCTAssertEqual(DataSource(rawValue: "streaming")?.usesDeviceBeats, false)
+        XCTAssertEqual(DataSource(rawValue: "internal")?.usesDeviceBeats, true)
+        XCTAssertEqual(DataSource(rawValue: "composite")?.usesDeviceBeats, true)
+    }
+
+    /// A tag this build does not know never counts as the strap's beats.
+    /// Matched by text, "imported" read as strap beats because it does not
+    /// contain "streaming".
+    func testAnUnknownStoredTagNeverCountsAsStrapBeats() {
+        let summary = HRVSession.DataSourceSummary(
+            selectedSource: "imported", streamingBeats: 0, deviceBeats: nil, totalBeats: 0,
+            beatDifferencePercent: nil, reconnectCount: 0
+        )
+        XCTAssertNil(summary.source)
+        XCTAssertFalse(summary.source?.usesDeviceBeats ?? false)
+    }
+
+    /// A selection that fell back to the stream says so in its source.
+    func testAStreamFallbackSelectionDoesNotUseTheStrapsBeats() {
+        let result = DataSourceSelector.selectBestSource(
+            streamingPoints: createUniformPoints(count: 200), internalPoints: nil,
+            sessionId: UUID(), sessionStart: Date(timeIntervalSince1970: 1_790_000_000)
+        )
+        XCTAssertEqual(result?.source, .streaming)
+        XCTAssertEqual(result?.usesDeviceBeats, false)
+    }
 }

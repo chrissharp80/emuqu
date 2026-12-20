@@ -59,6 +59,7 @@ final class WorkoutAnalysisSnapshotBuilderTests: XCTestCase {
             meanHR: 150,
             userMaxHR: userMaxHR,
             bodyWeightKg: 75,
+            activeKilocalories: nil,
             samples: samples,
             splits: splits,
             load: load,

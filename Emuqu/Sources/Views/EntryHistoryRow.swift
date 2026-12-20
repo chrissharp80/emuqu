@@ -179,8 +179,7 @@ struct EntryHistoryRow: View {
 
     @ViewBuilder
     private var recoveryScoreReadout: some View {
-        if let rawScore = entry.recoveryScore {
-            let composite = historyDisplayScore(rawScore).composite
+        if let rawScore = entry.recoveryScore, let composite = historyDisplayScore(rawScore).composite {
             recoveryScoreRow(composite: composite)
             recoveryScoreBar(composite: composite)
         }

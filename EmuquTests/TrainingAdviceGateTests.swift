@@ -200,7 +200,7 @@ final class TrainingAdviceGateTests: XCTestCase {
             var night = overnight(daysAgo: 0, rmssd: scenario.rmssd, recovery: scenario.recovery)
             night.scoreBreakdown = strongBreakdown(composite: scenario.recovery)
             let report = HolisticDailyReport(
-                workoutSession: workout, workoutTrack: [], overnightSession: night,
+                workoutSession: workout, summarizedWorkouts: [workout], overnightSession: night,
                 userMaxHR: 190, userRestingHR: 50, userLTHR: 168, userBodyWeightKg: 75, units: .metric, hrrBaseline: .stop,
                 sleepSchedule: SleepSchedule(bedtimeHour: 22, bedtimeMinute: 0, sleepHours: 8.0)
             )

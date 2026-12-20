@@ -53,7 +53,7 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
         switch await fetchedHeartRateSamples(since: now.addingTimeInterval(-24 * 60 * 60)) {
         case let .success(fetchedSamples)?: samples = fetchedSamples
         case let .failure(error)?:
-            return .missing(reason: .notRecorded, detail: "HealthKit query failed: \(error.localizedDescription)")
+            return HealthFactAnswer.missing(forFailure: error, noneDetail: "Apple Health has no heart rate Emuqu can read for the last 24 hours")
         case nil:
             return .missing(reason: .notYetComputed, detail: "HealthKit didn't answer within 3 s — this says nothing about whether there are samples; try again")
         }
@@ -106,7 +106,8 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
             key: "app.healthkit.activity_week",
             description: """
             Steps, walking/running distance and flights climbed for each of the last seven days from Apple Health, newest first, as the Fitness tab's Daily Activity card shows them: \
-            'how many steps yesterday', 'my steps this week'. Each item: date (the day), step_count, walking_running_distance_meters, flights_climbed. A day Apple Health has nothing for is left out.
+            'how many steps yesterday', 'my steps this week'. Each item: date (the day), step_count, walking_running_distance_meters, flights_climbed. A day Apple Health has nothing for is left out. \
+            An item with `unanswered: true` (date only) was not read, because Apple Health failed or timed out for that day; never report it as 0.
             """,
             valueType: "List"
         ) { await self.resolveAppHealthkitActivityWeek() }
@@ -116,39 +117,64 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
         guard services.healthKitManager.isHealthKitAvailable else {
             return .missing(reason: .notRecorded, detail: "HealthKit not available on this device")
         }
-        let days: [HealthKitManager.DailyActivity]? = await FactResolveTimeout.withTimeout(seconds: 5) {
-            await services.healthKitManager.vitals.fetchDailyActivity(days: 7)
+        let vitals = services.healthKitManager.vitals
+        let days: [HealthKitManager.DayActivityAnswer]? = await FactResolveTimeout.withTimeout(seconds: Self.activityWeekTimeoutSec) {
+            await vitals.fetchDailyActivityAnswer(days: 7)
         }
-        let recorded = (days ?? []).filter { $0.stepCount > 0 || $0.distanceMeters > 0 || $0.flightsClimbed > 0 }
-        guard !recorded.isEmpty else {
+        return Self.activityWeekValue(days)
+    }
+
+    /// The ceiling on the seven-day activity read, in seconds.
+    static let activityWeekTimeoutSec: Double = 5
+    /// The ceiling on today's activity read, in seconds.
+    static let todayActivityTimeoutSec: Double = 3
+
+    /// `app.healthkit.activity_week` from the day answers (nil: the read
+    /// timed out). A day Apple Health did not answer is an item with
+    /// `unanswered: true` and no counts; every day unanswered, or the
+    /// timeout, is `.notYetComputed`; days with nothing recorded are left out.
+    static func activityWeekValue(_ days: [HealthKitManager.DayActivityAnswer]?) -> FactValue {
+        guard let days, days.contains(where: { $0.activity != nil }) else { return HealthFactAnswer.unanswered }
+        let items = days.compactMap(activityWeekItem)
+        guard !items.isEmpty else {
             return .missing(reason: .notRecorded, detail: "Apple Health returned no steps, distance or flights for the last seven days, or Emuqu can't read them; don't report 0 steps")
         }
-        return .list(recorded.map { day in
-            .record([
+        return .list(items)
+    }
+
+    private static func activityWeekItem(_ answer: HealthKitManager.DayActivityAnswer) -> FactValue? {
+        switch answer {
+        case let .unanswered(day): return .record(["date": .date(day), "unanswered": .boolean(true)])
+        case let .answered(day):
+            guard day.stepCount > 0 || day.distanceMeters > 0 || day.flightsClimbed > 0 else { return nil }
+            return .record([
                 "date": .date(day.date), "step_count": .integer(day.stepCount),
                 "walking_running_distance_meters": .double(day.distanceMeters), "flights_climbed": .integer(day.flightsClimbed)
             ])
-        })
+        }
     }
 
     @MainActor private func resolveAppHealthkitTodayActivity() async -> FactValue {
         guard services.healthKitManager.isHealthKitAvailable else {
             return .missing(reason: .notRecorded, detail: "HealthKit not available on this device")
         }
-        // 3 s ceiling; nil on timeout (or no day returned).
-        let summary: HealthKitManager.DailyActivity? =
-            await FactResolveTimeout.withTimeout(seconds: 3) {
-                await services.healthKitManager.vitals.fetchDailyActivity(days: 1).first
-            }
-        guard let summary else {
-            return .missing(reason: .notYetComputed, detail: "today's activity rollup didn't come back within 3 s — try again")
+        let vitals = services.healthKitManager.vitals
+        let today: HealthKitManager.DayActivityAnswer? = await FactResolveTimeout.withTimeout(seconds: Self.todayActivityTimeoutSec) {
+            await vitals.fetchDailyActivityAnswer(days: 1).first
         }
+        return Self.todayActivityValue(today)
+    }
+
+    /// `app.healthkit.today_activity` from today's answer: unanswered (or a
+    /// read that timed out, nil) is `.notYetComputed`, never 0 steps.
+    static func todayActivityValue(_ today: HealthKitManager.DayActivityAnswer?) -> FactValue {
+        guard let summary = today?.activity else { return HealthFactAnswer.unanswered }
         return activityValue(summary)
     }
 
     /// The sums read 0 both for a day with nothing recorded and when Emuqu
     /// cannot read these types, so all three at 0 is not reported as data.
-    private func activityValue(_ summary: HealthKitManager.DailyActivity) -> FactValue {
+    private static func activityValue(_ summary: HealthKitManager.DailyActivity) -> FactValue {
         guard summary.stepCount > 0 || summary.distanceMeters > 0 || summary.flightsClimbed > 0 else {
             return .missing(reason: .notRecorded, detail: "Apple Health returned no steps, distance or flights for today — either nothing is recorded yet or Emuqu can't read them (Settings → Privacy & Security → Health → Emuqu); don't report 0 steps")
         }
@@ -163,7 +189,7 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
     Today's HealthKit activity rollup: total step count, total walking/running distance (meters), and total flights climbed (CMPedometer staircase detection — does NOT capture gradual outdoor elevation gain). All values aggregated \
     across every source HealthKit knows about (Apple Watch, iPhone, third-party apps). Use when the user asks 'how many steps today', 'how far have I walked', 'how many flights have I done' — works without an active workout. \
     Returns notRecorded when HealthKit is unavailable, or when steps, distance and flights all come back 0 (nothing recorded yet today, or no read access — \
-    say so, don't report 0 steps); notYetComputed when HealthKit doesn't answer within 3 s (retry).
+    say so, don't report 0 steps); notYetComputed when Apple Health fails or doesn't answer within 3 s (retry; never report 0).
     """
 
     // On-demand app help lookup. The prompt carries only the compact app

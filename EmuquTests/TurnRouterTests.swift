@@ -472,7 +472,7 @@ extension TurnRouterTests {
             .grok: cloudState(.grok, consented: true)
         ]
         for mode in [RoutingMode.quick, .auto, .deep] {
-            let target = TurnRouter.webSearchEscalation(inputs: escalationInputs(mode: mode, providers: providers), access: searchOn)
+            let target = TurnRouter.webSearchEscalation(inputs: escalationInputs(mode: mode, providers: providers), access: searchOn, decidedProvider: .apple)
             XCTAssertEqual(target?.id, .grok, "\(mode)")
             XCTAssertEqual(target?.model, model(.grok, defaultAPIID(.grok)), "\(mode)")
         }
@@ -488,11 +488,12 @@ extension TurnRouterTests {
     private func escalationTarget(
         mode: RoutingMode = .auto,
         selected: ProviderID = .apple,
+        decided: ProviderID? = nil,
         providers: [ProviderID: TurnRouter.ProviderState]? = nil,
         access: TurnRouter.WebSearchAccess? = nil
     ) -> ProviderID? {
         let inputs = escalationInputs(mode: mode, selected: selected, providers: providers ?? escalatingProviders)
-        return TurnRouter.webSearchEscalation(inputs: inputs, access: access ?? searchOn)?.id
+        return TurnRouter.webSearchEscalation(inputs: inputs, access: access ?? searchOn, decidedProvider: decided ?? selected)?.id
     }
 
     func testManualModeKeepsTheTurnOnApple() {
@@ -500,9 +501,15 @@ extension TurnRouterTests {
         XCTAssertNil(escalationTarget(mode: .manual))
     }
 
-    func testACloudPickNeverEscalates() {
+    func testATurnDecidedToACloudNeverEscalates() {
         XCTAssertEqual(escalationTarget(), .anthropic)
         XCTAssertNil(escalationTarget(selected: .grok))
+    }
+
+    /// A cloud pick whose tier mapped the turn to Apple: Apple's model asks
+    /// for `web_search` and the turn moves to a cloud that can search.
+    func testACloudPickMappedToAppleEscalates() {
+        XCTAssertEqual(escalationTarget(selected: .grok, decided: .apple), .anthropic)
     }
 
     func testWebSearchOffKeepsTheTurnOnApple() {

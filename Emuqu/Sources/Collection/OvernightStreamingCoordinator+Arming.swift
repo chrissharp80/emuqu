@@ -88,6 +88,7 @@ extension OvernightStreamingCoordinator {
                 return true
             } catch {
                 batteryRefusal = noteArmingRefusal(error)
+                await noticeIfStrapMayNotRecord(error)
                 await waitBeforeRetrying()
             }
         }
@@ -115,6 +116,10 @@ extension OvernightStreamingCoordinator {
         case .retryable:
             debugLog("[RRCollector] H10 internal recording not armed yet: \(error) — trying again on the strap's next change")
             return nil
+        case .notSupportedByStrap:
+            let model = strapLinkControl.state.connectedDeviceType?.displayName ?? "unknown model"
+            debugLog("[RRCollector] H10 internal recording not armed: the SDK says the strap (\(model)) does not offer it — \(error). Asked again on the strap's next change", level: .warning)
+            return nil
         case .undownloadedRecordingOnStrap:
             surfaceArmingRefusal(error, refusal)
             return nil
@@ -122,6 +127,28 @@ extension OvernightStreamingCoordinator {
             surfaceArmingRefusal(error, refusal)
             return BatteryRefusal(level: strapLinkControl.state.batteryLevel)
         }
+    }
+
+    /// After a refusal as not offered, asks the strap itself whether it
+    /// records offline PPI (a feature read), unless it already said yes this
+    /// run. Only when that read answers no as well is the user told, once per
+    /// strap per run (`StrapRecordingPolicy.strapMayNotRecordToOwnMemory`).
+    /// The arming keeps its retry either way.
+    private func noticeIfStrapMayNotRecord(_ error: Error) async {
+        let refusal = StrapRecordingPolicy.startRefusal(for: error)
+        guard nightWantsArming, refusal == .notSupportedByStrap,
+              strapLinkControl.state.connectedDeviceType?.recordsOfflinePpi == true,
+              let strapId = strapLinkControl.state.connectedDeviceId,
+              !overnightRun.strapsOfferingOfflinePpi.contains(strapId),
+              !overnightRun.ownMemoryNoticeShown.contains(strapId) else { return }
+        let offers = await strapRecorder.offersOfflinePpi()
+        if offers == true { overnightRun.strapsOfferingOfflinePpi.insert(strapId) }
+        debugLog("[RRCollector] Strap \(strapId) offline-recording read after the refusal: \(offers.map { $0 ? "offers PPI" : "no PPI" } ?? "could not be read")")
+        guard StrapRecordingPolicy.strapMayNotRecordToOwnMemory(refusal: refusal, offersOfflinePpi: offers),
+              strapLinkControl.state.connectedDeviceId == strapId else { return }
+        overnightRun.ownMemoryNoticeShown.insert(strapId)
+        debugLogExternal("The strap said twice it does not record to its own memory. This night records from the live stream; the arming keeps trying.", cause: .strap)
+        sessionState.lastError = PolarManager.PolarError.strapMayNotRecordToOwnMemory
     }
 
     /// Once per kind, so a retry every few minutes does not repeat the alert.
@@ -151,7 +178,7 @@ extension OvernightStreamingCoordinator {
             return
         }
         let model = strapLinkControl.state.connectedDeviceType?.displayName ?? "device"
-        debugLog("[RRCollector] ✅ \(model) internal recording started")
+        debugLog("[RRCollector] ✅ \(model) internal recording started", level: .info)
         // The strap is now capturing the full night to its own
         // flash memory — mark it so a mid-night BLE loss can't
         // trigger the destructive pause-and-fetch (see

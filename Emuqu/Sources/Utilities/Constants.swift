@@ -107,7 +107,7 @@ enum UserDefaultsKeys {
     /// -- Apple Health --
     /// Set when onboarding's "Skip for now" is tapped on the Apple Health
     /// page; cleared by any request for access. See
-    /// `AppLaunchTasks.requestHealthKitAuthorizationIfOnboarded`.
+    /// `AppLaunchTasks.healthAccessLaunchFlow`.
     static let healthAccessSkipped = "healthAccessSkippedInOnboarding"
 
     // Legacy recording keys are the same as activeRecording* above —

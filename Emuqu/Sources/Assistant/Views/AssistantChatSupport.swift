@@ -82,11 +82,13 @@ struct ChatInputBar: View {
     @FocusState private var inputFocused: Bool
     private var inbox: AssistantInbox { dependencies.assistant.assistantInbox }
 
-    /// Dictation claims the audio session through `audioSession`.
+    /// Dictation claims the audio session through `audioSession` and hands
+    /// it back through `cueAudio` (`BackgroundAudioManager.deactivateIfIdle`).
     init(
         composerState: ComposerState,
         isAppleActive: Bool,
         audioSession: AudioSessionCoordinator,
+        cueAudio: BackgroundAudioManager,
         onSend: @escaping (String) -> AssistantViewModel.SendOutcome,
         onSendPrefab: @escaping (PrefabQuestion) -> Void
     ) {
@@ -94,7 +96,7 @@ struct ChatInputBar: View {
         self.isAppleActive = isAppleActive
         self.onSend = onSend
         self.onSendPrefab = onSendPrefab
-        _speech = State(initialValue: SpeechInputManager(audioSession: audioSession))
+        _speech = State(initialValue: SpeechInputManager(audioSession: audioSession, deactivateIfIdle: cueAudio.deactivateIfIdle))
     }
     var body: some View {
         let _ = dependencies.app.keyboardPerfSignpost.event("ChatInputBar.body")

@@ -29,11 +29,18 @@ struct RecordInsights {
 
     // MARK: - Today's judgement
 
+    /// The stored 0–10 score as the 0–100 one shown, or "unavailable" for a
+    /// non-finite score.
+    private static func scoreSentence(_ score10: Double) -> String {
+        guard let shown = ScoreVerdict.shownScore(score10 * 10) else { return "Your recovery score is unavailable" }
+        return "Your recovery score is \(shown)"
+    }
+
     /// The recovery card's advice, which the shared training rule
     /// (`TrainingAdviceGate`) has already held back where the load asks for it.
     private func advice() async -> String? {
         if let reading = readingFromToday, let message = reading.scoreMessage {
-            return join([reading.recoveryScore.map { "Your recovery score is \(RecoveryScoreCalculator.displayScore($0 * 10))" }, message])
+            return join([reading.recoveryScore.map(Self.scoreSentence), message])
         }
         let score = await latestNight(nil) == records.today ? await records.answer(RecordQuestion(measure: .recovery, work: .one), days: []) : "There's no reading from this morning yet"
         return join([score, await trajectory() ?? Self.noLoadYet])

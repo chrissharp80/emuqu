@@ -142,58 +142,17 @@ struct AppTaskStrap {
     }
 }
 
-/// A PDF report made as the Send Report menu makes it, attached to an email
-/// the user sends themselves.
+/// A report opened on the Reports screen, as the Dashboard's report menu
+/// opens it; the user previews, emails or copies it there.
 @MainActor
 struct AppTaskReport {
     let services: FactServices
 
-    func appTaskReportEmail(kind raw: String?) async -> FactValue {
-        let kind: MainTabView.SendReportKind = raw?.lowercased() == "workout" ? .workout : .recovery
-        let archive = services.sessionArchive
-        if kind != .workout, let refusal = HistoryExportGate.refusal(indexComplete: archive.hasCompleteIndex) {
-            return .missing(reason: .notYetComputed, detail: refusal)
+    func appTaskOpenReport(kind raw: String?) -> FactValue {
+        guard let kind = raw.flatMap({ ReportKind(rawValue: $0.lowercased()) }) else {
+            return .missing(reason: .invalidParameter, detail: "open_report needs `kind`: 'recovery', 'workout' or 'daily'")
         }
-        let inputs = appTaskReportInputs(kind: kind)
-        guard kind == .workout ? inputs.workout != nil : inputs.recovery != nil else {
-            return .missing(reason: .notRecorded, detail: kind == .workout ? "no workout to report on" : "no overnight reading to report on")
-        }
-        let metrics = services.trainingMetricsCache
-        let outcome = await Task.detached(priority: .userInitiated) {
-            await MainTabView.renderReport(
-                kind: kind, inputs: MainTabView.withFullSessions(inputs, kind: kind, archive: archive),
-                liveLoadSnapshot: await TrainingLoadRegistry.liveRefreshed(from: metrics, reading: inputs.reading)
-            )
-        }.value
-        return appTaskReportStage(outcome, kind: kind)
-    }
-
-    /// The finished PDF into an email draft for the user to send.
-    private func appTaskReportStage(_ outcome: MainTabView.RenderOutcome, kind: MainTabView.SendReportKind) -> FactValue {
-        switch outcome {
-        case let .ok(url):
-            let settings = services.settingsManager.settings
-            services.assistantEmailBridge.stage(AssistantEmailDraft(
-                subject: String(localized: "Emuqu report", bundle: LanguageManager.appBundle), body: "",
-                recipients: settings.resolvedTrainingEmailRecipient.map { [$0] } ?? [], ccRecipients: settings.resolvedDefaultEmailCC, attachmentURL: url
-            ))
-            return .record(["done": .string("made the \(kind.rawValue) report and opened an email with it attached, for the user to send")])
-        case let .failed(message):
-            return .missing(reason: .internalError, detail: "the report could not be made: \(message)")
-        }
-    }
-
-    private func appTaskReportInputs(kind: MainTabView.SendReportKind) -> MainTabView.SendReportInputs {
-        let settings = services.settingsManager.settings
-        let archive = services.sessionArchive
-        let night = OvernightArchive.latest(archive, scoredOnly: true)
-        let workoutEntry = archive.store.entries.filter { $0.sessionType == .workout }.max { $0.date < $1.date }
-        let tracker = services.baselineTracker
-        return MainTabView.SendReportInputs(
-            recovery: night, workout: workoutEntry.flatMap { archive.retrieveLightweightOrLog($0.sessionId) }, pair: nil, recentOvernight: [],
-            baselineStats: night.map { tracker.recoveryBaselineStats(excludingNightOf: $0, sleepSchedule: settings.sleepSchedule) } ?? tracker.recoveryBaselineStats,
-            maxHR: settings.effectiveMaxHR, restingHR: settings.effectiveRestingHR, lthr: settings.effectiveLTHR,
-            units: UnitsPreferenceStore.current.resolved, sleepSchedule: settings.sleepSchedule, temperatureUnit: settings.temperatureUnit, settings: settings
-        )
+        services.assistantInbox.requestedReport = ReportRequest(kind: kind)
+        return .record(["done": .string("opened the Reports screen on the latest \(kind.rawValue) report, for the user to preview, email or copy")])
     }
 }

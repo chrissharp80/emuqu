@@ -267,8 +267,8 @@ struct CoachHomeV2View: View {
     private static func recoveryChip(_ nights: [HRVSession], baselineNights: Int) -> RecoveryChipData? {
         guard ScoreAppearancePolicy.showsScore(baselineNights: baselineNights),
               let latest = DashboardSessionPolicy.latestOvernightComplete(in: nights, calendar: .current),
-              let score = latest.recoveryScore else { return nil }
-        return RecoveryChipData(score: ScoreVerdict.safeDisplayScore(score * 10), recordedAt: latest.endDate ?? latest.startDate)
+              let score = latest.recoveryScore.flatMap({ ScoreVerdict.shownScore($0 * 10) }) else { return nil }
+        return RecoveryChipData(score: score, recordedAt: latest.endDate ?? latest.startDate)
     }
 
     nonisolated private static func relativeWhen(_ date: Date, now: Date) -> String {

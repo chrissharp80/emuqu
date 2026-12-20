@@ -31,7 +31,6 @@ final class StrapRescueMergeTests: XCTestCase {
     }
     private var hostDefaults: HostDefaults?
 
-    private static let cloudPullKey = "sessionRecoveryLastCloudPull"
     private static let pausedKeys = [UserDefaultsKeys.pausedSessionId, "pausedSessionUsesDeviceBackup"]
 
     /// Four hours into a night of the archive's sleep schedule two days ago,
@@ -53,8 +52,7 @@ final class StrapRescueMergeTests: XCTestCase {
         try await super.setUp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         isolateFromHostRecordingState()
-        hostDefaults = HostDefaults.setAside([Self.cloudPullKey, IdLedger.strapRescues.key] + Self.pausedKeys + HostDefaults.cloudSyncBookkeeping)
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.cloudPullKey)
+        hostDefaults = HostDefaults.setAside([IdLedger.strapRescues.key] + Self.pausedKeys + HostDefaults.cloudSyncBookkeeping)
     }
 
     override func tearDown() async throws {
@@ -368,6 +366,9 @@ final class StrapRescueMergeTests: XCTestCase {
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(
             defaults: UserDefaults(suiteName: "StrapRescueMergeTests-\(UUID().uuidString)") ?? .standard
         )
+        manager.deviceRecording.verityLedger = VerityRecordingLedger(
+            defaults: UserDefaults(suiteName: "StrapRescueMergeTests-verity-\(UUID().uuidString)") ?? .standard
+        )
         let rawBackup = RawRRBackup(directory: directory.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true))
         let tracker = BaselineTracker(baselineFile: directory.appendingPathComponent("HRVBaseline.json"))
         let sync = CloudKitSyncManager.isolated(archive: archive, directory: directory.appendingPathComponent("CollectorSync", isDirectory: true))
@@ -375,12 +376,15 @@ final class StrapRescueMergeTests: XCTestCase {
             archive: archive, healthKit: MockHealthKitService(), baselineTracker: tracker, rawBackup: rawBackup,
             onCloudSync: { _ in }, onCloudDelete: { _ in }
         )
-        return RRCollector(
+        let collector = RRCollector(
             polarManager: manager, healthKit: HealthKitManager.forTests(), archive: archive, rawBackup: rawBackup,
             baselineTracker: tracker,
             settingsManager: AppDependencies.current.app.settingsManager, cloudSyncManager: sync, acceptanceService: acceptance,
             services: CollectorServices(.current)
         )
+        // Scans read only the local backups: no scan here reaches iCloud.
+        collector.recovery.recoveryService.fetchCloudBackups = { nil }
+        return collector
     }
 
     /// A finished night holding the heart's beats up to the crash and from

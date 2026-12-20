@@ -73,6 +73,7 @@ struct CloudAccountChangeHandler {
     private func resumeSyncForAvailableAccount() async {
         debugLog("[CloudKit] Account change: iCloud account available — checking it and refreshing sync")
         manager.clearNotSignedInError()
+        if manager.pushStop?.resume == .accountChange { manager.pushStop = nil }
         let settings = manager.settingsManager.settings
         guard settings.iCloudSyncEnabled else {
             guard settings.hasCompletedOnboarding else { return }

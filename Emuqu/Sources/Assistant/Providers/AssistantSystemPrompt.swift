@@ -635,7 +635,8 @@ enum AssistantSystemPrompt {
     @MainActor
     private static func todayRecoveryLine(_ archive: SessionArchive, now: Date) -> String? {
         guard let score = DeterministicIntent.todaysOvernightEntry(now: now, archive: archive)?.recoveryScore else { return nil }
-        return "- recovery_score_today: \(RecoveryScoreCalculator.displayScore(score * 10)) / 100"
+        guard let shown = ScoreVerdict.shownScore(score * 10) else { return "- recovery_score_today: unavailable" }
+        return "- recovery_score_today: \(shown) / 100"
     }
 
     /// Framed as "cache as of HH:MM, may be stale", not as

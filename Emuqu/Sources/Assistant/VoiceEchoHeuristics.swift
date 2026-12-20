@@ -11,6 +11,11 @@ import Foundation
 /// code cannot afford in either direction: too eager and a real question gets
 /// swallowed as echo, too lax and the assistant answers itself.
 ///
+/// The overlap rules drop a transcript only while the reply's audio is not
+/// taken out of the microphone signal (`VoiceConversationController.echoCancelled`
+/// false): voice processing is off, or a line played outside the voice
+/// engine. With echo cancellation running, every transcript is the user's.
+///
 /// Pure, so the thresholds can be pinned by tests rather than trusted.
 enum VoiceEchoHeuristics {
     /// The one tokeniser: lowercased words as the system's word breaker finds

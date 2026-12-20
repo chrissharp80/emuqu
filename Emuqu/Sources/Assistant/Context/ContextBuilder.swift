@@ -362,15 +362,15 @@ extension ContextBuilder {
     private static func workoutHistoryEntry(_ s: HRVSession, settings: UserSettings) -> AssistantContext.WorkoutHistoryEntry {
         let meta = s.workoutMetadata
         let duration = WorkoutActiveTime.seconds(metadata: meta, wallClock: s.duration).map { Int($0) }
-        let derived = derivedSampleMetrics(samples: meta?.samples ?? [], weightKg: settings.effectiveBodyWeightKg)
+        let derived = derivedSampleMetrics(samples: meta?.samples ?? [])
         let hrr = meta?.hrrReadings(shownFrom: settings.hrrBaseline)
         return AssistantContext.WorkoutHistoryEntry(
             date: s.startDate, sport: meta?.sport.rawValue ?? "unknown", durationSec: duration,
             distanceMeters: meta?.distanceMeters, elevationGainMeters: meta?.elevationGainMeters,
-            averageHR: s.meanHR ?? derived.avgHR, maxHRInSession: derived.maxHR,
+            averageHR: derived.avgHR ?? s.meanHR, maxHRInSession: derived.maxHR,
             averagePaceSecPerKm: paceSecPerKm(distance: meta?.distanceMeters, durationSec: duration),
             trimp: meta?.luciaTRIMP, hrTSS: meta?.hrTSS, decouplingPercent: meta?.decouplingPercent,
-            avgMETs: derived.avgMETs, estimatedCalories: derived.kcal,
+            avgMETs: derived.avgMETs, estimatedCalories: WorkoutEnergy.activeKilocalories(of: meta, settingsWeightKg: settings.effectiveBodyWeightKg),
             avgPowerWatts: meta?.averagePowerWatts, normalizedPowerWatts: meta?.normalizedPowerWatts,
             peakPowerWatts: meta?.peakPowerWatts, powerTSS: meta?.powerTSS,
             intensityFactor: meta?.intensityFactor,
@@ -387,33 +387,25 @@ extension ContextBuilder {
         var avgHR: Double?
         var maxHR: Int?
         var avgMETs: Double?
-        var kcal: Double?
         var avgCadenceSpm: Int?
         var alpha1Mean: Double?
     }
 
-    /// `s.meanHR` is sourced from
-    /// `analysisResult.timeDomain.meanHR`, which only exists
-    /// when an HRV analysis ran. Workout sessions typically
-    /// skip that pipeline (no RR stream → no time-domain
-    /// result), so it is usually absent for a workout. The caller falls back to
-    /// `avgHR` here — the simple average of the HR sample series, which is
-    /// present on every workout that captured HR.
+    /// `avgHR` is the simple average of the HR sample series, the Avg HR the
+    /// workout summary and report show. The caller falls back to `s.meanHR`
+    /// (`analysisResult.timeDomain.meanHR`) only for a workout with no HR
+    /// samples.
     ///
     /// Average cadence and α1 mean come from the same per-tick
     /// samples. Nil when no samples were captured (legacy sessions) or none of
     /// the samples carried that value (no foot-pod / no bike sensor).
-    private static func derivedSampleMetrics(
-        samples: [WorkoutSample],
-        weightKg: Double
-    ) -> DerivedSampleMetrics {
+    private static func derivedSampleMetrics(samples: [WorkoutSample]) -> DerivedSampleMetrics {
         var out = DerivedSampleMetrics()
         let hrs = samples.compactMap { $0.heartRate }
         out.maxHR = hrs.max()
         if !hrs.isEmpty { out.avgHR = Double(hrs.reduce(0, +)) / Double(hrs.count) }
         let mets = samples.compactMap { $0.mets }
         if !mets.isEmpty { out.avgMETs = mets.reduce(0, +) / Double(mets.count) }
-        out.kcal = WorkoutEnergy.activeKilocalories(samples: samples, bodyWeightKg: weightKg)
         let cadences = samples.compactMap { $0.cadenceStepsPerMin }
         if !cadences.isEmpty {
             out.avgCadenceSpm = Int(round(Double(cadences.reduce(0, +)) / Double(cadences.count)))

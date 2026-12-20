@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// Sheet that lets the user choose which sections to include in a PDF report.
-/// Offers quick presets (Summary, Full, Sleep) and individual toggle switches.
+/// Sheet that lets the user choose which sections the recovery report holds,
+/// from its page on the Reports screen (`ReportDetailView`). Offers quick
+/// presets (Summary, Full, Sleep) and individual toggle switches; Generate
+/// opens the report made with them.
 struct ReportSectionPicker: View {
     let onGenerate: (PDFReportGenerator.ReportStyle, PDFReportGenerator.ReportSections) -> Void
 
@@ -10,9 +12,13 @@ struct ReportSectionPicker: View {
     @State private var sections: PDFReportGenerator.ReportSections
     @State private var style: PDFReportGenerator.ReportStyle = .comprehensive
 
-    /// Which data sections are actually available for this session.
-    /// Sections without data are shown disabled so the user understands
-    /// why they're absent from the report.
+    /// The section every report carries.
+    nonisolated static let requiredSections: PDFReportGenerator.ReportSections = .hrvSummary
+
+    /// The sections that can be chosen for this session: the required one
+    /// plus the optional ones that have data. Sections without data are
+    /// shown disabled so the user understands why they're absent from the
+    /// report.
     let availableSections: PDFReportGenerator.ReportSections
 
     /// Starts as the Full Report preset: every section that has data. A
@@ -20,11 +26,36 @@ struct ReportSectionPicker: View {
     /// read as on and the Full Report checkmark matches.
     init(
         onGenerate: @escaping (PDFReportGenerator.ReportStyle, PDFReportGenerator.ReportSections) -> Void,
-        availableSections: PDFReportGenerator.ReportSections = .all
+        optionalSections: PDFReportGenerator.ReportSections
     ) {
         self.onGenerate = onGenerate
-        self.availableSections = availableSections
-        _sections = State(initialValue: PDFReportGenerator.ReportSections.all.intersection(availableSections).union(.hrvSummary))
+        let available = Self.requiredSections.union(optionalSections)
+        self.availableSections = available
+        _sections = State(initialValue: Self.selection(for: .all, available: available))
+    }
+
+    /// The sections a preset selects: those of the preset that can be chosen.
+    nonisolated static func selection(
+        for preset: PDFReportGenerator.ReportSections, available: PDFReportGenerator.ReportSections
+    ) -> PDFReportGenerator.ReportSections {
+        preset.intersection(available)
+    }
+
+    /// The optional sections a stored night has data for, read from what the
+    /// night keeps: its sleep, vitals and training snapshots and its score
+    /// breakdown. The beat-derived sections (overnight summary, charts, deep
+    /// dive) need the night's analysis, which is computed from its beats; the
+    /// list's lightweight copy carries the analysis but not the beats. The
+    /// overnight summary is for an overnight recording only.
+    nonisolated static func optionalSections(for night: HRVSession) -> PDFReportGenerator.ReportSections {
+        let analyzed = night.analysisResult != nil
+        var sections: PDFReportGenerator.ReportSections = analyzed ? [.charts, .deepDive] : []
+        if analyzed, night.sessionType == .overnight { sections.insert(.overnightStats) }
+        if (night.sleepSnapshot?.nightSleepMinutes ?? 0) > 0 { sections.insert(.sleep) }
+        if night.analysisResult?.trainingContext != nil || night.trainingSnapshot != nil { sections.insert(.trainingLoad) }
+        if night.vitalsSnapshot != nil { sections.insert(.vitals) }
+        if (night.scoreBreakdown?.compositeScore ?? 0) > 0 { sections.insert(.scoreBreakdown) }
+        return sections
     }
 
     var body: some View {
@@ -133,12 +164,9 @@ struct ReportSectionPicker: View {
         }
     }
 
-    /// `hrvSummary` is force-kept even if it somehow isn't in `availableSections`
-    /// — every report needs it.
     private func applyPreset(_ preset: PDFReportGenerator.ReportSections, style presetStyle: PDFReportGenerator.ReportStyle) {
         withAnimation(.easeInOut(duration: 0.15)) {
-            sections = preset.intersection(availableSections)
-                .union(preset.contains(.hrvSummary) ? .hrvSummary : [])
+            sections = Self.selection(for: preset, available: availableSections)
             style = presetStyle
         }
     }
@@ -173,8 +201,6 @@ struct ReportSectionPicker: View {
     }
 
     private func sectionsMatch(_ preset: PDFReportGenerator.ReportSections, style presetStyle: PDFReportGenerator.ReportStyle) -> Bool {
-        sections == preset.intersection(availableSections).union(
-            preset.contains(.hrvSummary) ? .hrvSummary : []
-        ) && style == presetStyle
+        sections == Self.selection(for: preset, available: availableSections) && style == presetStyle
     }
 }

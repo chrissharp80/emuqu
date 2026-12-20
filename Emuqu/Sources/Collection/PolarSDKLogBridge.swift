@@ -33,10 +33,10 @@ enum PolarSDKLogBridge {
     /// is say what happened, and why the device identity is being kept.
     static func narrateDisconnect(wasStreaming: Bool, pairingError: Bool) {
         guard wasStreaming else {
-            debugLog("[PolarManager] Device disconnected (not streaming)")
+            debugLog("[PolarManager] Device disconnected (not streaming)", level: .info)
             return
         }
-        debugLog("[PolarManager] 🔌 Device disconnected during a session — keeping its identity while it reconnects")
+        debugLog("[PolarManager] 🔌 Device disconnected during a session — keeping its identity while it reconnects", level: .info)
         if pairingError {
             debugLog("[PolarManager] Pairing failure reported on disconnect", level: .warning)
         }

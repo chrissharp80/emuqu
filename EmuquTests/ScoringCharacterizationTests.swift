@@ -283,7 +283,7 @@ final class ScoringCharacterizationTests: XCTestCase {
             ),
             trainingMetrics: nil, config: config,
             referenceDate: Date(timeIntervalSince1970: 1_760_000_000)
-        )
+        ).scoredForTest
     }
 
     // MARK: - The perceived-readiness blend
@@ -363,7 +363,7 @@ final class ScoringCharacterizationTests: XCTestCase {
             ),
             useBaselineHRV: perceived != nil, perceivedReadiness: perceived,
             ansBalance: nil, referenceDate: Date(timeIntervalSince1970: 1_760_000_000)
-        )
+        ).scoredForTest
     }
 
     /// An out-of-domain perceived value must not escape 0…100.
@@ -420,7 +420,7 @@ final class ScoringCharacterizationTests: XCTestCase {
             trainingContext: nil, config: config,
             useBaselineHRV: true, perceivedReadiness: perceived,
             ansBalance: nil, referenceDate: Date(timeIntervalSince1970: 1_760_000_000)
-        )
+        ).scoredForTest
     }
 
     private func hrvFactor(_ breakdown: RecoveryScoreCalculator.ScoreBreakdown) -> RecoveryScoreCalculator.ScoreFactor? {

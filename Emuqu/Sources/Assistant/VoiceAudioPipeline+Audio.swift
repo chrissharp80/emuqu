@@ -10,7 +10,8 @@ import UIKit
 // timer that ends a user turn, finalising and dispatching the transcript, and
 // observing the assistant's stream so its reply is spoken. TTS, permissions,
 // the system prompt and the synthesizer delegate live in
-// `VoiceConversationController+Speech.swift`.
+// `VoiceConversationController+Speech.swift`; playback through the engine in
+// `SpeechPlaybackSink.swift`.
 
 extension VoiceAudioPipeline {
     // MARK: - Voice-chat start cue
@@ -100,15 +101,20 @@ extension VoiceAudioPipeline {
     /// mid-sentence. `endCue(_:)` deactivates the session once it finishes.
     @MainActor
     func teardownAudioPipeline() {
+        removeEngineConfigurationObserver()
+        controller.enginePhase = .stopped
         controller.silenceTimer?.invalidate()
         controller.silenceTimer = nil
+        controller.finalizingGeneration = nil
+        controller.finalResultLatch = nil
         controller.recognitionTask?.cancel()
         controller.recognitionTask = nil
         controller.recognitionRequest?.endAudio()
         controller.recognitionRequest = nil
+        controller.speechOutput.disconnect()
         stopAudioEngineSafely()
         controller.services.audioSessionCoordinator.release(.voice)
-        deactivateAudioSession(isRetry: false)
+        deactivateAudioSession()
     }
 
     /// SafeObjC shims. Both can raise NSException on a
@@ -129,57 +135,13 @@ extension VoiceAudioPipeline {
     }
 
     /// Deactivate so Music / Podcasts / etc. resume on `.notifyOthersOnDeactivation`.
-    ///
-    /// Not `try?`, which would swallow
-    /// every error. The genuinely benign case (deactivating an already-
-    /// inactive session) is one specific OSStatus; everything else means
-    /// the session is wedged active, which permanently blocks the mic on
-    /// the next voice turn. So a failed first attempt is logged and retried
-    /// after a brief delay, and if the retry fails too, the user-visible
-    /// permission error surfaces so they get a tap-to-recover instead of
-    /// silent breakage.
+    /// Once, through the cue manager's queue; the outcome is logged
+    /// (`AudioSessionDeactivation`). A failure is not retried: the next voice
+    /// turn's `setActive(true)` reports a session that is really stuck.
     @MainActor
-    private func deactivateAudioSession(isRetry: Bool) {
-        let owner = controller
-        controller.services.backgroundAudioManager.deactivateIfIdle { error in
-            Self.deactivationFinished(error, owner: owner, isRetry: isRetry)
-        }
-    }
-
-    /// Runs on the cue manager's queue. A failure other than "already
-    /// inactive" goes back to the main actor for the retry or the error.
-    nonisolated private static func deactivationFinished(
-        _ error: Error?, owner: VoiceConversationController, isRetry: Bool
-    ) {
-        guard let error, !isAlreadyInactive(error as NSError) else {
-            if isRetry { debugLog("[VoiceConv] AVAudioSession deactivate succeeded on retry") }
-            return
-        }
-        let description = error.localizedDescription
-        Task { @MainActor in
-            owner.audio.handleDeactivationFailure(description, isRetry: isRetry)
-        }
-    }
-
-    /// 560030580 == kAudioSessionNotActiveError: the session was already inactive.
-    nonisolated private static func isAlreadyInactive(_ error: NSError) -> Bool {
-        error.domain == NSOSStatusErrorDomain && error.code == 560030580
-    }
-
-    /// The first failure schedules the second and last attempt; a failed
-    /// retry is user-visible on purpose.
-    @MainActor
-    private func handleDeactivationFailure(_ description: String, isRetry: Bool) {
-        guard isRetry else {
-            debugLog("[VoiceConv] AVAudioSession deactivate failed: \(description) — scheduling recovery", level: .warning)
-            Task { @MainActor [weak controller] in
-                await sleepQuietly(500_000_000, context: "deactivateAudioSession")
-                controller?.audio.deactivateAudioSession(isRetry: true)
-            }
-            return
-        }
-        debugLog("[VoiceConv] AVAudioSession deactivate retry failed: \(description)", level: .error)
-        controller.permissionError = String(localized: "Microphone is currently held by another app. Try again in a moment, or restart the app if it persists.", bundle: LanguageManager.appBundle)
+    private func deactivateAudioSession() {
+        let manager = controller.services.backgroundAudioManager
+        AudioSessionDeactivation.deactivate(owner: "VoiceConv", using: manager.deactivateIfIdle)
     }
 
     func armSilenceTimer() {
@@ -205,8 +167,9 @@ extension VoiceAudioPipeline {
 
     /// Max-turn safety cap: the recognizer can stall silently in sustained
     /// noise. Force-finalize at 30 s — unless the user has simply been silent
-    /// on a live mic (`isSilentTurnOnLiveMic`): that turn is left to the 45 s
-    /// long-idle recognizer restart instead of being finalised empty every
+    /// on a live mic (`isSilentTurnOnLiveMic`): that turn is left to the
+    /// recognizer, whose task ends on its own after a stretch of silence and
+    /// is replaced (`handleTaskEnded`), instead of being finalised empty every
     /// 30 s, which counted toward the empty-transcript give-up and ended voice
     /// after a few minutes of quiet. A dead mic (no buffers) still finalises,
     /// so its give-up still fires.
@@ -219,34 +182,20 @@ extension VoiceAudioPipeline {
         return true
     }
 
-    /// The two recogniser watchdogs, both of which restart the recognition
-    /// task rather than committing a turn.
-    ///
-    /// First-partial watchdog: if the recogniser has received NO
+    /// The first-partial watchdog, which restarts the recognition task
+    /// rather than committing a turn: if the recogniser has received NO
     /// partials in `controller.firstPartialTimeoutSec` AND we're hearing voice-like audio
     /// (sustained RMS > floor), it's probably hung. Restart once — capped so a
     /// genuinely busted recogniser can't ping-pong.
-    ///
-    /// Long-idle restart: SFSpeechRecognizer self-terminates after ~60 s of
-    /// silence (undocumented but observable) and the next user utterance
-    /// vanishes. If 45 s have passed with no partials and no active voice
-    /// (user thinking?), pre-emptively restart. Not capped by the
-    /// first-partial restart count: it guards a different failure.
     @MainActor
     private func restartedStalledRecognizer() -> Bool {
-        guard let started = controller.turnStartedAt, controller.lastTranscriptGrowthAt == nil else { return false }
-        let elapsed = Date().timeIntervalSince(started)
-        if controller.firstPartialRestartsThisTurn == 0, elapsed >= controller.firstPartialTimeoutSec,
-           controller.totalVoiceSecondsThisTurn >= 2.0 {
-            controller.firstPartialRestartsThisTurn += 1
-            debugLog("[VoiceConv] first-partial watchdog: no partials after \(Int(controller.firstPartialTimeoutSec))s despite \(String(format: "%.1f", controller.totalVoiceSecondsThisTurn))s voice — restarting recognition task", level: .warning)
-            startFreshRecognitionTask()
-            return true
-        }
-        guard controller.totalVoiceSecondsThisTurn < 0.5, elapsed >= controller.longIdleRestartSec else { return false }
-        debugLog("[VoiceConv] long-idle (\(Int(controller.longIdleRestartSec))s) — pre-emptive recognition task restart", level: .warning)
+        guard let started = controller.turnStartedAt, controller.lastTranscriptGrowthAt == nil,
+              controller.firstPartialRestartsThisTurn == 0,
+              Date().timeIntervalSince(started) >= controller.firstPartialTimeoutSec,
+              controller.totalVoiceSecondsThisTurn >= 2.0 else { return false }
+        controller.firstPartialRestartsThisTurn += 1
+        debugLog("[VoiceConv] first-partial watchdog: no partials after \(Int(controller.firstPartialTimeoutSec))s despite \(String(format: "%.1f", controller.totalVoiceSecondsThisTurn))s voice — restarting recognition task", level: .warning)
         startFreshRecognitionTask()
-        controller.turnStartedAt = Date() // reset the clock
         return true
     }
 
@@ -284,11 +233,11 @@ extension VoiceAudioPipeline {
         finalizeUserTurn()
     }
 
-    /// On the WhisperKit path the turn stays `.listening` while it is
-    /// transcribed; clearing `turnStartedAt` marks it as handed over, so a
-    /// second finalize (a tap, push-to-talk) during the transcription is
-    /// ignored instead of starting another one. The re-arm paths stamp a new
-    /// turn start.
+    /// The turn stays `.listening` while its final text is produced (the
+    /// Apple recognizer's final result, or WhisperKit's transcription);
+    /// clearing `turnStartedAt` marks it as handed over, so a second finalize
+    /// (a tap, push-to-talk) meanwhile is ignored instead of starting another
+    /// one. The re-arm paths stamp a new turn start.
     @MainActor
     func finalizeUserTurn() {
         guard controller.state == .listening else {
@@ -297,31 +246,92 @@ extension VoiceAudioPipeline {
         }
         controller.silenceTimer?.invalidate()
         controller.silenceTimer = nil
-        guard controller.useWhisperKitForCurrentSession, controller.services.whisperKitSTTBridge.modelReady else {
-            completeFinalizeUserTurn()
-            return
-        }
         guard controller.turnStartedAt != nil else {
             debugLog("[VoiceConv] finalizeUserTurn ignored — this turn is already being transcribed")
             return
         }
         controller.turnStartedAt = nil
         let bridge = controller.services.whisperKitSTTBridge
-        transcribeTurn { try await bridge.transcribeAndReset() }
+        guard controller.useWhisperKitForCurrentSession, bridge.modelReady else { return finalizeWithAppleFinal() }
+        transcribeTurn(source: .whisperKit) { try await bridge.transcribeAndReset() }
+    }
+
+    /// The current task already ended with the turn's final text
+    /// (`handleTaskEnded`): nothing is left to wait for on the Apple path;
+    /// WhisperKit still transcribes its own audio.
+    @MainActor
+    func finalizeEndedTask() {
+        guard controller.useWhisperKitForCurrentSession, controller.services.whisperKitSTTBridge.modelReady else {
+            controller.silenceTimer?.invalidate()
+            controller.silenceTimer = nil
+            controller.turnStartedAt = nil
+            completeFinalizeUserTurn()
+            return
+        }
+        finalizeUserTurn()
+    }
+
+    /// Apple path: ends the task's audio and sends the recognizer's final
+    /// result once it arrives (`beginAppleFinalWait`). A wait the final result
+    /// does not reach within `SpeechFinalResultPolicy.finalResultTimeout`
+    /// sends the partial, as a turn did before the final was waited for, and
+    /// ends the wait (`endAppleFinalWait`), so the old task's late callbacks
+    /// are dropped rather than written over the next turn.
+    @MainActor
+    private func finalizeWithAppleFinal() {
+        guard let latch = beginAppleFinalWait() else { return completeFinalizeUserTurn() }
+        let bound = SpeechFinalResultPolicy.finalResultTimeout
+        transcribeTurn(source: .appleFinal) { [weak controller] in
+            guard let final = await latch.wait(bound: bound) else {
+                debugLog("[VoiceConv] final result not delivered within \(bound) s — sending the partial", level: .warning)
+                controller?.audio.endAppleFinalWait(latch)
+                return ""
+            }
+            return final
+        }
+    }
+
+    /// Ends the wait `latch` belongs to, when it is still the current one.
+    @MainActor
+    func endAppleFinalWait(_ latch: RecognitionResultLatch) {
+        guard controller.finalResultLatch === latch else { return }
+        controller.finalizingGeneration = nil
+        controller.finalResultLatch = nil
+    }
+
+    /// Ends the current task's audio (`endAudio()`) and routes its remaining
+    /// callbacks to the returned latch (`applyRecognition`). The request is
+    /// let go first, so a mic buffer arriving after the end is not appended.
+    /// Nil when no request is running, so there is no final to wait for.
+    @MainActor
+    func beginAppleFinalWait() -> RecognitionResultLatch? {
+        guard let request = controller.recognitionRequest else { return nil }
+        let latch = RecognitionResultLatch()
+        controller.finalizingGeneration = controller.recognitionTaskGeneration
+        controller.finalResultLatch = latch
+        controller.recognitionRequest = nil
+        request.endAudio()
+        return latch
     }
 
     /// Produces the text of the turn just finalized.
     typealias TurnTranscriber = @MainActor @Sendable () async throws -> String
 
+    /// Where a finalized turn's text comes from, for the log.
+    enum TurnTranscriptSource: String {
+        case appleFinal = "Apple final result"
+        case whisperKit = "WhisperKit"
+    }
+
     /// Runs the turn's transcription as the controller's `transcriptionTask`,
     /// stamped with the turn's generation, so `stop()` cancels it and a result
     /// that outlives its turn is dropped.
     @MainActor
-    func transcribeTurn(with transcribe: @escaping TurnTranscriber) {
+    func transcribeTurn(source: TurnTranscriptSource, with transcribe: @escaping TurnTranscriber) {
         let turn = controller.userTurnGeneration
         controller.transcriptionTask?.cancel()
         controller.transcriptionTask = Task { @MainActor [weak controller] in
-            await controller?.audio.finalizeUserTurnViaWhisperKit(transcribe, turn: turn)
+            await controller?.audio.finalizeTurnWithTranscriber(transcribe, source: source, turn: turn)
         }
     }
 
@@ -335,34 +345,33 @@ extension VoiceAudioPipeline {
         controller.userTurnGeneration += 1
     }
 
-    /// WhisperKit path. When the user picked it as
-    /// the STT provider AND its model is ready, await the
-    /// per-turn transcription before running the rest of the
-    /// finalize flow. Apple's `controller.partialTranscript` is overwritten with
-    /// the WhisperKit result so the downstream "send to AI"
-    /// logic sees the same shape regardless of which provider
-    /// produced the text. If WhisperKit throws, we fall through to
-    /// whatever Apple's recognizer captured, so voice mode never goes dark.
+    /// Awaits the turn's final text before running the rest of the finalize
+    /// flow: the Apple recognizer's final result, or WhisperKit's
+    /// transcription when the user picked it and its model is ready.
+    /// `controller.partialTranscript` is overwritten with it so the
+    /// downstream "send to AI" logic sees the same shape whichever produced
+    /// the text. Empty text, or a WhisperKit throw, falls through to the
+    /// partial Apple's recognizer captured, so voice mode never goes dark.
     ///
     /// Nothing is written or sent unless the turn is still the current one
     /// once the transcription returns: the user may have ended voice (and
-    /// started it again) while Whisper ran.
+    /// started it again) meanwhile.
     @MainActor
-    private func finalizeUserTurnViaWhisperKit(_ transcribe: TurnTranscriber, turn: Int) async {
+    private func finalizeTurnWithTranscriber(_ transcribe: TurnTranscriber, source: TurnTranscriptSource, turn: Int) async {
         guard isCurrentTurn(turn) else { return }
-        var whisperText = ""
+        var text = ""
         do {
-            whisperText = try await transcribe()
+            text = try await transcribe()
         } catch {
-            debugLog("[VoiceConv] WhisperKit transcribe failed: \(error.localizedDescription), using Apple fallback", level: .warning)
+            debugLog("[VoiceConv] \(source.rawValue) transcribe failed: \(error.localizedDescription), using the Apple partial", level: .warning)
         }
         guard isCurrentTurn(turn) else {
-            debugLog("[VoiceConv] WhisperKit transcript dropped: its turn ended while it ran")
+            debugLog("[VoiceConv] \(source.rawValue) transcript dropped: its turn ended while it ran")
             return
         }
         controller.transcriptionTask = nil
-        debugLog("[VoiceConv] WhisperKit transcript: \(whisperText.count) chars")
-        if !whisperText.isEmpty { controller.partialTranscript = whisperText }
+        debugLog("[VoiceConv] \(source.rawValue) transcript: \(text.count) chars")
+        if !text.isEmpty { controller.partialTranscript = text }
         completeFinalizeUserTurn()
     }
 
@@ -411,7 +420,8 @@ extension VoiceAudioPipeline {
         // When the mic is alive, rotate the recognition task so the
         // next utterance lands on a clean transcript instead of
         // accumulating partials in a confused one.
-        if micIsAlive { startFreshRecognitionTask() }
+        // With no request left (`beginAppleFinalWait`) a fresh task starts too.
+        if micIsAlive || controller.recognitionRequest == nil { startFreshRecognitionTask() }
         armSilenceTimer()
         controller.drainPendingTriggersIfIdle()
     }
@@ -444,25 +454,20 @@ extension VoiceAudioPipeline {
         dispatchTranscript(transcript)
     }
 
-    /// Both echo guards. Returns true when the transcript was dropped as
-    /// bleed-through of the AI's own speech and listening has been re-armed.
+    /// Both echo guards, run only while the reply's audio is not taken out of
+    /// the microphone signal (`controller.echoCancelled` false). Returns true
+    /// when the transcript was dropped as bleed-through of the AI's own
+    /// speech and listening has been re-armed.
     ///
-    /// Echo guard: if this transcript looks substantively like the AI's
-    /// last response, treat it as speaker bleed-through and drop it.
-    /// Even with the drain delay, a sentence-end can sneak through over
-    /// AirPods; this is the second line of defence.
-    ///
-    /// The drop must not be silent: the user could speak, the guard
-    /// would drop their input, and they'd see / hear NOTHING — they'd tap to
-    /// talk again, get the same silent treatment, and start questioning the
-    /// app. So it logs at `.warning` (so it surfaces in Troubleshooting →
-    /// "Recent Problems") AND shows a short user-facing banner. If the guard
-    /// is wrong, the user sees that and re-speaks.
+    /// The drop is not silent: it logs at `.warning` (Troubleshooting →
+    /// "Recent Problems") and shows a short banner, so a user whose words
+    /// were dropped sees it and re-speaks.
     private func droppedAsEcho(_ transcript: String) -> Bool {
+        guard !controller.echoCancelled else { return false }
         let lastAssistant = controller.assistantViewModel.turns.last(where: { $0.role == .assistant })?.text ?? ""
         if VoiceEchoHeuristics.mustReachGuard(transcript, lastAssistantTurn: lastAssistant) { return false }
         if controller.looksLikeEcho(of: transcript), !answersHeardConfirmation(transcript) {
-            debugLog("[VoiceConv] 🔁 echo-guard dropped a transcript of \(transcript.count) characters (looked like bleed-through of AI's last reply) — re-arming listening", level: .warning)
+            debugLog("[VoiceConv] 🔁 echo-guard dropped a transcript of \(transcript.count) characters (no echo cancellation; looked like the AI's last reply) — re-arming listening", level: .warning)
             controller.services.assistantInbox.flashTransientNotice(String(
                 localized: "Voice input matched the AI's last reply — likely echo. Tap to retry.",
                 bundle: LanguageManager.appBundle
@@ -484,16 +489,12 @@ extension VoiceAudioPipeline {
         return VoiceEchoHeuristics.answersConfirmation(transcript, question: pending.question)
     }
 
-    /// Medical-refusal echo trap. The canned AFib / arrhythmia
-    /// refusal literally contains the words "AFib" and "arrhythmia" — the
-    /// exact tokens MedicalQueryGuard matches. Because voice actually
-    /// SPEAKS that refusal (speakCompletedTurn), a partial mic echo that
-    /// the generic 0.6-overlap guard misses would re-fire the guard
-    /// and replay the refusal — an audible loop on top of the visible one.
-    /// If this transcript would itself re-trigger a refusal that's ALREADY
-    /// the last thing on screen AND it shares ≥40% of its tokens with that
-    /// refusal (i.e. it's a fragment of our own speech, not a freshly
-    /// worded new question), it's the refusal's own echo.
+    /// Medical-refusal echo trap. The canned AFib / arrhythmia refusal
+    /// contains the exact tokens `MedicalQueryGuard` matches, and voice
+    /// speaks it, so a partial echo the generic overlap guard misses would
+    /// re-fire the guard and replay the refusal. A transcript that would
+    /// re-trigger the refusal already last on screen AND shares at least 40%
+    /// of its tokens with it is that refusal's own echo.
     private func isMedicalRefusalEcho(_ transcript: String) -> Bool {
         guard case .refuse(let reply) = MedicalQueryGuard.evaluate(transcript),
               controller.assistantViewModel.turns.last(where: { $0.role == .assistant })?.text == reply
@@ -542,10 +543,11 @@ extension VoiceAudioPipeline {
     /// COMPLETE assistant turn and return WITHOUT streaming, so
     /// `isStreaming` stays false and no `speakableTextCursor` is ever
     /// published for that turn. The streaming observer only speaks text up
-    /// to that cursor, and the synthesizer's `didFinish` (the only thing that
-    /// re-arms the mic) fires only for an utterance it was handed, so such a
-    /// turn would go unspoken and leave voice in `.speaking`. Speak the
-    /// finished turn directly; `didFinish` then re-arms listening.
+    /// to that cursor, and the played-back report (the only thing that
+    /// re-arms the mic) comes only for an utterance the speech output was
+    /// handed, so such a turn would go unspoken and leave voice in
+    /// `.speaking`. Speak the finished turn directly; its played-back report
+    /// then re-arms listening.
     ///
     /// Recognised by what this send appended — exactly a user turn and a
     /// non-empty assistant turn — not by `isStreaming`: the medical guard
@@ -598,6 +600,7 @@ extension VoiceAudioPipeline {
         controller.partialTranscript = ""
         controller.lastVoiceDetectedAt = nil
         controller.totalVoiceSecondsThisTurn = 0
+        controller.turnStartedAt = Date()
         wireQueuedTurnObserver()
         startFreshRecognitionTask()
         armSilenceTimer()
@@ -635,8 +638,8 @@ extension VoiceAudioPipeline {
 
     /// Clear this turn's transcript + VAD accumulators and go back to
     /// listening on a fresh recognition task. A trigger queued while the
-    /// user was mid-sentence plays now: the turn was dropped (empty or
-    /// echo), so no reply is coming whose end would drain the queue.
+    /// user was mid-sentence plays now: the turn was dropped (empty or not
+    /// sendable), so no reply is coming whose end would drain the queue.
     private func reArmListening() {
         controller.partialTranscript = ""
         controller.lastVoiceDetectedAt = nil
@@ -653,9 +656,9 @@ extension VoiceAudioPipeline {
     /// controller.checkForBargeIn() which has stricter gates than the normal turn-
     /// commit path so passing noise / TTS tails don't false-positive.
     ///
-    /// `controller.ttsStartedAt` is cleared here; the synthesizer delegate sets it when
+    /// `controller.ttsStartedAt` is cleared here; the speech output sets it when
     /// audio actually begins playing. Until then barge-in is gated off (it
-    /// also checks `controller.synthesizer.isSpeaking`) so ambient noise during the
+    /// also checks `controller.speechOutput.hasUnplayedAudio`) so ambient noise during the
     /// "thinking" pause can't cancel the response. The barge-in baselines
     /// reset for the same reason — only speech arriving AFTER the AI starts
     /// counts, not leftovers from listening state.
@@ -816,11 +819,11 @@ extension VoiceAudioPipeline {
         controller.cancelAssistantObservers()
         controller.activeAssistantIndex = nil
         controller.spokenCharCursor = 0
-        // The synthesizer delegate re-arms listening when its queue drains.
-        // With nothing queued (an empty round, or every chunk already played
-        // while the stream was still open) no `didFinish` is coming, so
-        // re-arm here.
-        if controller.state == .speaking, !controller.synthesizer.isSpeaking, controller.llmTask == nil {
+        // The speech output re-arms listening once the last line has been
+        // played back. With nothing left to play (an empty round, or every
+        // chunk already played while the stream was still open) no such
+        // report is coming, so re-arm here.
+        if controller.state == .speaking, !controller.speechOutput.hasUnplayedAudio, controller.llmTask == nil {
             controller.finishResponseSpeech()
         }
     }
@@ -842,8 +845,8 @@ extension VoiceAudioPipeline {
     /// user was actually asked, in the app's exact wording rather than the
     /// model's. The question is already in the app language, so it is
     /// spoken as a scripted line in that language's voice. It joins
-    /// `currentResponseText`, which the barge-in echo check compares the
-    /// microphone against while it plays. The request can be confirmed only
+    /// `currentResponseText`, the reply text barge-in reads a crisis
+    /// fragment against while it plays. The request can be confirmed only
     /// once this line has played to the end
     /// (`VoiceConversationController.confirmationLineEnded`); a reply voice
     /// detached from (a workout alert preempting it) never speaks it, so its
@@ -872,9 +875,9 @@ extension VoiceAudioPipeline {
     /// silently: the user speaks, hears nothing back, and has to look at the
     /// phone and tap the talk button again.
     ///
-    /// With nothing said yet, a recovery line is spoken; its `didFinish`
-    /// delegate then triggers `scheduleListenAfterAudioDrain` →
-    /// `beginUserTurn`, so the mic is hot for the next question with no tap.
+    /// With nothing said yet, a recovery line is spoken; once it has been
+    /// played back, `resumeListening` → `beginUserTurn` opens the mic for
+    /// the next question with no tap.
     /// A reply cut off partway gets a line saying so, queued after what was
     /// already said: otherwise the answer just stops mid-thought, which is
     /// how a walk heard Apple's rate limit. When Apple's model has paused the
@@ -885,7 +888,7 @@ extension VoiceAudioPipeline {
     private func speakErrorRecoveryLineIfNeeded() {
         guard controller.assistantViewModel.errorMessage != nil else { return }
         let saidSomething = !controller.currentResponseText.isEmpty
-        guard saidSomething || !controller.synthesizer.isSpeaking else { return }
+        guard saidSomething || !controller.speechOutput.hasUnplayedAudio else { return }
         let bundle = LanguageManager.appBundle
         let reason = AppleModelPause.pausedUntil().map {
             String(localized: "Apple has paused its on-device model until \($0.formatted(date: .omitted, time: .shortened)). Ask again then.", bundle: bundle)
@@ -899,22 +902,22 @@ extension VoiceAudioPipeline {
     /// (MedicalQueryGuard refusal, DeterministicIntent answer). Mirrors the
     /// speaking-window setup the streaming path runs at the tail of
     /// `completeFinalizeUserTurn`, but hands the whole text to the
-    /// synthesizer in one utterance instead of feeding cursor-gated deltas.
-    /// The synth's `didFinish` delegate re-arms the mic via
-    /// `scheduleListenAfterAudioDrain`, so voice recovers exactly as it does
-    /// after a streamed response — no wedged `.speaking` state.
+    /// speech output in one utterance instead of feeding cursor-gated deltas.
+    /// Its played-back report re-arms the mic via `resumeListening`, so voice
+    /// recovers exactly as it does after a streamed response — no wedged
+    /// `.speaking` state.
     @MainActor
     func speakCompletedTurn(_ text: String) {
         // No LLM backs a canned turn; clear any stale task so the
-        // `didFinish` re-arm guard (`controller.state == .speaking, controller.llmTask == nil`)
+        // played-back re-arm guard (`controller.state == .speaking, controller.llmTask == nil`)
         // can fire.
         cancelLLM()
         controller.partialTranscript = ""
         controller.spokenCharCursor = 0
         controller.currentResponseText = text
         controller.textChunker.reset()
-        // Synth delegate stamps controller.ttsStartedAt when audio actually begins;
-        // until then barge-in is gated off.
+        // The speech output stamps controller.ttsStartedAt when audio actually
+        // begins; until then barge-in is gated off.
         controller.ttsStartedAt = nil
         controller.bargeInBaselineLength = 0
         controller.bargeInBaselineWordCount = 0

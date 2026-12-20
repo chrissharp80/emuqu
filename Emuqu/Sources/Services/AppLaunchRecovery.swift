@@ -99,9 +99,12 @@ extension EmuquApp {
     /// Launch auto-recovery may have finished and saved this workout; it
     /// isn't paused any more, and saying so is the outcome.
     private func resume(_ info: InterruptedSessionInfo) async {
-        if let saved = await claimRecovery(info.sessionId) {
-            await MainActor.run { recoveryResultMessage = saved }
+        switch await claimRecovery(info.sessionId) {
+        case let .saved(message), let .stillRecovering(message):
+            await MainActor.run { recoveryResultMessage = message }
             return
+        case .cancelled: return
+        case .claimed: break
         }
         defer { InterruptedWorkoutAutoRecovery.end(info.sessionId) }
         let outcome = await collector.recovery.recoverToPausedState(info.sessionId, sessionType: info.sessionType)
@@ -142,17 +145,29 @@ extension EmuquApp {
             let resultMessage = info.sessionType == .workout
                 ? await recoverInterruptedWorkout(info)
                 : await recoverInterruptedRecording(info)
+            guard let resultMessage else { return }
             await MainActor.run {
                 recoveryResultMessage = resultMessage
             }
         }
     }
 
-    private func recoverInterruptedWorkout(_ info: InterruptedSessionInfo) async -> String {
+    /// Nil when the wait for launch auto-recovery was cancelled: nothing was
+    /// claimed or rebuilt, so there is nothing to say.
+    private func recoverInterruptedWorkout(_ info: InterruptedSessionInfo) async -> String? {
         // Launch auto-recovery may have this workout already, merged with the
         // strap's own recording. Rebuilding it from the phone's copy would
         // replace that with less.
-        if let saved = await claimRecovery(info.sessionId) { return saved }
+        switch await claimRecovery(info.sessionId) {
+        case let .saved(message), let .stillRecovering(message): return message
+        case .cancelled: return nil
+        case .claimed: return await rebuildClaimedWorkout(info)
+        }
+    }
+
+    /// The rebuild from the phone's copy, run while this call holds the
+    /// claim (`RecoveryClaim.claimed`), which it releases.
+    private func rebuildClaimedWorkout(_ info: InterruptedSessionInfo) async -> String {
         defer { InterruptedWorkoutAutoRecovery.end(info.sessionId) }
         let outcome = await WorkoutRecoveryService.recover(
             sessionId: info.sessionId,
@@ -180,10 +195,24 @@ extension EmuquApp {
             )
     }
 
-    /// The message to show when launch auto-recovery has saved this session;
-    /// nil when this call claimed the recovery for the alert
-    /// (`InterruptedWorkoutAutoRecovery.claim`), which the caller then runs
-    /// and releases with `end`.
+    /// What the launch alert may do with an interrupted workout launch
+    /// auto-recovery may also be recovering.
+    enum RecoveryClaim {
+        /// Auto-recovery saved it; the message says so.
+        case saved(String)
+        /// This call holds the claim (`InterruptedWorkoutAutoRecovery.claim`):
+        /// the caller rebuilds and releases it with `end`.
+        case claimed
+        /// Auto-recovery still held it when the wait limit passed; nothing
+        /// else rebuilds it.
+        case stillRecovering(String)
+        /// The waiting task was cancelled: no claim is held and nothing is
+        /// rebuilt or released.
+        case cancelled
+    }
+
+    /// Who recovers this session: launch auto-recovery (saved, or still at
+    /// it), or this call, which then holds the claim.
     ///
     /// Launch auto-recovery starts only once the tabs are built, so it may
     /// begin after the alert was answered. Claiming the session first keeps
@@ -195,19 +224,23 @@ extension EmuquApp {
     /// passed with auto-recovery still holding the session, the user is told
     /// it is still being recovered rather than kept waiting on it, and
     /// nothing else rebuilds it.
-    private func claimRecovery(_ sessionId: UUID) async -> String? {
+    private func claimRecovery(_ sessionId: UUID) async -> RecoveryClaim {
         let deadline = Date().addingTimeInterval(Self.autoRecoveryWaitLimit)
-        while true {
+        while !Task.isCancelled {
             let remaining = max(deadline.timeIntervalSinceNow, 0)
-            if let saved = await savedByAutoRecovery(sessionId, waitingAtMost: remaining) { return saved }
-            if InterruptedWorkoutAutoRecovery.claim(sessionId) { return nil }
-            if Date() >= deadline {
-                return String(
-                    localized: "This workout is still being recovered in the background. It will be in your archive when that finishes. If it is not, recover it from Settings → iCloud & Data → Recover Lost Sessions.",
-                    bundle: languageManager.bundle
-                )
-            }
+            if let saved = await savedByAutoRecovery(sessionId, waitingAtMost: remaining) { return .saved(saved) }
+            guard !Task.isCancelled else { break }
+            if InterruptedWorkoutAutoRecovery.claim(sessionId) { return .claimed }
+            if Date() >= deadline { return .stillRecovering(stillRecoveringMessage) }
         }
+        return .cancelled
+    }
+
+    private var stillRecoveringMessage: String {
+        String(
+            localized: "This workout is still being recovered in the background. It will be in your archive when that finishes. If it is not, recover it from Settings → iCloud & Data → Recover Lost Sessions.",
+            bundle: languageManager.bundle
+        )
     }
 
     /// How long Save and Resume wait, in all, for launch auto-recovery of the

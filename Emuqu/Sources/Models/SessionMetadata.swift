@@ -25,6 +25,9 @@ struct DeviceProvenance: Codable, Equatable {
     let osVersion: String
     /// Timestamp when provenance was captured
     let capturedAt: Date
+    /// The strap the recording was made on, typed. Nil for a recording not
+    /// made on a Polar strap, or one saved before the type was stored.
+    var deviceType: StoredDeviceType?
 
     enum RecordingMode: String, Codable {
         case deviceInternal = "device_internal" // H10 internal memory recording
@@ -41,21 +44,55 @@ struct DeviceProvenance: Codable, Equatable {
         }
     }
 
-    /// Create provenance for current device
-    static func current(deviceId: String, deviceModel: String, firmwareVersion: String? = nil, recordingMode: RecordingMode) -> DeviceProvenance {
+    /// Create provenance for current device. `deviceType` is the connected
+    /// strap's type, nil when the recording is not a Polar strap's.
+    static func current(
+        deviceId: String, deviceModel: String, deviceType: PolarDeviceType?,
+        firmwareVersion: String? = nil, recordingMode: RecordingMode
+    ) -> DeviceProvenance {
         let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
-        let osVersion = DeviceInfo.systemVersion
         return DeviceProvenance(
             deviceId: deviceId,
             deviceModel: deviceModel,
             firmwareVersion: firmwareVersion,
             recordingMode: recordingMode,
             appVersion: appVersion,
-            osVersion: osVersion,
-            capturedAt: Date()
+            osVersion: DeviceInfo.systemVersion,
+            capturedAt: Date(),
+            deviceType: deviceType.map(StoredDeviceType.init)
         )
     }
 
+    /// Whether the recording was made on a Verity Sense. The stored type
+    /// answers first; without one, a model name this app writes
+    /// (`PolarDeviceType.recorded(modelName:)`). Nil when neither answers, so
+    /// the caller decides by the strap connected now.
+    var recordedOnVeritySense: Bool? {
+        (deviceType?.type ?? PolarDeviceType.recorded(modelName: deviceModel)).map { $0 == .veritySense }
+    }
+
+}
+
+/// A strap type as stored in a recording's provenance. A raw value this
+/// build does not know decodes as nil instead of failing the session, and
+/// `HRVSession` then reads the payload as newer (`payloadSchemaVersion`), so
+/// it is not re-saved over.
+struct StoredDeviceType: Codable, Equatable {
+    let type: PolarDeviceType?
+
+    init(_ type: PolarDeviceType) {
+        self.type = type
+    }
+
+    init(from decoder: Decoder) throws {
+        type = try PolarDeviceType(rawValue: decoder.singleValueContainer().decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        guard let type else { return try container.encodeNil() }
+        try container.encode(type.rawValue)
+    }
 }
 
 // MARK: - Session Type
@@ -380,7 +417,8 @@ struct HRVSession: Codable, Identifiable, Sendable {
 
     /// Records which data source was selected for overnight analysis and the comparison stats
     struct DataSourceSummary: Codable, Equatable {
-        /// Which source was ultimately used: "internal", "streaming", or "composite"
+        /// Which source was ultimately used: "internal", "streaming", or
+        /// "composite" (`DataSource`'s raw values). Read through `source`.
         let selectedSource: String
         /// Number of beats from BLE streaming
         let streamingBeats: Int
@@ -414,29 +452,33 @@ struct HRVSession: Codable, Identifiable, Sendable {
             self.deviceModel = deviceModel
         }
 
-        /// "Verity" names the sensor; "sense" alone would also match any
-        /// other device with the word in its name.
+        /// The stored tag as a `DataSource`; nil for a tag this build does not
+        /// know, which never counts as the strap's beats.
+        var source: DataSource? { DataSource(rawValue: selectedSource) }
+
+        /// Whether the stored model is the name this app writes for a Verity
+        /// Sense (`PolarDeviceType.recorded(modelName:)`); any other name,
+        /// or none, is not.
         private var isVeritySense: Bool {
-            guard let model = deviceModel?.lowercased() else { return false }
-            return model.contains("verity")
+            deviceModel.flatMap(PolarDeviceType.recorded(modelName:)) == .veritySense
         }
 
         /// What happened to the data, in the app's language, for the Morning
         /// Results data-source card.
         var description: String {
             let b = LanguageManager.appBundle
-            switch selectedSource {
-            case "composite":
+            switch source {
+            case .composite?:
                 let pct = beatDifferencePercent.map { String(format: "%.1f", locale: LanguageManager.appLocale, $0) } ?? "?"
                 return String(localized: "Streamed + strap merged — \(pct)% more beats recovered", bundle: b)
-            case "internal":
+            case .internal?:
                 if let db = deviceBeats, db > 0 {
                     return String(localized: "Strap recording (\(db) beats)", bundle: b)
                 }
                 return String(localized: "Strap recording", bundle: b)
-            case "streaming":
+            case .streaming?:
                 return streamingDescription
-            default:
+            case nil:
                 return String(localized: "\(selectedSource) data used", bundle: b)
             }
         }
@@ -650,8 +692,9 @@ struct HRVSession: Codable, Identifiable, Sendable {
 
     /// The payload's schema version (0 when absent) — or, when it carries a
     /// `SessionState`, `SessionType` or `HRVDataQuality` case this build does
-    /// not know, or a recording mode or sleep-boundary source it does not
-    /// know (`DeviceProvenance.RecordingMode`, `SleepBoundarySource`), one
+    /// not know, or a recording mode, strap type or sleep-boundary source it
+    /// does not know (`DeviceProvenance.RecordingMode`, `StoredDeviceType`,
+    /// `SleepBoundarySource`), one
     /// newer than `currentSchemaVersion` whatever it states: a newer build
     /// wrote it, and the decode is lossy, so the archive must refuse to
     /// re-write it. A score-factor impact this build does not know marks it
@@ -665,6 +708,7 @@ struct HRVSession: Codable, Identifiable, Sendable {
             || container.holdsUnknownCase(SessionType.self, forKey: .sessionType)
             || container.holdsUnknownCase(HRVDataQuality.self, forKey: .hrvDataQuality)
             || nestedHoldsUnknownCase(DeviceProvenance.RecordingMode.self, in: .deviceProvenance, field: .recordingMode, of: container)
+            || nestedHoldsUnknownCase(PolarDeviceType.self, in: .deviceProvenance, field: .deviceType, of: container)
             || nestedHoldsUnknownCase(SleepBoundarySource.self, in: .sleepSnapshot, field: .boundarySource, of: container)
             || breakdownHoldsUnknownImpact(in: container)
         return unknownCase ? max(stated, currentSchemaVersion + 1) : stated
@@ -673,7 +717,7 @@ struct HRVSession: Codable, Identifiable, Sendable {
     /// The fields inside a nested value whose cases `payloadSchemaVersion`
     /// checks.
     private enum NestedCaseKey: String, CodingKey {
-        case recordingMode, boundarySource, factors, impact
+        case recordingMode, deviceType, boundarySource, factors, impact
     }
 
     /// Whether the object at `key` holds, at `field`, a string that is not a

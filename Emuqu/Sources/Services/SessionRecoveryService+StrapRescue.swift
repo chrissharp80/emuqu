@@ -158,7 +158,7 @@ extension SessionRecoveryService {
         copy.vitalsSnapshot = night.vitalsSnapshot
         copy.trainingSnapshot = night.trainingSnapshot
         copy.dataSourceSummary = HRVSession.DataSourceSummary(
-            selectedSource: "composite", streamingBeats: 0, deviceBeats: fill.added, totalBeats: fill.points.count,
+            selectedSource: DataSource.composite.rawValue, streamingBeats: 0, deviceBeats: fill.added, totalBeats: fill.points.count,
             beatDifferencePercent: nil, reconnectCount: night.dataSourceSummary?.reconnectCount ?? 0,
             deviceModel: night.dataSourceSummary?.deviceModel
         )

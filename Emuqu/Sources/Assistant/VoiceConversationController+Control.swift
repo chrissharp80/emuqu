@@ -101,9 +101,8 @@ extension VoiceConversationController {
     /// while voice holds its claim, so a cue never switches the category to
     /// `.playback` under the recogniser.
     ///
-    /// `beginUserTurn()` handles `startAudioEngineAndRecognizer()` internally
-    /// (it has to, for post-TTS mic re-unmute on speaker playback), so we
-    /// don't call it separately — that would duplicate the engine start.
+    /// The first `beginUserTurn()` builds the session's engine
+    /// (`buildSessionEngine`); later turns reuse it.
     ///
     /// The "mic is live" cue is a haptic + short "Tink" chime, matching the
     /// Siri-style start affordance. No TTS: the user is about to speak
@@ -122,8 +121,8 @@ extension VoiceConversationController {
         do {
             try configureAudioSessionForConversation()
             installInterruptionObserver()
-            Task { @MainActor in await openFirstTurn() }
-            debugLog("[VoiceConv] started OK, opening the mic")
+            debugLog("[VoiceConv] audio session ready, opening the mic")
+            openFirstTurn()
         } catch {
             debugLog("[VoiceConv] start failed: \(error.localizedDescription)", level: .error)
             services.audioSessionCoordinator.release(.voice)
@@ -143,8 +142,8 @@ extension VoiceConversationController {
     /// The first user turn, then the start chime (only when it is
     /// listening), then any trigger queued while voice was starting.
     @MainActor
-    private func openFirstTurn() async {
-        await beginUserTurn()
+    private func openFirstTurn() {
+        beginUserTurn()
         if state == .listening { VoiceAudioPipeline.announceVoiceChatStart() }
         drainPendingTriggersIfIdle()
     }
@@ -154,11 +153,10 @@ extension VoiceConversationController {
     /// typed history doesn't get nuked just because they ended a voice
     /// session).
     ///
-    /// Set the teardown flag FIRST so the re-entry
-    /// through `assistantViewModel.cancel()` →
-    /// `stopAnyOngoingSpeech()` doesn't try to auto-restart
-    /// listening mid-teardown (that crashes installTap
-    /// with an AVAudio format-mismatch).
+    /// The reply is silenced with `silenceSpokenReply`, never
+    /// `stopAnyOngoingSpeech`, so teardown cannot schedule a listening
+    /// restart (one mid-teardown crashes installTap with an AVAudio
+    /// format-mismatch).
     ///
     /// The chat's stream is cancelled only when it is voice's own
     /// (`cancelVoiceOwnedReply`): ending voice while a typed reply streams
@@ -166,8 +164,6 @@ extension VoiceConversationController {
     /// waiting on this conversation and must not play in the next one.
     @MainActor
     func stop() {
-        isStoppingFully = true
-        defer { isStoppingFully = false }
         cancelLLM()
         audio.endUserTurn()
         cancelVoiceOwnedReply()
@@ -188,15 +184,14 @@ extension VoiceConversationController {
 
     /// Cancel the chat stream when voice owns it: voice is speaking a reply
     /// (`activeAssistantIndex` set) or a voice message is queued behind the
-    /// stream. Otherwise only the speech stops (`stopAnyOngoingSpeech`, as
-    /// `cancel()` would have done) and a typed reply keeps streaming.
+    /// stream. Otherwise a typed reply keeps streaming. Either way the spoken
+    /// reply is silenced without reopening the mic (`silenceSpokenReply`).
     @MainActor
     private func cancelVoiceOwnedReply() {
         if activeAssistantIndex != nil || assistantViewModel.pendingSendOnFinish?.fromVoice == true {
-            assistantViewModel.cancel()
-        } else {
-            stopAnyOngoingSpeech()
+            assistantViewModel.cancelStream()
         }
+        silenceSpokenReply()
     }
 
     /// Drop any pending WhisperKit buffers so a future
@@ -221,11 +216,9 @@ extension VoiceConversationController {
     /// Bumping the generation makes any in-flight callback no-op
     /// before it can re-queue an utterance.
     ///
-    /// `assistantViewModel.cancel()` re-enters `stopAnyOngoingSpeech()`, which
-    /// would schedule its own listening restart while the state is still
-    /// `.speaking`; the teardown flag suppresses that, so this method's
-    /// `beginUserTurn()` is the only restart and two engine restarts never
-    /// race on the same engine.
+    /// The stream is cancelled with `cancelStream()`, which leaves voice
+    /// alone: `cancel()` would open its own turn while the state is still
+    /// `.speaking`, so this method's `beginUserTurn()` is the only one.
     ///
     /// `fragment` is a crisis or emergency report that interrupted the reply
     /// (`checkForBargeIn`). It is handed to the guard and answered with the
@@ -234,16 +227,9 @@ extension VoiceConversationController {
     @MainActor
     func interrupt(answering fragment: String? = nil) {
         cancelLLM()
-        isStoppingFully = true
-        assistantViewModel.cancel()
-        isStoppingFully = false
-        cancelAssistantObservers()
-        activeAssistantIndex = nil
-        spokenCharCursor = 0
-        responseSpeakGeneration += 1
-        stopSynthesizer()
+        assistantViewModel.cancelStream()
+        silenceSpokenReply()
         currentResponseText = ""
-        textChunker.reset()
         // Reset the partial transcript so the fresh turn starts clean rather
         // than inheriting the barge-in fragment that caused the interrupt.
         partialTranscript = ""
@@ -251,7 +237,7 @@ extension VoiceConversationController {
             audio.answerInterruptingFragment(fragment)
             return
         }
-        Task { @MainActor in await beginUserTurn() }
+        beginUserTurn()
     }
 
     /// Preempt whatever's happening to run a prompt through the AI and speak
@@ -340,7 +326,6 @@ extension VoiceConversationController {
             return
         }
         let stream = sendInterjection(prompt, to: provider)
-        ttsStartedAt = Date()
         llmTask?.cancel()
         llmTask = Task { [weak self] in await self?.consumeInterjection(stream) }
         coachCue.armFallbackDeadline { [weak self] in if self?.llmTask != nil { self?.finishInterjectionAfterError() } }
@@ -522,16 +507,15 @@ extension VoiceConversationController {
         debugLog("[VoiceConv] saved \(words.count)-char partialTranscript to clipboard (\(reason))")
     }
 
-    /// True when an AI conversation turn is
-    /// in flight (LLM streaming OR synthesizer mid-utterance from the
-    /// AI's reply). The workout-coach uses this to decide whether to
-    /// re-announce the speaker before its alert preempts the AI — so
+    /// True when an AI conversation turn is in flight (LLM streaming OR
+    /// the AI's reply still playing). The workout-coach uses this to decide
+    /// whether to re-announce the speaker before its alert preempts the AI — so
     /// the user hears a clear handoff instead of one continuous voice.
     @MainActor
     var isAIInFlight: Bool {
         if llmTask != nil { return true }
         if assistantViewModel.isStreaming { return true }
-        if synthesizer.isSpeaking, state == .speaking { return true }
+        if speechOutput.hasUnplayedAudio, state == .speaking { return true }
         return false
     }
 
@@ -575,7 +559,7 @@ extension VoiceConversationController {
     }
 
     /// AI is "busy with the user's response" when an LLM stream is in
-    /// flight OR the synthesizer is still draining a non-trigger
+    /// flight OR the speech output is still playing a non-trigger
     /// response. Triggers wait in the queue until both are clear.
     ///
     /// Also treat the USER as busy when they are
@@ -596,8 +580,8 @@ extension VoiceConversationController {
     }
 
     /// Drain the next pending trigger now if the AI is idle. Called
-    /// from the synth `didFinish` delegate so triggers fire as soon
-    /// as the in-flight response completes. True when one started.
+    /// once the reply has been played back (`finishResponseSpeech`) so
+    /// triggers fire as soon as the in-flight response completes. True when one started.
     @MainActor
     @discardableResult
     func drainPendingTriggersIfIdle() -> Bool {

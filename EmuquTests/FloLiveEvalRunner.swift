@@ -120,6 +120,9 @@ final class FloLiveFeed {
                 } catch {
                     return
                 }
+                // A refresher that woke before a later hold cancelled it must not
+                // publish its older second over the new one.
+                guard !Task.isCancelled else { return }
                 self?.publish(second)
             }
         }

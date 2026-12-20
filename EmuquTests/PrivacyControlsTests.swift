@@ -29,6 +29,15 @@ final class PrivacyControlsTests: XCTestCase {
         )
     }
 
+    /// A report's Copy as text is the one write the user's other devices may
+    /// receive (Universal Clipboard); it keeps the same expiry rule, and
+    /// every other write stays local.
+    func testOnlyReportTextLeavesTheDevice() {
+        XCTAssertNil(PasteboardWriter.reportTextOptions(preserveForPaste: true)[.localOnly])
+        XCTAssertNotNil(PasteboardWriter.reportTextOptions(preserveForPaste: false)[.expirationDate])
+        XCTAssertEqual(PasteboardWriter.pasteboardOptions(preserveForPaste: true)[.localOnly] as? Bool, true)
+    }
+
     /// The expiry is user-configurable — some people copy a report and paste it
     /// minutes later — but when the toggle is off the 60-second security cap
     /// must apply.

@@ -200,6 +200,7 @@ struct GetMeBackView: View {
     /// Headline text under the arrow. Always honest about which mode
     /// we're in: "wait", "fuzzy", or a real distance.
     private var headlineText: String {
+        if recorder.isWaitingForTrailUnlock { return String(localized: "Unlock your phone to continue your trail", bundle: LanguageManager.appBundle) }
         if recorder.activeTrail == nil {
             return String(localized: "No active trail", bundle: LanguageManager.appBundle)
         }

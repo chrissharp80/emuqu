@@ -4,6 +4,9 @@ import Foundation
 
 extension MorningSessionPipeline {
     /// Process overnight data (used for both initial streaming and background refinement).
+    /// `sleepReadPolicy` is the caller's: every foreground morning pass (the
+    /// night's final pass and a paused segment) waits for the Watch to sync;
+    /// background refinement and the merge repair read sleep once.
     /// When `isBackgroundRefinement` is true, all global UI state mutations are skipped —
     /// the caller is responsible for deciding what to do with the returned session.
     /// `awaitsReview: false` (a pause) publishes the result without the
@@ -28,6 +31,7 @@ extension MorningSessionPipeline {
         reconnectCount: Int,
         streamingBeats: Int = 0,
         deviceBeats: Int? = nil,
+        sleepReadPolicy: MorningProcessingService.SleepReadPolicy,
         isBackgroundRefinement: Bool = false, awaitsReview: Bool = true,
         prefetchedSleepData: SleepData? = nil
     ) async -> HRVSession {
@@ -40,7 +44,7 @@ extension MorningSessionPipeline {
             MorningProcessingService.OvernightRequest(
                 points: points, baseSession: baseSession, dataSource: dataSource, reconnectCount: reconnectCount,
                 streamingBeats: streamingBeats, deviceBeats: deviceBeats, deviceId: strapLink.connectedDeviceId,
-                isBackgroundRefinement: isBackgroundRefinement, settings: settingsSnapshot(for: baseSession),
+                isBackgroundRefinement: isBackgroundRefinement, sleepReadPolicy: sleepReadPolicy, settings: settingsSnapshot(for: baseSession),
                 trainingContext: freshContext, cachedTrainingLoad: scoring.cachedTrainingLoad,
                 prefetchedSleepData: prefetchedSleepData,
                 statusCallback: { [weak self] status in self?.morningCoordination.morningStatus = status }
@@ -287,13 +291,12 @@ extension MorningSessionPipeline {
 // endings share: which device recorded the night, backing up what was
 // downloaded, failing a night that cannot be scored, and the training load.
 extension MorningSessionPipeline {
-    /// Whether the session's device is a Verity Sense (streaming-only, no internal recording).
-    /// Checks device provenance first (persisted), falls back to live connection state.
+    /// Whether the session's device is a Verity Sense (streaming-only, no
+    /// internal recording): the session's own record first
+    /// (`DeviceProvenance.recordedOnVeritySense`), the strap connected now
+    /// when the record does not say.
     func isVeritySenseDevice(_ session: HRVSession) -> Bool {
-        if let model = session.deviceProvenance?.deviceModel.lowercased() {
-            return model.contains("verity") || model.contains("sense")
-        }
-        return strapLink.connectedDeviceType == .veritySense
+        session.deviceProvenance?.recordedOnVeritySense ?? (strapLink.connectedDeviceType == .veritySense)
     }
 
     /// Create a failed session and publish it as the current one.

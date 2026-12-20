@@ -615,7 +615,7 @@ final class WatchConnectivityBridge: NSObject {
     /// `isReachable = true` for a fraction of a second when the Watch is
     /// actually unreachable (during init, after wake, when the Watch app was
     /// force-quit). Each `sendMessage` then waits the framework's full timeout
-    /// and fires `WCErrorCodeTransferTimedOut` — visible in the user's console
+    /// and fires `WCErrorCodeMessageReplyTimedOut` (7012) — visible in the user's console
     /// as 5–10 timeout pairs in a row, plus the framework's own internal logs
     /// we can't suppress. While the breaker is open we skip `sendMessage`
     /// entirely; the fallback `updateApplicationContext` path still gets the
@@ -675,9 +675,7 @@ final class WatchConnectivityBridge: NSObject {
             updateLiveStateContextIfLatest(payload)
         }
         guard canSend else { return }
-        session.sendMessage(payload, replyHandler: nil) { [weak self] error in
-            self?.fallBackToContext(payload, after: error)
-        }
+        sendLiveStateMessage(payload, on: session)
     }
 
     /// A failed `sendMessage` still has to leave the Watch with the latest
@@ -688,7 +686,7 @@ final class WatchConnectivityBridge: NSObject {
     /// disagree, scheduling the hop off a live `self` and then doing nothing
     /// because the second read came back nil. Binding once means the
     /// fallback either runs whole or never starts.
-    nonisolated private func fallBackToContext(_ payload: [String: any Sendable], after error: Error) {
+    nonisolated func fallBackToContext(_ payload: [String: any Sendable], after error: Error) {
         Self.logSendFailure(error)
         wcQueue.async { self.updateLiveStateContextIfLatest(payload) }
     }
@@ -729,15 +727,16 @@ final class WatchConnectivityBridge: NSObject {
         return session.isPaired && session.isWatchAppInstalled
     }
 
-    /// 7007 = WCSessionReplyHandlerFailed (expected if the Watch app isn't
-    /// foreground). 7003 = WCSessionNotActivated. 7012 =
-    /// WCErrorCodeTransferTimedOut (Watch claims reachable but the framework
-    /// gives up). Every case falls back to `updateApplicationContext` so the
-    /// latest snapshot still lands when the Watch wakes up; a timeout also
-    /// trips the circuit breaker so we don't spam more sends into the void.
+    /// Codes from WCError.h: 7007 = `WCErrorCodeNotReachable` (expected if
+    /// the Watch app isn't foreground). 7003 = `WCErrorCodeSessionMissingDelegate`.
+    /// 7012 = `WCErrorCodeMessageReplyTimedOut` (Watch claims reachable but
+    /// the framework gives up). Every case falls back to
+    /// `updateApplicationContext` so the latest snapshot still lands when the
+    /// Watch wakes up; a timeout also trips the circuit breaker so we don't
+    /// spam more sends into the void.
     nonisolated private static func logSendFailure(_ error: Error) {
         let nsError = error as NSError
-        guard nsError.code == 7012 else {
+        guard (error as? WCError)?.code == .messageReplyTimedOut else {
             #if DEBUG
                 debugLog("[WatchBridge] sendMessage error \(nsError.code): \(error.localizedDescription) — falling back to applicationContext", level: .warning)
             #endif

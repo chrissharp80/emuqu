@@ -41,15 +41,22 @@ final class SpeechInputManager {
     /// Counts `stop()` waits, so a timeout only ends the wait that set it.
     @ObservationIgnored private var finalResultWaits = 0
 
-    /// The longest `stop()` waits for the final result. The on-device
-    /// recognizer usually delivers it within a few hundred milliseconds.
-    static let finalResultTimeout: TimeInterval = 1.5
+    /// The longest `stop()` waits for the final result
+    /// (`SpeechFinalResultPolicy.finalResultTimeout`).
+    static let finalResultTimeout = SpeechFinalResultPolicy.finalResultTimeout
 
     /// Where dictation claims and releases the audio session.
     @ObservationIgnored private let audioSession: AudioSessionCoordinator
+    /// Deactivates the session once no cue or claimant holds it
+    /// (`BackgroundAudioManager.deactivateIfIdle`).
+    @ObservationIgnored private let deactivateIfIdle: (@escaping @Sendable (Error?) -> Void) -> Void
 
-    init(audioSession: AudioSessionCoordinator) {
+    init(
+        audioSession: AudioSessionCoordinator,
+        deactivateIfIdle: @escaping (@escaping @Sendable (Error?) -> Void) -> Void
+    ) {
         self.audioSession = audioSession
+        self.deactivateIfIdle = deactivateIfIdle
         // Recognizer instantiation is cheap — just a wrapper around
         // on-device speech framework state. Keep eager. The app's chosen
         // language, not the device's: a German speaker who set the app to
@@ -105,9 +112,10 @@ final class SpeechInputManager {
     }
 
     /// Claims the audio session for dictation and starts the engine, handing
-    /// the claim back if either step fails.
+    /// the claim back if activation or the engine fails. A failed claim
+    /// throws and holds nothing.
     private func claimSessionAndStartEngine(appendingTo request: SFSpeechAudioBufferRecognitionRequest) throws {
-        audioSession.claim(.dictation, mode: .voiceRecord)
+        try audioSession.claim(.dictation, mode: .voiceRecord)
         do {
             try AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
             try startEngine(appendingTo: request)
@@ -159,7 +167,7 @@ final class SpeechInputManager {
     /// format mismatch.
     /// Stop + reset forces the engine to re-derive node state from the
     /// current session before we query the format. (Mirrors the same
-    /// guard in VoiceConversationController.startAudioEngineAndRecognizer.)
+    /// guard in VoiceAudioPipeline.buildSessionEngine.)
     private func resetEngineAndReadFormat(_ inputNode: AVAudioInputNode) -> AVAudioFormat {
         var preStopErr: NSError?
         _ = FRSafeAudioEngineStop(engine, &preStopErr)
@@ -178,15 +186,30 @@ final class SpeechInputManager {
         return SpeechError.unavailable
     }
 
-    /// Codes 203 / 216 are "no speech" and 301 is "cancelled" — all benign on
-    /// stop, so they're filtered out rather than surfaced as an error. A final
-    /// result, or any error, ends the recognition, which a waiting `stop()`
-    /// is told.
-    private func handleRecognition(text: String?, isFinal: Bool, error: Error?) {
-        let failure = error.flatMap { [203, 216, 301].contains(($0 as NSError).code) ? nil : $0.localizedDescription }
+    /// A cancel, no speech and the unlisted 216 are how a recording normally
+    /// ends, so they are not surfaced (`RecognitionErrorKind.isShownByDictation`);
+    /// 216 is logged. A failure that arrives while `stop()` waits for the
+    /// final result is logged, not shown: the user already ended the
+    /// recording, and the transcript so far is what `stop()` returns. A
+    /// final result, or any error, ends the recognition, which a waiting
+    /// `stop()` is told.
+    func handleRecognition(text: String?, isFinal: Bool, error: Error?) {
         if let text { transcript = text }
-        if let failure { endRecording(failure: failure) }
+        if let error { handleRecognitionError(error) }
         if isFinal || error != nil { resumeFinalResultWaiter() }
+    }
+
+    private func handleRecognitionError(_ error: Error) {
+        let kind = RecognitionErrorKind(error)
+        if kind == .unlisted216 {
+            debugLog("[Dictation] recognition error 216 (not in Apple's table): \(error.localizedDescription)", level: .warning)
+        }
+        guard kind.isShownByDictation else { return }
+        guard finalResultWaiter == nil else {
+            debugLog("[Dictation] recognition failed after the recording was stopped; keeping the transcript: \(error.localizedDescription)", level: .warning)
+            return
+        }
+        endRecording(failure: error.localizedDescription)
     }
 
     /// A recognition error ends the recording rather than leaving the mic on
@@ -268,15 +291,15 @@ final class SpeechInputManager {
     }
 
     /// Release the dictation claim and deactivate the session ONLY if no
-    /// other subsystem still holds a claim. Dictation is a transient,
+    /// cue or other subsystem still holds it. Dictation is a transient,
     /// foreground action that can fire while a spoken workout cue is playing
     /// or a voice conversation is live; blindly deactivating the shared
     /// session would cut their audio off. When we ARE the last
     /// claimant, deactivation is correct — it frees the mic and un-ducks.
+    /// The outcome is logged (`AudioSessionDeactivation`).
     private func releaseSessionIfIdle() {
         audioSession.release(.dictation)
-        guard !audioSession.hasActiveClaims() else { return }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        AudioSessionDeactivation.deactivate(owner: "Dictation", using: deactivateIfIdle)
     }
 
     // MARK: - Permissions

@@ -137,33 +137,27 @@ final class MorningProcessingService {
     /// pipeline does. The baseline is passed so window ranking matches the
     /// scorer; otherwise auto picks a high-RMSSD window while a user-picked
     /// one scores higher.
+    ///
+    /// The request carries the sleep read's inputs (the policy, the prefetch,
+    /// the status callback) and the settings and training the analysis uses.
     private func runAnalysisPhase(
         series: RRSeries,
         analyzingSession: HRVSession,
         effectiveStartDate: Date,
-        totalBeats: Int,
-        isBackgroundRefinement: Bool,
-        settings: SettingsSnapshot,
-        trainingContext: TrainingContext?,
-        // Both default because both are genuinely optional — a background
-        // refinement has no status callback, and the prefetch is a
-        // best-effort optimisation.
-        prefetchedSleepData: SleepData? = nil,
-        statusCallback: StatusCallback? = nil
+        request: OvernightRequest
     ) async -> AnalysisPhaseResult {
+        let settings = request.settings
         // Step 5: Detect artifacts and verify quality
         let (flags, verifyResult) = await Self.detectArtifacts(in: series)
         // Step 6: Poll HealthKit for sleep boundaries; pre-fetched sleep data
         // from the parallel device fetch passes straight through.
-        let sleepResult = await timedSleepPoll(
-            series: series, effectiveStartDate: effectiveStartDate, totalBeats: totalBeats, isBackgroundRefinement: isBackgroundRefinement, sleepSchedule: settings.sleepSchedule, prefetchedSleepData: prefetchedSleepData, statusCallback: statusCallback
-        )
+        let sleepResult = await timedSleepPoll(series: series, effectiveStartDate: effectiveStartDate, request: request)
         // Step 7: Select recovery window and run analysis. A night the
         // verifier finds too short or too sparse to measure has no analysis,
         // so it ends failed rather than scored from a few beats.
         let analysed = Self.isTooLittleToAnalyse(verifyResult)
             ? (windowResult: nil, analysisResult: nil)
-            : await analyse(series, of: analyzingSession, flags: flags, sleepResult: sleepResult, settings: settings, trainingContext: trainingContext)
+            : await analyse(series, of: analyzingSession, flags: flags, sleepResult: sleepResult, settings: settings, trainingContext: request.trainingContext)
         return AnalysisPhaseResult(
             flags: flags, verifyResult: verifyResult, sleepResult: sleepResult,
             windowResult: analysed.windowResult, analysisResult: analysed.analysisResult
@@ -232,8 +226,11 @@ final class MorningProcessingService {
         let deviceBeats: Int?
         /// Polar device identifier for raw backup.
         let deviceId: String?
-        /// When true, skips sleep polling and UI callbacks.
+        /// When true, skips the sleep cache read, UI callbacks and the
+        /// vitals snapshot.
         let isBackgroundRefinement: Bool
+        /// How many times Apple Health sleep is read.
+        let sleepReadPolicy: SleepReadPolicy
         /// Snapshot of user settings needed for analysis.
         let settings: SettingsSnapshot
         /// Pre-built training context (nil if training load disabled).
@@ -253,6 +250,7 @@ final class MorningProcessingService {
             deviceBeats: Int? = nil,
             deviceId: String?,
             isBackgroundRefinement: Bool = false,
+            sleepReadPolicy: SleepReadPolicy,
             settings: SettingsSnapshot,
             trainingContext: TrainingContext?,
             cachedTrainingLoad: HealthKitManager.TrainingLoad?,
@@ -267,6 +265,7 @@ final class MorningProcessingService {
             self.deviceBeats = deviceBeats
             self.deviceId = deviceId
             self.isBackgroundRefinement = isBackgroundRefinement
+            self.sleepReadPolicy = sleepReadPolicy
             self.settings = settings
             self.trainingContext = trainingContext
             self.cachedTrainingLoad = cachedTrainingLoad
@@ -307,12 +306,7 @@ final class MorningProcessingService {
             series: merged.series,
             analyzingSession: analyzingSession,
             effectiveStartDate: merged.effectiveStartDate,
-            totalBeats: request.points.count,
-            isBackgroundRefinement: request.isBackgroundRefinement,
-            settings: request.settings,
-            trainingContext: request.trainingContext,
-            prefetchedSleepData: request.prefetchedSleepData,
-            statusCallback: request.statusCallback
+            request: request
         )
     }
 

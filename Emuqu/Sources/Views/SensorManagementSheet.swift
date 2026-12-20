@@ -371,6 +371,7 @@ struct SensorManagementSheet: View {
     private var linkedSubtitle: String {
         switch polarManager.feedStatus {
         case .live: return String(localized: "Connected — streaming RR", bundle: LanguageManager.appBundle)
+        case .noContact: return String(localized: "Connected — no skin contact", bundle: LanguageManager.appBundle)
         case .stalled: return String(localized: "No heart rate from strap", bundle: LanguageManager.appBundle)
         case .settingUp, .waitingForStrap:
             guard polarManager.freshHeartRate == nil else { return String(localized: "Setting up", bundle: LanguageManager.appBundle) }

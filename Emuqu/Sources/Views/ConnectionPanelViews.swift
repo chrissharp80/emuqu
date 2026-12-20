@@ -149,6 +149,8 @@ enum ConnectionStatusBadge {
             return beating(heartRate)
         case .stalled:
             return (.orange, String(localized: "No heart rate from strap", bundle: LanguageManager.appBundle))
+        case .noContact:
+            return (.orange, String(localized: "No skin contact", bundle: LanguageManager.appBundle))
         case .settingUp, .waitingForStrap:
             return (.orange, String(localized: "Setting up", bundle: LanguageManager.appBundle))
         }
