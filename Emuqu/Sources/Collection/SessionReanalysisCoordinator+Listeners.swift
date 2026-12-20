@@ -488,6 +488,8 @@ private func postSleepRescoreRequest(
         "source upgraded to \(fresh.boundarySource.rawValue)"
     } else if verdict.onsetMovedMaterially {
         "onset moved \(verdict.onsetMovedMin)m"
+    } else if verdict.napCreditFilled {
+        "nap credit filled"
     } else {
         "Δtotal \(verdict.delta)m"
     }

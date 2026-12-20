@@ -386,8 +386,9 @@ extension WorkoutRecorder {
         let stopDate: Date
         let reference: HRRReference
         /// The capture, measured from the rate at Stop
-        /// (`HRRCaptureService.captureHRR`).
-        let samples: Task<[HRRSample], Never>
+        /// (`HRRCaptureService.captureHRR`); nil when it read nothing and an
+        /// Apple Health tier went unanswered.
+        let samples: Task<[HRRSample]?, Never>
         /// Nil when the workout's heart rate did not come from the strap;
         /// otherwise released once the samples are in.
         let strap: StrapAfterHRR?
@@ -462,11 +463,14 @@ extension WorkoutRecorder {
     /// re-archive with hrrSamples, fire the voice interjection + optional
     /// Coach Report.
     ///
-    /// The write-back always happens, even when capture produced an empty
-    /// array — that tells the UI "we tried and got nothing" instead of leaving
-    /// the HRR card stuck on "capturing…" forever. An empty array is
-    /// a meaningful signal (strap disconnected in the window, or no
-    /// Watch HR samples for the minute after stop). When the archive copy
+    /// The write-back happens even when capture produced an empty array —
+    /// that tells the UI "we tried and got nothing". An empty array is a
+    /// meaningful signal (strap disconnected in the window, or no Watch HR
+    /// samples for the minute after stop). A capture that came back nil (an
+    /// Apple Health read failed or timed out, and nothing was read) is not
+    /// written: the samples stay missing, as for a capture that never ran,
+    /// and the card says HRR was not captured once the window and its grace
+    /// pass (`WorkoutStatsCards.hrrNeverCaptured`). When the archive copy
     /// cannot take them (the update throws, or the session is not in the
     /// archive) the samples still reach the summary on screen
     /// (`showUnsavedHRR`), so the card never stays on "capturing…".
@@ -477,9 +481,12 @@ extension WorkoutRecorder {
     ) async {
         let captured = await run.samples.value
         let nextStart = await MainActor.run { self.startOfWorkout(after: sessionId) }
-        let samples = Self.hrrSamples(captured, stopDate: run.stopDate, before: nextStart).measured(from: run.reference)
         if let strap = run.strap {
             await releaseStrapAfterHRR(strap)
+        }
+        guard let samples = Self.hrrSamplesToWrite(captured, run: run, before: nextStart) else {
+            await finishWithoutHRR(archive: archive, sessionId: sessionId)
+            return
         }
         guard let finalSession = Self.rearchiveLoggingFailure(samples, archive: archive, sessionId: sessionId) else {
             await MainActor.run { self.showUnsavedHRR(samples, sessionId: sessionId) }
@@ -491,12 +498,29 @@ extension WorkoutRecorder {
         debugLog("[WorkoutRecorder] HRR capture complete: \(samples.count) samples")
     }
 
+    /// A capture that read nothing while Apple Health did not answer: no
+    /// samples are written, and the saved workout still gets the steps that
+    /// follow the write-back (the Coach Report), with no HRR to speak.
+    nonisolated private func finishWithoutHRR(archive: SessionArchive, sessionId: UUID) async {
+        debugLog("[WorkoutRecorder] HRR capture read nothing and Apple Health did not answer — left unsaved, not stored as empty", level: .warning)
+        guard archive.store.exists(sessionId), let saved = archive.retrieveOrLog(sessionId) else { return }
+        await MainActor.run { self.announceHRRAndStageReport(samples: [], finalSession: saved) }
+    }
+
     /// The start of a workout begun after `sessionId` stopped, recording or
     /// already finished; nil when none has.
     @MainActor
     func startOfWorkout(after sessionId: UUID) -> Date? {
         let later = [lifecycle.currentSession, lifecycle.finishedSession].compactMap { $0 }
         return later.first { $0.id != sessionId }?.startDate
+    }
+
+    /// What the write-back stores: the capture's samples taken before the
+    /// next workout began, measured from the workout's reference; nil for a
+    /// capture that came back nil (it read nothing and an Apple Health tier
+    /// went unanswered), which is not written.
+    nonisolated static func hrrSamplesToWrite(_ captured: [HRRSample]?, run: HRRCaptureRun, before nextStart: Date?) -> [HRRSample]? {
+        captured.map { hrrSamples($0, stopDate: run.stopDate, before: nextStart).measured(from: run.reference) }
     }
 
     /// The samples taken before the next workout began. The Watch's heart

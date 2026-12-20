@@ -350,9 +350,7 @@ extension MorningProcessingService {
                 trainingContext: trainingContext, ansConfig: ansConfig
             )
         }
-        let daytimeHR = await analysisPipeline.fetchDaytimeRestingHR(
-            for: analyzingSession.startDate, sessionId: analyzingSession.id
-        )
+        let daytimeHR = await analysisPipeline.fetchDaytimeRestingHR(for: analyzingSession)
         return await analyzeFullSeriesOffMain(
             series: series, flags: flags, peakCapacity: windowResult?.peakCapacity,
             trainingContext: trainingContext, ansConfig: ansConfig, daytimeRestingHR: daytimeHR

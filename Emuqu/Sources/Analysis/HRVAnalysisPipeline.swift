@@ -113,7 +113,7 @@ final class HRVAnalysisPipeline: Sendable {
             windowEnd: windowEnd,
             timeDomain: td,
             nonlinear: nl,
-            daytimeRestingHR: await fetchDaytimeRestingHR(for: session.startDate, sessionId: session.id),
+            daytimeRestingHR: await fetchDaytimeRestingHR(for: session),
             config: ansConfig
         )
     }

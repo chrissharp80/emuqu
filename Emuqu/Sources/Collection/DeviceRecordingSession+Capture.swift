@@ -110,23 +110,25 @@ extension DeviceRecordingSession {
     private func downloadAndAssemble(base: HRVSession?) async -> HRVSession {
         strapRecorder.beginTransfer()
         let recording: StrapRecording
+        let placement: DownloadPlacement
         do {
             recording = try await strapRecorder.fetchRecording(recordedSince: base?.startDate, budget: .attended)
+            placement = try await self.placement(for: recording, base: base)
         } catch {
             return await makeFailedSession(from: base ?? HRVSession(), error: error)
         }
-        return await assembleDownloadedSession(recording, placement: await placement(for: recording, base: base))
+        return await assembleDownloadedSession(recording, placement: placement)
     }
 
     /// The session on record keeps its id and clock, and merges with its
     /// archived copy when there is one (a placeholder night found in the
     /// archive), as Recover does. With none, the recording is filed as its
-    /// own night, dated by its own start.
-    private func placement(for recording: StrapRecording, base: HRVSession?) async -> DownloadPlacement {
+    /// own night, dated by its own start (throwing as `recordingStart` does).
+    private func placement(for recording: StrapRecording, base: HRVSession?) async throws -> DownloadPlacement {
         guard let base else {
             return DownloadPlacement(
                 sessionId: UUID(), sessionType: .overnight,
-                startDate: await recordingStart(recording),
+                startDate: try await recordingStart(recording),
                 deviceProvenance: deviceRecordingProvenance(), existing: nil
             )
         }
@@ -380,22 +382,33 @@ extension DeviceRecordingSession {
 
     /// When a recording the app cannot otherwise date began: aligned to
     /// HealthKit's sleep start when there is one, else counted back from now
-    /// by the recording's own length.
-    func recordingStart(_ recording: StrapRecording) async -> Date {
+    /// by the recording's own length. Throws when the sleep read failed or
+    /// timed out, so the recording is not filed under a start counted back
+    /// from now while Health may have its night; the strap keeps its copy for
+    /// Retry or Recover.
+    func recordingStart(_ recording: StrapRecording) async throws -> Date {
         if let start = recording.startedAt { return start }
-        if let aligned = await healthKitAlignedStart(rrPoints: recording.points) { return aligned }
+        if let aligned = try await healthKitAlignedStart(rrPoints: recording.points) { return aligned }
         debugLog("[RRCollector] Recording carries no start and HealthKit has no sleep — dating it back from now", level: .warning)
         return Date().addingTimeInterval(-StrapExerciseDecoder.durationSeconds(of: recording.points))
     }
 
     /// Align to HealthKit's sleep start, backing out the sleep onset measured
-    /// in the beats themselves.
-    private func healthKitAlignedStart(rrPoints: [RRPoint]) async -> Date? {
+    /// in the beats themselves. Nil when Health has no sleep start or answers
+    /// with none (`TrainingHealthQueries.answersAsNone`); any other read error
+    /// is rethrown.
+    private func healthKitAlignedStart(rrPoints: [RRPoint]) async throws -> Date? {
         let searchEnd = Date()
-        let sleepData = try? await sleepQueries.fetchSleepData(
-            for: searchEnd.addingTimeInterval(-24 * 60 * 60), recordingEnd: searchEnd, rrPoints: rrPoints
-        )
-        guard let hkSleepStart = sleepData?.sleepStart else { return nil }
+        let sleepData: SleepData
+        do {
+            sleepData = try await sleepQueries.fetchSleepData(
+                for: searchEnd.addingTimeInterval(-24 * 60 * 60), recordingEnd: searchEnd, rrPoints: rrPoints
+            )
+        } catch {
+            guard TrainingHealthQueries.answersAsNone(error) else { throw error }
+            return nil
+        }
+        guard let hkSleepStart = sleepData.sleepStart else { return nil }
         let sleepOnsetMs = SleepBoundaryResolver.detectSleepOnset(in: rrPoints) ?? 0
         debugLog("[RRCollector] Aligned to HealthKit sleep start")
         return hkSleepStart.addingTimeInterval(-TimeInterval(sleepOnsetMs) / 1000.0)

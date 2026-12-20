@@ -169,7 +169,9 @@ final class SessionAcceptanceService {
     /// sees the ATL/CTL/TSB/ACWR of that morning. If the caller hands us no
     /// context and the user has training-load integration enabled, one is
     /// fetched inline: one bounded HealthKit call on the rare cold path,
-    /// rather than a session frozen with no training context at all.
+    /// rather than a session frozen with no training context at all. A fetch
+    /// Apple Health did not answer (`calculateTrainingLoadIfAnswered`) gives
+    /// none, which is not frozen; reanalysis fills it in later.
     private func resolveTrainingContext(
         given trainingContext: TrainingContext?,
         scoringConfig: RecoveryScoreCalculator.ScoringConfiguration,
@@ -179,7 +181,7 @@ final class SessionAcceptanceService {
         guard scoringConfig.enableTrainingLoadIntegration,
               !scoringConfig.isOnTrainingBreak
         else { return nil }
-        let load = await healthKit.calculateTrainingLoad(relativeTo: sessionEnd)
+        guard let load = await healthKit.calculateTrainingLoadIfAnswered(relativeTo: sessionEnd) else { return nil }
         return TrainingContext(from: load, relativeTo: sessionEnd)
     }
 

@@ -41,6 +41,14 @@ final class SessionScoringContext {
         set { cachedTrainingLoadOfDay = newValue.map { (day: Date(), load: $0) } }
     }
 
+    /// Caches `load` as today's. A load Apple Health did not answer (nil,
+    /// `answeredTrainingLoad`) leaves the cache as it was, so a snapshot
+    /// frozen from it is never built from a load read low.
+    func cacheAnsweredTrainingLoad(_ load: HealthKitManager.TrainingLoad?) {
+        guard let load else { return }
+        cachedTrainingLoad = load
+    }
+
     /// Create a TrainingContext snapshot from the training load as of
     /// `referenceDate`. Nil for a past day whose load has not been fetched:
     /// today's load must never stand in for an earlier day's.
@@ -77,6 +85,10 @@ final class SessionScoringContext {
     ///     as of that date and build the context. The fetch fills the shared
     ///     cache only when it is as of today: the cache is the current load,
     ///     and a past day's load left there would be read as today's.
+    ///   • A fetch Apple Health did not answer (`calculateTrainingLoadIfAnswered`)
+    ///     gives no context, so nothing is frozen from a load read low; a
+    ///     session left without a snapshot gets one when it is next processed
+    ///     or reanalysed.
     ///   • If integration is disabled → return nil (Tier 2 scoring is
     ///     intentional in that mode).
     func createTrainingContextEnsuringFresh(relativeTo referenceDate: Date = Date()) async -> TrainingContext? {
@@ -87,7 +99,7 @@ final class SessionScoringContext {
             return context
         }
         debugLog("[SessionScoring] createTrainingContext returned nil with training-load integration ON — fetching live HealthKit training load to ensure Tier 3 freeze (relativeTo \(referenceDate))", level: .info)
-        let load = await healthKit.calculateTrainingLoad(relativeTo: referenceDate)
+        guard let load = await healthKit.calculateTrainingLoadIfAnswered(relativeTo: referenceDate) else { return nil }
         if Calendar.current.isDateInToday(referenceDate) { cachedTrainingLoad = load }
         return trainingContext(from: load, relativeTo: referenceDate)
     }
@@ -98,14 +110,16 @@ final class SessionScoringContext {
     /// the day key to release afterwards; nil for today, whose load is the
     /// cache, and when training-load integration is off. Each reanalysis of
     /// that day holds the load until it releases it, so two sessions of one
-    /// day (a nap and the night) do not clear it for each other.
+    /// day (a nap and the night) do not clear it for each other. A load Apple
+    /// Health did not answer is not held, so the reanalysis keeps the stored
+    /// snapshot.
     func holdPastDayTrainingLoad(asOf sessionDate: Date) async -> Date? {
         let calendar = Calendar.current
         guard settingsManager.settings.enableTrainingLoadIntegration,
               !calendar.isDateInToday(sessionDate) else { return nil }
         let day = calendar.startOfDay(for: sessionDate)
         pastDayTrainingLoadHolders[day, default: 0] += 1
-        pastDayTrainingLoads[day] = await healthKit.calculateTrainingLoad(relativeTo: sessionDate)
+        pastDayTrainingLoads[day] = await healthKit.calculateTrainingLoadIfAnswered(relativeTo: sessionDate)
         return day
     }
 

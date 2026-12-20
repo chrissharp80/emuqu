@@ -162,7 +162,7 @@ TRIMP = durationMinutes × HRR × coefficient × e^(k × HRR)
   `hrReadExcludingOwnWrites`), else the user's
   resting-HR setting (`settings.effectiveRestingHR`); `maxHR` =
   `settings.effectiveMaxHR`. Both are resolved once per refresh by
-  `trainingHeartRateAnchors` (`TrainingHealthQueries+Queries.swift`) and the
+  `trainingHeartRateAnchors` (`TrainingHealthQueries+Load.swift`) and the
   same values go to the live value and the daily series
   (`TrainingLoadSeries.HeartRateAnchors`). A direct
   `calculateTrainingMetrics` call that passes no anchors resolves them the
@@ -174,7 +174,7 @@ TRIMP = durationMinutes × HRR × coefficient × e^(k × HRR)
 ## Layer 1 — Daily bucket
 
 `TrainingLoadSeries.dailyLoad` (`TrainingLoadSeries.swift`) — the one
-builder both paths call: `buildDailyTrimp` (`TrainingHealthQueries+Queries.swift`)
+builder both paths call: `buildDailyTrimp` (`TrainingHealthQueries+Load.swift`)
 for the live value and `TrainingMetricsCache.buildDailySeries`
 (`TrainingMetricsCache.swift`) for the series.
 
@@ -224,7 +224,7 @@ ACWR = ATL / CTL     (only when CTL > 0; TrainingMetrics.acuteChronicRatio)
   exact form for cross-tool agreement.)
 
 - **Windows, both seeded from 0.** The live value replays 180 days
-  (`ewmaLookbackDays`, `TrainingHealthQueries+Queries.swift`): 180 ≈ 4.3× the
+  (`ewmaLookbackDays`, `TrainingHealthQueries+Load.swift`): 180 ≈ 4.3× the
   42-day CTL constant, so the zero seed leaves e^(−180/42) ≈ 1.4% of the CTL of
   180 days ago in today's CTL. The daily series replays 580 days
   (`lookbackDays` 400 + `replayWarmUpDays` 180, `TrainingMetricsCache.swift`)

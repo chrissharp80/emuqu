@@ -396,11 +396,11 @@ extension MorningSessionPipeline {
         // the training state at waking — EWMA through yesterday only, before any
         // activity today. The dashboard uses forMorningReading: false (live, includes
         // today) so ATL visibly updates throughout the day as workouts sync.
-        // History keeps the frozen morning value permanently.
-        scoring.cachedTrainingLoad = await trainingQueries.calculateTrainingLoad(forMorningReading: true)
-        if let load = scoring.cachedTrainingLoad {
-            debugLog("[RRCollector] Training load: weeklyScore=\(String(format: "%.1f", load.weeklyLoadScore)), daysSinceHard=\(load.daysSinceHardWorkout ?? -1)")
-        }
+        // History keeps the frozen morning value permanently, so a load Apple
+        // Health did not answer leaves the cache as it was.
+        scoring.cacheAnsweredTrainingLoad(await trainingQueries.answeredTrainingLoad(forMorningReading: true, relativeTo: Date()))
+        guard let load = scoring.cachedTrainingLoad else { return }
+        debugLog("[RRCollector] Training load: weeklyScore=\(String(format: "%.1f", load.weeklyLoadScore)), daysSinceHard=\(load.daysSinceHardWorkout ?? -1)")
     }
 
     /// Downloaded strap beats go to their own backup, dated by the night's

@@ -628,14 +628,24 @@ final class MorningResultsViewModel {
 
         let scheduleEnd = settings.sleepSchedule.overnightWindowEnd(relativeTo: window.start)
         let estimationEnd = max(window.end, scheduleEnd)
-        if let hkHREstimate = await healthKit.sleepQueries.estimateSleepFromHealthKitHR(
-            windowStart: window.start,
-            windowEnd: estimationEnd
-        ), hkHREstimate.nightSleepMinutes > 0 {
+        if let hkHREstimate = await watchHeartRateEstimate(windowStart: window.start, windowEnd: estimationEnd),
+           hkHREstimate.nightSleepMinutes > 0 {
             return hkHREstimate
         }
 
         return nil
+    }
+
+    /// The passive Watch heart-rate estimate; nil (logged) when there is
+    /// none or Apple Health did not answer, which is not shown as a night
+    /// with no sleep.
+    private func watchHeartRateEstimate(windowStart: Date, windowEnd: Date) async -> SleepData? {
+        do {
+            return try await healthKit.sleepQueries.estimateSleepFromHealthKitHR(windowStart: windowStart, windowEnd: windowEnd)
+        } catch {
+            debugLog("[MorningResultsVM] Watch HR sleep estimate unanswered: \(error.localizedDescription)", level: .warning)
+            return nil
+        }
     }
 
     // MARK: - Archive updates

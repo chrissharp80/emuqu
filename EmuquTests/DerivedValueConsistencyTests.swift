@@ -80,6 +80,18 @@ final class DerivedValueConsistencyTests: XCTestCase {
         XCTAssertEqual(healthKit.napAnchors, [start])
     }
 
+    /// A nap read Apple Health did not answer keeps the night's sleep, with
+    /// the nap left unknown, rather than failing the whole fetch.
+    func testTheNightSleepFetchKeepsTheNightWhenTheNapReadFails() async throws {
+        let healthKit = NapCreditingHealthKit(night: night(napMinutes: nil), napMinutes: 30)
+        healthKit.napFails = true
+        let fetched = try await healthKit.fetchNightSleep(
+            for: start, recordingEnd: start.addingTimeInterval(8 * 3600), rrPoints: nil, nightAnchor: start
+        )
+        XCTAssertEqual(fetched.nightSleepMinutes, night(napMinutes: nil).nightSleepMinutes)
+        XCTAssertNil(fetched.napSleepMinutes)
+    }
+
     // MARK: - B: a substitute heart rate is not scored as sleep HR
 
     /// Apple Health's daytime resting HR standing in the vitals is a
@@ -378,13 +390,15 @@ final class DerivedValueConsistencyTests: XCTestCase {
     }
 }
 
-/// Answers a night's sleep and a nap, and records the anchor the nap was
-/// asked for.
+/// Answers a night's sleep and a nap (or fails the nap read), and records
+/// the anchor the nap was asked for.
 @MainActor
 private final class NapCreditingHealthKit: HealthKitServiceProtocol {
     let night: SleepData
     let napMinutes: Int
     private(set) var napAnchors: [Date] = []
+    /// When set, the nap read fails as a locked store's does.
+    var napFails = false
 
     init(night: SleepData, napMinutes: Int) {
         self.night = night
@@ -400,8 +414,9 @@ private final class NapCreditingHealthKit: HealthKitServiceProtocol {
         night
     }
 
-    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit {
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async throws -> NapCredit {
         napAnchors.append(nightAnchor)
+        if napFails { throw HKError(.errorDatabaseInaccessible) }
         return NapCredit(minutes: napMinutes, episodes: [])
     }
 

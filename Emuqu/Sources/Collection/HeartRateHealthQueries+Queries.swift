@@ -64,9 +64,10 @@ extension HeartRateHealthQueries {
     /// awaited inline in the morning HRV analysis that would stall the whole
     /// morning and freeze the record screen mid-transition.
     /// Daytime resting HR is an OPTIONAL refinement to the ANS metrics — the
-    /// analysis is fully valid without it — so on timeout we proceed with no
-    /// samples (→ nil via the caller's `count >= 10` guard) rather than making
-    /// the user wait on a busy store.
+    /// analysis is fully valid without it — so the read is bounded rather
+    /// than making the user wait on a busy store. A timeout throws
+    /// `queryTimedOut`, so the analysis keeps the value it already has
+    /// instead of reading the busy store as no daytime heart rate.
     private func daytimeHRSamples(hrType: HKQuantityType, sleepDate: Date) async throws -> [HKQuantitySample] {
         let datePredicate = HKQuery.predicateForSamples(
             withStart: access.sleepSchedule.daytimeHRStart(relativeTo: sleepDate),
@@ -76,13 +77,18 @@ extension HeartRateHealthQueries {
         return try await boundedHRSamples(
             hrType: hrType,
             predicate: hrReadExcludingOwnWrites(dateRange: datePredicate),
-            timeout: Self.daytimeRestingHRQueryTimeoutSec
+            timeout: Self.daytimeRestingHRQueryTimeoutSec,
+            onTimeout: { .failure(HealthKitManager.HealthKitError.queryTimedOut("daytime heart rate")) }
         )
     }
 
-    /// Ascending, unbounded-limit HR read that degrades to no samples if the
-    /// store doesn't answer within `timeout`.
-    private func boundedHRSamples(hrType: HKQuantityType, predicate: NSPredicate, timeout: TimeInterval) async throws -> [HKQuantitySample] {
+    /// Ascending, unbounded-limit HR read; `onTimeout` gives the result when
+    /// the store doesn't answer within `timeout` (no samples unless the
+    /// caller says otherwise).
+    private func boundedHRSamples(
+        hrType: HKQuantityType, predicate: NSPredicate, timeout: TimeInterval,
+        onTimeout: @escaping @Sendable () -> Result<[HKQuantitySample], Error> = { .success([]) }
+    ) async throws -> [HKQuantitySample] {
         try await access.runBoundedThrowingQuery(
             timeout: timeout,
             makeQuery: { resolve in
@@ -95,7 +101,7 @@ extension HeartRateHealthQueries {
                     resolve(Self.quantityResult(results, error))
                 }
             },
-            onTimeout: { .success([]) }
+            onTimeout: onTimeout
         )
     }
 
@@ -151,6 +157,23 @@ extension HeartRateHealthQueries {
         return detailed.map { (date: $0.date, hr: $0.hr) }
     }
 
+    /// Heart rate over a night window for a sleep estimate. Throws when the
+    /// read failed or did not answer within `sleepQueryTimeoutSec`
+    /// (`queryTimedOut`), so a busy store is not read as a night with no
+    /// heart rate.
+    func overnightHeartRateSamples(from start: Date, to end: Date) async throws -> [(date: Date, hr: Double)] {
+        guard access.isAvailable else { throw HealthKitManager.HealthKitError.notAvailable }
+        guard let hrType = HKTypes.quantity(.heartRate) else { return [] }
+        let datePredicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
+        let samples = try await boundedHRSamples(
+            hrType: hrType,
+            predicate: hrReadExcludingOwnWrites(dateRange: datePredicate),
+            timeout: HealthKitAccess.sleepQueryTimeoutSec,
+            onTimeout: { .failure(HealthKitManager.HealthKitError.queryTimedOut("overnight heart rate")) }
+        )
+        return Self.detailedSamples(samples).map { (date: $0.date, hr: $0.hr) }
+    }
+
     /// Heart rate for a workout that is about to be archived: nil when the
     /// read failed or timed out, so the caller can try again rather than keep
     /// a workout with no heart rate; none when the app may not read it.
@@ -173,7 +196,7 @@ extension HeartRateHealthQueries {
     /// The samples, none when the app may not read them, or nil for any other
     /// error.
     nonisolated static func answeredSamples(_ results: [HKSample]?, _ error: (any Error)?) -> [HKQuantitySample]? {
-        if let error, !TrainingHealthQueries.isUnauthorizedAnswer(error) { return nil }
+        if let error, !TrainingHealthQueries.answersAsNone(error) { return nil }
         return results as? [HKQuantitySample] ?? []
     }
 

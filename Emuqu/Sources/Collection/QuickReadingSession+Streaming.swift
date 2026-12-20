@@ -249,7 +249,7 @@ extension QuickReadingSession {
         let analyzingSession = publishAnalyzingSession(on: sessionState, baseSession: baseSession, series: series)
         let flags = artifactDetector.detectArtifacts(in: series)
         if settingsManager.settings.enableTrainingLoadIntegration {
-            scoring.cachedTrainingLoad = await trainingQueries.calculateTrainingLoad(forMorningReading: true)
+            scoring.cacheAnsweredTrainingLoad(await trainingQueries.answeredTrainingLoad(forMorningReading: true, relativeTo: Date()))
         }
         let analysisResult = analysisPipeline.analyzeFullSeries(
             series: series, flags: flags,
