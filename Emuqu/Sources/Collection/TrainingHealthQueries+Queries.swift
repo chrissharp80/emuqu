@@ -354,11 +354,12 @@ extension TrainingHealthQueries {
     /// session (e.g. an app crash). Prefers a workout recorded by ANOTHER
     /// source (the Apple Watch) over our own written copy, since ours only
     /// holds the truncated phone track. Returns nil when there's no matching
-    /// workout, no route series, or no locations (so the caller can fall back).
+    /// workout, no route series, no locations, or no answer from Apple Health
+    /// (so the caller can fall back).
     func fetchWorkoutRoute(from start: Date, to end: Date) async -> SegmentedTrack? {
         guard access.isAvailable, end > start else { return nil }
-        guard let workout = await bestOverlappingWorkout(from: start, to: end) else { return nil }
-        let route = await segmentedRoute(for: workout)
+        guard let workout = await bestOverlappingWorkout(from: start, to: end),
+              let route = await answeredRoute(for: workout) else { return nil }
         return route.fixes.isEmpty ? nil : route
     }
 
@@ -366,19 +367,29 @@ extension TrainingHealthQueries {
     /// a new segment across each of the workout's pauses (`pauseWindows`):
     /// a source that writes one route per recorded stretch, or stops
     /// recording through a pause, recorded nothing between them
-    /// (`TrackSegments`). Empty for an indoor or route-less workout.
-    func segmentedRoute(for workout: HKWorkout) async -> SegmentedTrack {
+    /// (`TrackSegments`). Empty for an indoor or route-less workout; nil when
+    /// any route read failed or timed out, which is not the same as having no
+    /// route, so a caller that keeps the result can try again later.
+    func answeredRoute(for workout: HKWorkout) async -> SegmentedTrack? {
+        guard let routes = await routeSeries(for: workout) else { return nil }
         var stretches: [[CLLocation]] = []
-        for route in await routeSeries(for: workout) {
-            stretches.append(await routeLocations(route).sorted { $0.timestamp < $1.timestamp })
+        for route in routes {
+            guard let fixes = await routeLocations(route) else { return nil }
+            stretches.append(fixes.sorted { $0.timestamp < $1.timestamp })
         }
         let joined = TrackSegments.joined(stretches)
         let ordered = TrackSegments.timeOrdered(joined.fixes, starts: joined.starts)
         return TrackSegments.breakingAtPauses(ordered, pauses: Self.pauseWindows(of: workout))
     }
 
-    nonisolated private static func oldestFirst(_ routes: [HKWorkoutRoute]?) -> [HKWorkoutRoute] {
-        (routes ?? []).sorted { $0.startDate < $1.startDate }
+    /// The routes oldest first, none when the app may not read them, or nil
+    /// for any other error.
+    nonisolated static func oldestFirst(_ routes: [HKWorkoutRoute]?, unlessFailed error: (any Error)?) -> [HKWorkoutRoute]? {
+        if let error, !isUnauthorizedAnswer(error) {
+            debugLog("[TrainingHealthQueries] Route series query failed: \(error.localizedDescription)", level: .warning)
+            return nil
+        }
+        return (routes ?? []).sorted { $0.startDate < $1.startDate }
     }
 
     /// The spans `workout` was paused, by hand or automatically, from its
@@ -443,28 +454,29 @@ extension TrainingHealthQueries {
     /// The workout's GPS route series, oldest first; empty when it has none.
     /// A workout can hold several (one per recorded stretch), and each is
     /// part of the route.
-    private func routeSeries(for workout: HKWorkout) async -> [HKWorkoutRoute] {
+    /// Nil when the query failed or timed out.
+    private func routeSeries(for workout: HKWorkout) async -> [HKWorkoutRoute]? {
         await access.runBoundedQuery(timeout: HealthKitAccess.backgroundAggregateQueryTimeoutSec) { resolve in
             HKSampleQuery(
                 sampleType: HKSeriesType.workoutRoute(),
                 predicate: HKQuery.predicateForObjects(from: workout),
                 limit: HKObjectQueryNoLimit,
                 sortDescriptors: nil
-            ) { _, samples, _ in
-                resolve(Self.oldestFirst(samples as? [HKWorkoutRoute]))
+            ) { _, samples, error in
+                resolve(Self.oldestFirst(samples as? [HKWorkoutRoute], unlessFailed: error))
             }
-        } ?? []
+        }
     }
 
-    /// Stream the route's CLLocations (delivered in batches). Empty when the
+    /// Stream the route's CLLocations (delivered in batches). Nil when the
     /// query fails, or when HealthKit has not reported the last batch within
     /// `backgroundAggregateQueryTimeoutSec` — the bound the workout and
     /// route-series queries before it already have — so a route query that
     /// never reports done cannot hang the caller awaiting it.
-    func routeLocations(_ route: HKWorkoutRoute) async -> [CLLocation] {
+    private func routeLocations(_ route: HKWorkoutRoute) async -> [CLLocation]? {
         await access.runBoundedQuery(timeout: HealthKitAccess.backgroundAggregateQueryTimeoutSec) { resolve in
             Self.routeQuery(route, resolve: resolve)
-        } ?? []
+        }
     }
 
     /// `HKWorkoutRouteQuery` delivers locations in batches on an arbitrary
@@ -479,7 +491,7 @@ extension TrainingHealthQueries {
         return HKWorkoutRouteQuery(route: route) { _, locs, done, error in
             if let error {
                 debugLog("[TrainingHealthQueries] Route query failed: \(error.localizedDescription)", level: .warning)
-                return resolve(nil)
+                return resolve(isUnauthorizedAnswer(error) ? [] : nil)
             }
             guard let finished = Self.accumulateRouteBatch(state, locs: locs, done: done) else { return }
             resolve(finished)

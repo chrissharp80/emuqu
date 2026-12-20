@@ -71,7 +71,7 @@ extension VO2MaxCoordinator {
             await saveProgress(run, through: through, gathered: gathered, now: now, generation: generation)
             if through < end { return result }
         }
-        return await Self.step(gathered, calendar: calendar, archive: archive, health: [:], run: current.run, after: current.after, until: now)
+        return await Self.step(gathered, calendar: calendar, archive: archive, health: VO2HealthInputs(), run: current.run, after: current.after, until: now)
     }
 
     nonisolated static func initial(_ start: VO2ProcessStart) -> (run: VO2Run?, after: Date) {

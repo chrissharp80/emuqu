@@ -173,9 +173,7 @@ struct HealthWorkoutImportSheet: View {
         guard HKHealthStore.isHealthDataAvailable() else {
             return String(localized: "Apple Health is not available on this device", bundle: LanguageManager.appBundle)
         }
-        guard !listUnread else {
-            return String(localized: "Apple Health couldn't be read just now. Close this and try again.", bundle: LanguageManager.appBundle)
-        }
+        guard !listUnread else { return Self.healthUnansweredMessage }
         return String(localized: "Every workout Apple Health has from the last 30 days is already in Emuqu.", bundle: LanguageManager.appBundle)
     }
 
@@ -310,6 +308,10 @@ struct HealthWorkoutImportSheet: View {
         }
     }
 
+    private static var healthUnansweredMessage: String {
+        String(localized: "Apple Health couldn't be read just now. Close this and try again.", bundle: LanguageManager.appBundle)
+    }
+
     /// The two failures read differently on purpose. Steps that show no
     /// activity are the end of the road. No steps at all is either a time
     /// Health recorded nothing or a Steps permission that is off, and an app
@@ -317,6 +319,8 @@ struct HealthWorkoutImportSheet: View {
     /// message states the fact and names the setting to check.
     private static func message(for reason: HealthWorkoutImporter.RebuildFailure) -> String {
         switch reason {
+        case .healthUnanswered:
+            healthUnansweredMessage
         case .noActivityAfterStart:
             String(
                 localized: "Apple Health has no activity recorded after that recording started, so there is nothing to rebuild it from.",
@@ -338,14 +342,14 @@ struct HealthWorkoutImportSheet: View {
     private func importWorkout(_ candidate: HealthWorkoutImporter.Candidate) async {
         busyRow = candidate.id
         defer { busyRow = nil }
-        guard let session = await importer.session(for: candidate) else {
-            failureMessage = String(
-                localized: "That workout is no longer in Apple Health.",
-                bundle: LanguageManager.appBundle
-            )
-            return
+        switch await importer.session(for: candidate) {
+        case let .session(session):
+            await store(session, markingDone: candidate.id)
+        case .gone:
+            failureMessage = String(localized: "That workout is no longer in Apple Health.", bundle: LanguageManager.appBundle)
+        case .unanswered:
+            failureMessage = Self.healthUnansweredMessage
         }
-        await store(session, markingDone: candidate.id)
     }
 
     /// A rebuild reuses the interrupted stub's id, which iCloud already holds,

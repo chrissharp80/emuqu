@@ -3,6 +3,34 @@ import Foundation
 @preconcurrency import HealthKit
 import os
 
+/// How reading one Apple Health workout went.
+enum VO2HealthRead: Sendable {
+    case input(VO2WorkoutInput)
+    /// Read, and not usable for a reason that holds until the workout changes.
+    case notUsed(VO2NotUsedReason)
+    /// A route or heart rate read failed or timed out: tried again on the
+    /// next refresh, never cached.
+    case unanswered
+}
+
+/// An Apple Watch route for an older app workout (section 18.3).
+enum VO2BorrowedTrack: Sendable {
+    case track(VO2ArchiveTrack.Track)
+    /// No route with usable altitude.
+    case noUsableRoute
+    /// The route read failed or timed out.
+    case unanswered
+
+    /// Nil when unanswered; otherwise the track, if there is one.
+    var answered: VO2ArchiveTrack.Track?? {
+        switch self {
+        case let .track(track): track
+        case .noUsableRoute: .some(nil)
+        case .unanswered: nil
+        }
+    }
+}
+
 /// Reads what the VO2max estimate needs from Apple Health: workouts recorded
 /// by Apple Watch or other apps (the Imported profile of section 4.1), body
 /// weight history and resting heart rate history.
@@ -83,17 +111,20 @@ struct VO2HealthReader {
 
     /// One imported workout as the engine's input. Altitude is accepted only
     /// from an Apple Watch with a barometer and fixes of 10 m vertical
-    /// accuracy or better; anything else is recorded but not used.
-    func input(for workout: HKWorkout) async -> Result<VO2WorkoutInput, VO2NotUsedReason> {
-        guard let activity = Self.activity(workout) else { return .failure(.indoor) }
-        guard Self.hasBarometer(workout.device) else { return .failure(.noAltitude) }
-        let route = await training.segmentedRoute(for: workout).fixes
+    /// accuracy or better; anything else is recorded but not used. A route or
+    /// heart rate read Apple Health did not answer is `.unanswered`, never a
+    /// reason the workout is not used.
+    func input(for workout: HKWorkout) async -> VO2HealthRead {
+        guard let activity = Self.activity(workout) else { return .notUsed(.indoor) }
+        guard Self.hasBarometer(workout.device) else { return .notUsed(.noAltitude) }
+        guard let route = await training.answeredRoute(for: workout)?.fixes else { return .unanswered }
         let altitudes = route.filter { $0.verticalAccuracy >= 0 && $0.verticalAccuracy <= Self.worstVerticalAccuracy }
-        guard !altitudes.isEmpty else { return .failure(.noAltitude) }
+        guard !altitudes.isEmpty else { return .notUsed(.noAltitude) }
         let start = workout.startDate
         let duration = workout.endDate.timeIntervalSince(start)
-        let heartRates = await heartRates(during: workout).filter { $0.start >= 0 && $0.end <= duration }
-        return .success(VO2WorkoutInput(
+        guard let allHeartRates = await heartRates(during: workout) else { return .unanswered }
+        let heartRates = allHeartRates.filter { $0.start >= 0 && $0.end <= duration }
+        return .input(VO2WorkoutInput(
             id: workout.uuid.uuidString, start: start, clockDuration: duration,
             activity: activity, profile: .imported, fixes: route.map { Self.fix($0, start: start) },
             altitudes: altitudes.map { VO2AltitudeSample(time: $0.timestamp.timeIntervalSince(start), meters: $0.altitude) },
@@ -105,18 +136,18 @@ struct VO2HealthReader {
 
     /// Section 18.3: an Apple Watch workout's route, on the clock of an
     /// older app workout that starts at `start`, for that workout to use.
-    /// Nil unless the Watch has a barometer and the route has altitude of
+    /// `.noUsableRoute` unless the Watch has a barometer and the route has altitude of
     /// 10 m vertical accuracy or better, as for the Watch workout itself.
-    func borrowedTrack(from workout: HKWorkout, start: Date) async -> VO2ArchiveTrack.Track? {
-        guard Self.hasBarometer(workout.device) else { return nil }
-        let route = await training.segmentedRoute(for: workout).fixes
+    func borrowedTrack(from workout: HKWorkout, start: Date) async -> VO2BorrowedTrack {
+        guard Self.hasBarometer(workout.device) else { return .noUsableRoute }
+        guard let route = await training.answeredRoute(for: workout)?.fixes else { return .unanswered }
         let altitudes = route.filter { $0.verticalAccuracy >= 0 && $0.verticalAccuracy <= Self.worstVerticalAccuracy }
-        guard !altitudes.isEmpty else { return nil }
-        return VO2ArchiveTrack.Track(
+        guard !altitudes.isEmpty else { return .noUsableRoute }
+        return .track(VO2ArchiveTrack.Track(
             fixes: route.map { Self.fix($0, start: start) },
             altitudes: altitudes.map { VO2AltitudeSample(time: $0.timestamp.timeIntervalSince(start), meters: $0.altitude) },
             profile: .imported
-        )
+        ))
     }
 
     static func fix(_ location: CLLocation, start: Date) -> VO2Fix {

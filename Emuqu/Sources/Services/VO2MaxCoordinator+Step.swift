@@ -8,7 +8,7 @@ extension VO2MaxCoordinator {
     /// workout cannot be read, the batch is run again to end just before it,
     /// so it is tried again next time rather than skipped.
     nonisolated static func step(
-        _ gathered: VO2Gathered, calendar: Calendar, archive: SessionArchive, health: [String: VO2WorkoutInput],
+        _ gathered: VO2Gathered, calendar: Calendar, archive: SessionArchive, health: VO2HealthInputs,
         run: VO2Run?, after: Date, until: Date
     ) async -> VO2BatchResult {
         await Task.detached(priority: .utility) {
@@ -39,11 +39,11 @@ extension VO2MaxCoordinator {
 final class VO2BatchLoader: Sendable {
     private let gathered: VO2Gathered
     private let archive: SessionArchive
-    private let health: [String: VO2WorkoutInput]
+    private let health: VO2HealthInputs
     private let sources: [String: (id: UUID, start: Date, needsWatchRoute: Bool)]
     private let failures = OSAllocatedUnfairLock<[Date]>(initialState: [])
 
-    init(gathered: VO2Gathered, archive: SessionArchive, health: [String: VO2WorkoutInput]) {
+    init(gathered: VO2Gathered, archive: SessionArchive, health: VO2HealthInputs) {
         self.gathered = gathered
         self.archive = archive
         self.health = health
@@ -57,7 +57,11 @@ final class VO2BatchLoader: Sendable {
     var earliestFailure: Date? { failures.withLock { $0.min() } }
 
     func load(_ id: String) -> VO2WorkoutInput? {
-        if let input = health[id] { return input }
+        if let input = health.inputs[id] { return input }
+        if let start = health.unanswered[id] {
+            failures.withLock { $0.append(start) }
+            return nil
+        }
         guard let source = sources[id] else { return nil }
         // One using an Apple Watch route is read ahead with it; missing from
         // there, its route did not load this time.

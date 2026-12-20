@@ -33,16 +33,26 @@ extension HealthWorkoutImporter {
             .sorted { $0.startDate > $1.startDate }
     }
 
+    /// How rebuilding one candidate went.
+    enum ImportRead {
+        case session(HRVSession)
+        /// The workout has gone from HealthKit between listing and import (the
+        /// user deleted it in the Health app, or the source app resynced), or
+        /// the builder refuses its span, which `candidate(for:)` has already
+        /// left out of the list.
+        case gone
+        /// A route, heart rate or step read failed or timed out. Nothing is
+        /// archived, so the import can be tried again with the whole workout.
+        case unanswered
+    }
+
     /// Rebuild one candidate into an archivable session.
-    ///
-    /// Returns nil when the workout has gone from HealthKit between listing and
-    /// import (the user deleted it in the Health app, or the source app
-    /// resynced) — the caller reports that rather than archiving an empty
-    /// session. Also nil when the builder refuses the workout's span, which
-    /// `candidate(for:)` has already left out of the list.
-    func session(for candidate: Candidate) async -> HRVSession? {
-        guard let workout = await workout(withID: candidate.id) else { return nil }
-        let track = await importedTrack(for: workout, candidate: candidate)
+    func session(for candidate: Candidate) async -> ImportRead {
+        guard let found = await workouts(
+            matching: HKQuery.predicateForObject(with: candidate.id), limit: 1, sortDescriptors: nil, reading: "workout"
+        ) else { return .unanswered }
+        guard let workout = found.first else { return .gone }
+        guard let track = await importedTrack(for: workout, candidate: candidate) else { return .unanswered }
         var session: HRVSession
         do {
             session = try ImportedWorkoutBuilder.buildSession(
@@ -51,20 +61,21 @@ extension HealthWorkoutImporter {
             )
         } catch {
             debugLog("[HealthImport] \(candidate.id) cannot be built: \(error)", level: .warning)
-            return nil
+            return .gone
         }
         Self.applyTotals(from: candidate, to: &session)
-        return session
+        return .session(session)
     }
 
     // MARK: - Assembling one workout
 
-    private func importedTrack(for workout: HKWorkout, candidate: Candidate) async -> ImportedWorkoutTrack {
-        async let route = training.segmentedRoute(for: workout)
+    /// Nil when any of its reads went unanswered.
+    private func importedTrack(for workout: HKWorkout, candidate: Candidate) async -> ImportedWorkoutTrack? {
+        async let route = training.answeredRoute(for: workout)
         async let heartRates = heartRateSamples(from: candidate.startDate, to: candidate.endDate)
         async let cadence = cadenceSamples(from: candidate.startDate, to: candidate.endDate)
-        let segmented = await route
-        return await ImportedWorkoutTrack(
+        guard let segmented = await route, let heartRates = await heartRates, let cadence = await cadence else { return nil }
+        return ImportedWorkoutTrack(
             startDate: candidate.startDate,
             endDate: candidate.endDate,
             track: segmented.fixes,
@@ -112,14 +123,6 @@ extension HealthWorkoutImporter {
         )
     }
 
-    /// The workout, or nil when it is gone, the read failed or it timed out;
-    /// the last two are logged.
-    private func workout(withID id: UUID) async -> HKWorkout? {
-        await workouts(
-            matching: HKQuery.predicateForObject(with: id), limit: 1, sortDescriptors: nil, reading: "workout"
-        )?.first
-    }
-
     /// Workouts matching `predicate`, or nil when the read failed or timed
     /// out (both logged): an empty list means HealthKit answered with none.
     private func workouts(
@@ -136,11 +139,17 @@ extension HealthWorkoutImporter {
                 limit: limit, sortDescriptors: sortDescriptors
             ) { _, samples, error in
                 Self.noteFailedRead(what, error: error)
-                resolve(error == nil ? (samples as? [HKWorkout]) ?? [] : nil)
+                resolve(Self.workoutsRead(samples, unlessFailed: error))
             }
         }
         if found == nil { Self.noteUnansweredRead(what) }
         return found
+    }
+
+    /// None when the app may not read workouts, nil for any other error.
+    nonisolated private static func workoutsRead(_ samples: [HKSample]?, unlessFailed error: (any Error)?) -> [HKWorkout]? {
+        if let error, !TrainingHealthQueries.isUnauthorizedAnswer(error) { return nil }
+        return (samples as? [HKWorkout]) ?? []
     }
 
     /// Logs a HealthKit read that came back with an error; nothing when
@@ -164,16 +173,14 @@ extension HealthWorkoutImporter {
     /// worked out for itself, and a second copy would be a second thing to
     /// keep correct.
     ///
-    /// A failed read is an import with no HR rather than no import: the
-    /// distance, route and elevation are still worth having, and the reason is
-    /// logged rather than swallowed the way `try?` would swallow it.
-    func heartRateSamples(from start: Date, to end: Date) async -> [(Date, Int)] {
-        do {
-            return Self.usableHeartRates(try await heartRate.fetchHeartRateSamples(from: start, to: end))
-        } catch {
-            debugLog("[HealthImport] heart rate read failed: \(error.localizedDescription)", level: .warning)
-            return []
+    /// Nil when the read failed or timed out, which is not the same as none;
+    /// none when the app may not read heart rate.
+    func heartRateSamples(from start: Date, to end: Date) async -> [(Date, Int)]? {
+        guard let samples = await heartRate.answeredHeartRateSamples(from: start, to: end) else {
+            debugLog("[HealthImport] heart rate read failed or timed out", level: .warning)
+            return nil
         }
+        return Self.usableHeartRates(samples)
     }
 
     /// `Int(...)` on a non-finite Double traps, and an out-of-range value is
@@ -187,8 +194,10 @@ extension HealthWorkoutImporter {
         }
     }
 
-    private func cadenceSamples(from start: Date, to end: Date) async -> [(Date, Double)] {
-        Self.cadenceSamples(from: await stepWindows(from: start, to: end), coveringFrom: start, to: end)
+    /// Nil when the step read went unanswered.
+    private func cadenceSamples(from start: Date, to end: Date) async -> [(Date, Double)]? {
+        guard let steps = await stepWindows(from: start, to: end) else { return nil }
+        return Self.cadenceSamples(from: steps, coveringFrom: start, to: end)
     }
 
     /// Raw step windows in a time range. Shared with the rebuild path, which
@@ -203,7 +212,10 @@ extension HealthWorkoutImporter {
     /// `ActivityBoutResolver` is written to count it ("the user was already
     /// walking when the recording began"). With no option the predicate matches
     /// any sample overlapping the range, which is what the resolver is reading.
-    func stepWindows(from start: Date, to end: Date) async -> [HealthSampleWindow] {
+    ///
+    /// Nil when the read failed or timed out, which is not the same as no
+    /// steps.
+    func stepWindows(from start: Date, to end: Date) async -> [HealthSampleWindow]? {
         guard let stepType = HKTypes.quantity(.stepCount) else { return [] }
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
         let windows: [HealthSampleWindow]? = await access.runBoundedQuery(
@@ -216,18 +228,17 @@ extension HealthWorkoutImporter {
                 sortDescriptors: nil
             ) { _, samples, error in
                 Self.noteFailedRead("step", error: error)
-                resolve(Self.stepWindows(samples))
+                resolve(Self.stepWindows(samples, unlessFailed: error))
             }
         }
-        guard let windows else {
-            Self.noteUnansweredRead("step")
-            return []
-        }
+        if windows == nil { Self.noteUnansweredRead("step") }
         return windows
     }
 
-    nonisolated private static func stepWindows(_ samples: [HKSample]?) -> [HealthSampleWindow] {
-        ((samples as? [HKQuantitySample]) ?? []).map {
+    /// None when the app may not read steps, nil for any other error.
+    nonisolated static func stepWindows(_ samples: [HKSample]?, unlessFailed error: (any Error)?) -> [HealthSampleWindow]? {
+        if let error, !TrainingHealthQueries.isUnauthorizedAnswer(error) { return nil }
+        return ((samples as? [HKQuantitySample]) ?? []).map {
             HealthSampleWindow(start: $0.startDate, end: $0.endDate, value: $0.quantity.doubleValue(for: .count()))
         }
     }

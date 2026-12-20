@@ -67,7 +67,7 @@ final class VO2RealHikeReportTests: XCTestCase {
         let answer = await coordinator.gather(generation: coordinator.store.generation, asksQuestions: false)
         let gathered = try XCTUnwrap(answer, "Apple Health did not answer")
         let usable = gathered.catalog.filter(\.isUsable)
-        var inputs = await coordinator.loadHealthInputs(usable.map(\.summary), gathered: gathered)
+        var inputs = await coordinator.loadHealthInputs(usable.map(\.summary), gathered: gathered).inputs
         for entry in usable {
             guard case let .archive(id) = entry.source, entry.watchRoute == nil, case let .input(input, _) = VO2MaxCoordinator.readArchiveNow(id, archive: coordinator.archive, watchRoute: nil, streetHeights: gathered.streetHeights) else { continue }
             inputs[entry.summary.id] = input
