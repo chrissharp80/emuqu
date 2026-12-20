@@ -81,16 +81,30 @@ extension HRVAnalysisPipeline {
         NonlinearAnalyzer.computeNonlinear(series, flags: flags, windowStart: start, windowEnd: end)
     }
 
-    func fetchDaytimeRestingHR(for date: Date, sessionId: UUID) async -> Double? {
+    /// The daytime resting HR before `session`'s night (`daytimeRestingHR(_:stored:)`).
+    func fetchDaytimeRestingHR(for session: HRVSession) async -> Double? {
+        let read: Result<Double?, any Error>
         do {
-            let hr = try await healthKit.fetchDaytimeRestingHR(for: date)
-            if hr != nil {
-                debugLog("[HRVAnalysisPipeline] fetchDaytimeRestingHR session=\(sessionId.uuidString.prefix(8)) found")
-            }
-            return hr
+            read = .success(try await healthKit.fetchDaytimeRestingHR(for: session.startDate))
         } catch {
-            logPipelineError(.healthKitFetchFailed(sessionId: sessionId, operation: "daytimeRestingHR", underlying: error))
-            return nil
+            logPipelineError(.healthKitFetchFailed(sessionId: session.id, operation: "daytimeRestingHR", underlying: error))
+            read = .failure(error)
+        }
+        if case .success(.some) = read {
+            debugLog("[HRVAnalysisPipeline] fetchDaytimeRestingHR session=\(session.id.uuidString.prefix(8)) found")
+        }
+        return Self.daytimeRestingHR(read, stored: session.analysisResult?.ansMetrics?.daytimeRestingHR)
+    }
+
+    /// What Apple Health answered; for a read it did not answer (failed or
+    /// timed out) the value the session's stored analysis already has, nil on
+    /// a first analysis, so a reanalysis does not store "none" for a night
+    /// that has one. An authorization refusal or no Health on the device is
+    /// an answer of none.
+    static func daytimeRestingHR(_ read: Result<Double?, any Error>, stored: Double?) -> Double? {
+        switch read {
+        case let .success(hr): hr
+        case let .failure(error): TrainingHealthQueries.answersAsNone(error) ? nil : stored
         }
     }
 

@@ -68,7 +68,7 @@ extension SessionRecoveryCoordinator {
         defer { sessionState.releaseRecorder(claim) }
         strapRecorder.beginTransfer()
         let recording = try await downloadForRecovery()
-        let placement = await recoveryPlacement(for: recording)
+        let placement = try await recoveryPlacementShowingFailure(for: recording)
         let session = await deviceRecording.assembleDownloadedSession(recording, placement: placement)
         debugLog("[Recovery] ========== END recoverFromDevice: \(session.id.uuidString.prefix(8)) \(session.state) ==========")
         guard session.state == .complete else {
@@ -111,15 +111,28 @@ extension SessionRecoveryCoordinator {
         }
     }
 
+    /// `recoveryPlacement`, with a sleep read Apple Health did not answer
+    /// shown as the recovery's error. Nothing is filed, and the strap keeps
+    /// its copy for the next Recover.
+    private func recoveryPlacementShowingFailure(for recording: StrapRecording) async throws -> DeviceRecordingSession.DownloadPlacement {
+        do {
+            return try await recoveryPlacement(for: recording)
+        } catch {
+            debugLog("[Recovery] Recording carries no start and Apple Health did not answer the sleep read: \(error)")
+            sessionState.lastError = error
+            throw error
+        }
+    }
+
     /// Tonight's session only takes a recording that started during it. Any
     /// other recording is dated by its own start and merged into that
     /// night's archived session when there is one. The strap does not say
     /// what kind of reading it recorded, so the recording's length types it
     /// (`SessionType.ofUntypedRecording`): a short one is a quick reading of
     /// its own, never merged into a night.
-    private func recoveryPlacement(for recording: StrapRecording) async -> DeviceRecordingSession.DownloadPlacement {
+    private func recoveryPlacement(for recording: StrapRecording) async throws -> DeviceRecordingSession.DownloadPlacement {
         if let tonight = persistedSessionOwning(recording) { return tonight }
-        let start = await deviceRecording.recordingStart(recording)
+        let start = try await deviceRecording.recordingStart(recording)
         let sessionType = SessionType.ofUntypedRecording(
             beatCount: recording.points.count, duration: StrapExerciseDecoder.durationSeconds(of: recording.points)
         )

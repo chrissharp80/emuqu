@@ -17,7 +17,9 @@ import HealthKit
 //
 // Capture is opportunistic: the user is never prompted to "keep the strap on"
 // and a missed HRR is not a failure. Whatever tiers succeed are added to the
-// session's workoutMetadata with provenance tags.
+// session's workoutMetadata with provenance tags. An Apple Health read that
+// failed or timed out is not "no reading": a capture that read nothing and had
+// such a read comes back nil, so it is not kept as "tried, got nothing".
 @MainActor
 final class HRRCaptureService {
     private let strapLink: StrapLinkState
@@ -49,11 +51,13 @@ final class HRRCaptureService {
     /// `captureWindowSec` + 15 s after `stopDate` (the end of the Watch
     /// query window), plus the HealthKit queries. Each drop is measured from
     /// `stopHR`, the heart rate at Stop (Cole 1999), which is also stored as
-    /// the sample's `peakHR`. Returns the merged sample list ordered by offset.
+    /// the sample's `peakHR`. Returns the merged sample list ordered by offset,
+    /// or nil when it is empty and an Apple Health tier went unanswered
+    /// (`kept(_:)`).
     func captureHRR(
         stopDate: Date,
         stopHR: Int
-    ) async -> [HRRSample] {
+    ) async -> [HRRSample]? {
         // Defensive guard against a post-workout crash.
         // When the user records a workout with no
         // HR source (Watch off, no strap), stopHR is 0; computing
@@ -70,33 +74,53 @@ final class HRRCaptureService {
             debugLog("[HRRCaptureService] skipping capture — captureWindowSec=\(captureWindowSec)")
             return []
         }
-        var samples = await captureStrapAndWatchSamples(stopDate: stopDate, stopHR: stopHR)
-        await appendAppleHRRIfMissing(&samples, stopDate: stopDate, stopHR: stopHR)
-        return finalise(samples)
+        var capture = await captureStrapAndWatchSamples(stopDate: stopDate, stopHR: stopHR)
+        await appendAppleHRRIfMissing(&capture, stopDate: stopDate, stopHR: stopHR)
+        capture.samples = finalise(capture.samples)
+        return Self.kept(capture)
+    }
+
+    /// What the tiers of one capture read.
+    struct Capture: Sendable {
+        var samples: [HRRSample]
+        /// An Apple Health tier's read failed or timed out.
+        var healthUnanswered: Bool
+    }
+
+    /// The samples to keep: nil when there are none and an Apple Health tier
+    /// went unanswered, since the Watch or Apple may hold a reading the
+    /// capture could not get; otherwise the samples, empty included.
+    nonisolated static func kept(_ capture: Capture) -> [HRRSample]? {
+        capture.samples.isEmpty && capture.healthUnanswered ? nil : capture.samples
     }
 
     /// Tiers 1 and 2, with Watch samples deduped against strap samples that
     /// already cover the same offset.
-    private func captureStrapAndWatchSamples(stopDate: Date, stopHR: Int) async -> [HRRSample] {
+    private func captureStrapAndWatchSamples(stopDate: Date, stopHR: Int) async -> Capture {
         // Tier 1 — strap window. Sample HR at +60s and +120s while the strap
         // keeps streaming. If the strap drops mid-window, stop early and let
         // Tier 2/3 fill in.
-        var samples = await captureStrapSamples(stopDate: stopDate, stopHR: stopHR)
-        debugLog("[HRRCaptureService] tier 1 done — \(samples.count) strap sample(s)")
+        let strapSamples = await captureStrapSamples(stopDate: stopDate, stopHR: stopHR)
+        debugLog("[HRRCaptureService] tier 1 done — \(strapSamples.count) strap sample(s)")
         // Tier 2 — Watch HR samples from HealthKit. Tier 1 stops early when
         // the strap drops (at +60 s, or right away with no strap), so wait
         // out the rest of the query window first: a Watch sample near
         // +120 s cannot exist before then.
         await waitForWatchWindowEnd(stopDate: stopDate)
-        let watchSamples = await captureWatchSamples(stopDate: stopDate, stopHR: stopHR)
-        // A Watch reading for a target the strap already read is the same
-        // reading at a slightly different time, not another one.
-        let dedupedWatch = watchSamples.filter { sample in
-            !samples.contains { $0.provenance == .strap && $0.target == sample.target }
+        guard let watchSamples = await captureWatchSamples(stopDate: stopDate, stopHR: stopHR) else {
+            return Capture(samples: strapSamples, healthUnanswered: true)
         }
-        samples.append(contentsOf: dedupedWatch)
+        let dedupedWatch = Self.watchSamples(watchSamples, notReadBy: strapSamples)
         debugLog("[HRRCaptureService] tier 2 done — \(watchSamples.count) watch sample(s) (after dedupe vs tier 1: +\(dedupedWatch.count))")
-        return samples
+        return Capture(samples: strapSamples + dedupedWatch, healthUnanswered: false)
+    }
+
+    /// A Watch reading for a target the strap already read is the same
+    /// reading at a slightly different time, not another one.
+    nonisolated private static func watchSamples(_ watch: [HRRSample], notReadBy strap: [HRRSample]) -> [HRRSample] {
+        watch.filter { sample in
+            !strap.contains { $0.provenance == .strap && $0.target == sample.target }
+        }
     }
 
     /// Sleeps until the end of the Watch query window
@@ -122,13 +146,20 @@ final class HRRCaptureService {
     /// Tier 3 — Apple's precomputed HRR, if a Watch workout detected the
     /// session. Added only when neither strap nor Watch produced a 1-minute
     /// reading, by the rule the summary reads it with (`bestAtOneMinute`).
-    private func appendAppleHRRIfMissing(_ samples: inout [HRRSample], stopDate: Date, stopHR: Int) async {
-        guard samples.bestAtOneMinute == nil else { return }
-        guard let appleHRR = await captureAppleHealthKitHRR(stopDate: stopDate, stopHR: stopHR) else {
+    /// A read Apple Health did not answer marks the capture unanswered.
+    private func appendAppleHRRIfMissing(_ capture: inout Capture, stopDate: Date, stopHR: Int) async {
+        guard capture.samples.bestAtOneMinute == nil, HKHealthStore.isHealthDataAvailable() else { return }
+        guard let found = await appleCardioRecoverySamples(stopDate: stopDate) else {
+            debugLog("[HRRCaptureService] tier 3 — Apple Health did not answer the heartRateRecoveryOneMinute read", level: .warning)
+            capture.healthUnanswered = true
+            return
+        }
+        guard let sample = found.first else {
             debugLog("[HRRCaptureService] tier 3 — no Apple-computed HRR available (no Watch workout in ±5 min window)")
             return
         }
-        samples.append(appleHRR)
+        let appleHRR = Self.appleHRRSample(sample, stopHR: stopHR)
+        capture.samples.append(appleHRR)
         debugLog("[HRRCaptureService] tier 3 — recovered Apple's heartRateRecoveryOneMinute (drop=\(appleHRR.drop))")
     }
 
@@ -326,12 +357,13 @@ final class HRRCaptureService {
 
     // MARK: - Tier 2 — Apple Watch HR samples
 
-    private func captureWatchSamples(stopDate: Date, stopHR: Int) async -> [HRRSample] {
+    /// Nil when the Watch read failed or timed out.
+    private func captureWatchSamples(stopDate: Date, stopHR: Int) async -> [HRRSample]? {
         guard HKHealthStore.isHealthDataAvailable() else {
             debugLog("[HRRCaptureService] tier 2 — HKHealthStore not available on this device", level: .warning)
             return []
         }
-        let samples = await watchHeartRateSamples(stopDate: stopDate)
+        guard let samples = await watchHeartRateSamples(stopDate: stopDate) else { return nil }
         guard !samples.isEmpty else { return [] }
         return watchHRRSamples(from: samples, stopDate: stopDate, stopHR: stopHR)
     }
@@ -348,44 +380,47 @@ final class HRRCaptureService {
     /// The empty-result log is deliberately not `.warning`: as a "Recent
     /// Problems" entry it is confusing, because no HK HR samples in
     /// the post-workout window is the common case for users without a Watch,
-    /// not an error.
-    private func watchHeartRateSamples(stopDate: Date) async -> [HKQuantitySample] {
+    /// not an error. Nil when the read failed or timed out.
+    private func watchHeartRateSamples(stopDate: Date) async -> [HKQuantitySample]? {
         let start = stopDate
         let end = stopDate.addingTimeInterval(TimeInterval(captureWindowSec) + Self.watchWindowSlackSec)
         let hrType = HKQuantityType(.heartRate)
         let authStatus = access.store.authorizationStatus(for: hrType)
         debugLog("[HRRCaptureService] tier 2 — HR read auth status=\(authStatus.rawValue) (0=notDetermined, 1=denied, 2=granted)")
         let samples = await runHeartRateQuery(type: hrType, start: start, end: end)
-        if samples.isEmpty {
+        if samples?.isEmpty == true {
             debugLog("[HRRCaptureService] tier 2 — no HK heart-rate samples in [\(start), \(end)]. Likely: Watch not worn, HR read auth not granted, or Watch hasn't synced yet.")
         }
         return samples
     }
 
-    private func runHeartRateQuery(type hrType: HKQuantityType, start: Date, end: Date) async -> [HKQuantitySample] {
+    /// Nil when the query failed (other than for authorization) or timed out.
+    private func runHeartRateQuery(type hrType: HKQuantityType, start: Date, end: Date) async -> [HKQuantitySample]? {
         // This app writes the strap's HR series to HealthKit; reading it back
         // would label the strap's own beats as Watch samples.
         let predicate = heartRate.hrReadExcludingOwnWrites(dateRange: HKQuery.predicateForSamples(withStart: start, end: end))
-        let samples: [HKQuantitySample] = await access.runBoundedQuery(timeout: HealthKitAccess.hrvQueryTimeoutSec) { resolve in
+        let samples: [HKQuantitySample]? = await access.runBoundedQuery(timeout: HealthKitAccess.hrvQueryTimeoutSec) { resolve in
             HKSampleQuery(
                 sampleType: hrType,
                 predicate: predicate,
                 limit: HKObjectQueryNoLimit,
                 sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
             ) { _, results, error in
-                resolve(Self.quantitySamples(results, error))
+                resolve(Self.answeredSamples(results, error, tier: "tier 2"))
             }
-        } ?? []
+        }
+        if samples == nil { debugLog("[HRRCaptureService] tier 2 — Apple Health did not answer the heart rate read", level: .warning) }
         return samples
     }
 
-    /// A query error degrades to no samples — tier 2 is a fallback, so it
-    /// reports nothing rather than failing the capture.
-    nonisolated private static func quantitySamples(_ results: [HKSample]?, _ error: Error?) -> [HKQuantitySample] {
+    /// The query's samples (`HeartRateHealthQueries.answeredSamples`): none
+    /// when the app may not read them, nil for any other error, which is
+    /// logged.
+    nonisolated private static func answeredSamples(_ results: [HKSample]?, _ error: (any Error)?, tier: String) -> [HKQuantitySample]? {
         if let error {
-            debugLog("[HRRCaptureService] tier 2 — HK query error: \(error.localizedDescription)", level: .warning)
+            debugLog("[HRRCaptureService] \(tier) — HK query error: \(error.localizedDescription)", level: .warning)
         }
-        return (results as? [HKQuantitySample]) ?? []
+        return HeartRateHealthQueries.answeredSamples(results, error)
     }
 
     /// The nearest HK sample to each target offset, stored at the offset it
@@ -427,9 +462,8 @@ final class HRRCaptureService {
 
     // MARK: - Tier 3 — Apple's computed heartRateRecoveryOneMinute
 
-    private func captureAppleHealthKitHRR(stopDate: Date, stopHR: Int) async -> HRRSample? {
-        guard HKHealthStore.isHealthDataAvailable() else { return nil }
-        guard let sample = await appleCardioRecoverySample(stopDate: stopDate) else { return nil }
+    /// Apple's one-minute recovery as a reading measured from the rate at Stop.
+    private static func appleHRRSample(_ sample: HKQuantitySample, stopHR: Int) -> HRRSample {
         // Apple encodes the sample as a drop in BPM over 1 minute.
         let drop = Int(sample.quantity.doubleValue(for: HKUnit(from: "count/min")).rounded())
         return HRRSample(
@@ -442,24 +476,24 @@ final class HRRCaptureService {
     }
 
     /// Apple's cardio recovery sample is attached to a workout, so it is looked
-    /// for in a ±5 minute window around the stop.
-    private func appleCardioRecoverySample(stopDate: Date) async -> HKQuantitySample? {
+    /// for in a ±5 minute window around the stop. Nil when the read failed
+    /// or timed out.
+    private func appleCardioRecoverySamples(stopDate: Date) async -> [HKQuantitySample]? {
         let type = HKQuantityType(.heartRateRecoveryOneMinute)
         let predicate = HKQuery.predicateForSamples(
             withStart: stopDate.addingTimeInterval(-5 * 60),
             end: stopDate.addingTimeInterval(5 * 60)
         )
-        let samples: [HKQuantitySample] = await access.runBoundedQuery(timeout: HealthKitAccess.hrvQueryTimeoutSec) { resolve in
+        return await access.runBoundedQuery(timeout: HealthKitAccess.hrvQueryTimeoutSec) { resolve in
             HKSampleQuery(
                 sampleType: type,
                 predicate: predicate,
                 limit: 1,
                 sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]
-            ) { _, results, _ in
-                resolve((results as? [HKQuantitySample]) ?? [])
+            ) { _, results, error in
+                resolve(Self.answeredSamples(results, error, tier: "tier 3"))
             }
-        } ?? []
-        return samples.first
+        }
     }
 }
 

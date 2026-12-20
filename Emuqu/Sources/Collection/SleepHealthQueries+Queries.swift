@@ -213,20 +213,15 @@ extension SleepHealthQueries {
     /// Deliberately separate from the overnight query: nap minutes feed the
     /// recovery score's DURATION component only, never the night's
     /// architecture (efficiency / fragmentation / cycles / stage %). `.none`
-    /// when HealthKit is unavailable, the query fails, or there is no
-    /// qualifying nap.
-    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit {
-        await fetchDaytimeNapIfReadable(nightAnchoredAt: nightAnchor) ?? NapCredit.none
-    }
-
-    /// The same nap, but nil when it could not be read (HealthKit
-    /// unavailable, or the query failed), so a caller that records "checked"
-    /// can tell "no nap" (`.none`) from "don't know".
-    func fetchDaytimeNapIfReadable(nightAnchoredAt nightAnchor: Date) async -> NapCredit? {
-        guard access.isAvailable, let sleepType = HKTypes.category(.sleepAnalysis) else { return nil }
+    /// when HealthKit is unavailable, the app may not read sleep, or there is
+    /// no qualifying nap. Throws when the query failed or timed out, so a
+    /// caller that keeps the night's sleep does not keep it without a nap it
+    /// may have had.
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async throws -> NapCredit {
+        guard access.isAvailable, let sleepType = HKTypes.category(.sleepAnalysis) else { return NapCredit.none }
         let window = access.sleepSchedule.daytimeNapWindow(relativeTo: nightAnchor)
         guard window.end > window.start else { return NapCredit.none }
-        guard let samples = await napSamples(sleepType: sleepType, window: window) else { return nil }
+        let samples = try await napSamples(sleepType: sleepType, window: window)
         let intervals = Self.asleepIntervals(samples, clippedTo: window)
         let gap = TimeInterval(SleepConstants.napEpisodeGapMinutes * 60)
         let floor = TimeInterval(SleepConstants.napMinimumMinutesToCount * 60)
@@ -238,14 +233,37 @@ extension SleepHealthQueries {
         )
     }
 
-    private func napSamples(sleepType: HKCategoryType, window: (start: Date, end: Date)) async -> [HKCategorySample]? {
+    /// The same nap, but nil when it could not be read (the query failed or
+    /// timed out), so a caller that records "checked" can tell "no nap"
+    /// (`.none`) from "don't know".
+    func fetchDaytimeNapIfReadable(nightAnchoredAt nightAnchor: Date) async -> NapCredit? {
+        do {
+            return try await fetchDaytimeNap(nightAnchoredAt: nightAnchor)
+        } catch {
+            debugLog("[HealthKitManager] Daytime nap read unanswered: \(error.localizedDescription)", level: .warning)
+            return nil
+        }
+    }
+
+    private func napSamples(sleepType: HKCategoryType, window: (start: Date, end: Date)) async throws -> [HKCategorySample] {
         let datePredicate = HKQuery.predicateForSamples(withStart: window.start, end: window.end, options: [])
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)
-        return try? await executeSleepQuery(
-            sleepType: sleepType,
-            predicate: sleepReadExcludingOwnWrites(dateRange: datePredicate),
-            sort: sort
-        )
+        do {
+            return try await executeSleepQuery(
+                sleepType: sleepType,
+                predicate: sleepReadExcludingOwnWrites(dateRange: datePredicate),
+                sort: sort
+            )
+        } catch {
+            return try Self.napSamples(failedWith: error)
+        }
+    }
+
+    /// No samples for an error that answers the read with none
+    /// (`TrainingHealthQueries.answersAsNone`); any other error is rethrown.
+    nonisolated static func napSamples(failedWith error: any Error) throws -> [HKCategorySample] {
+        guard TrainingHealthQueries.answersAsNone(error) else { throw error }
+        return []
     }
 
     /// Asleep intervals only (drops inBed / awake), clipped to the nap window.
@@ -388,9 +406,9 @@ extension SleepHealthQueries {
         windowEnd: Date,
         minimumSamples: Int = 12,
         minimumSleepMinutes: Int = 120
-    ) async -> SleepData? {
+    ) async throws -> SleepData? {
         guard access.isAvailable else { return nil }
-        guard let smoothed = await smoothedOvernightHR(
+        guard let smoothed = try await smoothedOvernightHR(
             windowStart: windowStart, windowEnd: windowEnd,
             minimumSamples: minimumSamples, minimumSleepMinutes: minimumSleepMinutes
         ) else { return nil }
@@ -414,19 +432,17 @@ extension SleepHealthQueries {
     /// Default: 12 samples (~2 hours at 10-min intervals) for full-night
     /// detection. Extended-sleep callers pass lower thresholds (e.g. 4 samples
     /// for ~40 min), and correspondingly need fewer smoothed points.
+    ///
+    /// Nil when there are too few samples or Health answers with none
+    /// (`TrainingHealthQueries.answersAsNone`); a read that failed or timed
+    /// out throws, so the night is not taken to have no Watch heart rate.
     private func smoothedOvernightHR(
         windowStart: Date,
         windowEnd: Date,
         minimumSamples: Int,
         minimumSleepMinutes: Int
-    ) async -> [(date: Date, hr: Double)]? {
-        let samples: [(date: Date, hr: Double)]
-        do {
-            samples = try await heartRate.fetchHeartRateSamples(from: windowStart, to: windowEnd)
-        } catch {
-            debugLog("[HealthKitManager] HealthKit HR sleep estimation failed to fetch samples: \(error)")
-            return nil
-        }
+    ) async throws -> [(date: Date, hr: Double)]? {
+        guard let samples = try await overnightHeartRate(from: windowStart, to: windowEnd) else { return nil }
         guard samples.count >= minimumSamples else {
             debugLog("[HealthKitManager] HealthKit HR sleep estimation: only \(samples.count) samples, need \(minimumSamples)+")
             return nil
@@ -435,6 +451,17 @@ extension SleepHealthQueries {
         let minSmoothed = minimumSleepMinutes < 120 ? 3 : 6
         guard smoothed.count >= minSmoothed else { return nil }
         return smoothed
+    }
+
+    /// The window's Watch heart rate; nil when Health answers with none.
+    private func overnightHeartRate(from windowStart: Date, to windowEnd: Date) async throws -> [(date: Date, hr: Double)]? {
+        do {
+            return try await heartRate.overnightHeartRateSamples(from: windowStart, to: windowEnd)
+        } catch {
+            debugLog("[HealthKitManager] HealthKit HR sleep estimation could not read samples: \(error)")
+            guard TrainingHealthQueries.answersAsNone(error) else { throw error }
+            return nil
+        }
     }
 
 }

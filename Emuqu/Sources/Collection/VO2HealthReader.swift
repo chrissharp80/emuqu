@@ -61,7 +61,7 @@ struct VO2HealthReader {
     /// error (as `TrainingHealthQueries.workoutSummaries` tells them apart).
     nonisolated static func answered<T>(_ results: T, error: (any Error)?) -> T? {
         guard let error else { return results }
-        return TrainingHealthQueries.isUnauthorizedAnswer(error) ? results : nil
+        return TrainingHealthQueries.answersAsNone(error) ? results : nil
     }
 
     static func activity(_ workout: HKWorkout) -> VO2Activity? {

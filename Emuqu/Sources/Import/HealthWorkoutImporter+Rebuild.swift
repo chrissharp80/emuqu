@@ -419,7 +419,7 @@ extension HealthWorkoutImporter {
     nonisolated private static func windows(
         _ samples: [HKSample]?, unit: HKUnit, unlessFailed error: (any Error)?
     ) -> [HealthSampleWindow]? {
-        if let error, !TrainingHealthQueries.isUnauthorizedAnswer(error) { return nil }
+        if let error, !TrainingHealthQueries.answersAsNone(error) { return nil }
         return ((samples as? [HKQuantitySample]) ?? []).map {
             HealthSampleWindow(start: $0.startDate, end: $0.endDate, value: $0.quantity.doubleValue(for: unit))
         }
@@ -480,10 +480,7 @@ extension HealthWorkoutImporter {
     /// 0 for no samples (`errorNoData`) or a type the app may not read, nil
     /// for any other error.
     nonisolated static func sum(_ statistics: HKStatistics?, unit: HKUnit, unlessFailed error: (any Error)?) -> Double? {
-        if let error {
-            let noData = (error as NSError).domain == HKErrorDomain && (error as NSError).code == HKError.Code.errorNoData.rawValue
-            return noData || TrainingHealthQueries.isUnauthorizedAnswer(error) ? 0 : nil
-        }
+        if let error { return TrainingHealthQueries.answersAsNone(error) ? 0 : nil }
         return statistics?.sumQuantity()?.doubleValue(for: unit) ?? 0
     }
 }

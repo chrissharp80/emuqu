@@ -10,30 +10,37 @@ extension TrainingHealthQueries {
     /// (latest, oldestInWindow, sampleCount). Latest is the most-recent
     /// sample value; oldestInWindow is the earliest sample within the
     /// window so the caller (or AI) can compute change = latest -
-    /// oldestInWindow. nil tuple when the user has zero samples. A past
-    /// `referenceDate` (a reanalysis) reads the trend as it stood then.
-    func fetchVO2MaxTrend(days: Int = 30, relativeTo referenceDate: Date = Date()) async -> (latest: Double, oldestInWindow: Double, sampleCount: Int)? {
+    /// oldestInWindow. nil tuple when the user has zero samples or the app
+    /// may not read VO2max. A past `referenceDate` (a reanalysis) reads the
+    /// trend as it stood then. Throws when the query failed or timed out,
+    /// which is not the same as no samples.
+    func answeredVO2MaxTrend(days: Int = 30, relativeTo referenceDate: Date = Date()) async throws -> VO2Trend? {
         guard access.isAvailable, let vo2Type = HKTypes.quantity(.vo2Max) else { return nil }
         let windowStart = Calendar.current.date(byAdding: .day, value: -days, to: referenceDate) ?? referenceDate
         let predicate = HKQuery.predicateForSamples(withStart: windowStart, end: referenceDate, options: [])
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: true)
-        return await access.runBoundedQuery(timeout: HealthKitAccess.backgroundAggregateQueryTimeoutSec) { resolve in
-            HKSampleQuery(
-                sampleType: vo2Type,
-                predicate: predicate,
-                limit: HKObjectQueryNoLimit,
-                sortDescriptors: [sort]
-            ) { _, samples, _ in
-                resolve(Self.vo2Trend(from: samples))
-            }
-        }
+        return try await access.runBoundedThrowingQuery(
+            timeout: HealthKitAccess.backgroundAggregateQueryTimeoutSec,
+            makeQuery: { resolve in
+                HKSampleQuery(sampleType: vo2Type, predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: [sort]) { _, samples, error in
+                    resolve(Self.vo2Trend(from: samples, unlessFailed: error))
+                }
+            },
+            onTimeout: { .failure(HealthKitManager.HealthKitError.queryTimedOut("VO2max trend")) }
+        )
     }
 
-    nonisolated private static func vo2Trend(from samples: [HKSample]?) -> (latest: Double, oldestInWindow: Double, sampleCount: Int)? {
+    /// The newest VO2max, the oldest in the window and how many there are.
+    typealias VO2Trend = (latest: Double, oldestInWindow: Double, sampleCount: Int)
+
+    /// The trend, none when the app may not read VO2max, or the error for
+    /// any other failure.
+    nonisolated static func vo2Trend(from samples: [HKSample]?, unlessFailed error: (any Error)?) -> Result<VO2Trend?, any Error> {
+        if let error, !answersAsNone(error) { return .failure(error) }
         let vo2Unit = HKUnit(from: "ml/kg*min")
         let values = (samples ?? []).compactMap { ($0 as? HKQuantitySample)?.quantity.doubleValue(for: vo2Unit) }
-        guard let latest = values.last, let oldest = values.first else { return nil }
-        return (latest, oldest, values.count)
+        guard let latest = values.last, let oldest = values.first else { return .success(nil) }
+        return .success((latest, oldest, values.count))
     }
 
     /// Deduplicate workouts that cover the same physical session.
@@ -250,7 +257,7 @@ extension TrainingHealthQueries {
     /// until it is deleted for good. Read back, a trashed workout still
     /// counted in the load, and the longer export of a trimmed one replaced
     /// the trimmed recording.
-    private func queryWorkouts(days: Int, relativeTo referenceDate: Date) async -> [HealthKitManager.WorkoutSummary]? {
+    func queryWorkouts(days: Int, relativeTo referenceDate: Date) async -> [HealthKitManager.WorkoutSummary]? {
         guard access.isAvailable else { return [] }
         let calendar = Calendar.current
         let startOfReferenceDay = calendar.startOfDay(for: referenceDate)
@@ -276,15 +283,15 @@ extension TrainingHealthQueries {
         return NSCompoundPredicate(andPredicateWithSubpredicates: [window, notOwnSource])
     }
 
-    /// The query's workouts; no workouts when HealthKit answered that the
-    /// app may not read them (`isUnauthorizedAnswer`); nil (logged) for any
-    /// other error, which is a query that did not get an answer.
+    /// The query's workouts; no workouts for an error that answers with none
+    /// (`answersAsNone`); nil (logged) for any other error, which is a query
+    /// that did not get an answer.
     nonisolated static func workoutSummaries(
         _ samples: [HKSample]?, unlessFailed error: (any Error)?
     ) -> [HealthKitManager.WorkoutSummary]? {
         guard let error else { return workoutSummaries(samples) }
-        if isUnauthorizedAnswer(error) {
-            debugLog("[TrainingHealthQueries] Workouts are not authorized — reading them as none", level: .info)
+        if answersAsNone(error) {
+            debugLog("[TrainingHealthQueries] Workouts answered as none (\(error.localizedDescription)) — reading them as none", level: .info)
             return []
         }
         debugLog("[TrainingHealthQueries] Workout query failed: \(error.localizedDescription)", level: .warning)
@@ -301,6 +308,18 @@ extension TrainingHealthQueries {
         guard nsError.domain == HKErrorDomain else { return false }
         return nsError.code == HKError.Code.errorAuthorizationNotDetermined.rawValue
             || nsError.code == HKError.Code.errorAuthorizationDenied.rawValue
+    }
+
+    /// True for an error that answers a read with "none": an authorization
+    /// refusal (`isUnauthorizedAnswer`), HealthKit reporting no data, or
+    /// Apple Health not being on this device. Any other error, a timeout
+    /// included, leaves the read unanswered, to be read again rather than
+    /// kept as nothing there.
+    nonisolated static func answersAsNone(_ error: any Error) -> Bool {
+        if isUnauthorizedAnswer(error) { return true }
+        if case .notAvailable? = error as? HealthStoreError { return true }
+        let nsError = error as NSError
+        return nsError.domain == HKErrorDomain && nsError.code == HKError.Code.errorNoData.rawValue
     }
 
     nonisolated private static func workoutSummaries(_ samples: [HKSample]?) -> [HealthKitManager.WorkoutSummary] {
@@ -385,7 +404,7 @@ extension TrainingHealthQueries {
     /// The routes oldest first, none when the app may not read them, or nil
     /// for any other error.
     nonisolated static func oldestFirst(_ routes: [HKWorkoutRoute]?, unlessFailed error: (any Error)?) -> [HKWorkoutRoute]? {
-        if let error, !isUnauthorizedAnswer(error) {
+        if let error, !answersAsNone(error) {
             debugLog("[TrainingHealthQueries] Route series query failed: \(error.localizedDescription)", level: .warning)
             return nil
         }
@@ -491,7 +510,7 @@ extension TrainingHealthQueries {
         return HKWorkoutRouteQuery(route: route) { _, locs, done, error in
             if let error {
                 debugLog("[TrainingHealthQueries] Route query failed: \(error.localizedDescription)", level: .warning)
-                return resolve(isUnauthorizedAnswer(error) ? [] : nil)
+                return resolve(answersAsNone(error) ? [] : nil)
             }
             guard let finished = Self.accumulateRouteBatch(state, locs: locs, done: done) else { return }
             resolve(finished)
@@ -597,336 +616,76 @@ extension TrainingHealthQueries {
     /// resting HR the SAME way as `calculateTrainingMetrics` — see the note
     /// there. Both must use one source or their HR-backed TRIMP diverges.
     func fetchAppleRestingHR(relativeTo referenceDate: Date = Date()) async -> Double? {
+        await Self.noneIfUnanswered("Apple resting heart rate") { try await answeredAppleRestingHR(relativeTo: referenceDate) }
+    }
+
+    /// `fetchAppleRestingHR`, but throwing when the query failed or timed
+    /// out, which is not the same as no recent value.
+    func answeredAppleRestingHR(relativeTo referenceDate: Date) async throws -> Double? {
         guard access.isAvailable else { return nil }
         guard let rhrType = HKQuantityType.quantityType(forIdentifier: .restingHeartRate) else {
             debugLog("[HealthKitManager] Resting heart rate type unavailable")
             return nil
         }
         let since = Calendar.current.date(byAdding: .day, value: -WorkoutLoadRestingHR.maxAgeDays, to: referenceDate)
-        let latest = await latestQuantitySample(
+        let latest = try await latestQuantitySample(
             rhrType, unit: HKUnit.count().unitDivided(by: .minute()), since: since, until: referenceDate
         )
         if let latest { WorkoutLoadRestingHR.record(latest.value, measuredAt: latest.date) }
         return latest?.value
     }
 
-    /// Fetch the latest VO2max from HealthKit as of `referenceDate`.
-    func fetchVO2Max(relativeTo referenceDate: Date = Date()) async -> Double? {
+    /// The latest VO2max from HealthKit as of `referenceDate`; nil when there
+    /// is none. Throws when the query failed or timed out.
+    func answeredVO2Max(relativeTo referenceDate: Date) async throws -> Double? {
         guard access.isAvailable, let vo2Type = HKTypes.quantity(.vo2Max) else { return nil }
-        let vo2 = await latestQuantitySample(vo2Type, unit: HKUnit(from: "ml/kg*min"), since: nil, until: referenceDate)?.value
+        let vo2 = try await latestQuantitySample(vo2Type, unit: HKUnit(from: "ml/kg*min"), since: nil, until: referenceDate)?.value
         if vo2 == nil { debugLog("[HealthKitManager] No VO2max data found") }
         return vo2
     }
 
+    /// The read's value, or none (logged) when Apple Health did not answer:
+    /// for a reader that shows what it read rather than keeping it.
+    static func noneIfUnanswered<Value>(_ what: String, _ read: () async throws -> Value?) async -> Value? {
+        do {
+            return try await read()
+        } catch {
+            debugLog("[TrainingHealthQueries] \(what) read unanswered: \(error.localizedDescription)", level: .warning)
+            return nil
+        }
+    }
+
     /// Most recent sample of a quantity type that ended by `until`, in the
     /// requested unit, with its end date; with `since`, only samples starting
-    /// at or after it. Samples this app wrote are never read back.
-    private func latestQuantitySample(_ type: HKQuantityType, unit: HKUnit, since: Date?, until: Date) async -> (value: Double, date: Date)? {
+    /// at or after it. Samples this app wrote are never read back. Throws when
+    /// the query failed or timed out.
+    private func latestQuantitySample(_ type: HKQuantityType, unit: HKUnit, since: Date?, until: Date) async throws -> DatedQuantity? {
         let sortDescriptor = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
         let window = HKQuery.predicateForSamples(withStart: since, end: until, options: [.strictStartDate, .strictEndDate])
         let predicate = heartRate.hrReadExcludingOwnWrites(dateRange: window)
-        return await access.runBoundedQuery(timeout: HealthKitAccess.backgroundAggregateQueryTimeoutSec) { resolve in
-            HKSampleQuery(
-                sampleType: type,
-                predicate: predicate,
-                limit: 1,
-                sortDescriptors: [sortDescriptor]
-            ) { _, samples, _ in
-                resolve(Self.newestValueAndDate(samples, unit: unit))
-            }
-        }
-    }
-
-    /// The first (newest) sample's value in `unit` and its end date.
-    nonisolated private static func newestValueAndDate(_ samples: [HKSample]?, unit: HKUnit) -> (value: Double, date: Date)? {
-        guard let sample = samples?.first as? HKQuantitySample else { return nil }
-        return (sample.quantity.doubleValue(for: unit), sample.endDate)
-    }
-
-    /// Calculate TrainingPeaks-style ATL/CTL/TSB using exponentially weighted moving averages
-    /// - ATL: 7-day time constant (acute training load / "fatigue")
-    /// - CTL: 42-day time constant (chronic training load / "fitness")
-    /// - TSB: CTL - ATL ("form" or freshness)
-    /// - restingHR / userMaxHR: the anchors HR-only workouts are scored
-    ///   against. Nil resolves them the one way every training-load path does
-    ///   (`trainingHeartRateAnchors`: Apple's resting HR, else the user's
-    ///   setting; the user's max HR).
-    /// - forMorningReading: If true, calculates through YESTERDAY (morning readings reflect overnight recovery)
-    func calculateTrainingMetrics(
-        restingHR: Double? = nil,
-        userMaxHR: Double? = nil,
-        forMorningReading: Bool = true,
-        relativeTo referenceDate: Date = Date(),
-        additionalWorkouts: [HealthKitManager.WorkoutSummary] = [],
-        preloadedHealthKitWorkouts: [HealthKitManager.WorkoutSummary]? = nil
-    ) async -> HealthKitManager.TrainingMetrics {
-        let anchors = await heartRateAnchors(restingHR: restingHR, maxHR: userMaxHR, relativeTo: referenceDate)
-        let allWorkouts = await mergedTrainingWorkouts(
-            referenceDate: referenceDate,
-            additionalWorkouts: additionalWorkouts,
-            preloadedHealthKitWorkouts: preloadedHealthKitWorkouts
-        )
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: referenceDate)
-        let dailyTrimp = Self.buildDailyTrimp(
-            workouts: allWorkouts, anchors: anchors, today: today,
-            forMorningReading: forMorningReading, calendar: calendar
-        )
-        var metrics = Self.metrics(
-            dailyTrimp: dailyTrimp, allWorkouts: allWorkouts, today: today,
-            calendar: calendar, forMorningReading: forMorningReading
-        )
-        await applyVO2Max(to: &metrics, relativeTo: referenceDate)
-        return metrics
-    }
-
-    /// The heart-rate anchors training load scores HR-only workouts against:
-    /// Apple's measured resting HR as of `referenceDate` when Health has one,
-    /// else the user's resting-HR setting, and the user's max HR. The live
-    /// metrics and the cache's day-by-day series both resolve them here.
-    func trainingHeartRateAnchors(relativeTo referenceDate: Date = Date()) async -> TrainingLoadSeries.HeartRateAnchors {
-        let apple = await fetchAppleRestingHR(relativeTo: referenceDate)
-        let settings = access.settingsProvider()
-        return .resolve(
-            appleRestingHR: apple, settingRestingHR: settings.effectiveRestingHR, settingMaxHR: settings.effectiveMaxHR,
-            settingLTHR: settings.effectiveLTHR, settingSex: settings.biologicalSex
+        let label = "latest \(type.identifier)"
+        return try await access.runBoundedThrowingQuery(
+            timeout: HealthKitAccess.backgroundAggregateQueryTimeoutSec,
+            makeQuery: { resolve in
+                HKSampleQuery(sampleType: type, predicate: predicate, limit: 1, sortDescriptors: [sortDescriptor]) { _, samples, error in
+                    resolve(Self.newestValueAndDate(samples, unit: unit, unlessFailed: error))
+                }
+            },
+            onTimeout: { .failure(HealthKitManager.HealthKitError.queryTimedOut(label)) }
         )
     }
 
-    /// The caller's anchors, with any it left nil resolved by
-    /// `trainingHeartRateAnchors`. LTHR and sex are always the user's
-    /// (`effectiveLTHR`, the one the strap's hrTSS divides by).
-    private func heartRateAnchors(restingHR: Double?, maxHR: Double?, relativeTo referenceDate: Date) async -> TrainingLoadSeries.HeartRateAnchors {
-        let settings = access.settingsProvider()
-        let lthr = Double(settings.effectiveLTHR)
-        let sex = WorkoutAnalyzer.BanisterSex(settings.biologicalSex)
-        if let restingHR, let maxHR { return .init(restingHR: restingHR, maxHR: maxHR, lthr: lthr, sex: sex) }
-        let resolved = await trainingHeartRateAnchors(relativeTo: referenceDate)
-        return .init(restingHR: restingHR ?? resolved.restingHR, maxHR: maxHR ?? resolved.maxHR, lthr: lthr, sex: sex)
-    }
+    /// A quantity's value and the date its sample ended.
+    typealias DatedQuantity = (value: Double, date: Date)
 
-    /// Morning readings stop at yesterday, so today's load is not applied;
-    /// the live view takes today as one more EWMA step.
-    nonisolated private static func metrics(
-        dailyTrimp: [Date: Double],
-        allWorkouts: [HealthKitManager.WorkoutSummary],
-        today: Date,
-        calendar: Calendar,
-        forMorningReading: Bool
-    ) -> HealthKitManager.TrainingMetrics {
-        let todayTrimp = dailyTrimp[today] ?? 0
-        let lastDay = forMorningReading ? (calendar.date(byAdding: .day, value: -1, to: today) ?? today) : today
-        let load = TrainingLoadSeries.point(through: lastDay, in: dailyTrimp)
-        return HealthKitManager.TrainingMetrics(
-            atl: load.atl, ctl: load.ctl, tsb: load.tsb,
-            dailyTrimp: dailyTrimp, todayTrimp: todayTrimp,
-            todayWorkouts: allWorkouts.filter { calendar.isDate($0.date, inSameDayAs: today) },
-            recentWorkouts: recentWorkouts(allWorkouts, today: today, calendar: calendar)
-        )
-    }
-
-    /// The workouts the live metrics are built from: the last
-    /// `ewmaLookbackDays` of HealthKit workouts (or the caller's preloaded
-    /// list, which may reach further back; `buildDailyTrimp` drops anything
-    /// older than its window) merged with the app's own archive.
-    ///
-    /// `additionalWorkouts` lets the caller fold in explicit extras. The
-    /// archive merge happens here rather than in `TrainingMetricsCache` so
-    /// every caller gets it: the repair path
-    /// (`calculateTrainingLoad → calculateTrainingMetrics`), session
-    /// acceptance and reanalysis would otherwise see HealthKit only and
-    /// freeze ATL=CTL=0 into the snapshot when HealthKit is empty.
-    ///
-    /// `fromAppArchive` does not require the main actor (see its
-    /// doc-comment) and runs in a detached task: this type is main-actor
-    /// isolated, and the 100+ lightweight decodes on main produce a 20 s
-    /// tap-to-Start hang.
-    ///
-    /// Archive (H10) is authoritative; HealthKit only fills in training the app
-    /// didn't record — see `mergeArchiveAuthoritative`.
-    private func mergedTrainingWorkouts(
-        referenceDate: Date,
-        additionalWorkouts: [HealthKitManager.WorkoutSummary],
-        preloadedHealthKitWorkouts: [HealthKitManager.WorkoutSummary]?
-    ) async -> [HealthKitManager.WorkoutSummary] {
-        let healthKitWorkouts: [HealthKitManager.WorkoutSummary]
-        if let preloaded = preloadedHealthKitWorkouts {
-            healthKitWorkouts = preloaded
-        } else {
-            healthKitWorkouts = await fetchWorkoutsExtended(days: Self.ewmaLookbackDays, relativeTo: referenceDate)
-        }
-        let archive = self.archive()
-        let ftp = TrainingLoadPrecedence.FTPAnchors.current(access.settingsProvider())
-        let archiveWorkouts = await Task.detached(priority: .userInitiated) {
-            HealthKitManager.WorkoutSummary.fromAppArchive(archive: archive, days: Self.ewmaLookbackDays, relativeTo: referenceDate, ftp: ftp)
-        }.value
-        return Self.mergeArchiveAuthoritative(
-            archive: archiveWorkouts,
-            healthKit: healthKitWorkouts,
-            additional: additionalWorkouts
-        )
-    }
-
-    /// The last `days` calendar days of training, today included: every
-    /// archive workout plus the HealthKit ones that don't overlap it
-    /// (`mergeArchiveAuthoritative`). `healthKitWorkouts` are the caller's
-    /// fetch of the same days (`fetchRecentWorkouts`). Both reach back to the
-    /// start of the day `days` days ago, one day more than that, so the merge
-    /// is trimmed to the window the weekly load score is normalised over.
-    private func recentMergedWorkouts(
-        days: Int, relativeTo referenceDate: Date, healthKitWorkouts: [HealthKitManager.WorkoutSummary]
-    ) async -> [HealthKitManager.WorkoutSummary] {
-        let archive = self.archive()
-        let ftp = TrainingLoadPrecedence.FTPAnchors.current(access.settingsProvider())
-        let archiveWorkouts = await Task.detached(priority: .userInitiated) {
-            HealthKitManager.WorkoutSummary.fromAppArchive(archive: archive, days: days, relativeTo: referenceDate, ftp: ftp)
-        }.value
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: referenceDate)
-        let firstDay = calendar.date(byAdding: .day, value: -(max(days, 1) - 1), to: today) ?? today
-        return Self.mergeArchiveAuthoritative(archive: archiveWorkouts, healthKit: healthKitWorkouts).filter { $0.date >= firstDay }
-    }
-
-    /// `Calendar.date` returns optional; falls back to `today` so
-    /// the recent-workouts filter degrades to "none" rather than crashing on
-    /// the rare invalid-component case.
-    nonisolated private static func recentWorkouts(_ all: [HealthKitManager.WorkoutSummary], today: Date, calendar: Calendar) -> [HealthKitManager.WorkoutSummary] {
-        let fourteenDaysAgo = calendar.date(byAdding: .day, value: -14, to: today) ?? today
-        return all.filter { $0.date >= fourteenDaysAgo }.sorted { $0.date > $1.date }
-    }
-
-    /// Fold the latest VO2max + 30-day trend into the metrics
-    /// snapshot so the sync `TrainingMetricsCache.snapshot()` path makes them
-    /// visible to the AI tool layer without an async hop. Both stay nil when no
-    /// HealthKit data exists. Read as of `referenceDate`, so a reanalysis of a
-    /// past day stores that day's VO2max, not today's.
-    private func applyVO2Max(to metrics: inout HealthKitManager.TrainingMetrics, relativeTo referenceDate: Date) async {
-        metrics.vo2MaxLatest = await fetchVO2Max(relativeTo: referenceDate)
-        guard let trend = await fetchVO2MaxTrend(days: 30, relativeTo: referenceDate) else { return }
-        metrics.vo2MaxChange30Days = trend.latest - trend.oldestInWindow
-        metrics.vo2MaxSampleCount30Days = trend.sampleCount
-    }
-
-    /// Daily load over the EWMA lookback window, through today
-    /// (`TrainingLoadSeries.dailyLoad`, the builder the cache's series uses
-    /// too). The window's oldest day is `ewmaLookbackDays` before the last
-    /// EWMA day (yesterday for a morning reading, else today). Today is
-    /// always bucketed, so a morning reading still reports today's load
-    /// without stepping the EWMA with it.
-    nonisolated private static func buildDailyTrimp(
-        workouts: [HealthKitManager.WorkoutSummary], anchors: TrainingLoadSeries.HeartRateAnchors,
-        today: Date, forMorningReading: Bool, calendar: Calendar
-    ) -> [Date: Double] {
-        let ewmaEndDate = forMorningReading
-            ? (calendar.date(byAdding: .day, value: -1, to: today) ?? today)
-            : today
-        let earliestBucket = calendar.date(byAdding: .day, value: -(ewmaLookbackDays - 1), to: ewmaEndDate) ?? ewmaEndDate
-        let daily = TrainingLoadSeries.dailyLoad(
-            workouts: workouts, firstDay: earliestBucket, lastDay: today, anchors: anchors, calendar: calendar
-        )
-        logLoadSources(workouts, from: earliestBucket, through: today, calendar: calendar)
-        return daily
-    }
-
-    /// One line per build saying how many workouts were scored by power and
-    /// how many by heart rate, so a log shows which path the load took.
-    nonisolated private static func logLoadSources(
-        _ workouts: [HealthKitManager.WorkoutSummary], from first: Date, through last: Date, calendar: Calendar
-    ) {
-        let inWindow = workouts.filter { (first ... last).contains(calendar.startOfDay(for: $0.date)) }
-        guard !inWindow.isEmpty else { return }
-        let powerBacked = inWindow.filter { $0.precomputedLoadSource == "power" }.count
-        debugLog("[HealthKitManager.TrainingLoad] dailyTRIMP built from \(inWindow.count) workouts — \(powerBacked) power-backed, \(inWindow.count - powerBacked) other")
-    }
-
-    /// Lookback window for the live EWMA chain. 180 days ≈ 4.3× the 42-day
-    /// CTL time constant, so the zero seed leaves e^(−180/42) ≈ 1.4 % of
-    /// the CTL of 180 days ago in today's CTL — no "seed from average"
-    /// (that biased CTL toward the older, lower-volume tail).
-    nonisolated static let ewmaLookbackDays = 180
-
-    /// Calculate comprehensive training load
-    /// - forMorningReading: If true, calculates through yesterday (for stored morning HRV context)
-    ///                      If false, includes today's training (for live current-state display)
-    ///
-    /// The recent workouts, weekly load and days since a hard workout come
-    /// from the same archive-authoritative merge as the ATL/CTL metrics, so a
-    /// strap workout that never reached HealthKit counts in all of them, and
-    /// all of them use the same resolved heart-rate anchors.
-    ///
-    /// VO2max and its 30-day trend come from the metrics, which
-    /// `calculateTrainingMetrics` (`applyVO2Max`) has already read once.
-    func calculateTrainingLoad(days: Int = 7, forMorningReading: Bool = true, relativeTo referenceDate: Date = Date()) async -> HealthKitManager.TrainingLoad {
-        let recent = await fetchRecentWorkouts(days: days, relativeTo: referenceDate)
-        return await trainingLoad(
-            days: days, forMorningReading: forMorningReading, relativeTo: referenceDate,
-            recentHealthKit: recent, extendedHealthKit: nil
-        )
-    }
-
-    /// `calculateTrainingLoad`, but nil when HealthKit did not answer either
-    /// workout query (`queryWorkouts`: the store locked, an error, a
-    /// timeout). A caller that rewrites a stored snapshot from the result
-    /// must not take a query that failed for a period with no workouts: the
-    /// load would read low, from the archive's workouts alone.
-    func answeredTrainingLoad(
-        days: Int = 7, forMorningReading: Bool = true, relativeTo referenceDate: Date
-    ) async -> HealthKitManager.TrainingLoad? {
-        guard let recent = await queryWorkouts(days: days, relativeTo: referenceDate),
-              let extended = await queryWorkouts(days: Self.ewmaLookbackDays, relativeTo: referenceDate) else {
-            debugLog("[TrainingHealthQueries] Health did not answer the workout query for \(referenceDate); no load built", level: .warning)
-            return nil
-        }
-        return await trainingLoad(
-            days: days, forMorningReading: forMorningReading, relativeTo: referenceDate,
-            recentHealthKit: recent, extendedHealthKit: extended
-        )
-    }
-
-    /// The load built from HealthKit workouts already fetched: `recentHealthKit`
-    /// for the last `days` days, and `extendedHealthKit` for the EWMA chain
-    /// (nil fetches it, reading a failed query as none).
-    private func trainingLoad(
-        days: Int, forMorningReading: Bool, relativeTo referenceDate: Date,
-        recentHealthKit: [HealthKitManager.WorkoutSummary], extendedHealthKit: [HealthKitManager.WorkoutSummary]?
-    ) async -> HealthKitManager.TrainingLoad {
-        let workouts = await recentMergedWorkouts(days: days, relativeTo: referenceDate, healthKitWorkouts: recentHealthKit)
-        let anchors = await trainingHeartRateAnchors()
-        let metrics = await calculateTrainingMetrics(
-            restingHR: anchors.restingHR, userMaxHR: anchors.maxHR,
-            forMorningReading: forMorningReading, relativeTo: referenceDate,
-            preloadedHealthKitWorkouts: extendedHealthKit
-        )
-        var load = Self.trainingLoad(
-            workouts: workouts, days: days, anchors: anchors, vo2Max: metrics.vo2MaxLatest,
-            metrics: metrics, relativeTo: referenceDate
-        )
-        load.vo2MaxChange30Days = metrics.vo2MaxChange30Days
-        load.vo2MaxSampleCount30Days = metrics.vo2MaxSampleCount30Days
-        return load
-    }
-
-    /// The training load from already-fetched parts. Weekly load score: the
-    /// sum of intensity scores, normalised to 7 days, capped at 100. Intensity
-    /// and "hard" are both judged against `anchors`.
-    static func trainingLoad(
-        workouts: [HealthKitManager.WorkoutSummary],
-        days: Int,
-        anchors: TrainingLoadSeries.HeartRateAnchors,
-        vo2Max: Double?,
-        metrics: HealthKitManager.TrainingMetrics,
-        relativeTo referenceDate: Date
-    ) -> HealthKitManager.TrainingLoad {
-        let intensity = workouts.reduce(0) { $0 + $1.intensityScore(anchors: anchors) }
-        return HealthKitManager.TrainingLoad(
-            vo2Max: vo2Max,
-            recentWorkouts: workouts,
-            weeklyLoadScore: min(intensity / Double(max(days, 1)) * 7, 100),
-            daysSinceHardWorkout: HealthKitManager.TrainingLoad.daysSinceHardWorkout(
-                in: workouts, anchors: anchors, relativeTo: referenceDate
-            ),
-            acuteChronicRatio: metrics.acuteChronicRatio,
-            metrics: metrics
-        )
+    /// The first (newest) sample's value in `unit` and its end date; none
+    /// when there is no sample or the app may not read the type; the error
+    /// for any other failure.
+    nonisolated static func newestValueAndDate(
+        _ samples: [HKSample]?, unit: HKUnit, unlessFailed error: (any Error)?
+    ) -> Result<DatedQuantity?, any Error> {
+        if let error, !answersAsNone(error) { return .failure(error) }
+        guard let sample = samples?.first as? HKQuantitySample else { return .success(nil) }
+        return .success((sample.quantity.doubleValue(for: unit), sample.endDate))
     }
 }

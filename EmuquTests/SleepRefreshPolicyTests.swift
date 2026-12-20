@@ -103,6 +103,34 @@ final class SleepRefreshPolicyTests: XCTestCase {
         XCTAssertEqual(verdict.delta, 10)
     }
 
+    /// A night scored without nap credit (the nap read went unanswered) gets
+    /// the credit from a later fetch that has it, and is rescored, though its
+    /// own minutes did not change.
+    func testAFetchWithANapFillsANightStoredWithoutOne() {
+        let prior = makeSleep(startOffsetMin: 10, minutes: 400)
+        let session = makeSession(sleepSnapshot: prior, sleepStartMs: 10 * 60_000)
+        let fresh = makeSleep(startOffsetMin: 10, minutes: 400).withNapSleepMinutes(40)
+        let verdict = SleepRefreshPolicy.sleepRefreshVerdict(session: session, fresh: fresh)
+        XCTAssertTrue(verdict.shouldUpdate)
+        XCTAssertTrue(verdict.needsRescore)
+        XCTAssertTrue(verdict.napCreditFilled)
+        var refreshed = session
+        SleepRefreshPolicy.applyAutoRefresh(fresh, to: &refreshed)
+        XCTAssertEqual(refreshed.sleepSnapshot?.napSleepMinutes, 40)
+    }
+
+    /// A night that already has nap credit is judged on its own minutes as
+    /// before: the same night and nap again is no update.
+    func testANightWithANapIsNotUpdatedByTheSameNap() {
+        let prior = makeSleep(startOffsetMin: 10, minutes: 400).withNapSleepMinutes(40)
+        let session = makeSession(sleepSnapshot: prior, sleepStartMs: 10 * 60_000)
+        let fresh = makeSleep(startOffsetMin: 10, minutes: 400).withNapSleepMinutes(40)
+        let verdict = SleepRefreshPolicy.sleepRefreshVerdict(session: session, fresh: fresh)
+        XCTAssertFalse(verdict.shouldUpdate)
+        XCTAssertFalse(verdict.needsRescore)
+        XCTAssertFalse(verdict.napCreditFilled)
+    }
+
     func testATwentyMinuteDeltaRescores() {
         let prior = makeSleep(startOffsetMin: 10, minutes: 400)
         let session = makeSession(sleepSnapshot: prior, sleepStartMs: 10 * 60_000)

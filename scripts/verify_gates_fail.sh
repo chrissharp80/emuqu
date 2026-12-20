@@ -1393,8 +1393,8 @@ check "scoring_governance/trimp_to_tss_lthr_edit" \
 
 check "scoring_governance/morning_load_day_edit" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Collection/TrainingHealthQueries+Queries.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/TrainingHealthQueries+Queries.swift');s=p.read_text();o='let lastDay = forMorningReading ? (calendar.date(byAdding: .day, value: -1, to: today)';assert s.count(o)==1;p.write_text(s.replace(o,'let lastDay = forMorningReading ? (calendar.date(byAdding: .day, value: -2, to: today)'))"
+    "Emuqu/Sources/Collection/TrainingHealthQueries+Load.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/TrainingHealthQueries+Load.swift');s=p.read_text();o='let lastDay = forMorningReading ? (calendar.date(byAdding: .day, value: -1, to: today)';assert s.count(o)==1;p.write_text(s.replace(o,'let lastDay = forMorningReading ? (calendar.date(byAdding: .day, value: -2, to: today)'))"
 
 check "scoring_governance/vitals_body_after_default_argument_edit" \
     "./scripts/check_scoring_governance.sh" \

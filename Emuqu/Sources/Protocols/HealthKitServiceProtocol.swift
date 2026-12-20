@@ -38,7 +38,8 @@ protocol HealthKitServiceProtocol: Sendable {
     /// anchored at `nightAnchor`: its minutes, credited toward the recovery
     /// score's 24-hour sleep duration, and when each nap ran. Conformers
     /// without nap support return `.none` via the default implementation below.
-    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit
+    /// Throws when the read failed or timed out.
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async throws -> NapCredit
 
     // MARK: - Heart Rate
 
@@ -65,8 +66,9 @@ protocol HealthKitServiceProtocol: Sendable {
 
     // MARK: - Background HR Sleep Estimation
 
-    /// Estimate sleep from Apple Watch background HR samples when native sleep tracking is unavailable
-    func estimateSleepFromHealthKitHR(windowStart: Date, windowEnd: Date, minimumSamples: Int, minimumSleepMinutes: Int) async -> SleepData?
+    /// Estimate sleep from Apple Watch background HR samples when native sleep tracking is unavailable.
+    /// Throws when the heart rate read failed or timed out.
+    func estimateSleepFromHealthKitHR(windowStart: Date, windowEnd: Date, minimumSamples: Int, minimumSleepMinutes: Int) async throws -> SleepData?
 
     /// Sleep boundaries inferred from the strap's own RR series — the
     /// fallback when HealthKit has no sleep for the night. The default calls
@@ -138,7 +140,10 @@ extension HealthKitServiceProtocol {
     /// before the night anchored at `nightAnchor` credited toward the 24 h
     /// duration. Every fetch whose sleep is frozen, refreshed or scored reads
     /// it here, so no refresh replaces a snapshot with a night lacking the
-    /// nap the morning pass credited.
+    /// nap the morning pass credited. A nap read Apple Health did not answer
+    /// leaves the nap unknown (`napCreditIfAnswered`): the night's sleep is
+    /// kept, with no credit, and a later write keeps any credit already
+    /// stored (`SleepData.keepingNapCredit`).
     func fetchNightSleep(
         for searchStart: Date,
         recordingEnd: Date,
@@ -150,7 +155,17 @@ extension HealthKitServiceProtocol {
             for: searchStart, recordingEnd: recordingEnd,
             rrPoints: rrPoints, autoSleepExtension: nil, rrStart: rrStart
         )
-        return fetched.creditingNap(await fetchDaytimeNap(nightAnchoredAt: nightAnchor))
+        return fetched.creditingNap(await napCreditIfAnswered(nightAnchoredAt: nightAnchor))
+    }
+
+    /// The nap, or no credit (logged) when the nap read failed or timed out.
+    func napCreditIfAnswered(nightAnchoredAt nightAnchor: Date) async -> NapCredit {
+        do {
+            return try await fetchDaytimeNap(nightAnchoredAt: nightAnchor)
+        } catch {
+            debugLog("[HealthKit] Nap read unanswered, the night kept without nap credit: \(error.localizedDescription)", level: .warning)
+            return NapCredit.none
+        }
     }
 
     func calculateTrainingLoad() async -> HealthKitManager.TrainingLoad {
@@ -163,8 +178,8 @@ extension HealthKitServiceProtocol {
         }.value
     }
 
-    func estimateSleepFromHealthKitHR(windowStart: Date, windowEnd: Date) async -> SleepData? {
-        await estimateSleepFromHealthKitHR(windowStart: windowStart, windowEnd: windowEnd, minimumSamples: 12, minimumSleepMinutes: 120)
+    func estimateSleepFromHealthKitHR(windowStart: Date, windowEnd: Date) async throws -> SleepData? {
+        try await estimateSleepFromHealthKitHR(windowStart: windowStart, windowEnd: windowEnd, minimumSamples: 12, minimumSleepMinutes: 120)
     }
 }
 
@@ -200,8 +215,8 @@ struct HealthKitService: HealthKitServiceProtocol {
         )
     }
 
-    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async -> NapCredit {
-        await sleepQueries.fetchDaytimeNap(nightAnchoredAt: nightAnchor)
+    func fetchDaytimeNap(nightAnchoredAt nightAnchor: Date) async throws -> NapCredit {
+        try await sleepQueries.fetchDaytimeNap(nightAnchoredAt: nightAnchor)
     }
 
     func estimateSleepFromHealthKitHR(
@@ -209,8 +224,8 @@ struct HealthKitService: HealthKitServiceProtocol {
         windowEnd: Date,
         minimumSamples: Int,
         minimumSleepMinutes: Int
-    ) async -> SleepData? {
-        await sleepQueries.estimateSleepFromHealthKitHR(
+    ) async throws -> SleepData? {
+        try await sleepQueries.estimateSleepFromHealthKitHR(
             windowStart: windowStart, windowEnd: windowEnd,
             minimumSamples: minimumSamples, minimumSleepMinutes: minimumSleepMinutes
         )

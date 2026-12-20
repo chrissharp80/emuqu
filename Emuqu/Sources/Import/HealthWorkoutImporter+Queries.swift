@@ -148,7 +148,7 @@ extension HealthWorkoutImporter {
 
     /// None when the app may not read workouts, nil for any other error.
     nonisolated private static func workoutsRead(_ samples: [HKSample]?, unlessFailed error: (any Error)?) -> [HKWorkout]? {
-        if let error, !TrainingHealthQueries.isUnauthorizedAnswer(error) { return nil }
+        if let error, !TrainingHealthQueries.answersAsNone(error) { return nil }
         return (samples as? [HKWorkout]) ?? []
     }
 
@@ -237,7 +237,7 @@ extension HealthWorkoutImporter {
 
     /// None when the app may not read steps, nil for any other error.
     nonisolated static func stepWindows(_ samples: [HKSample]?, unlessFailed error: (any Error)?) -> [HealthSampleWindow]? {
-        if let error, !TrainingHealthQueries.isUnauthorizedAnswer(error) { return nil }
+        if let error, !TrainingHealthQueries.answersAsNone(error) { return nil }
         return ((samples as? [HKQuantitySample]) ?? []).map {
             HealthSampleWindow(start: $0.startDate, end: $0.endDate, value: $0.quantity.doubleValue(for: .count()))
         }

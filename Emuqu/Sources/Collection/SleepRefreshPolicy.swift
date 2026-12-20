@@ -52,6 +52,9 @@ enum SleepRefreshPolicy {
         let onsetMovedMin: Int
         let onsetMovedMaterially: Bool
         let sourceUpgradedToWatch: Bool
+        /// The stored night has no nap credit and the fresh fetch has one
+        /// (`fillsUnknownNapCredit`).
+        let napCreditFilled: Bool
     }
 
     /// ONSET-MOVE + SOURCE-UPGRADE gating (once Apple Watch sleep syncs it
@@ -80,6 +83,12 @@ enum SleepRefreshPolicy {
     /// sleep minutes AND some fresh ones. A prior empty snapshot met by
     /// another empty reading is not a first fill, so a repeated empty HK
     /// sync does not force an update and rescore each time.
+    ///
+    /// A fresh fetch that brings nap credit to a night stored without one
+    /// (`fillsUnknownNapCredit`) updates and rescores too, though the night's
+    /// own minutes did not change: the nap read may have gone unanswered
+    /// when the night was first scored, and the credit counts toward the
+    /// score's 24 h sleep duration.
     static func sleepRefreshVerdict(
         session: HRVSession,
         fresh: SleepData
@@ -93,15 +102,22 @@ enum SleepRefreshPolicy {
         let onsetMovedMaterially = onsetMovedMin >= 15 // beyond typical SOL; shifts the HRV band
         let sourceUpgradedToWatch = isSourceUpgradeToWatch(session: session, fresh: fresh)
         let delta = abs(newMinutes - priorMinutes)
+        let napCreditFilled = fillsUnknownNapCredit(session: session, fresh: fresh)
         return SleepRefreshVerdict(
             shouldUpdate: firstSnapshot || endMovedLater || newMinutes > priorMinutes
-                || onsetMovedMaterially || sourceUpgradedToWatch,
-            needsRescore: firstSnapshot || delta >= 20 || onsetMovedMaterially || sourceUpgradedToWatch,
+                || onsetMovedMaterially || sourceUpgradedToWatch || napCreditFilled,
+            needsRescore: firstSnapshot || delta >= 20 || onsetMovedMaterially || sourceUpgradedToWatch || napCreditFilled,
             priorMinutes: priorMinutes, newMinutes: newMinutes, delta: delta,
             endMovedLater: endMovedLater, firstSnapshot: firstSnapshot,
             onsetMovedMin: onsetMovedMin, onsetMovedMaterially: onsetMovedMaterially,
-            sourceUpgradedToWatch: sourceUpgradedToWatch
+            sourceUpgradedToWatch: sourceUpgradedToWatch, napCreditFilled: napCreditFilled
         )
+    }
+
+    /// The stored night carries no nap credit (none, or a nap read that went
+    /// unanswered) and the fresh fetch carries some.
+    static func fillsUnknownNapCredit(session: HRVSession, fresh: SleepData) -> Bool {
+        session.sleepSnapshot != nil && session.sleepSnapshot?.napSleepMinutes == nil && (fresh.napSleepMinutes ?? 0) > 0
     }
 
     static func onsetMoveMinutes(session: HRVSession, fresh: SleepData) -> Int {

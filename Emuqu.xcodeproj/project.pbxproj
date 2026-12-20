@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1118576001 /* TrainingHealthQueries+Load.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF199463000 /* TrainingHealthQueries+Load.swift */; };
+		A1667978000 /* HealthUnansweredKeptReadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB208241000 /* HealthUnansweredKeptReadTests.swift */; };
 		OB994137000 /* HealthUnansweredReadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1695093001 /* HealthUnansweredReadTests.swift */; };
 		RF186948000 /* SleepVitalsNavigationUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2416896001 /* SleepVitalsNavigationUITests.swift */; };
 		RF345992000 /* ReadinessStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB951986000 /* ReadinessStrip.swift */; };
@@ -1571,6 +1573,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		RF199463000 /* TrainingHealthQueries+Load.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TrainingHealthQueries+Load.swift"; sourceTree = "<group>"; };
+		OB208241000 /* HealthUnansweredKeptReadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HealthUnansweredKeptReadTests.swift"; sourceTree = "<group>"; };
 		A1695093001 /* HealthUnansweredReadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HealthUnansweredReadTests.swift"; sourceTree = "<group>"; };
 		P2416896001 /* SleepVitalsNavigationUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SleepVitalsNavigationUITests.swift"; sourceTree = "<group>"; };
 		OB951986000 /* ReadinessStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReadinessStrip.swift"; sourceTree = "<group>"; };
@@ -3321,7 +3325,8 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																A1695093001 /* HealthUnansweredReadTests.swift */,
+																																																																																				OB208241000 /* HealthUnansweredKeptReadTests.swift */,
+A1695093001 /* HealthUnansweredReadTests.swift */,
 CK769203000 /* DataQueryTests.swift */,
 																																																																												UC602734000 /* VO2ExplanationTests.swift */,
 																																																																												CK274468000 /* VO2StreetHeightsTests.swift */,
@@ -3969,7 +3974,8 @@ CK806304001 /* BaselineTracker+NightReplacement.swift */,
 		A0000000009 /* Collection */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																																																																																																												OB709515000 /* VO2LiveSnapshot.swift */,
+																																																																																																																																																																																RF199463000 /* TrainingHealthQueries+Load.swift */,
+OB709515000 /* VO2LiveSnapshot.swift */,
 RF723260001 /* WorkoutRecorder+EffortTags.swift */,
 P2547680001 /* WorkoutFinalizer+SensorTrace.swift */,
 P2965390000 /* VO2HealthReader.swift */,
@@ -5119,7 +5125,8 @@ A1977310000 /* DynamicTypeAX5UITests.swift */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																																																																																																												RF345992000 /* ReadinessStrip.swift in Sources */,
+																																																																																																																																																																																																																																																																																																																																																																A1118576001 /* TrainingHealthQueries+Load.swift in Sources */,
+RF345992000 /* ReadinessStrip.swift in Sources */,
 RF358709001 /* SleepDetailV2View+Vitals.swift in Sources */,
 OB212875001 /* DataQueryFacts.swift in Sources */,
 OB469956000 /* DataQueryAggregates.swift in Sources */,
@@ -6170,7 +6177,8 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																				OB994137000 /* HealthUnansweredReadTests.swift in Sources */,
+																																																																																																																																								A1667978000 /* HealthUnansweredKeptReadTests.swift in Sources */,
+OB994137000 /* HealthUnansweredReadTests.swift in Sources */,
 A1282692000 /* DataQueryTests.swift in Sources */,
 																																																																																																																																CK958918000 /* VO2ExplanationTests.swift in Sources */,
 																																																																																																																																A1315127001 /* VO2StreetHeightsTests.swift in Sources */,

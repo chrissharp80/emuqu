@@ -485,16 +485,18 @@ extension WorkoutFinalizer {
     /// If training-load doesn't complete in 1.5 s, the snapshot is skipped for
     /// this session; the next session (or any later view that calls
     /// calculateTrainingLoad) gets a fresh one. Strictly better than the user
-    /// losing the workout entirely.
+    /// losing the workout entirely. A load Apple Health did not answer
+    /// (`answeredTrainingLoad`) is skipped the same way, rather than frozen
+    /// from the archive's workouts alone.
     private func resolveFinalizeTrainingContext(stopDate: Date) async -> TrainingContext? {
         if let live = services.trainingMetricsCache.current, live.atl > 0 || live.ctl > 0 {
             return Self.trainingContext(fromCached: live, relativeTo: stopDate)
         }
         let training = core.training
         guard let load = await Self.runWithTimeout(seconds: 1.5, {
-            await training.calculateTrainingLoad(forMorningReading: false)
-        }) else {
-            debugLog("[WorkoutRecorder.finalize] cache cold AND cold calculateTrainingLoad timed out at 1.5s — saving without trainingSnapshot")
+            await training.answeredTrainingLoad(forMorningReading: false, relativeTo: Date())
+        }) ?? nil else {
+            debugLog("[WorkoutRecorder.finalize] cache cold AND cold training load unanswered or past 1.5s — saving without trainingSnapshot")
             return nil
         }
         return TrainingContext(from: load, relativeTo: stopDate)
@@ -587,43 +589,33 @@ extension WorkoutFinalizer {
         return offsets.isEmpty ? nil : offsets.sorted()
     }
 
-    /// A failed query (HealthKit locked or not authorized) and a timeout are
-    /// logged as such, apart from a query that found no samples; each gives
-    /// the backfill nothing to fill with.
+    /// The wrist HR to backfill with (`HeartRateHealthQueries.answeredHeartRateSamples`,
+    /// bounded at `wristHRWaitSec`). A read that failed or timed out is logged
+    /// apart from one that found no samples or may not read heart rate; each
+    /// leaves the rows the strap missed without heart rate, as a Watch that
+    /// has not synced yet does, and nothing is stored to say Health had none.
     private static func wristHRSamples(
         from sessionStart: Date,
         to sessionEnd: Date,
         heartRate: HeartRateHealthQueries
     ) async -> [(date: Date, hr: Double)] {
-        switch await wristHRQuery(from: sessionStart, to: sessionEnd, heartRate: heartRate) {
-        case nil:
-            debugLog("[WorkoutRecorder.backfill] HealthKit HR query timed out after 3 s — no wrist HR backfill")
-            return []
-        case let .failure(error)?:
-            debugLog("[WorkoutRecorder.backfill] HealthKit HR query failed: \(error.localizedDescription) — no wrist HR backfill")
-            return []
-        case let .success(samples)?:
-            if samples.isEmpty {
-                debugLog("[WorkoutRecorder.backfill] HealthKit had 0 HR samples in [\(sessionStart), \(sessionEnd)] — wrist HR may be unavailable")
-            }
-            return samples
+        let read = await runWithTimeout(seconds: wristHRWaitSec) {
+            await heartRate.answeredHeartRateSamples(from: sessionStart, to: sessionEnd)
         }
+        guard let samples = read ?? nil else {
+            debugLog("[WorkoutRecorder.backfill] HealthKit HR read failed or did not answer within \(wristHRWaitSec) s — no wrist HR backfill", level: .warning)
+            return []
+        }
+        if samples.isEmpty {
+            debugLog("[WorkoutRecorder.backfill] HealthKit had 0 HR samples in [\(sessionStart), \(sessionEnd)] — wrist HR may be unavailable")
+        }
+        return samples
     }
 
-    /// The HealthKit heart-rate query, bounded at 3 s: nil when it timed out.
-    private static func wristHRQuery(
-        from sessionStart: Date,
-        to sessionEnd: Date,
-        heartRate: HeartRateHealthQueries
-    ) async -> Result<[(date: Date, hr: Double)], any Error>? {
-        await runWithTimeout(seconds: 3.0) { () async -> Result<[(date: Date, hr: Double)], any Error> in
-            do {
-                return .success(try await heartRate.fetchHeartRateSamples(from: sessionStart, to: sessionEnd))
-            } catch {
-                return .failure(error)
-            }
-        }
-    }
+    /// How long the finalize waits for the wrist HR read: the HealthKit cold
+    /// start can take hundreds of ms, and End must not be held longer than
+    /// this.
+    private static let wristHRWaitSec: TimeInterval = 3.0
 
     /// Find nearest HealthKit sample within ±15 s. Watch wrist HR
     /// is typically every 5–10 s during activity, so 15 s lets us

@@ -194,7 +194,7 @@ extension MorningProcessingService {
             )
         }
         guard result.fetchedSleepData == nil,
-              let hkHREstimate = await healthKit.estimateSleepFromHealthKitHR(
+              let hkHREstimate = await watchHeartRateEstimate(
                   windowStart: effectiveStartDate,
                   windowEnd: sleepSchedule.overnightWindowEnd(relativeTo: effectiveStartDate)
               ) else { return }
@@ -202,6 +202,19 @@ extension MorningProcessingService {
             hkHREstimate, source: .healthKitHREstimated,
             effectiveStartDate: effectiveStartDate, to: &result
         )
+    }
+
+    /// The passive Watch heart-rate estimate (`estimateSleepFromHealthKitHR`).
+    /// Nil when there is none, and when Apple Health did not answer the
+    /// heart rate read: the night then keeps the bounds it has, as it does
+    /// for Watch heart rate that has not synced yet, and the log says which.
+    func watchHeartRateEstimate(windowStart: Date, windowEnd: Date) async -> SleepData? {
+        do {
+            return try await healthKit.estimateSleepFromHealthKitHR(windowStart: windowStart, windowEnd: windowEnd)
+        } catch {
+            debugLog("[MorningProcessingService] Watch HR sleep estimate unanswered (\(error.localizedDescription)); bounds left as they are", level: .warning)
+            return nil
+        }
     }
     /// Sleep can't have been measured before the strap began
     /// recording. The cached Watch-only result uses a bedtime−2h (~8 PM)

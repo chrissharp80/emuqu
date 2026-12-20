@@ -408,44 +408,69 @@ extension ImportDataView {
         }
     }
 
+    /// How analysing one imported session went.
+    enum ImportedAnalysis {
+        case analyzed(HRVSession)
+        /// Not enough data to analyse: counted as failed, and the rest of the
+        /// batch goes on.
+        case failed
+        /// Apple Health's sleep read failed or timed out. The batch stops and
+        /// saves nothing, so the file can be imported again whole.
+        case healthUnanswered
+    }
+
     /// Run the live HRV analysis pipeline on a single imported session.
     /// Only an overnight reads Apple Health sleep: its window is chosen within
     /// it. A workout, nap or quick reading keeps its exported type and is
-    /// analysed whole. Returns the analyzed session on success, nil on failure.
+    /// analysed whole.
     func analyzeImportedSession(
         _ sessionData: RRDataImporter.FlowHRVMultiSessionResult.SessionRRData,
         originalFileName: String,
         healthKit: HealthKitManager
-    ) async -> HRVSession? {
+    ) async -> ImportedAnalysis {
         var session = importer.createSessionFromFlowHRVData(sessionData, originalFileName: originalFileName)
         guard let series = session.rrSeries else {
             log("  FAILED: No RR series")
-            return nil
+            return .failed
         }
-        var sleep = ImportSleepWindow.Offsets()
-        if session.sessionType == .overnight { sleep = await sleepBounds(for: sessionData, healthKit: healthKit) }
+        guard let sleep = await sleepWindow(of: session, sessionData: sessionData, healthKit: healthKit) else { return .healthUnanswered }
         session.artifactFlags = await Self.detectArtifacts(in: series)
         guard let analysisResult = await pipelineAnalysis(of: session, sleep: sleep) else {
             log("  FAILED: not enough clean data to analyse")
-            return nil
+            return .failed
         }
         logWindow(analysisResult)
         session.analysisResult = analysisResult
         session.state = .complete
         session.recoveryScore = nil // scored by `SessionImport.saveBatch`, against the nights before it
         log("  SUCCESS: RMSSD=\(String(format: "%.1f", locale: LanguageManager.appLocale, analysisResult.timeDomain.rmssd))")
-        return session
+        return .analyzed(session)
+    }
+
+    /// The whole recording for anything but an overnight, whose window is
+    /// its Apple Health sleep (`sleepBounds`); nil when that read went
+    /// unanswered.
+    private func sleepWindow(
+        of session: HRVSession,
+        sessionData: RRDataImporter.FlowHRVMultiSessionResult.SessionRRData,
+        healthKit: HealthKitManager
+    ) async -> ImportSleepWindow.Offsets? {
+        guard session.sessionType == .overnight else { return ImportSleepWindow.Offsets() }
+        return await sleepBounds(for: sessionData, healthKit: healthKit)
     }
 
     /// HealthKit sleep boundaries for the imported recording, as offsets into
-    /// it. Both nil means we use the full recording as the sleep period.
+    /// it. Both nil means we use the full recording as the sleep period, which
+    /// is what an answer of none gives (`TrainingHealthQueries.answersAsNone`).
+    /// Nil when the read failed or timed out: archiving the whole recording as
+    /// sleep would keep wrong bounds for a night Health may have.
     ///
     /// The log reads the computed `ms` directly rather than
     /// force-unwrapping the observable property after assignment.
     private func sleepBounds(
         for sessionData: RRDataImporter.FlowHRVMultiSessionResult.SessionRRData,
         healthKit: HealthKitManager
-    ) async -> ImportSleepWindow.Offsets {
+    ) async -> ImportSleepWindow.Offsets? {
         let sessionStartDate = sessionData.date
         let sessionEndDate = sessionStartDate
             .addingTimeInterval(Double(sessionData.rrIntervals.reduce(0, +)) / 1000.0)
@@ -453,9 +478,19 @@ extension ImportDataView {
             let sleepData = try await healthKit.sleepQueries.fetchSleepData(for: sessionStartDate, recordingEnd: sessionEndDate)
             return offsets(of: sleepData, from: sessionStartDate)
         } catch {
-            log("  Apple Health ERROR: could not read sleep data (\(error.localizedDescription)) - using full recording as sleep period")
-            return ImportSleepWindow.Offsets()
+            return noSleepBounds(failedWith: error)
         }
+    }
+
+    /// The whole recording as the sleep period for a read answered with
+    /// none; nil, logged as stopping the import, for any other error.
+    private func noSleepBounds(failedWith error: any Error) -> ImportSleepWindow.Offsets? {
+        guard TrainingHealthQueries.answersAsNone(error) else {
+            log("  Apple Health ERROR: could not read sleep data (\(error.localizedDescription)) - import stopped, nothing saved")
+            return nil
+        }
+        log("  Apple Health has no sleep data to read (\(error.localizedDescription)) - using full recording as sleep period")
+        return ImportSleepWindow.Offsets()
     }
 
     /// Convert HealthKit's absolute sleep boundaries into offsets into the
@@ -498,25 +533,40 @@ extension ImportDataView {
 
     /// Emuqu's own export carries raw RR, so every session is re-analysed
     /// through the full pipeline before it reaches the archive.
+    ///
+    /// A sleep read Apple Health did not answer stops the batch before
+    /// anything is saved, with a message to try again.
     func importAllFlowHRVSessions() async {
         guard let flowResult = flowHRVResult else {
             log("ERROR: flowHRVResult is nil")
             return
         }
         logImportInventory(flowResult)
-        let newSessions = await newFlowSessions(flowResult)
-        guard !newSessions.isEmpty else {
-            log("ERROR: No new sessions to import - all filtered as duplicates")
-            await MainActor.run { importStatusMessage = String(localized: "All sessions already imported", bundle: LanguageManager.appBundle) }
-            return
-        }
+        guard let newSessions = await sessionsToImport(flowResult) else { return }
         await MainActor.run {
             isSavingBatch = true
             batchImportProgress = (0, newSessions.count)
         }
         let startTime = Date()
-        let analyzed = await analyzeFlowSessions(newSessions, originalFileName: flowResult.originalFileName)
+        guard let analyzed = await analyzeFlowSessions(newSessions, originalFileName: flowResult.originalFileName) else {
+            await MainActor.run {
+                failBatch(String(localized: "Apple Health couldn't be read just now. Close this and try again.", bundle: LanguageManager.appBundle))
+            }
+            return
+        }
         await saveFlowSessions(analyzed.sessions, failedCount: analyzed.failedCount, startTime: startTime)
+    }
+
+    /// The new sessions, or nil (with the status saying so) when every one is
+    /// already imported.
+    private func sessionsToImport(
+        _ flowResult: RRDataImporter.FlowHRVMultiSessionResult
+    ) async -> [RRDataImporter.FlowHRVMultiSessionResult.SessionRRData]? {
+        let newSessions = await newFlowSessions(flowResult)
+        guard newSessions.isEmpty else { return newSessions }
+        log("ERROR: No new sessions to import - all filtered as duplicates")
+        await MainActor.run { importStatusMessage = String(localized: "All sessions already imported", bundle: LanguageManager.appBundle) }
+        return nil
     }
 
     private func logImportInventory(_ flowResult: RRDataImporter.FlowHRVMultiSessionResult) {
@@ -548,11 +598,12 @@ extension ImportDataView {
     }
 
     /// Run each new session through the analysis pipeline, yielding between
-    /// them so the progress UI keeps up.
+    /// them so the progress UI keeps up. Nil, at the first session whose
+    /// Apple Health sleep read went unanswered.
     private func analyzeFlowSessions(
         _ newSessions: [RRDataImporter.FlowHRVMultiSessionResult.SessionRRData],
         originalFileName: String
-    ) async -> (sessions: [HRVSession], failedCount: Int) {
+    ) async -> (sessions: [HRVSession], failedCount: Int)? {
         log("=== ANALYSIS START ===")
         updateStatus(String(localized: "Preparing to import \(newSessions.count) sessions with full HRV analysis...", bundle: LanguageManager.appBundle))
         var analyzedSessions: [HRVSession] = []
@@ -561,12 +612,10 @@ extension ImportDataView {
         for (index, sessionData) in newSessions.enumerated() {
             await MainActor.run { batchImportProgress = (index + 1, newSessions.count) }
             log("Analyzing[\(index)]: \(sessionData.sessionDate) with \(sessionData.beatCount) beats")
-            if let analyzed = await analyzeImportedSession(
-                sessionData, originalFileName: originalFileName, healthKit: healthKit
-            ) {
-                analyzedSessions.append(analyzed)
-            } else {
-                failedCount += 1
+            switch await analyzeImportedSession(sessionData, originalFileName: originalFileName, healthKit: healthKit) {
+            case let .analyzed(session): analyzedSessions.append(session)
+            case .failed: failedCount += 1
+            case .healthUnanswered: return nil
             }
             await Task.yield()
         }
