@@ -9,7 +9,7 @@ extension WorkoutRecoveryService {
     /// otherwise the archived copy's own streams (a saved workout's backups
     /// are gone): its track decoded from the stored polyline at the stored
     /// fix times, its segment starts, its per-second samples and the rows
-    /// marked as heart rate from Apple Health. A trim of a saved workout then
+    /// marked as heart rate from Apple Health or as the pedometer's. A trim of a saved workout then
     /// recomputes distance, splits, route and elevation from what it keeps,
     /// never keeping the untrimmed figures.
     struct SourceStreams {
@@ -17,6 +17,8 @@ extension WorkoutRecoveryService {
         let trackSegmentStarts: [Int]
         let samples: [WorkoutSample]
         let healthKitHROffsets: [Int]
+        /// Nil when the source did not mark the pedometer's rows.
+        let pedometerOffsets: [Int]?
         let baroSamples: [WorkoutTrackBackup.PersistedBaro]
     }
 
@@ -24,14 +26,16 @@ extension WorkoutRecoveryService {
         if let record = prepared.workoutRecord {
             return SourceStreams(
                 track: overrideTrack?.fixes ?? record.track, trackSegmentStarts: overrideTrack?.starts ?? [],
-                samples: record.samples, healthKitHROffsets: record.healthKitHROffsets, baroSamples: record.barometricSamples
+                samples: record.samples, healthKitHROffsets: record.healthKitHROffsets, pedometerOffsets: record.pedometerOffsets,
+                baroSamples: record.barometricSamples
             )
         }
         let metadata = prepared.existingSession?.workoutMetadata
         return SourceStreams(
             track: overrideTrack?.fixes ?? storedTrack(prepared.existingSession),
             trackSegmentStarts: overrideTrack?.starts ?? (metadata?.gpsSegmentStarts ?? []),
-            samples: metadata?.samples ?? [], healthKitHROffsets: metadata?.healthKitHROffsets ?? [], baroSamples: []
+            samples: metadata?.samples ?? [], healthKitHROffsets: metadata?.healthKitHROffsets ?? [],
+            pedometerOffsets: metadata?.pedometerOffsets, baroSamples: []
         )
     }
 
@@ -47,11 +51,13 @@ extension WorkoutRecoveryService {
     /// The figures the kept per-second samples give, recomputed whenever the
     /// samples are: the distance a sensor counted indoors (foot pod,
     /// pedometer, the PM5's odometer: each row carries the distance shown
-    /// then), and the power aggregates. Run after the samples are final.
+    /// then, and not which sensor led, so its source is unknown), and the
+    /// power aggregates. Run after the samples are final.
     static func applySampleDerivedFields(to metadata: inout WorkoutMetadata, activeSeconds: TimeInterval, ftp: Int?) {
         let samples = metadata.samples ?? []
         if let counted = samples.last(where: { $0.distanceMeters != nil })?.distanceMeters, counted > (metadata.distanceMeters ?? 0) {
             metadata.distanceMeters = counted
+            metadata.distanceSource = nil
         }
         applySamplePower(to: &metadata, samples: samples, activeSeconds: activeSeconds, ftp: ftp)
         if metadata.sport == .row, let distance = metadata.distanceMeters {

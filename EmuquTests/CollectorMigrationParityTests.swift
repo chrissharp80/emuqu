@@ -34,18 +34,11 @@ import XCTest
 /// (re-running a migration corrupting state on second launch).
 @MainActor
 final class CollectorMigrationParityTests: XCTestCase {
-    private let migrationFlagKeys = [
-        "didRunWorkoutSleepCleanup_v1",
-        "didRunInsufficientDataMigration_v1",
-        "didRunTrimpRepairMigration_v1",
-        "didRunTrimpRepairMigration_v1_attempts",
-        "didRunTrainingRecalibration_v1_banister064",
-        "didRunTrainingRecalibration_v1_banister064_attempts"
-    ]
-    // `lazy` rather than assigned in `setUp`: `clearMigrationFlags()` must run
-    // before the collector exists, and deferring construction to first use in
-    // the test body keeps that order.
-    //
+    /// The migrations' done flags and pass counts, in a suite of each test's
+    /// own: the host app's launch runs the same migrations over its own
+    /// archive and sets the same keys in its standard defaults.
+    private var defaults = UserDefaults.standard
+
     // Isolated on-disk archive. `RRCollector(dependencies: .current)` binds to
     // `SessionArchive.shared`, whose directory persists in the simulator
     // container across runs — the "empty archive must remain empty" tests were
@@ -100,7 +93,8 @@ final class CollectorMigrationParityTests: XCTestCase {
         sleepQueries: collector.healthKit.sleepQueries,
         settingsManager: SettingsManager(settingsURL: tempDir.appendingPathComponent("user_settings.json")),
         baselineTracker: collector.baselineTracker,
-        reanalysisService: makeReanalysisService()
+        reanalysisService: makeReanalysisService(),
+        defaults: defaults
     )
 
     private func makeReanalysisService() -> ReanalysisService {
@@ -128,15 +122,12 @@ final class CollectorMigrationParityTests: XCTestCase {
         )
     }
     private var seededIds: [UUID] = []
-    /// The host app's own values of the flags, put back after each test. The
-    /// flags live in the host's standard defaults, so clearing them for good
-    /// would make the host re-run all three migrations against the user's
-    /// real archive on its next launch.
-    private var savedMigrationFlags: [String: Any] = [:]
 
     override func setUp() async throws {
         try await super.setUp()
-        clearMigrationFlags()
+        let name = "CollectorMigrationParityTests.\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
         seededIds = []
     }
 
@@ -147,7 +138,6 @@ final class CollectorMigrationParityTests: XCTestCase {
         }
         seededIds = []
         try? FileManager.default.removeItem(at: tempDir)
-        restoreMigrationFlags()
         try await super.tearDown()
     }
 
@@ -182,7 +172,7 @@ final class CollectorMigrationParityTests: XCTestCase {
             "Overnight sessions must retain their sleepSnapshot — the migration only targets workouts."
         )
         XCTAssertTrue(
-            UserDefaults.standard.bool(forKey: "didRunWorkoutSleepCleanup_v1"),
+            defaults.bool(forKey: "didRunWorkoutSleepCleanup_v1"),
             "Migration must set its idempotency flag on completion."
         )
 
@@ -215,7 +205,7 @@ final class CollectorMigrationParityTests: XCTestCase {
             collector.archive.store.entries.count, 0,
             "Empty archive must remain empty after the insufficient-data migration."
         )
-        XCTAssertTrue(UserDefaults.standard.bool(forKey: "didRunInsufficientDataMigration_v1"),
+        XCTAssertTrue(defaults.bool(forKey: "didRunInsufficientDataMigration_v1"),
                       "No candidates marks the migration complete")
     }
 
@@ -230,14 +220,14 @@ final class CollectorMigrationParityTests: XCTestCase {
         await migrations.runInsufficientDataMigrationIfNeeded()
 
         XCTAssertEqual(try XCTUnwrap(collector.archive.retrieve(session.id)).hrvDataQuality, .insufficient)
-        XCTAssertTrue(UserDefaults.standard.bool(forKey: "didRunInsufficientDataMigration_v1"))
+        XCTAssertTrue(defaults.bool(forKey: "didRunInsufficientDataMigration_v1"))
     }
 
     /// With the flag already set, the same candidate is left alone. The
     /// baseline is there, so only the flag can stop the migration.
     func testInsufficientDataMigrationFlagShortCircuits() async throws {
         try seedBaseline()
-        UserDefaults.standard.set(true, forKey: "didRunInsufficientDataMigration_v1")
+        defaults.set(true, forKey: "didRunInsufficientDataMigration_v1")
         let session = insufficientDataCandidate()
         try seed(session)
 
@@ -256,7 +246,7 @@ final class CollectorMigrationParityTests: XCTestCase {
     /// repair rewrites the session's training snapshot from HealthKit's load
     /// (ATL 30, CTL 40) and sets the flag.
     func testTrimpRepairMigrationRewritesTheTrainingSnapshot() async throws {
-        UserDefaults.standard.set(true, forKey: "didRunTrainingRecalibration_v1_banister064")
+        defaults.set(true, forKey: "didRunTrainingRecalibration_v1_banister064")
         let session = trainedSession()
         try seed(session)
 
@@ -265,12 +255,12 @@ final class CollectorMigrationParityTests: XCTestCase {
         let after = try XCTUnwrap(collector.archive.retrieve(session.id))
         XCTAssertEqual(after.trainingSnapshot?.atl, 30)
         XCTAssertEqual(after.trainingSnapshot?.ctl, 40)
-        XCTAssertTrue(UserDefaults.standard.bool(forKey: "didRunTrimpRepairMigration_v1"))
+        XCTAssertTrue(defaults.bool(forKey: "didRunTrimpRepairMigration_v1"))
     }
 
     /// With the flag set, the snapshot the session was archived with stays.
     func testTrimpRepairMigrationFlagShortCircuits() async throws {
-        UserDefaults.standard.set(true, forKey: "didRunTrimpRepairMigration_v1")
+        defaults.set(true, forKey: "didRunTrimpRepairMigration_v1")
         let session = trainedSession()
         try seed(session)
 
@@ -283,14 +273,14 @@ final class CollectorMigrationParityTests: XCTestCase {
 
     /// First run on an empty archive has no candidates and marks the flag.
     func testTrimpRepairMigrationOnEmptyArchiveMarksFlag() async throws {
-        UserDefaults.standard.set(true, forKey: "didRunTrainingRecalibration_v1_banister064")
+        defaults.set(true, forKey: "didRunTrainingRecalibration_v1_banister064")
         await migrations.runTrimpRepairMigrationIfNeeded()
 
         XCTAssertEqual(
             collector.archive.store.entries.count, 0,
             "Empty archive must remain empty after TRIMP repair migration."
         )
-        XCTAssertTrue(UserDefaults.standard.bool(forKey: "didRunTrimpRepairMigration_v1"),
+        XCTAssertTrue(defaults.bool(forKey: "didRunTrimpRepairMigration_v1"),
                       "The repair over an empty archive must mark itself complete")
     }
 
@@ -299,7 +289,7 @@ final class CollectorMigrationParityTests: XCTestCase {
     /// done: it runs again on a later launch, and rewrites the night once
     /// HealthKit answers.
     func testTrimpRepairLeavesAnUnansweredNightAsStoredAndRunsAgain() async throws {
-        UserDefaults.standard.set(true, forKey: "didRunTrainingRecalibration_v1_banister064")
+        defaults.set(true, forKey: "didRunTrainingRecalibration_v1_banister064")
         let session = trainedSession()
         try seed(session)
         healthKit.workoutQueryAnswers = false
@@ -309,13 +299,13 @@ final class CollectorMigrationParityTests: XCTestCase {
         let kept = try XCTUnwrap(collector.archive.retrieve(session.id))
         XCTAssertEqual(kept.trainingSnapshot?.atl, 1, "an unanswered query rewrote the stored snapshot")
         XCTAssertEqual(kept.trainingSnapshot?.ctl, 1)
-        XCTAssertFalse(UserDefaults.standard.bool(forKey: "didRunTrimpRepairMigration_v1"))
+        XCTAssertFalse(defaults.bool(forKey: "didRunTrimpRepairMigration_v1"))
 
         healthKit.workoutQueryAnswers = true
         await migrations.runTrimpRepairMigrationIfNeeded()
 
         XCTAssertEqual(try XCTUnwrap(collector.archive.retrieve(session.id)).trainingSnapshot?.ctl, 40)
-        XCTAssertTrue(UserDefaults.standard.bool(forKey: "didRunTrimpRepairMigration_v1"))
+        XCTAssertTrue(defaults.bool(forKey: "didRunTrimpRepairMigration_v1"))
     }
 
     /// The recalibration leaves an unanswered night as stored and runs again,
@@ -329,17 +319,18 @@ final class CollectorMigrationParityTests: XCTestCase {
         let recalibration = SessionDataMigrations(
             archive: collector.archive, healthKit: healthKit, sleepQueries: collector.healthKit.sleepQueries,
             settingsManager: SettingsManager(settingsURL: tempDir.appendingPathComponent("user_settings.json")),
-            baselineTracker: collector.baselineTracker, reanalysisService: makeReanalysisService()
+            baselineTracker: collector.baselineTracker, reanalysisService: makeReanalysisService(),
+            defaults: defaults
         )
         let key = "didRunTrainingRecalibration_v1_banister064"
 
         for pass in 1 ..< MigrationConstants.maxIncompletePasses {
             await recalibration.runTrainingRecalibrationIfNeeded()
-            XCTAssertFalse(UserDefaults.standard.bool(forKey: key), "marked done on pass \(pass) with a night unanswered")
+            XCTAssertFalse(defaults.bool(forKey: key), "marked done on pass \(pass) with a night unanswered")
         }
         await recalibration.runTrainingRecalibrationIfNeeded()
 
-        XCTAssertTrue(UserDefaults.standard.bool(forKey: key), "the retries are bounded")
+        XCTAssertTrue(defaults.bool(forKey: key), "the retries are bounded")
         let kept = try XCTUnwrap(collector.archive.retrieve(session.id))
         XCTAssertEqual(kept.trainingSnapshot?.atl, 1, "an unanswered query rewrote the stored snapshot")
         XCTAssertEqual(kept.trainingSnapshot?.ctl, 1)
@@ -362,29 +353,6 @@ final class CollectorMigrationParityTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    /// Saves the host's values of the flags, then clears them.
-    private func clearMigrationFlags() {
-        let defaults = UserDefaults.standard
-        savedMigrationFlags = [:]
-        for key in migrationFlagKeys {
-            if let value = defaults.object(forKey: key) { savedMigrationFlags[key] = value }
-            defaults.removeObject(forKey: key)
-        }
-    }
-
-    /// Puts back the values `clearMigrationFlags` saved; a flag the host did
-    /// not have is removed again.
-    private func restoreMigrationFlags() {
-        let defaults = UserDefaults.standard
-        for key in migrationFlagKeys {
-            if let value = savedMigrationFlags[key] {
-                defaults.set(value, forKey: key)
-            } else {
-                defaults.removeObject(forKey: key)
-            }
-        }
-    }
 
     private func seed(_ session: HRVSession) throws {
         try collector.archive.archive(session)

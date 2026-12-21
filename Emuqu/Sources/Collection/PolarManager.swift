@@ -295,10 +295,12 @@ final class PolarManager: NSObject {
     /// lifetime (and accumulate across the many managers built in tests).
     @ObservationIgnored private let lifecycleObservers = NotificationTokens()
 
-    override init() {
+    /// A manager over the strap SDK, or over `radio` when one is given (a
+    /// test's strap that isn't there; `StrapRadioSource.init(radio:)`).
+    init(radio given: (any StrapRadio)? = nil) {
         let linkState = StrapLinkState()
         let linkRuntime = StrapLinkRuntime()
-        let radio = StrapRadioSource()
+        let radio = StrapRadioSource(radio: given)
         let pairings = StrapPairings()
         self.linkState = linkState
         self.linkRuntime = linkRuntime

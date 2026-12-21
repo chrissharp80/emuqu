@@ -4,13 +4,15 @@ import Foundation
 /// Trajectory and the Training Load screen both ask here, so the two screens
 /// never disagree about the same week.
 ///
-/// Foster (1998, Med Sci Sports Exerc 30(7):1164-1168) related illness to
-/// weeks of high strain (weekly load × monotony) and named monotony (mean ÷
-/// SD of the week's daily load) above 2.0 as the marker of a week whose
-/// load was not varied. So the warning needs both: monotony over
+/// Monotony (mean ÷ SD of the week's daily load) and strain (load ×
+/// monotony) are Foster's (1998, Med Sci Sports Exerc 30(7):1164-1168),
+/// who reported that illnesses followed individually identifiable
+/// thresholds, mostly of strain; the abstract sets no fixed threshold. The
+/// warning needs both: monotony over
 /// `RecoveryScoreConstants.Training.monotonyThreshold` and strain over
-/// `RecoveryScoreConstants.Training.strainThreshold`. A light week of
-/// similar sessions is not the pattern Foster describes.
+/// `RecoveryScoreConstants.Training.strainThreshold`, values that are this
+/// app's (register `foster-monotony-warning`). A light week of similar
+/// sessions is not the pattern Foster describes.
 enum FosterMonotonyWarning {
     /// Whether the week ending on `referenceDate` raises the warning
     /// (`RecoveryScoreCalculator.fosterMonotonyStrain` over its seven days).

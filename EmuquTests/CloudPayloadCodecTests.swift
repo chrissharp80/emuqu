@@ -2,7 +2,6 @@ import CloudKit
 import CryptoKit
 @testable import Emuqu
 import os
-import Security
 import XCTest
 
 /// The cloud write/read contract, exercised through the production codec.
@@ -25,43 +24,58 @@ import XCTest
 /// The unifying mistake is that the writer and reader each decided the framing
 /// independently. Every test here goes through `CloudPayloadCodec` in both
 /// directions, so the two cannot disagree.
+///
+/// The keys live in a store of the test's own (`KeyStore.inMemory()`), never
+/// the host's iCloud Keychain, so no test creates a synchronizable key that
+/// would travel to the user's other devices.
 final class CloudPayloadCodecTests: XCTestCase {
     private let payload = Data("the quick brown fox jumps over the lazy dog".utf8)
+    private let keys = CloudPayloadCodec.KeyStore.inMemory()
 
     override func setUp() {
         super.setUp()
         standInForConfirmedICloudAccount()
     }
 
+    /// `CloudPayloadCodec.encode`, over this test's keys.
+    private func encode(_ payload: Data) throws -> Data {
+        try CloudPayloadCodec.encode(payload, in: keys)
+    }
+
+    /// `CloudPayloadCodec.decode`, over this test's keys.
+    private func decode(_ raw: Data) throws -> Data {
+        try CloudPayloadCodec.decode(raw, archiveKey: .shared, in: keys)
+    }
+
     // MARK: - Round trip
 
     func testEncodedPayloadDecodesBackToTheOriginal() throws {
-        let encoded = try CloudPayloadCodec.encode(payload)
+        let encoded = try encode(payload)
         XCTAssertNotEqual(encoded, payload, "The payload was not transformed at all")
-        XCTAssertEqual(try CloudPayloadCodec.decode(encoded), payload)
+        XCTAssertEqual(try decode(encoded), payload)
     }
 
     func testEncodedPayloadIsNotReadableAsPlaintext() throws {
         let secret = Data("RMSSD 42.7 recovery 81".utf8)
-        let encoded = try CloudPayloadCodec.encode(secret)
+        let encoded = try encode(secret)
         XCTAssertNil(String(data: encoded, encoding: .utf8).flatMap {
             $0.contains("RMSSD") ? $0 : nil
         }, "Health data is legible in the encoded payload")
     }
 
     func testAnEmptyPayloadRoundTrips() throws {
-        XCTAssertEqual(try CloudPayloadCodec.decode(CloudPayloadCodec.encode(Data())), Data())
+        XCTAssertEqual(try decode(encode(Data())), Data())
     }
 
     func testALargePayloadRoundTrips() throws {
         let big = Data((0 ..< 400_000).map { UInt8($0 % 251) })
-        XCTAssertEqual(try CloudPayloadCodec.decode(try CloudPayloadCodec.encode(big)), big)
+        XCTAssertEqual(try decode(try encode(big)), big)
     }
 
     // MARK: - The envelope is identified, not inferred
 
     func testTheEnvelopeCarriesItsMagicAndVersion() throws {
-        let encoded = try CloudPayloadCodec.encode(payload)
+        let encoded = try encode(payload)
         XCTAssertEqual(encoded.prefix(CloudPayloadCodec.magic.count), CloudPayloadCodec.magic)
         XCTAssertEqual(encoded[encoded.index(encoded.startIndex, offsetBy: CloudPayloadCodec.magic.count)],
                        CloudPayloadCodec.version)
@@ -73,7 +87,7 @@ final class CloudPayloadCodecTests: XCTestCase {
     /// the latter mistakes a wrong-key ciphertext for legacy data.
     func testLegacyPayloadsWithoutTheEnvelopePassThroughUnchanged() throws {
         let legacy = Data("compressed-but-not-encrypted".utf8)
-        XCTAssertEqual(try CloudPayloadCodec.decode(legacy), legacy)
+        XCTAssertEqual(try decode(legacy), legacy)
     }
 
     /// The collision a first-byte sniff cannot resolve: a byte sequence that
@@ -81,7 +95,7 @@ final class CloudPayloadCodecTests: XCTestCase {
     func testArbitraryLeadingBytesAreTreatedAsLegacyNotAsCiphertext() throws {
         for first in [UInt8(0), 1, 64, 127, 128, 255] {
             let blob = Data([first]) + Data("payload".utf8)
-            XCTAssertEqual(try CloudPayloadCodec.decode(blob), blob,
+            XCTAssertEqual(try decode(blob), blob,
                            "Leading byte \(first) was not treated as legacy")
         }
     }
@@ -90,7 +104,7 @@ final class CloudPayloadCodecTests: XCTestCase {
         var forged = CloudPayloadCodec.magic
         forged.append(99)
         forged.append(contentsOf: [0x01, 0x02, 0x03])
-        XCTAssertThrowsError(try CloudPayloadCodec.decode(forged)) { error in
+        XCTAssertThrowsError(try decode(forged)) { error in
             guard case CloudPayloadCodec.CodecError.unsupportedVersion(99) = error else {
                 return XCTFail("Expected unsupportedVersion, got \(error)")
             }
@@ -102,29 +116,29 @@ final class CloudPayloadCodecTests: XCTestCase {
     /// AES-GCM is authenticated; a flipped bit must fail rather than decode to
     /// something plausible.
     func testATamperedPayloadFailsToDecode() throws {
-        var encoded = try CloudPayloadCodec.encode(payload)
+        var encoded = try encode(payload)
         let last = encoded.index(before: encoded.endIndex)
         encoded[last] ^= 0xFF
-        XCTAssertThrowsError(try CloudPayloadCodec.decode(encoded))
+        XCTAssertThrowsError(try decode(encoded))
     }
 
     func testATruncatedPayloadFailsToDecode() throws {
-        let encoded = try CloudPayloadCodec.encode(payload)
-        XCTAssertThrowsError(try CloudPayloadCodec.decode(encoded.prefix(encoded.count / 2)))
+        let encoded = try encode(payload)
+        XCTAssertThrowsError(try decode(encoded.prefix(encoded.count / 2)))
     }
 
     // MARK: - Portability, which is the point of the whole change
 
     /// A key must exist, and must be stable across calls.
     func testTheCloudKeyIsAvailableAndStable() throws {
-        XCTAssertEqual(try CloudPayloadCodec.decode(CloudPayloadCodec.sealForUpload(payload)), payload)
+        XCTAssertEqual(try decode(CloudPayloadCodec.sealForUpload(payload, in: keys)), payload)
         // Two encodes must be decodable by the same key — proves the key is
         // persisted rather than regenerated per call, which would make every
         // previous backup unreadable.
-        let first = try CloudPayloadCodec.encode(payload)
-        let second = try CloudPayloadCodec.encode(payload)
-        XCTAssertEqual(try CloudPayloadCodec.decode(first), payload)
-        XCTAssertEqual(try CloudPayloadCodec.decode(second), payload)
+        let first = try encode(payload)
+        let second = try encode(payload)
+        XCTAssertEqual(try decode(first), payload)
+        XCTAssertEqual(try decode(second), payload)
         XCTAssertNotEqual(first, second, "A fixed nonce would leak plaintext equality")
     }
 
@@ -138,7 +152,7 @@ final class CloudPayloadCodecTests: XCTestCase {
         }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let written = try CloudPayloadCodec.encode(
+        let written = try encode(
             try DataCompression.compress(try encoder.encode(points))
         )
 
@@ -146,7 +160,7 @@ final class CloudPayloadCodecTests: XCTestCase {
         decoder.dateDecodingStrategy = .iso8601
         let read = try decoder.decode(
             [RRPoint].self,
-            from: try DataCompression.decompress(try CloudPayloadCodec.decode(written))
+            from: try DataCompression.decompress(try decode(written))
         )
 
         XCTAssertEqual(read.count, points.count)
@@ -193,58 +207,45 @@ final class CloudPayloadCodecTests: XCTestCase {
     /// a fresh key to be created, which guaranteed it could never be opened —
     /// and displaced the key other backups depended on.
     ///
-    /// Checked on the Keychain itself: the accounts holding cloud keys are
+    /// Checked on the key store itself: the accounts holding cloud keys are
     /// the same after decoding a payload this device can open and one sealed
     /// with a key it does not hold.
     func testDecodingDoesNotCreateAKey() throws {
-        let sealed = try CloudPayloadCodec.encode(payload)
+        let sealed = try encode(payload)
         let foreignBox = try AES.GCM.seal(payload, using: SymmetricKey(size: .bits256))
         let foreign = CloudPayloadCodec.magic + Data([CloudPayloadCodec.version]) + (try XCTUnwrap(foreignBox.combined))
         let accountsBefore = try cloudKeyAccounts()
         XCTAssertFalse(accountsBefore.isEmpty, "encode stores the key it sealed with")
 
-        XCTAssertEqual(try CloudPayloadCodec.decode(sealed), payload)
-        XCTAssertThrowsError(try CloudPayloadCodec.decode(foreign), "A payload sealed with a key this device lacks opened")
-        XCTAssertEqual(try cloudKeyAccounts(), accountsBefore, "Decoding added or replaced a cloud key in the Keychain")
+        XCTAssertEqual(try decode(sealed), payload)
+        XCTAssertThrowsError(try decode(foreign), "A payload sealed with a key this device lacks opened")
+        XCTAssertEqual(try cloudKeyAccounts(), accountsBefore, "Decoding added or replaced a cloud key in the key store")
     }
 
-    /// The accounts of the cloud keys in the Keychain, found the way the
-    /// codec's private `baseQuery` finds them (its service, synchronizable).
+    /// The accounts of the cloud keys in this test's key store.
     private func cloudKeyAccounts() throws -> Set<String> {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.chrissharp.flowrecovery.cloud",
-            kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll
-        ]
-        var items: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &items)
-        if status == errSecItemNotFound { return [] }
-        guard status == errSecSuccess, let rows = items as? [[String: Any]] else {
-            throw CloudPayloadCodec.CodecError.keyUnreadable(status)
-        }
-        return Set(rows.compactMap { $0[kSecAttrAccount as String] as? String })
+        Set(try keys.read().map(\.account))
     }
 
     /// Repeated writes must keep using the SAME key, or every earlier backup
     /// becomes unreadable the moment a new one is written.
     func testRepeatedWritesRemainMutuallyDecodable() throws {
-        let first = try CloudPayloadCodec.encode(Data("first".utf8))
-        let second = try CloudPayloadCodec.encode(Data("second".utf8))
-        let third = try CloudPayloadCodec.encode(Data("third".utf8))
-        XCTAssertEqual(try CloudPayloadCodec.decode(first), Data("first".utf8),
+        let first = try encode(Data("first".utf8))
+        let second = try encode(Data("second".utf8))
+        let third = try encode(Data("third".utf8))
+        XCTAssertEqual(try decode(first), Data("first".utf8),
                        "The earliest payload stopped decoding after later writes")
-        XCTAssertEqual(try CloudPayloadCodec.decode(second), Data("second".utf8))
-        XCTAssertEqual(try CloudPayloadCodec.decode(third), Data("third".utf8))
+        XCTAssertEqual(try decode(second), Data("second".utf8))
+        XCTAssertEqual(try decode(third), Data("third".utf8))
     }
 
     /// Concurrent first use must converge on one key, not have the loser
     /// delete the winner's after a backup was already sealed with it.
     func testConcurrentEncodesAllRemainDecodable() async throws {
+        let keys = self.keys
         let sealed = await withTaskGroup(of: Data?.self) { group -> [Data] in
             for i in 0 ..< 8 {
-                group.addTask { try? CloudPayloadCodec.encode(Data("payload-\(i)".utf8)) }
+                group.addTask { try? CloudPayloadCodec.encode(Data("payload-\(i)".utf8), in: keys) }
             }
             var out: [Data] = []
             for await value in group { if let value { out.append(value) } }
@@ -252,7 +253,7 @@ final class CloudPayloadCodecTests: XCTestCase {
         }
         XCTAssertEqual(sealed.count, 8, "Some concurrent encode failed outright")
         for (i, blob) in sealed.enumerated() {
-            XCTAssertNoThrow(try CloudPayloadCodec.decode(blob),
+            XCTAssertNoThrow(try decode(blob),
                              "Payload \(i) became unreadable — a key was replaced mid-flight")
         }
     }
@@ -517,7 +518,7 @@ final class CloudUploadRecordTests: XCTestCase {
 
     func testASessionRecordCarriesOnlyItsPlainFieldsAndASealedAsset() throws {
         let session = healthSession()
-        let record = try CloudKitSyncManager.buildSessionRecord(from: session, zoneID: zoneID, recordTypeName: "HRVSession")
+        let record = try CloudKitSyncManager.buildSessionRecord(from: session, zoneID: zoneID, recordTypeName: "HRVSession", fields: CloudOptionalFields())
         defer { removeAsset(record["sessionData"]) }
 
         // `modifiedAt` is left off once the server schema has refused it
@@ -559,7 +560,7 @@ final class CloudUploadRecordTests: XCTestCase {
     /// cloud key. The settings record is written over one an older build left
     /// with its settings in the clear, as a byte field.
     func testEveryByteFieldOnEachUploadedRecordIsSealed() throws {
-        let session = try CloudKitSyncManager.buildSessionRecord(from: healthSession(), zoneID: zoneID, recordTypeName: "HRVSession")
+        let session = try CloudKitSyncManager.buildSessionRecord(from: healthSession(), zoneID: zoneID, recordTypeName: "HRVSession", fields: CloudOptionalFields())
         defer { removeAsset(session["sessionData"]) }
         XCTAssertEqual(try sealedByteFields(of: session), ["sessionData"])
 
@@ -695,5 +696,27 @@ extension XCTestCase {
             }
             CloudAccountIdentity.revokeConfirmation()
         }
+    }
+}
+
+extension CloudPayloadCodec.KeyStore {
+    /// A key store of the test's own, empty until a key is added: each added
+    /// key gets an account of its own, as the Keychain store does. Nothing
+    /// reaches the iCloud Keychain.
+    static func inMemory() -> CloudPayloadCodec.KeyStore {
+        let held = OSAllocatedUnfairLock<[String: Data]>(initialState: [:])
+        return CloudPayloadCodec.KeyStore(
+            read: {
+                let accounts = held.withLock { $0 }
+                return accounts.map { (account: $0.key, key: SymmetricKey(data: $0.value)) }
+            },
+            add: {
+                let fresh = SymmetricKey(size: .bits256)
+                let account = CloudPayloadCodec.accountPrefix + UUID().uuidString
+                let bytes = fresh.withUnsafeBytes { Data($0) }
+                held.withLock { $0[account] = bytes }
+                return fresh
+            }
+        )
     }
 }

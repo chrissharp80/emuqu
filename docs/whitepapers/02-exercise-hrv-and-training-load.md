@@ -826,7 +826,7 @@ Items marked [S] were seen only through a search-engine extract on 2026-10-08.
 | acuteFatigueFallbackCoefficient | 0.35 | — | todayTrimp fallback |
 | ctlThreshold | 2.1 | TSS/day | Fitness-base boundary for the ACWR advice |
 | capacityRatioCTLFloor | 100/7 ≈ 14.3 | TSS/day | Smallest CTL the capacity ratio divides by |
-| strainThreshold | 1600 | TSS-scale strain | Monotony warning (Foster's 2500 session-RPE band is near 600 at 4.2 AU per TSS, but monotony is capped at 10 here, so the TSS-scale level the strap has used is kept) |
+| strainThreshold | 1600 | TSS-scale strain | Monotony warning. This app's value: Foster (1998) reported individually identifiable thresholds and sets no fixed one. Above the 1400 strain a light week of seven 20-TSS walks reaches under the monotony cap of 10 |
 | capacity map | 0→100, 0.8→85, 1.0→70, 1.3→50, 1.5→30, 2.0→10 | — | Pull of training since the reading = 100 − map |
 | labels | 7 / 4.5 / 2 | 0–10 | Ready / Moderate / Fatigued |
 | narrative delta | 3 | points | "Pulled down" |
@@ -1036,18 +1036,18 @@ for sample s: r = latest reading with r.t <= s.t
 | Live α1, beat clock, filter, status | `Emuqu/Sources/Analysis/LiveDFAAnalyzer.swift` |
 | DFA core | `Emuqu/Sources/Analysis/DFAAnalysis.swift`; constants in `Emuqu/Sources/Utilities/Constants.swift` (`HRVConstants.DFA`) |
 | Offline α1 | `Emuqu/Sources/Analysis/WorkoutAlpha1Reanalyzer.swift`; `RRWindowSweep` in `Emuqu/Sources/Analysis/SleepBoundaryResolver.swift`; `gapCorrectedOffsetsMs` in `Emuqu/Sources/Analysis/WorkoutAnalyzer.swift` |
-| Ectopic shadows, band totals, summary crossing | `Emuqu/Sources/Views/Alpha1ReportCards+Report.swift` |
-| Crossing list, LT1 card | `Emuqu/Sources/Views/ThresholdCards+Cards.swift` |
-| Load ladder | `Emuqu/Sources/Collection/TrainingLoadPrecedence.swift`; `Emuqu/Sources/Models/WorkoutMetadata.swift` |
+| Ectopic shadows, band totals, summary crossing | `Emuqu/Sources/Views/Alpha1ReportCards+BandAnalysis.swift` |
+| Crossing list, LT1 card | `Emuqu/Sources/Views/ThresholdCards+Crossings.swift`, `Emuqu/Sources/Views/ThresholdCards+LT1Estimate.swift` |
+| Load ladder | `Emuqu/Sources/Collection/TrainingLoadPrecedence.swift`; `Emuqu/Sources/Models/WorkoutMetadata+TrainingLoad.swift` |
 | TRIMP, hrTSS, splits, decoupling | `Emuqu/Sources/Analysis/WorkoutAnalyzer.swift` |
 | Auto-FTP | `Emuqu/Sources/Analysis/FTPAutoEstimator.swift`; failures that may clear `Emuqu/Sources/Analysis/ArchiveAccessFailure.swift` |
-| METs | `Emuqu/Sources/Models/WorkoutMetadata.swift`; `Emuqu/Sources/Collection/WorkoutSessionLifecycle+Metrics.swift` |
+| METs | `Emuqu/Sources/Models/WorkoutMetadata+TrainingLoad.swift`; `Emuqu/Sources/Collection/WorkoutSessionLifecycle+Metrics.swift` |
 | Route matching | `Emuqu/Sources/Analysis/RouteLibrary.swift` |
-| Route load estimate | `Emuqu/Sources/Analysis/RouteTRIMPEstimator.swift`; callers in `Emuqu/Sources/Collection/WorkoutFinalizer+Finalize.swift`, `Emuqu/Sources/Services/WorkoutRecoveryService.swift`, `Emuqu/Sources/Analysis/WorkoutLoadBackfill.swift` |
-| PMC / daily load | `Emuqu/Sources/Analysis/TrainingLoadSeries.swift`; `Emuqu/Sources/Collection/HealthDataTypes.swift`; Apple Health workouts `Emuqu/Sources/Collection/TrainingHealthQueries+Queries.swift`, `Emuqu/Sources/Analysis/TrainingMetricsCache.swift` |
+| Route load estimate | `Emuqu/Sources/Analysis/RouteTRIMPEstimator.swift`; callers in `Emuqu/Sources/Collection/WorkoutFinalizer+WorkoutMetrics.swift`, `Emuqu/Sources/Services/WorkoutRecoveryService.swift`, `Emuqu/Sources/Analysis/WorkoutLoadBackfill.swift` |
+| PMC / daily load | `Emuqu/Sources/Analysis/TrainingLoadSeries.swift`; `Emuqu/Sources/Collection/HealthDataTypes.swift`; Apple Health workouts `Emuqu/Sources/Collection/TrainingHealthQueries.swift`, `Emuqu/Sources/Collection/TrainingHealthQueries+WorkoutMerge.swift`, `Emuqu/Sources/Analysis/TrainingMetricsCache.swift` |
 | Readiness | `Emuqu/Sources/Analysis/ReadinessScoring.swift`; `Emuqu/Sources/Utilities/RecoveryScoreConstants.swift` |
 | Live and frozen readiness | `Emuqu/Sources/Analysis/LiveReadiness.swift`; `Emuqu/Sources/Services/ReanalysisService.swift` |
-| Strap fusion and arbitration | `Emuqu/Sources/Collection/WorkoutTicker+Tick.swift` |
+| Strap fusion and arbitration | `Emuqu/Sources/Collection/WorkoutTicker+HeartRateSources.swift`; `Emuqu/Sources/Collection/WorkoutTicker+HRArbitration.swift` |
 | RR merge | `Emuqu/Sources/Collection/WorkoutRRMerge.swift` |
 | Tests cited | `EmuquTests/DFAAnalysisTests.swift`, `EmuquTests/DFAReferenceValidationTests.swift`, `EmuquTests/LiveDFAAnalyzerTests.swift`, `EmuquTests/LiveDFAAnalyzerStreamTests.swift`, `EmuquTests/RouteTRIMPEstimatorTests.swift`, `EmuquTests/WorkoutRRMergeTests.swift` |
 | Science register | `Tools/science_register/register.json` |

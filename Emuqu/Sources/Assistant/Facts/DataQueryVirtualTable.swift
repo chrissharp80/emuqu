@@ -22,11 +22,11 @@ struct DataQueryDayRange: Equatable {
 final class DataQueryTableBox {
     let definition: DataQueryTable
     private let preparedRows: [[DataQueryCell]]
-    private let archive: SessionArchive
+    private let archive: FactArchive
     /// Recordings a scan could not read; the result reports the count.
     private(set) var unreadableCount = 0
 
-    init(definition: DataQueryTable, preparedRows: [[DataQueryCell]], archive: SessionArchive) {
+    init(definition: DataQueryTable, preparedRows: [[DataQueryCell]], archive: FactArchive) {
         self.definition = definition
         self.preparedRows = preparedRows
         self.archive = archive
@@ -50,7 +50,7 @@ final class DataQueryTableBox {
     }
 
     private func recordings(in range: DataQueryDayRange) -> [UUID] {
-        archive.store.entries
+        archive.entries
             .filter { definition.sessionTypes.contains($0.sessionType) }
             .filter { range.contains(day: DataQueryTable.filedDay(start: $0.date, end: $0.endDate, type: $0.sessionType), sessionId: $0.sessionId.uuidString) }
             .sorted { $0.date < $1.date }

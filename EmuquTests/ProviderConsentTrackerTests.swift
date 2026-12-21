@@ -31,8 +31,31 @@ final class ProviderConsentTrackerTests: XCTestCase {
     /// carries tearDown's date: the tracker has no way to set another one.
     private var hostConsent: [ProviderID] = []
 
+    /// Settings of the test's own, on fresh-install defaults (the AI
+    /// Assistant on), in a container in force for the test: a request's gate
+    /// and the view model read the AI Assistant switch from it, never from the
+    /// host, whose settings listeners act on every write. Installed before
+    /// any view model is built, as `ChatServices(.current)` keeps the
+    /// container it is given.
+    private var settingsManager: SettingsManager { AppDependencies.current.app.settingsManager }
+
     override func setUp() async throws {
         try await super.setUp()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ProviderConsentTrackerTests-\(UUID().uuidString)", isDirectory: true)
+        let settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+        let dependencies = AppDependencies()
+        dependencies.overrides.settingsManager = settings
+        let scope = AppDependencies.install(dependencies)
+        addTeardownBlock { @MainActor in
+            scope.end()
+            _ = settings.flushPendingWritesSynchronously()
+            do {
+                try FileManager.default.removeItem(at: directory)
+            } catch {
+                // swallow-ok: the folder is temporary and may never have been created.
+            }
+        }
         hostConsent = providersToReset.filter { !ProviderConsentTracker.shared.requiresConsent($0) }
         for p in providersToReset {
             ProviderConsentTracker.shared.revoke(p)
@@ -91,10 +114,7 @@ final class ProviderConsentTrackerTests: XCTestCase {
     /// never connects.
     func testARequestWithTheAssistantOffIsNotSent() async throws {
         ProviderConsentTracker.shared.acknowledge(.anthropic)
-        let settingsManager = AppDependencies.current.app.settingsManager
-        let wasOn = settingsManager.settings.enableAIAssistant
         settingsManager.settings.enableAIAssistant = false
-        defer { settingsManager.settings.enableAIAssistant = wasOn }
         let request = URLRequest(url: try XCTUnwrap(URL(string: "https://127.0.0.1:9/v1/messages")))
         do {
             try await Self.open(request)
@@ -173,65 +193,96 @@ final class ProviderConsentTrackerTests: XCTestCase {
 
     // MARK: - Consent record
 
-    /// The schema version is what invalidates old consent when the disclosure
-    /// changes. Each of these checks only a floor: the version is at least
-    /// the one whose sheet first named a disclosure, so it never goes back
-    /// below it. None of them notices a sheet edited without a bump;
-    /// `testTheConsentSheetTextIsPinnedToTheSchemaVersion` does.
-    ///
-    /// At least 2: version 1's sheet did not name DeepSeek's data residency,
-    /// Tavily web search or the location services.
-    func testSchemaVersionIsAtLeastTwo() {
-        XCTAssertGreaterThanOrEqual(
-            ProviderConsentTracker.consentSchemaVersion, 2,
-            "Version 1 predates the DeepSeek, Tavily and location disclosures. "
-                + "Bump the schema in the same change that edits ProviderConsentSheet."
-        )
+    /// Versions 1 to 10 were one number shared by every provider, so each
+    /// provider's consent may be stored under any of them. Every provider's
+    /// current version is at least 10, the last shared one, so it never goes
+    /// back below a sheet that first named a disclosure: version 2 the
+    /// DeepSeek, Tavily and location notes, 3 the vitals, profile and memory,
+    /// 4 the contacts and Anthropic's own search, 5 the steps, trail, home
+    /// address and notes, 6 MET Norway, 7 both Overpass hosts, 8 the vendors'
+    /// model training, 9 the scores and live workout figures.
+    func testEveryProvidersVersionIsAtLeastTheLastSharedOne() {
+        for provider in ProviderConsentTracker.providersRequiringConsent {
+            XCTAssertGreaterThanOrEqual(ProviderConsentTracker.disclosures[provider] ?? 0, 10, provider.rawValue)
+        }
     }
 
-    /// At least 3: version 2's sheet did not name overnight vitals, the
-    /// profile, or saved memory facts.
-    func testSchemaVersionCoversTheFullDataList() {
-        XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 3)
+    /// Version 9's sheet told DeepSeek and Gemini users they would see Apple
+    /// Health data, which they are no longer sent, and did not say so.
+    func testAppleHealthWithheldFromTrainingProvidersAsksThemAgain() {
+        let language = AppLanguage.current
+        LanguageManager.shared.setLanguage(.en)
+        defer { LanguageManager.shared.setLanguage(language) }
+        for provider in [ProviderID.deepseek, .gemini] {
+            XCTAssertGreaterThanOrEqual(ProviderConsentTracker.disclosures[provider] ?? 0, 10, provider.rawValue)
+            let text = ProviderConsentSheet.disclosureText(for: provider).joined(separator: "\n")
+            XCTAssertTrue(text.contains("No reading Emuqu takes from Apple Health"), provider.rawValue)
+            XCTAssertFalse(text.contains("Your overnight vitals"), "\(provider.rawValue)'s sheet still lists Apple Health vitals")
+        }
+        XCTAssertTrue(ProviderConsentSheet.disclosureText(for: .anthropic).joined().contains("Your overnight vitals"))
     }
 
-    /// At least 4: version 3's sheet did not name the saved email contacts
-    /// the assistant reads, or Anthropic's own web search on Claude.
-    func testSchemaVersionCoversContactsAndServerSearch() {
-        XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 4)
+    /// Every sheet since version 14: the search query goes to Tavily when a
+    /// Tavily key is saved, which keeps queries and may train on them, and
+    /// otherwise, with Claude set up, alone to Anthropic, which runs the
+    /// search, whichever assistant asked; and the screen for figures, ages
+    /// and sexes reads English and the languages Emuqu is translated into.
+    func testEverySheetSaysHowWebSearchQueriesAreHandled() {
+        let language = AppLanguage.current
+        LanguageManager.shared.setLanguage(.en)
+        defer { LanguageManager.shared.setLanguage(language) }
+        for provider in ProviderConsentTracker.providersRequiringConsent {
+            XCTAssertGreaterThanOrEqual(ProviderConsentTracker.disclosures[provider] ?? 0, 14, provider.rawValue)
+            let text = ProviderConsentSheet.disclosureText(for: provider).joined(separator: "\n")
+            XCTAssertTrue(text.contains("may use them to train AI models"), provider.rawValue)
+            XCTAssertTrue(text.contains("the query goes to Anthropic with your Claude key instead, on its own"), provider.rawValue)
+            XCTAssertTrue(text.contains("Anthropic runs the search"), provider.rawValue)
+            XCTAssertTrue(text.contains("in words in English or another language Emuqu is translated into"), provider.rawValue)
+        }
     }
 
-    /// At least 5: version 4's sheet did not name today's steps, the Get Me
-    /// Back trail, the saved home address, recording notes and tags, or
-    /// memory notes and to-dos.
-    func testSchemaVersionCoversStepsTrailHomeAndNotes() {
-        XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 5)
+    /// Version 12's sheets for DeepSeek and Gemini say what they are given
+    /// as it is shaped for them: no live pace or distance the pedometer
+    /// measured, the scores and load that can count Apple Health's sleep and
+    /// workouts, and no memory saved before this version. The other
+    /// providers' sheets keep their own wording.
+    func testTrainingProvidersSheetsMatchWhatTheyAreGiven() {
+        let language = AppLanguage.current
+        LanguageManager.shared.setLanguage(.en)
+        defer { LanguageManager.shared.setLanguage(language) }
+        for provider in [ProviderID.deepseek, .gemini] {
+            XCTAssertGreaterThanOrEqual(ProviderConsentTracker.disclosures[provider] ?? 0, 12, provider.rawValue)
+            let text = ProviderConsentSheet.disclosureText(for: provider).joined(separator: "\n")
+            XCTAssertFalse(text.contains("Your live pace, distance, power, cadence"), "\(provider.rawValue)'s sheet says it sees the pedometer's pace and cadence")
+            XCTAssertTrue(text.contains("Your live pace and distance from GPS, a foot pod or an indoor trainer"), provider.rawValue)
+            XCTAssertTrue(text.contains("can count your Apple Health sleep and workouts"), provider.rawValue)
+            XCTAssertTrue(text.contains("before this version of Emuqu are not sent"), provider.rawValue)
+            XCTAssertFalse(text.contains("+ workouts recorded in Emuqu"), "\(provider.rawValue)'s sheet says its load counts only workouts recorded in Emuqu")
+        }
+        for provider in [ProviderID.anthropic, .openai, .grok] {
+            let text = ProviderConsentSheet.disclosureText(for: provider).joined(separator: "\n")
+            XCTAssertTrue(text.contains("Your live pace, distance, power, cadence"), provider.rawValue)
+            XCTAssertFalse(text.contains("before this version of Emuqu are not sent"), provider.rawValue)
+        }
     }
 
-    /// At least 6: version 5's sheet named Open-Meteo for weather and heat
-    /// tracking, where weather goes to MET Norway.
-    func testSchemaVersionCoversTheWeatherProviderChange() {
-        XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 6)
-    }
-
-    /// At least 7: version 6's sheet named one Overpass operator, where road
-    /// and trail lookups also go to a second instance run by another.
-    func testSchemaVersionCoversBothOverpassInstances() {
-        XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 7)
-    }
-
-    /// At least 8: version 7's sheet did not say Google's free Gemini tier
-    /// uses what it receives to improve its products with human review, or
-    /// that DeepSeek's policy lists model training.
-    func testSchemaVersionCoversModelTrainingDisclosures() {
-        XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 8)
-    }
-
-    /// At least 9: version 8's sheet did not name the recovery scores and
-    /// analysis each turn carries, or the live workout figures interval
-    /// calls send.
-    func testSchemaVersionCoversScoresAndLiveWorkoutFigures() {
-        XCTAssertGreaterThanOrEqual(ProviderConsentTracker.consentSchemaVersion, 9)
+    /// Version 13's sheets for DeepSeek and Gemini say they get the elevation
+    /// figures worked out from the barometer, which measure the terrain, but
+    /// not its raw readings, and that the METs worked out from the
+    /// pedometer's pace are withheld with it; neither promises that nothing
+    /// from the barometer is sent.
+    func testTrainingProvidersSheetsSayWhatTheBarometerAndPedometerGive() {
+        let language = AppLanguage.current
+        LanguageManager.shared.setLanguage(.en)
+        defer { LanguageManager.shared.setLanguage(language) }
+        for provider in [ProviderID.deepseek, .gemini] {
+            XCTAssertGreaterThanOrEqual(ProviderConsentTracker.disclosures[provider] ?? 0, 13, provider.rawValue)
+            let text = ProviderConsentSheet.disclosureText(for: provider).joined(separator: "\n")
+            XCTAssertTrue(text.contains("Your elevation gain and loss, grade and climbs"), provider.rawValue)
+            XCTAssertTrue(text.contains("second-by-second readings are not sent"), provider.rawValue)
+            XCTAssertTrue(text.contains("cadence and METs the pedometer measured"), provider.rawValue)
+            XCTAssertFalse(text.contains("motion sensor"), "\(provider.rawValue)'s sheet promises nothing from the motion sensor is sent")
+        }
     }
 
     /// Every hosted provider's sheet says what its vendor may do with the data
@@ -246,9 +297,10 @@ final class ProviderConsentTrackerTests: XCTestCase {
     }
 
     /// Google's terms differ between free and billed keys and the app cannot
-    /// tell which the user has, so Gemini states both.
+    /// tell which the user has, so Gemini states both, and that it is never
+    /// sent Apple Health data because of it.
     func testGeminiStatesBothFreeAndPaidTerms() {
-        XCTAssertEqual(ProviderConsentSheet.dataUseNotes(for: .gemini).count, 2)
+        XCTAssertEqual(ProviderConsentSheet.dataUseNotes(for: .gemini).count, 3)
     }
 
     /// The sheet says the only places data goes are the ones it names, so it
@@ -352,7 +404,7 @@ final class ProviderConsentTrackerTests: XCTestCase {
         let loop = Task {
             try await viewModel.tools.runToolUseLoop(
                 provider: provider, model: AppleFoundationProvider.model, outbound: [question],
-                systemPrompt: "", tools: [], factRegistry: registry, turnID: reply.id
+                systemPrompt: "", tools: [], factRegistries: .serving(registry), turnID: reply.id
             )
         }
         try await waitUntil { held.started }
@@ -436,43 +488,159 @@ final class ProviderConsentTrackerTests: XCTestCase {
     }
 }
 
-// MARK: - The consent sheet's text and the schema version
+// MARK: - Each consent sheet's text and its provider's version
 
 extension ProviderConsentTrackerTests {
-    /// The SHA-256 of everything the consent sheet discloses, in English,
-    /// recorded for each consent schema version (`disclosureDigest`).
-    private static let disclosureDigests: [Int: String] = [
-        9: "c408856678e05cfa5623e9c019b23b3213ecc515761a3187dfd97074714b35b1"
+    /// The SHA-256 of what each provider's consent sheet discloses, in
+    /// English, recorded for each version of that provider's sheet
+    /// (`disclosureDigest(for:)`). Versions 9 and 10 were read from the sheet
+    /// as it stood at each. No provider showed version 12 but DeepSeek and
+    /// Gemini.
+    private static let disclosureDigests: [ProviderID: [Int: String]] = [
+        .anthropic: [
+            9: "f80c602218f4f4c7eb7ed29ebafff08581e30d2a97168d31dce3750ca24c8a73",
+            10: "f80c602218f4f4c7eb7ed29ebafff08581e30d2a97168d31dce3750ca24c8a73",
+            11: "c4eb7a88f5c98fa5227ace61f9bbdc6c6500689561aed0a99741e5cf731c6e75",
+            13: "fe75eb11377618aaa0c360fc7e7ff4e5b7c324e15e05c2620d562b20cf15fe36",
+            14: "216156c89760ff65f6baae0e8cc11448af77e1d21208478cdcaa30f0f6839b80"
+        ],
+        .openai: [
+            9: "cb7a88a3142ed9e0a393027c625140a317228fb1f1c0751fefc05e9638547399",
+            10: "cb7a88a3142ed9e0a393027c625140a317228fb1f1c0751fefc05e9638547399",
+            11: "adf85ebfabd85647c38177e00d2f74a28bc3424c83494bf4bb2fa8ab4c6c89ca",
+            13: "a5a7bfd093ee8235c4f55a2c361cff24927a72357268b96882870327319a6a79",
+            14: "b69b7c8be452facb2b4fbcf2c65f2b73c0afe646291d508e48c6df6ba9f0344a"
+        ],
+        .grok: [
+            9: "d49149117e85a87ca733284085f884b9294ebfd35999ec8b49d5b45d0dabbdd6",
+            10: "d49149117e85a87ca733284085f884b9294ebfd35999ec8b49d5b45d0dabbdd6",
+            11: "2f5173a29c12da850767e246e37df18d0c2baaf81d300b0cce6e1bc63d977232",
+            13: "a2c9b2b70ba2dc6cc7ceca4be2f2f2ead2477c0bb35d2a8be46726b26cffb44a",
+            14: "ba92838c18aff75ef283e309ed86b88ca968a9021c94f7ae8b45dd94b3df6a58"
+        ],
+        .gemini: [
+            9: "af46a70e1b212e7b2f319e7254b46dd78c9e80cfcaf1b496764f6ee2f7cf23d1",
+            10: "334ef48ac3be21f6327b9e094cabf6b022aea1f5a38384e0ddecbb29e4cb6dd7",
+            11: "27bda46dd8284fbf42173dcb75587e8460e36c00b72807740604264b6f2dc7c9",
+            12: "1bd5e3f055ef52c6bb4c59a656328d9aa96f5e8d05ebf68bccc0fa9785f37feb",
+            13: "a7ce862466a50ec51cd0c659e77be4e13ac54d6221bbdb41b6ed344fdc1b1440",
+            14: "3f37a51f3df6009abcf0ffe19ea256cdfc84998ed29ae2bbaddef148e0dd7ddb"
+        ],
+        .deepseek: [
+            9: "8b4826d1c3752162d7c622af80a423b092e023c643aaf4976106a99976da2154",
+            10: "074541f0b60b8475165457307376a8c94746463ae8dba2cab8df8f1f8f0bdcbe",
+            11: "3011d97d00654349e308b62a37b26bc09beb1bba7d8e4a46fd839d5eaa894e18",
+            12: "8d99cae513b9cc9d121abf4aa29302d82fa7b21dae6d0165d5a21c53dfece3f1",
+            13: "05d4a5bf06e3adb0470e1e52adae28114404e8275e25ec9f4589d3f1e00e6d41",
+            14: "783d83239a9df57bd6d9f265e119c4fdf46be43e4331ba424f388a81054f2459"
+        ]
     ]
 
-    /// The providers whose sheets the digest covers, in the order it reads them.
-    private static let disclosedProviders: [ProviderID] = [.anthropic, .openai, .gemini, .grok, .deepseek]
-
-    /// Consent given under one schema version covers the sheet as it read
-    /// then: any change to what the sheet discloses, for any provider, has
-    /// to come with a new `consentSchemaVersion`, so everyone is asked again.
-    func testTheConsentSheetTextIsPinnedToTheSchemaVersion() {
-        XCTAssertEqual(Set(Self.disclosedProviders), ProviderConsentTracker.providersRequiringConsent,
-                       "the digest must cover every provider that shows the consent sheet")
-        let digest = Self.disclosureDigest()
-        XCTAssertEqual(
-            digest, Self.disclosureDigests[ProviderConsentTracker.consentSchemaVersion],
-            "The consent sheet changed: bump ProviderConsentTracker.consentSchemaVersion and record the new digest \(digest) "
-                + "under the new version in disclosureDigests."
-        )
+    /// Consent given under one version covers that provider's sheet as it
+    /// read then: any change to what a provider's sheet discloses has to come
+    /// with a new version for that provider, so its users are asked again,
+    /// and only theirs. A version names one text: the same number never
+    /// records two digests, and no provider's version goes back.
+    func testEachConsentSheetIsPinnedToItsProvidersVersion() {
+        XCTAssertEqual(Set(Self.disclosureDigests.keys), ProviderConsentTracker.providersRequiringConsent,
+                       "the digests must cover every provider that shows the consent sheet")
+        for provider in ProviderConsentTracker.providersRequiringConsent.sorted(by: { $0.rawValue < $1.rawValue }) {
+            guard let version = ProviderConsentTracker.disclosures[provider], let recorded = Self.disclosureDigests[provider] else {
+                XCTFail("\(provider.rawValue) has no version or no recorded digests")
+                continue
+            }
+            let digest = Self.disclosureDigest(for: provider)
+            XCTAssertEqual(
+                digest, recorded[version],
+                "\(provider.rawValue)'s consent sheet changed: give it a new version, one above the highest any provider has, "
+                    + "and record the new digest \(digest) under it in disclosureDigests."
+            )
+            XCTAssertEqual(version, recorded.keys.max(), "\(provider.rawValue)'s version went back below one already recorded")
+        }
     }
 
-    /// Each provider's "[rawValue]" line, then every line its sheet
+    /// The "[rawValue]" line of `provider`, then every line its sheet
     /// discloses (`ProviderConsentSheet.disclosureText`), in English, joined
     /// with "\n"; the SHA-256 of that text's UTF-8, in lowercase hex.
-    private static func disclosureDigest() -> String {
+    private static func disclosureDigest(for provider: ProviderID) -> String {
         let language = AppLanguage.current
         LanguageManager.shared.setLanguage(.en)
         defer { LanguageManager.shared.setLanguage(language) }
-        let text = disclosedProviders
-            .flatMap { ["[\($0.rawValue)]"] + ProviderConsentSheet.disclosureText(for: $0) }
-            .joined(separator: "\n")
+        let text = (["[\(provider.rawValue)]"] + ProviderConsentSheet.disclosureText(for: provider)).joined(separator: "\n")
         return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+// MARK: - Consent kept under an earlier version
+
+/// Consent stored under an earlier version of a provider's sheet does not
+/// count for the sheet it shows now, read from a defaults suite of each
+/// test's own.
+@MainActor
+final class ProviderConsentVersionTests: XCTestCase {
+    private var defaults = UserDefaults.standard
+
+    override func setUp() async throws {
+        try await super.setUp()
+        let name = "ProviderConsentVersionTests.\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+    }
+
+    /// Consent given at `version`, as the app stored it then.
+    private func storeConsent(_ provider: ProviderID, at version: Int) {
+        defaults.set(true, forKey: "assistant.consent.v\(version).\(provider.rawValue)")
+        defaults.set(Date(), forKey: "assistant.consent.v\(version).\(provider.rawValue).grantedAt")
+    }
+
+    /// Every sheet changed at 11, so consent given at 9 or 10 asks again.
+    func testConsentUnderAnEarlierVersionAsksAgain() {
+        for provider in ProviderConsentTracker.providersRequiringConsent {
+            storeConsent(provider, at: 9)
+            storeConsent(provider, at: 10)
+        }
+        let tracker = ProviderConsentTracker(defaults: defaults)
+        for provider in ProviderConsentTracker.providersRequiringConsent {
+            XCTAssertTrue(tracker.requiresConsent(provider), "\(provider.rawValue) was not asked again for a changed sheet")
+            XCTAssertNil(tracker.consentGrantedAt(provider), provider.rawValue)
+        }
+    }
+
+    /// Every sheet's web-search line changed at 13 and again at 14, so
+    /// consent given at 11, 12 or 13 asks every provider's users again, and
+    /// consent given at 14 does not.
+    func testConsentUnderAnEarlierWebSearchLineAsksAgain() {
+        for provider in ProviderConsentTracker.providersRequiringConsent {
+            storeConsent(provider, at: 11)
+            storeConsent(provider, at: 12)
+            storeConsent(provider, at: 13)
+        }
+        let tracker = ProviderConsentTracker(defaults: defaults)
+        for provider in ProviderConsentTracker.providersRequiringConsent {
+            XCTAssertTrue(tracker.requiresConsent(provider), "\(provider.rawValue) was not asked again for a changed sheet")
+            XCTAssertNil(tracker.consentGrantedAt(provider), provider.rawValue)
+        }
+        for provider in ProviderConsentTracker.providersRequiringConsent {
+            storeConsent(provider, at: 14)
+        }
+        let current = ProviderConsentTracker(defaults: defaults)
+        for provider in ProviderConsentTracker.providersRequiringConsent {
+            XCTAssertFalse(current.requiresConsent(provider), "\(provider.rawValue) was asked again for an unchanged sheet")
+        }
+    }
+
+    /// Accepting a provider's sheet stores consent under its current
+    /// version, which a later tracker reads back with its date; withdrawing
+    /// it survives a relaunch.
+    func testConsentIsKeptUnderTheCurrentVersion() throws {
+        let tracker = ProviderConsentTracker(defaults: defaults)
+        tracker.acknowledge(.gemini)
+        let version = try XCTUnwrap(ProviderConsentTracker.disclosures[.gemini])
+        XCTAssertTrue(defaults.bool(forKey: "assistant.consent.v\(version).gemini"))
+        XCTAssertFalse(ProviderConsentTracker(defaults: defaults).requiresConsent(.gemini))
+        XCTAssertNotNil(ProviderConsentTracker(defaults: defaults).consentGrantedAt(.gemini))
+        tracker.revoke(.gemini)
+        XCTAssertTrue(ProviderConsentTracker(defaults: defaults).requiresConsent(.gemini))
     }
 }
 

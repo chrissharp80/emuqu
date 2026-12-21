@@ -129,6 +129,8 @@ final class HealthSourcedSyncMarkerTests: XCTestCase {
             WorkoutSample(offsetSec: 2, heartRate: 122)
         ]
         workout.healthKitHROffsets = [1]
+        workout.distanceSource = .gps
+        workout.pedometerOffsets = []
         session.workoutMetadata = workout
         return session
     }

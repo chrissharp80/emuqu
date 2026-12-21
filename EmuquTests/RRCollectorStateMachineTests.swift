@@ -21,16 +21,33 @@ final class RRCollectorStateMachineTests: XCTestCase {
     private let ownedCollector = TestOwned<RRCollector>()
     var collector: RRCollector {
         ownedCollector {
-            RRCollector(dependencies: .current)
+            makeCollector()
         }
     }
 
-    /// Hermetic store for the session-archive tests below. `collector.archive`
-    /// is a default-constructed `SessionArchive`, which resolves to the shared
-    /// App Group directory that every other suite in the process also writes
-    /// to; these tests only need somewhere to put a session and read it back,
-    /// so they get their own directory instead. The section note above the
-    /// archive tests below records what sharing it cost.
+    /// The collectors' archive, raw-backup folder and baseline file, never
+    /// the host app's own.
+    nonisolated private let collectorDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("RRCollectorStateMachineTests-Collector-\(UUID().uuidString)", isDirectory: true)
+
+    /// A collector over this test's archive, raw-backup folder and baseline
+    /// file. Each call builds a new one over the same files, as a relaunch
+    /// would.
+    private func makeCollector() -> RRCollector {
+        RRCollector(
+            polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
+            archive: SessionArchive(directory: collectorDirectory.appendingPathComponent("Archive", isDirectory: true)),
+            rawBackup: TestCollectorStores.rawBackup(in: collectorDirectory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: collectorDirectory),
+            settingsManager: AppDependencies.current.app.settingsManager,
+            services: CollectorServices(.current)
+        )
+    }
+
+    /// Hermetic store for the session-archive tests below, apart from the
+    /// collector's: these tests only need somewhere to put a session and read
+    /// it back. The section note above the archive tests below records what
+    /// a shared archive costs.
     private lazy var testArchiveDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("RRCollectorStateMachineTests-\(UUID().uuidString)", isDirectory: true)
 
@@ -92,6 +109,7 @@ final class RRCollectorStateMachineTests: XCTestCase {
         PersistedRecordingState.clear()
         restoreHostRecordingState()
         try? FileManager.default.removeItem(at: testArchiveDirectory)
+        try? FileManager.default.removeItem(at: collectorDirectory)
         try await super.tearDown()
     }
 
@@ -248,7 +266,7 @@ final class RRCollectorStateMachineTests: XCTestCase {
         UserDefaults.standard.set(sessionType.rawValue, forKey: "RRCollector.activeRecordingSessionType")
 
         // Create new collector (simulates app restart)
-        let recovered = RRCollector(dependencies: .current)
+        let recovered = makeCollector()
 
         // Should detect persisted state
         XCTAssertTrue(recovered.recordingStore.hasRecording)
@@ -274,7 +292,7 @@ final class RRCollectorStateMachineTests: XCTestCase {
         UserDefaults.standard.set("overnight", forKey: "RRCollector.activeRecordingSessionType")
 
         // On restart, new collector should detect persisted state
-        let newCollector = RRCollector(dependencies: .current)
+        let newCollector = makeCollector()
         XCTAssertTrue(newCollector.recordingStore.hasRecording)
     }
 
@@ -283,10 +301,9 @@ final class RRCollectorStateMachineTests: XCTestCase {
     // These write to `testArchive`, a hermetic SessionArchive over a per-test
     // temp directory, NOT `collector.archive`.
     //
-    // `RRCollector(dependencies: .current)` takes the default
-    // `archive: SessionArchive = SessionArchive()`, and a default-constructed
-    // SessionArchive resolves to the shared App Group container, so every suite
-    // in the process writes to one store. Tests that archive into it fail
+    // A default-constructed SessionArchive resolves to the shared App Group
+    // container, so every suite in the process writes to one store. Tests
+    // that archive into it fail
     // `fileNotFound` on a session they archived two lines earlier: sessions
     // seeded elsewhere, and the same-night relink migration their dates
     // trigger, reach across and delete it. `verifyIntegrity()` makes it worse
@@ -451,9 +468,10 @@ final class RRCollectorStateMachineTests: XCTestCase {
 
     // MARK: - Background Operations Tests
 
-    /// Test background audio manager state transitions
+    /// Test background audio manager state transitions, on a manager of the
+    /// test's own over a stand-in session, never the host's.
     func testBackgroundAudioLifecycle() {
-        let audioManager = BackgroundAudioManager.shared
+        let audioManager = BackgroundAudioManager(session: IdleCueSession(), observesInterruptions: false)
 
         // Should not be running initially
         XCTAssertFalse(audioManager.isRunning, "Background audio should not be running initially")
@@ -478,4 +496,14 @@ final class RRCollectorStateMachineTests: XCTestCase {
             XCTAssertTrue(error is RRCollector.CollectorError, "Should throw CollectorError")
         }
     }
+}
+
+/// A stand-in audio session no cue has claimed; every call succeeds and
+/// changes nothing.
+private struct IdleCueSession: CueAudioSession {
+    func claimCuePlayback() {}
+    func releaseCuePlayback() {}
+    var hasActiveClaims: Bool { false }
+    func activate() {}
+    func deactivate() {}
 }

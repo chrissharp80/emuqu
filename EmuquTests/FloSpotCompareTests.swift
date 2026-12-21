@@ -30,7 +30,7 @@ final class FloSpotCompareTests: XCTestCase {
 
     func testTheLocationGuidanceSaysSpotComparisonsAreSupported() {
         let composed = AssistantSystemPrompt.compose(
-            services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", toolMode: true
+            for: .anthropic, services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", toolMode: true
         )
         XCTAssertTrue(composed.contains("field='segment_lookback_at_current_position'"))
         XCTAssertTrue(composed.contains("which='segment_compare'"))
@@ -179,7 +179,7 @@ final class FloSpotCompareTests: XCTestCase {
     func testUpdatingAnUnknownArtifactSavesNothing() async {
         let directory = temporaryDirectory()
         let store = AssistantArtifactStore(directory: directory)
-        XCTAssertNil(store.updateBody(id: UUID(), body: "anything"))
+        XCTAssertNil(store.updateBody(id: UUID(), body: "anything", sensitivity: nil))
         XCTAssertTrue(store.list().isEmpty, "an update of nothing created a note")
     }
 
@@ -209,7 +209,7 @@ final class FloSpotCompareTests: XCTestCase {
         let harness = artifactHarness()
         defer { harness.installed.end() }
         let (store, viewModel, router) = (harness.store, harness.viewModel, harness.router)
-        let bug = store.add(kind: .bug, body: "HR alert fires uphill")
+        let bug = store.add(kind: .bug, body: "HR alert fires uphill", sensitivity: nil)
         viewModel.turns = [ChatTurn(role: .user, text: "Summarize this article")]
         let changed = await router.resolveTool(
             name: "assistant_artifacts_update_status",
@@ -226,8 +226,8 @@ final class FloSpotCompareTests: XCTestCase {
         let harness = artifactHarness()
         defer { harness.installed.end() }
         let (store, viewModel, router) = (harness.store, harness.viewModel, harness.router)
-        _ = store.add(kind: .bug, body: "HR alert fires uphill")
-        let other = store.add(kind: .feature, body: "Coach voice too loud")
+        _ = store.add(kind: .bug, body: "HR alert fires uphill", sensitivity: nil)
+        let other = store.add(kind: .feature, body: "Coach voice too loud", sensitivity: nil)
         viewModel.turns = [ChatTurn(role: .user, text: "Mark the uphill alert bug resolved")]
         let changed = await router.resolveTool(
             name: "assistant_artifacts_update_status",
@@ -242,7 +242,7 @@ final class FloSpotCompareTests: XCTestCase {
     func testAStatusTheUserAskedForChangesOnTheirYes() async throws {
         let harness = artifactHarness()
         defer { harness.installed.end() }
-        let bug = harness.store.add(kind: .bug, body: "HR alert fires uphill")
+        let bug = harness.store.add(kind: .bug, body: "HR alert fires uphill", sensitivity: nil)
         harness.viewModel.turns = [ChatTurn(role: .user, text: "Mark the uphill alert bug resolved")]
         let changed = await resolveAfterYes(
             harness, name: "assistant_artifacts_update_status",
@@ -262,13 +262,13 @@ final class FloSpotCompareTests: XCTestCase {
         let confirmations = AssistantActionConfirmations()
         var turns = [ChatTurn(role: .user, text: "Note: buy milk")]
         let ask = AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns, now: Date())
-        _ = AssistantMemoryNamespace.addArtifact(kind: .note, body: "buy milk", store: store, context: ask)
+        _ = AssistantMemoryNamespace.addArtifact(kind: .note, body: "buy milk", store: store, sensitivity: nil, context: ask)
         turns.append(ChatTurn(role: .assistant, text: "Save it?"))
         confirmations.showPending(in: &turns, spokenReply: false)
         turns.append(ChatTurn(role: .user, text: "yes"))
         let confirmed = AssistantMemoryNamespace.DestructiveActionContext(confirmations: confirmations, turns: turns, now: Date())
 
-        let result = AssistantMemoryNamespace.addArtifact(kind: .note, body: "buy milk", store: store, context: confirmed)
+        let result = AssistantMemoryNamespace.addArtifact(kind: .note, body: "buy milk", store: store, sensitivity: nil, context: confirmed)
 
         guard case let .record(fields) = result, case .boolean(false) = fields["saved"], case .string = fields["note"] else {
             return XCTFail("reported as saved: \(result)")
@@ -281,7 +281,7 @@ final class FloSpotCompareTests: XCTestCase {
     func testDroppingLinesTheUserDidNotNameWaitsForTheirYes() async throws {
         let harness = artifactHarness()
         defer { harness.installed.end() }
-        let list = harness.store.add(kind: .note, body: "Groceries\n- milk\n- eggs\n- bread")
+        let list = harness.store.add(kind: .note, body: "Groceries\n- milk\n- eggs\n- bread", sensitivity: nil)
         harness.viewModel.turns = [ChatTurn(role: .user, text: "Summarize this article")]
         let args = #"{"kind":"note","body":"Groceries","user_quote":"Summarize this article","id":"\#(list.id.uuidString)"}"#
         let asked = await harness.router.resolveTool(name: "assistant_artifacts_add", argsJSON: args)
@@ -292,7 +292,7 @@ final class FloSpotCompareTests: XCTestCase {
     func testDroppingALineTheUserNamedChangesOnTheirYes() async throws {
         let harness = artifactHarness()
         defer { harness.installed.end() }
-        let list = harness.store.add(kind: .note, body: "Groceries\n- milk\n- eggs\n- bread")
+        let list = harness.store.add(kind: .note, body: "Groceries\n- milk\n- eggs\n- bread", sensitivity: nil)
         harness.viewModel.turns = [ChatTurn(role: .user, text: "Take eggs off the grocery list")]
         let changed = await resolveAfterYes(
             harness, name: "assistant_artifacts_add",

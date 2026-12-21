@@ -54,6 +54,12 @@ enum MissingReason: String, Codable, Sendable {
     /// be read just now (the phone locked, a sync rewriting them). Never
     /// "the user has no data".
     case unreadable
+
+    /// The value comes from Apple Health or the iPhone's motion sensor, and
+    /// the provider answering this turn may train on what it receives, so it
+    /// is not given it (`HealthDataSharing`). The detail names the providers
+    /// that can answer; the model says so instead of guessing.
+    case notSharedWithProvider
 }
 
 // MARK: - Availability
@@ -85,8 +91,8 @@ struct Availability: Sendable {
     /// Availability of every workout-backed namespace: unavailable until the
     /// archive holds a single workout, otherwise valid across the span of
     /// archived workout dates. Shared by the `walks.*` and `hrr.*` namespaces.
-    static func workouts(in archive: SessionArchive) -> Availability {
-        let dates = archive.store.entries.filter { $0.sessionType == .workout }.map(\.date)
+    static func workouts(in archive: FactArchive) -> Availability {
+        let dates = archive.entries.filter { $0.sessionType == .workout }.map(\.date)
         guard let earliest = dates.min(), let latest = dates.max() else { return .unavailable }
         return Availability(hasData: true, validRange: earliest ... latest, lastUpdated: latest)
     }

@@ -22,7 +22,6 @@ extension SessionDataMigrations {
     /// (`endMigrationPass`).
     /// A night with no earlier nights to form its baseline is left as it is.
     func runInsufficientDataMigrationIfNeeded() async {
-        let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: Self.insufficientDataMigrationKey) else { return }
         // No baseline yet — can't evaluate the gate. Try again on next launch.
         guard baselineTracker.recoveryBaselineStats != nil else {
@@ -40,7 +39,7 @@ extension SessionDataMigrations {
             case .unchanged: break
             }
         }
-        let finished = Self.endMigrationPass(key: Self.insufficientDataMigrationKey, complete: tally.missed == 0)
+        let finished = Self.endMigrationPass(key: Self.insufficientDataMigrationKey, complete: tally.missed == 0, defaults: defaults)
         debugLog("[InsufficientDataMigration] \(finished ? "Complete" : "Pass done, runs again"). Rescored \(tally.rescored) of \(tally.candidates) candidate sessions (\(tally.missed) unread or unwritten).")
     }
 

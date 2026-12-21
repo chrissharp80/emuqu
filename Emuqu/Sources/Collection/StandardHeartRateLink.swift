@@ -53,11 +53,10 @@ import Foundation
 ///
 /// ## Threading
 ///
-/// The central runs on the main queue, so every delegate callback arrives on
-/// the main thread in the order iOS delivered it; `MainActor.assumeIsolated`
-/// states that rather than hopping through a `Task`, which would not preserve
-/// the order of the beats. A discovery from a scan is the exception: the order
-/// of those does not matter, so it hops through a task.
+/// The central runs on the main queue, so CoreBluetooth calls the delegate on
+/// the main thread in the order it delivered; the `@preconcurrency`
+/// conformance states that and checks it at each call, and every callback is
+/// applied directly, so the order of the beats is kept.
 @MainActor
 final class StandardHeartRateLink: NSObject {
     enum LinkError: Error, Equatable {
@@ -388,66 +387,50 @@ final class StandardHeartRateLink: NSObject {
     }
 }
 
-extension StandardHeartRateLink: CBCentralManagerDelegate {
-    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        MainActor.assumeIsolated { powerChanged() }
+extension StandardHeartRateLink: @preconcurrency CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        powerChanged()
     }
 
-    /// Hops to the main actor through a task: the order of discoveries does not
-    /// matter, and each carries only what the lookup compares.
-    nonisolated func centralManager(
+    func centralManager(
         _ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any], rssi _: NSNumber
     ) {
-        let peripheralId = peripheral.identifier
-        let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
-        Task { @MainActor [weak self] in self?.discovered(peripheralId, name: name) }
+        discovered(peripheral.identifier, name: advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name)
     }
 
-    nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        MainActor.assumeIsolated { connected(peripheral) }
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        connected(peripheral)
     }
 
-    nonisolated func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        MainActor.assumeIsolated { lost(peripheral, error: error) }
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        lost(peripheral, error: error)
     }
 
-    nonisolated func centralManager(
-        _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
-    ) {
-        MainActor.assumeIsolated { lost(peripheral, error: error) }
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        lost(peripheral, error: error)
     }
 }
 
-extension StandardHeartRateLink: CBPeripheralDelegate {
-    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        MainActor.assumeIsolated { discoveredServices(on: peripheral, error: error) }
+extension StandardHeartRateLink: @preconcurrency CBPeripheralDelegate {
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        discoveredServices(on: peripheral, error: error)
     }
 
-    nonisolated func peripheral(
-        _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?
-    ) {
-        MainActor.assumeIsolated { discoveredCharacteristics(of: service, on: peripheral, error: error) }
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        discoveredCharacteristics(of: service, on: peripheral, error: error)
     }
 
-    nonisolated func peripheral(
-        _ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?
-    ) {
-        let isNotifying = characteristic.isNotifying
-        MainActor.assumeIsolated { notificationStateChanged(on: peripheral, isNotifying: isNotifying, error: error) }
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        notificationStateChanged(on: peripheral, isNotifying: characteristic.isNotifying, error: error)
     }
 
-    nonisolated func peripheral(
-        _ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?
-    ) {
-        let data = characteristic.value
-        MainActor.assumeIsolated {
-            guard characteristic.uuid == Self.heartRateMeasurement else { return }
-            if let error {
-                receiveFailed(from: peripheral, error: error)
-            } else if let data {
-                received(data, from: peripheral)
-            }
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard characteristic.uuid == Self.heartRateMeasurement else { return }
+        if let error {
+            receiveFailed(from: peripheral, error: error)
+        } else if let data = characteristic.value {
+            received(data, from: peripheral)
         }
     }
 }

@@ -22,7 +22,7 @@ final class PrivacyControlsTests: XCTestCase {
     /// syncs to the user's other Apple devices over iCloud. What this app
     /// copies is overnight RMSSD, DFA α1 and the debug log.
     func testPasteboardWritesAreLocalOnly() {
-        let options = PasteboardWriter.pasteboardOptions(preserveForPaste: true)
+        let options = PasteboardWriter.pasteboardOptions(now: Date())
         XCTAssertEqual(
             options[.localOnly] as? Bool, true,
             "Copied health data would sync to the user's other devices over iCloud."
@@ -30,31 +30,19 @@ final class PrivacyControlsTests: XCTestCase {
     }
 
     /// A report's Copy as text is the one write the user's other devices may
-    /// receive (Universal Clipboard); it keeps the same expiry rule, and
-    /// every other write stays local.
+    /// receive (Universal Clipboard); every other write stays local.
     func testOnlyReportTextLeavesTheDevice() {
-        XCTAssertNil(PasteboardWriter.reportTextOptions(preserveForPaste: true)[.localOnly])
-        XCTAssertNotNil(PasteboardWriter.reportTextOptions(preserveForPaste: false)[.expirationDate])
-        XCTAssertEqual(PasteboardWriter.pasteboardOptions(preserveForPaste: true)[.localOnly] as? Bool, true)
+        XCTAssertNil(PasteboardWriter.reportTextOptions(now: Date())[.localOnly])
+        XCTAssertEqual(PasteboardWriter.pasteboardOptions(now: Date())[.localOnly] as? Bool, true)
     }
 
-    /// The expiry is user-configurable — some people copy a report and paste it
-    /// minutes later — but when the toggle is off the 60-second security cap
-    /// must apply.
-    func testPasteboardExpiryFollowsTheUserSetting() {
-        let capped = PasteboardWriter.pasteboardOptions(preserveForPaste: false)
-        let expiry = try? XCTUnwrap(capped[.expirationDate] as? Date)
-        XCTAssertNotNil(expiry, "Expiry must be set when the user has not opted out.")
-        if let expiry {
-            let seconds = expiry.timeIntervalSinceNow
-            XCTAssertGreaterThan(seconds, 50)
-            XCTAssertLessThanOrEqual(seconds, 60)
-        }
-
-        XCTAssertNil(
-            PasteboardWriter.pasteboardOptions(preserveForPaste: true)[.expirationDate],
-            "The user asked for the clipboard to survive; it must not expire."
-        )
+    /// Every copy, the report's included, is cleared ten minutes after it is
+    /// made: copied health data does not sit on the pasteboard.
+    func testEveryWriteExpiresAfterTenMinutes() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let tenMinutesLater = now.addingTimeInterval(10 * 60)
+        XCTAssertEqual(PasteboardWriter.pasteboardOptions(now: now)[.expirationDate] as? Date, tenMinutesLater)
+        XCTAssertEqual(PasteboardWriter.reportTextOptions(now: now)[.expirationDate] as? Date, tenMinutesLater)
     }
 
     /// Every write goes through `PasteboardWriter`. Four call sites existed and
@@ -94,7 +82,7 @@ final class PrivacyControlsTests: XCTestCase {
     /// control-flow property directly: the flush is lexically inside a `defer`.
     func testTheStreamBufferFlushIsDeferred() throws {
         let file = try sourceRoot()
-            .appendingPathComponent("Assistant/ViewModel/AssistantToolRunner+Tools.swift")
+            .appendingPathComponent("Assistant/ViewModel/AssistantToolRunner+StreamRound.swift")
         let text = try String(contentsOf: file, encoding: .utf8)
 
         let flushLines = text.split(separator: "\n", omittingEmptySubsequences: false)

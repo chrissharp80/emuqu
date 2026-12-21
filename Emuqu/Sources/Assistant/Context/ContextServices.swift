@@ -13,6 +13,8 @@ struct ContextServices: Sendable {
     var analysisSummaryCache: AnalysisSummaryCache { container.assistant.analysisSummaryCache }
     var liveHRVBroker: LiveHRVBroker { container.assistant.liveHRVBroker }
     var liveWorkoutBroker: LiveWorkoutBroker { container.assistant.liveWorkoutBroker }
+    /// The live workout as a provider with `sharing` may see it.
+    func liveWorkoutFeed(sharing: HealthDataSharing) -> LiveWorkoutFeed { LiveWorkoutFeed(container, sharing: sharing) }
     var sessionArchive: SessionArchive { container.storage.sessionArchive }
     var settingsManager: SettingsManager { container.app.settingsManager }
     /// The app's recording collector, once launch has bound it.

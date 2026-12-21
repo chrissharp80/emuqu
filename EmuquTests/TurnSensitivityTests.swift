@@ -39,14 +39,17 @@ final class TurnSensitivityTests: XCTestCase {
         XCTAssertFalse(refused.maySendToEveryProvider)
     }
 
-    func testTheMarkSurvivesStorageAndAnOldTranscriptHasNone() throws {
+    /// A reply saved before replies were marked for Apple Health reads as
+    /// marked `.appleHealth`: it was written with Apple Health in front of the
+    /// model (`ChatTurn.init(from:)`).
+    func testTheMarkSurvivesStorageAndAnOldReplyReadsAsAppleHealth() throws {
         let marked = try XCTUnwrap(exchange().dropFirst().first)
         let decoded = try JSONDecoder().decode(ChatTurn.self, from: JSONEncoder().encode(marked))
         XCTAssertEqual(decoded.sensitivity, .ambientLocation)
         let legacy = Data("""
         {"id":"\(UUID().uuidString)","role":"assistant","text":"hi","createdAt":\(Date().timeIntervalSinceReferenceDate)}
         """.utf8)
-        XCTAssertNil(try JSONDecoder().decode(ChatTurn.self, from: legacy).sensitivity)
+        XCTAssertEqual(try JSONDecoder().decode(ChatTurn.self, from: legacy).sensitivity, .appleHealth)
     }
 
     /// The summary is sent to whichever provider answers next, so Apple's
@@ -61,7 +64,7 @@ final class TurnSensitivityTests: XCTestCase {
             factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("facts.json"))
         )
         let dropped = AssistantViewModel.truncateForSend(exchange(), provider: .apple).kept
-        let prompt = model.summarizationPrompt(dropped)
+        let prompt = model.summarizationPrompt(dropped, for: .apple)
         XCTAssertFalse(prompt.contains("Main St"))
         XCTAssertTrue(prompt.contains("Where am I?"))
     }

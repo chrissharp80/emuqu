@@ -6,13 +6,18 @@ import Foundation
 struct AppTaskHealthImport {
     let services: FactServices
 
-    private var appTaskHealthImporter: HealthWorkoutImporter {
-        let health = services.healthKitManager
-        return HealthWorkoutImporter(access: health.access, training: health.training, heartRate: health.heartRate)
+    /// The importer and the archive it compares with and saves to; nil for a
+    /// provider not given Apple Health (`FactServices.healthKitManager`).
+    private var healthImport: (importer: HealthWorkoutImporter, archive: SessionArchive)? {
+        guard let health = services.healthKitManager, let archive = services.archive.appleHealthImportArchive else { return nil }
+        return (HealthWorkoutImporter(access: health.access, training: health.training, heartRate: health.heartRate), archive)
     }
 
+    private static let withheld = AppleHealthWithheld.answer("Apple Health's workouts")
+
     func appTaskHealthList() async -> FactValue {
-        guard let candidates = await appTaskHealthImporter.candidates(days: 30, archive: services.sessionArchive) else {
+        guard let healthImport else { return Self.withheld }
+        guard let candidates = await healthImport.importer.candidates(days: 30, archive: healthImport.archive) else {
             return .missing(reason: .notYetComputed, detail: "Apple Health could not be read just now")
         }
         guard !candidates.isEmpty else { return .missing(reason: .notRecorded, detail: "every workout in Apple Health from the last 30 days is already in Emuqu") }
@@ -30,7 +35,8 @@ struct AppTaskHealthImport {
         guard let date, FactLocalDay.formatter().date(from: date) != nil else {
             return .missing(reason: .invalidParameter, detail: "import_health_workout needs `date` as YYYY-MM-DD")
         }
-        guard let candidates = await appTaskHealthImporter.candidates(days: 30, archive: services.sessionArchive) else {
+        guard let healthImport else { return Self.withheld }
+        guard let candidates = await healthImport.importer.candidates(days: 30, archive: healthImport.archive) else {
             return .missing(reason: .notYetComputed, detail: "Apple Health could not be read just now")
         }
         let day = FactLocalDay.formatter()
@@ -41,13 +47,15 @@ struct AppTaskHealthImport {
             return .missing(reason: .invalidParameter, detail: onDay.isEmpty ? "no workout to import on \(date)" : "\(onDay.count) workouts on \(date); say which sport")
         }
         if let ask = importUnconfirmed(candidate) { return ask }
-        return await appTaskHealthImport(candidate)
+        return await appTaskHealthImport(candidate, with: healthImport)
     }
 
-    private func appTaskHealthImport(_ candidate: HealthWorkoutImporter.Candidate) async -> FactValue {
-        switch await appTaskHealthImporter.session(for: candidate) {
+    private func appTaskHealthImport(
+        _ candidate: HealthWorkoutImporter.Candidate, with healthImport: (importer: HealthWorkoutImporter, archive: SessionArchive)
+    ) async -> FactValue {
+        switch await healthImport.importer.session(for: candidate) {
         case let .session(session):
-            if let failed = await appTaskHealthSave(session) { return failed }
+            if let failed = await appTaskHealthSave(session, to: healthImport.archive) { return failed }
             return .record(["done": .string("imported the workout"), "date": .date(candidate.startDate), "sport": .string(candidate.sport.rawValue), "source": .string(candidate.sourceLabel)])
         case .gone: return .missing(reason: .notRecorded, detail: "that workout is no longer in Apple Health")
         case .unanswered: return .missing(reason: .notYetComputed, detail: "Apple Health could not be read just now")
@@ -68,8 +76,7 @@ struct AppTaskHealthImport {
     }
 
     /// Saved as the Apple Health import screen saves one; nil once saved.
-    private func appTaskHealthSave(_ session: HRVSession) async -> FactValue? {
-        let archive = services.sessionArchive
+    private func appTaskHealthSave(_ session: HRVSession, to archive: SessionArchive) async -> FactValue? {
         do {
             _ = try await Task.detached { try archive.archiveRebuilt(session, requestingReupload: true) }.value
             return nil

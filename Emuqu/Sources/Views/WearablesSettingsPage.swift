@@ -106,6 +106,7 @@ struct WearablesSettingsPage: View {
             onAccept: {
                 broadcastAcknowledged = true
                 settingsManager.settings.enableZwiftBroadcast = true
+                dependencies.collection.zwiftPeripheralBroadcaster.prepare()
                 showingBroadcastExplainer = false
             },
             onDecline: {
@@ -375,15 +376,18 @@ struct WearablesSettingsPage: View {
     }
 
     /// Turning on first shows the disclosure if this device has not accepted
-    /// it; the setting flips when the user accepts. Turning off also stops an
-    /// advertisement already running for the current workout.
+    /// it; the setting flips when the user accepts. Turning on builds the
+    /// broadcaster's peripheral manager now, so its Bluetooth prompt shows
+    /// here and the radio is ready by the next workout's start. Turning off
+    /// also stops an advertisement already running for the current workout.
     private func setBroadcast(_ on: Bool) {
         if on && !broadcastAcknowledged {
             showingBroadcastExplainer = true
             return
         }
         settingsManager.settings.enableZwiftBroadcast = on
-        if !on { dependencies.collection.zwiftPeripheralBroadcaster.stopBroadcasting() }
+        let broadcaster = dependencies.collection.zwiftPeripheralBroadcaster
+        if on { broadcaster.prepare() } else { broadcaster.stopBroadcasting() }
     }
 
     // MARK: - Foot pod section

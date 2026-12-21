@@ -619,7 +619,8 @@ final class BaselineTrackerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: archiveDirectory) }
         let collector = RRCollector(
             polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
-            archive: SessionArchive(directory: archiveDirectory), baselineTracker: tracker,
+            archive: SessionArchive(directory: archiveDirectory), rawBackup: TestCollectorStores.rawBackup(in: archiveDirectory),
+            baselineTracker: tracker,
             settingsManager: AppDependencies.current.app.settingsManager,
             services: CollectorServices(.current)
         )

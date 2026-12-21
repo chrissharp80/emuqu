@@ -17,6 +17,8 @@ final class WorkoutAccidentalStartTests: XCTestCase {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
                 archive: SessionArchive(directory: directory),
+                rawBackup: TestCollectorStores.rawBackup(in: directory),
+                baselineTracker: TestCollectorStores.baselineTracker(in: directory),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )
@@ -64,7 +66,7 @@ final class WorkoutAccidentalStartTests: XCTestCase {
     }
 
     private func makeRecorder() -> WorkoutRecorder {
-        WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
     }
 
     /// An indoor workout with no heart-rate source that ran `seconds` on the
@@ -162,6 +164,7 @@ final class WorkoutAccidentalStartTests: XCTestCase {
         await recorder.stopAndWaitForHRR()
 
         recorder.acknowledgeFinished()
+        await recorder.ticker.backupWriter.drained()
 
         XCTAssertNil(recorder.session.services.workoutTrackBackup.retrieve(workout.id))
         XCTAssertFalse(collector.archive.store.exists(workout.id))

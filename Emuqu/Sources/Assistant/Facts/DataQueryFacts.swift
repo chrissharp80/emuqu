@@ -13,7 +13,7 @@ import Foundation
 // (SQL holds dots and brackets). It changes nothing (`.readOnly`).
 struct DataQueryNamespace: FactNamespaceResolver {
     let namespace = "data"
-    let archive: SessionArchive
+    let archive: FactArchive
     let settings: @Sendable () -> UserSettings
 
     var entries: [FactEntry] {
@@ -34,7 +34,7 @@ struct DataQueryNamespace: FactNamespaceResolver {
         }
         let snapshot = settings()
         let querySettings = DataQuerySettings(
-            age: snapshot.age, typicalSleepHours: snapshot.typicalSleepHours, ftp: .current(snapshot)
+            ageOnNight: { [archive, settings] in archive.ageOnNight(of: $0, settings: settings()) }, typicalSleepHours: snapshot.typicalSleepHours, ftp: .current(snapshot)
         )
         let prepared = DataQueryRun.preparedRows(for: DataQueryRun.tablesNamed(in: sql), archive: archive, settings: querySettings)
         let archive = archive
@@ -65,10 +65,10 @@ enum DataQueryRun {
     /// The rows of each prepared table the query names, from the record
     /// builders Flo's other tools use, on the main actor they are isolated to.
     @MainActor
-    static func preparedRows(for tables: [DataQueryTable], archive: SessionArchive, settings: DataQuerySettings) -> [String: [[DataQueryCell]]] {
+    static func preparedRows(for tables: [DataQueryTable], archive: FactArchive, settings: DataQuerySettings) -> [String: [[DataQueryCell]]] {
         tables.reduce(into: [:]) { rows, table in
             guard case let .prepared(build) = table.source else { return }
-            let sessions = archive.store.entries
+            let sessions = archive.entries
                 .filter { table.sessionTypes.contains($0.sessionType) }
                 .sorted { $0.date < $1.date }
                 .compactMap { archive.retrieveLightweightOrLog($0.sessionId) }
@@ -78,7 +78,7 @@ enum DataQueryRun {
 
     /// Opens a connection over every table and runs `sql` on it. Runs off
     /// the main actor: a scan of every beat reads every recording.
-    static func execute(_ sql: String, prepared: [String: [[DataQueryCell]]], archive: SessionArchive) -> DataQueryOutcome {
+    static func execute(_ sql: String, prepared: [String: [[DataQueryCell]]], archive: FactArchive) -> DataQueryOutcome {
         let tables = DataQueryTable.all.map { DataQueryTableBox(definition: $0, preparedRows: prepared[$0.name] ?? [], archive: archive) }
         let result: Result<DataQueryResult, DataQueryError>
         do throws(DataQueryError) {

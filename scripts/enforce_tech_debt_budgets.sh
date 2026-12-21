@@ -58,7 +58,7 @@ watch_budget="$(read_budget "$WATCH_BUDGET_FILE")"
 # `SessionArchive.archive(_:)`, and a verb list that does not know "archive"
 # lets `_ = try? archive.archive(...)` calls — the shape found in
 # HealthKitManager, WorkoutSessionLifecycle+Metrics, RRCollector+NapRepairMigration,
-# DashboardV2View+Cards and RecoveryScoreDetailView — sit in the tree while
+# DashboardV2View and RecoveryScoreDetailView — sit in the tree while
 # this gate reports 0. A swallowed archive write is a lost night of recorded
 # data.
 #
@@ -153,6 +153,7 @@ PLATFORM_SINGLETONS = (
     "URLSession", "UIApplication", "MXMetricManager", "AVAudioApplication",
     "WidgetCenter", "AppTransaction", "AVAudioSession", "FileManager",
     "NotificationCenter", "UNUserNotificationCenter", "WCSession", "HKHealthStore",
+    "URLCache",
 )
 PLATFORM = re.compile(r"\b(?:" + "|".join(PLATFORM_SINGLETONS) + r")\.shared\b")
 

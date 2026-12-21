@@ -188,9 +188,9 @@ final class GeminiProvider: KeyedCloudProvider, Sendable {
     /// turn carrying the function calls, then a user turn carrying the matching
     /// responses. A result that is not JSON (a plain-text resolver error) is
     /// sent as the text itself rather than dropped.
-    private static func toolRoundContents(_ round: [ToolExchange]) -> [RequestBody.Content] {
+    static func toolRoundContents(_ round: [ToolExchange]) -> [RequestBody.Content] {
         let callParts: [RequestBody.Part] = round.map { exchange in
-            let argsObj = (try? JSONSerialization.jsonObject(with: Data(exchange.inputJSON.utf8))) as? [String: Any] ?? [:]
+            let argsObj = FactResolverRegistry.argumentObject(fromJSON: exchange.inputJSON) ?? unparsedArguments(exchange)
             return .init(
                 functionCall: .init(name: exchange.toolName, args: AnyJSON(argsObj)),
                 thoughtSignature: thoughtSignature(fromToolUseID: exchange.toolUseID)
@@ -209,6 +209,18 @@ final class GeminiProvider: KeyedCloudProvider, Sendable {
             .init(role: "user", parts: responseParts)
         ]
     }
+
+    /// A call's arguments that are not a JSON object, kept as text, so the
+    /// replayed call says what was sent instead of claiming it sent nothing.
+    /// The stream never emits such a call (`AIStreamEvent.toolUse`), but a
+    /// call another provider made in this turn is replayed here too.
+    private static func unparsedArguments(_ exchange: ToolExchange) -> [String: Any] {
+        debugLog("[Gemini] replaying \(exchange.toolName) whose arguments are not a JSON object", level: .warning)
+        return [unparsedArgumentsKey: exchange.inputJSON]
+    }
+
+    /// The key a replayed call's unreadable arguments are kept under.
+    static let unparsedArgumentsKey = "arguments_text"
 
     /// Separator between the synthesised call id and the call's thought
     /// signature. The id is opaque to the rest of the app and comes back

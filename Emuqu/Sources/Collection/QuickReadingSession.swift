@@ -14,6 +14,8 @@ final class QuickReadingSession {
     let baselineTracker: BaselineTracker
     let cloudSyncManager: CloudKitSyncManager
     let deviceStatus: DeviceStatus
+    /// Plays the reading-complete haptic.
+    let haptics: HapticCuePlayer
     /// The training load a quick reading is scored with.
     let trainingQueries: TrainingHealthQueries
     let overnightStreaming: OvernightStreamingCoordinator
@@ -37,6 +39,7 @@ final class QuickReadingSession {
         baselineTracker: BaselineTracker,
         cloudSyncManager: CloudKitSyncManager,
         deviceStatus: DeviceStatus,
+        haptics: HapticCuePlayer,
         trainingQueries: TrainingHealthQueries,
         overnightStreaming: OvernightStreamingCoordinator,
         strapStream: StrapStreamSession,
@@ -58,11 +61,11 @@ final class QuickReadingSession {
         self.baselineTracker = baselineTracker
         self.cloudSyncManager = cloudSyncManager
         self.deviceStatus = deviceStatus
+        self.haptics = haptics
         self.trainingQueries = trainingQueries
         self.overnightStreaming = overnightStreaming
         self.strapStream = strapStream
-        self.strapRecorder = strapRecorder
-        self.strapBattery = strapBattery
+        (self.strapRecorder, self.strapBattery) = (strapRecorder, strapBattery)
         self.rawBackup = rawBackup
         self.recordingStore = recordingStore
         self.scoring = scoring

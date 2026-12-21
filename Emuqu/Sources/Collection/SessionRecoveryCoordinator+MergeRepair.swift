@@ -2,8 +2,9 @@ import Foundation
 
 // Merge data-loss repair: rebuilds, from the archive alone, resumed overnight
 // segments whose beat series lost the parent's beats in an earlier build's
-// merge. Backup, Trash and interrupted-workout recovery are in
-// `SessionRecoveryCoordinator+Backup.swift`.
+// merge. Backup recovery is in `SessionRecoveryCoordinator+BackupRecovery.swift`,
+// the Trash in `+Trash.swift` and interrupted-workout recovery in
+// `+InterruptedRecording.swift`.
 
 extension SessionRecoveryCoordinator {
     // MARK: - Merge Data Loss Repair

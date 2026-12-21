@@ -12,7 +12,7 @@ final class PolarManagerTests: XCTestCase {
         let manager = PolarManager()
 
         // Simulate starting streaming to initialize state
-        manager.stream.prepareStreamingStateForTesting()
+        manager.stream.beginForTest()
 
         // Create mock HR data with RR intervals available
         let mockSample = StrapHRSample(hr: 65, rrsMs: [920, 940, 930, 910], rrAvailable: true)
@@ -31,14 +31,14 @@ final class PolarManagerTests: XCTestCase {
 
         // Verify cumulative time is tracked
         let expectedCumulative: Int64 = 920 + 940 + 930 + 910
-        XCTAssertEqual(manager.stream.streamingCumulativeMsForTesting, expectedCumulative)
+        XCTAssertEqual(manager.stream.streamingCumulativeMs, expectedCumulative)
     }
 
     /// Test that RR intervals are skipped when rrAvailable is false
     func testRRDataSkippedWhenNotAvailable() {
         let manager = PolarManager()
 
-        manager.stream.prepareStreamingStateForTesting()
+        manager.stream.beginForTest()
 
         // Create mock HR data WITHOUT RR intervals
         let mockSample = StrapHRSample(hr: 65, rrsMs: [], rrAvailable: false)
@@ -49,14 +49,14 @@ final class PolarManagerTests: XCTestCase {
 
         // Verify NO RR intervals were added
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 0, "Should not extract RR when rrAvailable is false")
-        XCTAssertEqual(manager.stream.streamingCumulativeMsForTesting, 0, "Cumulative time should remain 0")
+        XCTAssertEqual(manager.stream.streamingCumulativeMs, 0, "Cumulative time should remain 0")
     }
 
     /// Test handling multiple samples in a single batch
     func testMultipleSamplesInBatch() {
         let manager = PolarManager()
 
-        manager.stream.prepareStreamingStateForTesting()
+        manager.stream.beginForTest()
 
         // Create multiple samples in one batch
         let sample1 = StrapHRSample(hr: 65, rrsMs: [920, 940], rrAvailable: true)
@@ -80,7 +80,7 @@ final class PolarManagerTests: XCTestCase {
     func testEmptyRRsMsArray() {
         let manager = PolarManager()
 
-        manager.stream.prepareStreamingStateForTesting()
+        manager.stream.beginForTest()
 
         // Edge case: rrAvailable is true but array is empty
         let mockSample = StrapHRSample(hr: 65, rrsMs: [], rrAvailable: true)
@@ -98,20 +98,20 @@ final class PolarManagerTests: XCTestCase {
     func testCumulativeTimeTracking() {
         let manager = PolarManager()
 
-        manager.stream.prepareStreamingStateForTesting()
+        manager.stream.beginForTest()
 
         // First batch
         let batch1 = [StrapHRSample(hr: 65, rrsMs: [1000, 1000], rrAvailable: true)]
 
         manager.stream.ingestHeartRate(batch1)
-        XCTAssertEqual(manager.stream.streamingCumulativeMsForTesting, 2000)
+        XCTAssertEqual(manager.stream.streamingCumulativeMs, 2000)
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 2)
 
         // Second batch - cumulative should continue
         let batch2 = [StrapHRSample(hr: 65, rrsMs: [1000, 1000, 1000], rrAvailable: true)]
 
         manager.stream.ingestHeartRate(batch2)
-        XCTAssertEqual(manager.stream.streamingCumulativeMsForTesting, 5000, "Cumulative time should be 5 seconds")
+        XCTAssertEqual(manager.stream.streamingCumulativeMs, 5000, "Cumulative time should be 5 seconds")
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 5, "Should have 5 total points")
 
         // Verify t_ms values are cumulative
@@ -126,13 +126,13 @@ final class PolarManagerTests: XCTestCase {
     func testWallClockTimeCapture() {
         let manager = PolarManager()
 
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         let mockSample = StrapHRSample(hr: 65, rrsMs: [920], rrAvailable: true)
 
         let mockHrData: [StrapHRSample] = [mockSample]
 
-        manager.stream.ingestHeartRateForTesting(mockHrData, elapsedMs: 120)
+        manager.stream.ingestHeartRate(mockHrData, elapsedMs: 120)
 
         XCTAssertEqual(
             manager.stream.streamedRRPoints[0].wallClockMs,
@@ -145,7 +145,7 @@ final class PolarManagerTests: XCTestCase {
     func testRealisticTwoMinuteStream() {
         let manager = PolarManager()
 
-        manager.stream.prepareStreamingStateForTesting()
+        manager.stream.beginForTest()
 
         // Simulate ~2 minutes at 65 bpm (130 beats)
         // Typical RR interval at 65 bpm is ~923ms
@@ -169,7 +169,7 @@ final class PolarManagerTests: XCTestCase {
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 130, "Should collect 130 beats")
 
         // Verify total duration is approximately 2 minutes
-        let totalDurationMs = manager.stream.streamingCumulativeMsForTesting
+        let totalDurationMs = manager.stream.streamingCumulativeMs
         XCTAssertEqual(
             totalDurationMs,
             expectedCumulativeMs,
@@ -179,7 +179,7 @@ final class PolarManagerTests: XCTestCase {
 
     func testBatteryCallbackIgnoresNonConnectedDevice() {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "ACTIVE-DEVICE", type: .h10)
+        manager.connectForTest(id: "ACTIVE-DEVICE", type: .h10)
 
         manager.linkEvents.apply(.battery(deviceId: "OTHER-DEVICE", level: 42))
         XCTAssertNil(manager.batteryLevel, "Battery should ignore callbacks from non-active device IDs")
@@ -190,7 +190,7 @@ final class PolarManagerTests: XCTestCase {
 
     func testBatteryCallbackIgnoresInvalidPercentageValues() {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "ACTIVE-DEVICE", type: .h10)
+        manager.connectForTest(id: "ACTIVE-DEVICE", type: .h10)
 
         manager.linkEvents.apply(.battery(deviceId: "ACTIVE-DEVICE", level: 84))
         XCTAssertEqual(manager.batteryLevel, 84, "Valid battery percentages should be published")
@@ -199,14 +199,14 @@ final class PolarManagerTests: XCTestCase {
         XCTAssertEqual(manager.batteryLevel, 84, "Out-of-range battery callbacks should be ignored")
 
         let managerWithOnlyInvalidValue = PolarManager()
-        managerWithOnlyInvalidValue.setConnectedDeviceForTesting(id: "ACTIVE-DEVICE", type: .h10)
+        managerWithOnlyInvalidValue.connectForTest(id: "ACTIVE-DEVICE", type: .h10)
         managerWithOnlyInvalidValue.linkEvents.apply(.battery(deviceId: "ACTIVE-DEVICE", level: 200))
         XCTAssertNil(managerWithOnlyInvalidValue.batteryLevel, "Invalid first callback should not fake a percentage")
     }
 
     func testFirmwareCallbackIgnoresNonConnectedDevice() {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "ACTIVE-DEVICE", type: .h10)
+        manager.connectForTest(id: "ACTIVE-DEVICE", type: .h10)
         let firmwareUUID = CBUUID(string: "2A26")
 
         manager.linkEvents.apply(.deviceInformation(deviceId: "OTHER-DEVICE", uuid: firmwareUUID.uuidString, value: "5.1.0"))
@@ -218,14 +218,14 @@ final class PolarManagerTests: XCTestCase {
 
     func testFirmwareCallbackIgnoresNonFirmwareCharacteristic() {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "ACTIVE-DEVICE", type: .h10)
+        manager.connectForTest(id: "ACTIVE-DEVICE", type: .h10)
         manager.linkEvents.apply(.deviceInformation(deviceId: "ACTIVE-DEVICE", uuid: "2A29", value: "ACME"))
         XCTAssertNil(manager.firmwareVersion, "Only 2A26/2A28 revision characteristics should update firmwareVersion")
     }
 
     func testSoftwareRevisionOverridesFirmwareRevision() {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "ACTIVE-DEVICE", type: .h10)
+        manager.connectForTest(id: "ACTIVE-DEVICE", type: .h10)
 
         manager.linkEvents.apply(.deviceInformation(deviceId: "ACTIVE-DEVICE", uuid: "2A26", value: "5.0.0"))
         XCTAssertEqual(manager.firmwareVersion, "5.0.0", "Firmware revision should be used as fallback when no software revision exists")
@@ -239,7 +239,7 @@ final class PolarManagerTests: XCTestCase {
 
     func testSoftwareRevisionCanArriveViaStringKeyCallback() {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "ACTIVE-DEVICE", type: .h10)
+        manager.connectForTest(id: "ACTIVE-DEVICE", type: .h10)
 
         manager.linkEvents.apply(.deviceInformationKey(deviceId: "ACTIVE-DEVICE", key: "2a28", value: "4.1.10"))
         XCTAssertEqual(manager.firmwareVersion, "4.1.10", "String-key callback should update displayed firmware from software revision")

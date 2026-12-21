@@ -11,15 +11,28 @@ enum BodyWeightInEffect {
     /// Health, kg.
     nonisolated static let populationBaselineKg = 75.0
 
+    /// The weight a workout is saved at, and whether it rests on Apple
+    /// Health: a Settings weight that may be filled from it
+    /// (`VO2SettingsWeight.mayBeFromAppleHealth`) is among those it is taken
+    /// from, or it is taken from Apple Health's history. The population
+    /// baseline rests on neither.
+    struct SavedWeight: Equatable, Sendable {
+        let kg: Double
+        let restsOnAppleHealth: Bool
+    }
+
     /// The weight a workout starting on `date` is saved at. `appleHealth` is
     /// Apple Health's answer, nil when the read went unanswered; it is read
     /// only without Settings weights. Nil when Apple Health was needed and
     /// did not answer; the population baseline when no list has a reading.
-    static func savedWeight(on date: Date, settings: [VO2DatedValue], appleHealth: [VO2DatedValue]?) -> Double? {
+    static func savedWeight(on date: Date, settings: [VO2SettingsWeight], appleHealth: [VO2DatedValue]?) -> SavedWeight? {
         guard settings.isEmpty else {
-            return VO2WeightSchedule.stableWeight(settings, on: date) ?? populationBaselineKg
+            let inEffect = VO2WeightSchedule.readingsInEffect(settings, on: date, dated: \.date)
+            let kg = VO2WeightSchedule.stableWeight(settings.map(\.dated), on: date) ?? populationBaselineKg
+            return SavedWeight(kg: kg, restsOnAppleHealth: inEffect.contains(where: \.mayBeFromAppleHealth))
         }
         guard let appleHealth else { return nil }
-        return VO2WeightSchedule.stableWeight(appleHealth, on: date) ?? populationBaselineKg
+        let kg = VO2WeightSchedule.stableWeight(appleHealth, on: date)
+        return SavedWeight(kg: kg ?? populationBaselineKg, restsOnAppleHealth: kg != nil)
     }
 }

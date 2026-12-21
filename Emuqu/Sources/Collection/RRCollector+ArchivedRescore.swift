@@ -3,26 +3,10 @@ import Foundation
 // MARK: - Archived copy of a rescored night
 
 extension RRCollector {
-    /// Observe `.reanalysisRewroteArchivedSession`, which
-    /// `SessionReanalysisCoordinator` posts on the main actor after it
-    /// rewrote a saved session, and carry that copy onto the review card
-    /// (`takeArchivedCopy`). The token goes into `notificationObservers`, so
-    /// `deinit` removes the observer. The observer runs on the posting
-    /// thread, so the card is updated before the poster bumps the archive
-    /// signal.
-    func installArchivedCopyListener() {
-        let token = NotificationCenter.default.addObserver(
-            forName: .reanalysisRewroteArchivedSession, object: nil, queue: nil
-        ) { [weak self] notification in
-            guard let rewrite = notification.object as? ArchivedSessionRewrite else { return }
-            MainActor.assumeIsolated { self?.takeArchivedCopy(rewrite) }
-        }
-        notificationObservers.add(token)
-    }
-
     /// A rescore (`onlyWhileAwaitingAcceptance`) reaches the card only while
     /// a night awaits acceptance; a sleep refresh reaches it whenever the
-    /// card holds the archive's copy.
+    /// card holds the archive's copy. Called by saved-session reanalysis
+    /// through `SessionReanalysisParts.adoptRewrite`.
     func takeArchivedCopy(_ rewrite: ArchivedSessionRewrite) {
         guard !rewrite.onlyWhileAwaitingAcceptance || sessionState.needsAcceptance else { return }
         adoptArchivedCopy(rewrite.session)

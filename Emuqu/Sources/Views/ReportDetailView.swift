@@ -273,13 +273,13 @@ struct ReportDetailView: View {
     }
 
     /// The PDF's text on the clipboard, for the user's other devices too
-    /// (`PasteboardWriter.copyReportText`).
+    /// (`PasteboardWriter.copyReportText`), cleared after ten minutes.
     private func copyText(_ url: URL) {
         guard let text = ReportText.fullText(ofPDFAt: url) else {
             errorMessage = String(localized: "This report has no text to copy.", bundle: LanguageManager.appBundle)
             return
         }
-        PasteboardWriter.copyReportText(text, preserveForPaste: dependencies.app.settingsManager.settings.preserveClipboardForPaste)
+        PasteboardWriter.copyReportText(text)
         copied = true
     }
 }

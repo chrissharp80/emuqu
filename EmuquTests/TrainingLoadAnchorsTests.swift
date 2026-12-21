@@ -84,4 +84,13 @@ final class TrainingLoadAnchorsTests: XCTestCase {
         XCTAssertEqual(shown, counted, accuracy: 1e-9)
         XCTAssertEqual(shown, 64, accuracy: 1e-9)
     }
+
+    /// A resting-HR read Apple Health did not answer keeps the resting HR the
+    /// load is scored against; only an answered "none" lets the setting in.
+    func testAnUnansweredAppleRestingHRKeepsTheStandingAnchor() {
+        let unanswered: Result<Double?, any Error> = .failure(HealthKitManager.HealthKitError.queryTimedOut("resting heart rate"))
+        XCTAssertEqual(TrainingHealthQueries.restingHRForAnchors(after: unanswered, standing: { 48 }), 48)
+        XCTAssertNil(TrainingHealthQueries.restingHRForAnchors(after: .success(nil), standing: { 48 }))
+        XCTAssertEqual(TrainingHealthQueries.restingHRForAnchors(after: .success(52), standing: { 48 }), 52)
+    }
 }

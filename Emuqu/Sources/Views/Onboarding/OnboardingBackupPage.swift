@@ -53,8 +53,9 @@ struct OnboardingBackupPage: View {
         Text(String(
             localized: """
             Optional. Turn this on to sync your recordings and settings between your own devices through your private \
-            iCloud account. Everything is encrypted on your iPhone before upload. Readings from Apple Health are never \
-            uploaded; scores Emuqu computes from them are. Uses your Apple ID; no sign-up needed.
+            iCloud account. Everything is encrypted on your iPhone before upload. Readings from Apple Health or your \
+            iPhone's motion sensor are never uploaded; scores Emuqu computes from them are. Uses your Apple ID; no sign-up \
+            needed.
             """,
             bundle: LanguageManager.appBundle
         ))

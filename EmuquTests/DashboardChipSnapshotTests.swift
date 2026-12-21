@@ -15,7 +15,7 @@ final class DashboardChipSnapshotTests: XCTestCase {
     private func hosted(_ view: some View) -> some View {
         view
             .environment(SnapshotFixtures.collector())
-            .environment(SettingsManager.shared)
+            .environment(AppDependencies.current.app.settingsManager)
     }
 
     /// Chips take their width from the row they sit in, so a lone chip is
@@ -29,6 +29,7 @@ final class DashboardChipSnapshotTests: XCTestCase {
     /// dashboard's padding, wider than a 375, 393 or 402pt iPhone, and the
     /// last chip ran off the screen. The row must fit the narrowest one.
     func testFourChipsFitTheNarrowestIPhone() {
+        useDefaultSettings()
         let dashboardPadding: CGFloat = 18 * 2
         let available = 375 - dashboardPadding
         let row = HStack(spacing: 8) {
@@ -37,7 +38,7 @@ final class DashboardChipSnapshotTests: XCTestCase {
             ContributorChip(variant: .vitals(status: .elevated, leadVital: "17.8 br/min"))
             ContributorChip(variant: .load(verdict: .building, subline: "CTL 55 · ramp 4.2"))
         }
-        let host = UIHostingController(rootView: row.environment(SnapshotFixtures.collector()).environment(SettingsManager.shared))
+        let host = UIHostingController(rootView: row.environment(SnapshotFixtures.collector()).environment(AppDependencies.current.app.settingsManager))
         let fitted = host.sizeThatFits(in: CGSize(width: available, height: 200))
         XCTAssertLessThanOrEqual(fitted.width, available)
     }

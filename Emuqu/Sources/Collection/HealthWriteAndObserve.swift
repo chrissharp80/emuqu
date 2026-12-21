@@ -267,104 +267,192 @@ final class HealthSampleReplacer {
 /// not new data.
 ///
 /// The observer's completion handler, which background delivery requires
-/// (HealthKit stops waking an app that never calls it), is called once the
-/// read is under way. HealthKit does not declare it `Sendable`, so it cannot
-/// be carried into the read's result handler. Nothing is lost if the app is
-/// suspended before the read answers: the anchor only moves once a read has
-/// answered, so the next fire, or the next launch, reads the same samples.
+/// (HealthKit stops waking an app that fails to call it three times), is
+/// called once the read it started and the delivery of what it found have
+/// finished, or at `completionDeadline`, whichever comes first: an app woken
+/// in the background is suspended once it calls it, so a handler called
+/// before the delivery let the app be suspended mid-delivery. A fire that
+/// lands while a read is under way is answered when the read run again for
+/// it ends. The anchor is kept only after the delivery, so samples whose
+/// delivery a suspension or a kill cut short are read again next time.
 enum HealthSampleWatch {
+    /// How long HealthKit is kept waiting for one delivery. A bound on the
+    /// app's own work, not a HealthKit figure: an anchored read has no
+    /// timeout of its own, and a completion never called counts against the
+    /// app.
+    static let completionDeadline: TimeInterval = 25
+
     /// The observer query to execute for `type`. `deliver` gets each
-    /// non-empty batch of other sources' samples, on HealthKit's queue.
+    /// non-empty batch of other sources' samples and returns once it has
+    /// handled them; HealthKit is told the delivery is done after that.
     static func observerQuery(
         for type: HKSampleType,
         anchorKey: String,
         store: HKHealthStore,
-        deliver: @escaping @Sendable ([HKSample]) -> Void
+        deliver: @escaping @Sendable ([HKSample]) async -> Void
     ) -> HKObserverQuery {
         HKObserverQuery(sampleType: type, predicate: nil) { [weak store] _, completion, error in
+            let done = ObserverCompletion(completion, type: type.identifier)
             if let error {
                 debugLog("[HealthSampleWatch] \(type.identifier) observer failed: \(error.localizedDescription)", level: .warning)
-            } else if let store {
-                requestRead(of: type, anchorKey: anchorKey, store: store, deliver: deliver)
+                return done.call(because: "observer error")
             }
-            completion()
+            guard let store else { return done.call(because: "store gone") }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + completionDeadline) {
+                done.call(because: "deadline passed before the read finished")
+            }
+            requestRead(of: type, anchorKey: anchorKey, store: store, deliver: deliver) {
+                done.call(because: "read and delivery finished")
+            }
         }
     }
 
-    /// One read per anchor key at a time.
+    /// HealthKit's observer completion handler, called exactly once from
+    /// whichever path gets there first: the read's end or the deadline.
+    /// `@unchecked Sendable` because HealthKit does not declare the handler
+    /// `Sendable`; this box carries it from the observer's queue to the
+    /// read's, and the lock makes every call after the first a no-op.
+    final class ObserverCompletion: @unchecked Sendable {
+        private let handler: HKObserverQueryCompletionHandler
+        private let type: String
+        private let called = OSAllocatedUnfairLock(initialState: false)
+
+        init(_ handler: @escaping HKObserverQueryCompletionHandler, type: String) {
+            self.handler = handler
+            self.type = type
+        }
+
+        /// Calls the handler unless it was already called; `reason` is logged.
+        func call(because reason: String) {
+            let isFirst = called.withLock { wasCalled -> Bool in
+                defer { wasCalled = true }
+                return !wasCalled
+            }
+            guard isFirst else { return }
+            debugLog("[HealthSampleWatch] \(type) observer completion: \(reason)", level: .info)
+            handler()
+        }
+    }
+
+    /// One read per anchor key at a time, and the completions waiting on it.
     struct ReadGate: Sendable {
-        /// The reads under way, by key: true when a request came during one.
-        private let reads = OSAllocatedUnfairLock<[String: Bool]>(initialState: [:])
+        /// Called when the read that answers a request ends.
+        typealias Settle = @Sendable () -> Void
+
+        /// The read under way for a key: whether a request came during it,
+        /// and every request's completion it answers.
+        private struct Read: Sendable {
+            var rerun = false
+            var settles: [Settle] = []
+        }
+
+        /// What `finishRead` tells the caller.
+        enum End {
+            /// A request came during the read: run it once more, as the one under way.
+            case again
+            /// The key is free; call these completions.
+            case done([Settle])
+        }
+
+        private let reads = OSAllocatedUnfairLock<[String: Read]>(initialState: [:])
 
         /// True when the caller starts the read for `key`. False when one is
-        /// under way: that one then runs once more when it ends.
-        func claimRead(_ key: String) -> Bool {
+        /// under way: that one then runs once more when it ends, and
+        /// `settle` is called when that run ends.
+        func claimRead(_ key: String, settle: @escaping Settle = {}) -> Bool {
             reads.withLock { reads in
-                guard reads[key] == nil else {
-                    reads[key] = true
-                    return false
+                guard var read = reads[key] else {
+                    reads[key] = Read(settles: [settle])
+                    return true
                 }
-                reads[key] = false
-                return true
+                read.rerun = true
+                read.settles.append(settle)
+                reads[key] = read
+                return false
             }
         }
 
-        /// The read for `key` ended. True when a request came during it and
-        /// `canRerun`: the caller runs it again, as the one under way. Else the
-        /// key is free.
-        func finishRead(_ key: String, canRerun: Bool = true) -> Bool {
+        /// The read for `key` ended. `.again` when a request came during it
+        /// and `canRerun`; else `.done` with every completion waiting on the key.
+        func finishRead(_ key: String, canRerun: Bool = true) -> End {
             reads.withLock { reads in
-                guard reads[key] == true, canRerun else {
+                guard var read = reads[key] else { return .done([]) }
+                guard read.rerun, canRerun else {
                     reads[key] = nil
-                    return false
+                    return .done(read.settles)
                 }
-                reads[key] = false
-                return true
+                read.rerun = false
+                reads[key] = read
+                return .again
             }
         }
     }
 
     private static let readGate = ReadGate()
 
-    /// Starts the read for `anchorKey` unless one is under way (`ReadGate`).
+    /// Starts the read for `anchorKey` unless one is under way (`ReadGate`);
+    /// `settle` is called when the read that answers this request ends.
     private static func requestRead(
-        of type: HKSampleType, anchorKey: String, store: HKHealthStore, deliver: @escaping @Sendable ([HKSample]) -> Void
+        of type: HKSampleType, anchorKey: String, store: HKHealthStore,
+        deliver: @escaping @Sendable ([HKSample]) async -> Void,
+        settle: @escaping ReadGate.Settle
     ) {
-        guard readGate.claimRead(anchorKey) else { return }
+        guard readGate.claimRead(anchorKey, settle: settle) else { return }
         readAdded(of: type, anchorKey: anchorKey, store: store, deliver: deliver)
     }
 
     /// The read for `anchorKey` ended: it runs again when a fire came during
-    /// it and the store is still there.
+    /// it and the store is still there; otherwise every waiting completion
+    /// is called.
     private static func readEnded(
-        of type: HKSampleType, anchorKey: String, store: HKHealthStore?, deliver: @escaping @Sendable ([HKSample]) -> Void
+        of type: HKSampleType, anchorKey: String, store: HKHealthStore?,
+        deliver: @escaping @Sendable ([HKSample]) async -> Void
     ) {
-        guard readGate.finishRead(anchorKey, canRerun: store != nil), let store else { return }
-        readAdded(of: type, anchorKey: anchorKey, store: store, deliver: deliver)
+        switch readGate.finishRead(anchorKey, canRerun: store != nil) {
+        case .again:
+            guard let store else { return }
+            readAdded(of: type, anchorKey: anchorKey, store: store, deliver: deliver)
+        case let .done(settles):
+            settles.forEach { $0() }
+        }
     }
 
-    /// Reads the samples of `type` added since the stored anchor, keeps the
-    /// new anchor, and hands other sources' samples to `deliver` when there
-    /// are any, then ends the read (`readEnded`). A failed read keeps the old
-    /// anchor, so the next one reads the same samples again.
+    /// Reads the samples of `type` added since the stored anchor, hands
+    /// other sources' samples to `deliver` and waits for it, then keeps the
+    /// new anchor and ends the read (`readEnded`). A failed read keeps the
+    /// old anchor, so the next one reads the same samples again.
     private static func readAdded(
-        of type: HKSampleType, anchorKey: String, store: HKHealthStore, deliver: @escaping @Sendable ([HKSample]) -> Void
+        of type: HKSampleType, anchorKey: String, store: HKHealthStore,
+        deliver: @escaping @Sendable ([HKSample]) async -> Void
     ) {
         let anchor = storedAnchor(anchorKey)
         let recent = anchor == nil
             ? HKQuery.predicateForSamples(withStart: Date().addingTimeInterval(-48 * 60 * 60), end: nil, options: [])
             : nil
         let query = HKAnchoredObjectQuery(type: type, predicate: recent, anchor: anchor, limit: HKObjectQueryNoLimit) { [weak store] _, added, _, newAnchor, error in
-            defer { readEnded(of: type, anchorKey: anchorKey, store: store, deliver: deliver) }
+            // A `let` copy: the task below must not capture the weak `var`.
+            let storeAfterRead = store
             if let error {
                 debugLog("[HealthSampleWatch] \(type.identifier) read failed: \(error.localizedDescription)", level: .info)
-                return
+                return readEnded(of: type, anchorKey: anchorKey, store: storeAfterRead, deliver: deliver)
             }
-            if let newAnchor { keepAnchor(newAnchor, key: anchorKey) }
             let samples = othersSamples(added ?? [])
-            if !samples.isEmpty { deliver(samples) }
+            Task {
+                await deliverThenKeep(samples, newAnchor, anchorKey: anchorKey, deliver: deliver)
+                readEnded(of: type, anchorKey: anchorKey, store: storeAfterRead, deliver: deliver)
+            }
         }
         store.execute(query)
+    }
+
+    /// Hands `samples` to `deliver` and waits for it, then keeps `newAnchor`:
+    /// samples whose delivery was cut short are read again next time.
+    private static func deliverThenKeep(
+        _ samples: [HKSample], _ newAnchor: HKQueryAnchor?, anchorKey: String,
+        deliver: @Sendable ([HKSample]) async -> Void
+    ) async {
+        if !samples.isEmpty { await deliver(samples) }
+        if let newAnchor { keepAnchor(newAnchor, key: anchorKey) }
     }
 
     /// The samples another source wrote.

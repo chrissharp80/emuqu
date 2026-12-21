@@ -362,9 +362,9 @@ def decl_literals_hash():
 # and from the scoring files alike: a constant or static function written
 # `Type.name`, `Self.name` or bare inside its own type, and every member of a
 # type named as `Type.self`. A constant that reaches the score is therefore
-# hashed wherever it is declared, while the rest of a big file such as
-# BaselineTracker.swift (storage, logging, file handling) is not, so editing
-# it needs no version bump. A value read through an instance (a field of the
+# hashed wherever it is declared, while the rest of a big type such as
+# BaselineTracker (its storage and file handling, BaselineTracker+Persistence)
+# is not, so editing it needs no version bump. A value read through an instance (a field of the
 # baseline stats, a session property) is followed only from its listed root.
 TOKEN_SOURCE_ROOT = "Emuqu/Sources"
 TOKEN_ROOTS = {
@@ -734,23 +734,31 @@ STORED_ROOTS = {
         "HealthKitManager.WorkoutSummary.userScaledLoad",
         "WorkoutLoadRestingHR",
     ],
-    "Emuqu/Sources/Collection/TrainingHealthQueries+Queries.swift": [
+    "Emuqu/Sources/Collection/TrainingHealthQueries.swift": [
+        "TrainingHealthQueries.workoutSummaries",
+    ],
+    "Emuqu/Sources/Collection/TrainingHealthQueries+Load.swift": [
         "TrainingHealthQueries.calculateTrainingMetrics",
         "TrainingHealthQueries.calculateTrainingLoad",
         "TrainingHealthQueries.answeredTrainingLoad",
         "TrainingHealthQueries.trainingLoad",
         "TrainingHealthQueries.trainingHeartRateAnchors",
-        "TrainingHealthQueries.fetchAppleRestingHR",
+        "TrainingHealthQueries.ewmaLookbackDays",
+        "TrainingHealthQueries.appleRestingHRForAnchors",
+        "TrainingHealthQueries.restingHRForAnchors",
+    ],
+    "Emuqu/Sources/Collection/TrainingHealthQueries+VO2MaxAndRestingHR.swift": [
+        "TrainingHealthQueries.answeredAppleRestingHR",
         "TrainingHealthQueries.fetchVO2MaxTrend",
+    ],
+    "Emuqu/Sources/Collection/TrainingHealthQueries+WorkoutMerge.swift": [
         "TrainingHealthQueries.deduplicateWorkouts",
         "TrainingHealthQueries.mergeArchiveAuthoritative",
-        "TrainingHealthQueries.workoutSummaries",
-        "TrainingHealthQueries.ewmaLookbackDays",
     ],
     "Emuqu/Sources/Collection/TrainingLoad.swift": ["TrainingLoad"],
     "Emuqu/Sources/Collection/TrainingMetrics.swift": ["TrainingMetrics"],
-    "Emuqu/Sources/Models/RRModels.swift": ["TrainingContext"],
-    "Emuqu/Sources/Models/WorkoutMetadata.swift": [
+    "Emuqu/Sources/Models/TrainingContext.swift": ["TrainingContext"],
+    "Emuqu/Sources/Models/WorkoutMetadata+TrainingLoad.swift": [
         "WorkoutMetadata.computedMETLoad",
         "WorkoutMetadata.storedPowerTSS",
         "WorkoutMetadata.routeEstimateReplacesHRLoad",
@@ -774,7 +782,7 @@ STORED_ROOTS = {
         "SessionDataMigrations.recalibratedContext",
         "SessionDataMigrations.trainingAnchor",
     ],
-    "Emuqu/Sources/Collection/VitalsHealthQueries+Queries.swift": [
+    "Emuqu/Sources/Collection/VitalsHealthQueries.swift": [
         "VitalsHealthQueries.fetchRecoveryVitals",
     ],
     "Emuqu/Sources/Models/HRVSession+ApplyScore.swift": ["HRVSession.applyScore"],
@@ -783,11 +791,15 @@ STORED_ROOTS = {
         "HRVSession.refreshSleepHeartRate",
     ],
     "Emuqu/Sources/Models/RecoveryVitals.swift": ["RecoveryVitals"],
-    "Emuqu/Sources/Collection/SleepHealthQueries+Queries.swift": [
+    "Emuqu/Sources/Collection/SleepHealthQueries.swift": [
         "SleepHealthQueries.fetchLastNightSleep",
         "SleepHealthQueries.fetchSleepData",
+    ],
+    "Emuqu/Sources/Collection/SleepHealthQueries+Naps.swift": [
         "SleepHealthQueries.fetchDaytimeNapMinutesIfReadable",
         "SleepHealthQueries.qualifyingNapMinutes",
+    ],
+    "Emuqu/Sources/Collection/SleepHealthQueries+HeartRateEstimate.swift": [
         "SleepHealthQueries.estimateSleepFromHealthKitHR",
     ],
     "Emuqu/Sources/Models/SleepData.swift": ["SleepData"],

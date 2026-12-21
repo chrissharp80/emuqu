@@ -37,15 +37,6 @@ enum AssistantSystemPrompt {
         static let cacheSplitMarker = "\n\n<<<__FLOW_CACHE_SPLIT__>>>\n\n"
     }
 
-    /// Recent user messages (last ~6 from the conversation) used by
-    /// `UserCorrectionDetector` to identify correction signals
-    /// — value assertions, dashboard-contradiction phrases,
-    /// explicit override requests. The composer reads this to decide
-    /// whether to suppress the dashboard cache block this turn. Set
-    /// by the dispatch caller; cleared after each compose.
-    @MainActor
-    static var pendingRecentUserMessages: [String] = []
-
     /// Backwards-compatible single-string composer. Returns the
     /// combined string with the cache-split marker baked in — the
     /// marker is invisible to providers that don't recognise it
@@ -61,8 +52,15 @@ enum AssistantSystemPrompt {
     /// @MainActor; this annotation makes the assumption a compiler-
     /// enforced contract so a future off-main caller fails to build
     /// rather than crashing in production.
+    ///
+    /// `recentUserMessages` are the user's latest messages (the last ~6),
+    /// read by `UserCorrectionDetector` for correction signals (asserted
+    /// values, dashboard-contradiction phrases, explicit override requests)
+    /// that decide whether the dashboard's training-load block is replaced
+    /// by the user's own values this turn.
     @MainActor
     static func compose(
+        for provider: ProviderID,
         services: PromptServices,
         userFacts: String,
         priorSummary: String?,
@@ -70,9 +68,11 @@ enum AssistantSystemPrompt {
         includeAppReference: Bool = true,
         compactAppReference: Bool = false,
         voiceMode: Bool = false,
-        toolMode: Bool = false
+        toolMode: Bool = false,
+        recentUserMessages: [String] = []
     ) -> String {
         composeSplit(
+            for: provider,
             services: services,
             userFacts: userFacts,
             priorSummary: priorSummary,
@@ -80,7 +80,8 @@ enum AssistantSystemPrompt {
             includeAppReference: includeAppReference,
             compactAppReference: compactAppReference,
             voiceMode: voiceMode,
-            toolMode: toolMode
+            toolMode: toolMode,
+            recentUserMessages: recentUserMessages
         ).combinedWithMarker
     }
 
@@ -90,6 +91,7 @@ enum AssistantSystemPrompt {
     /// it: any change inside the prefix misses the cache from that point on.
     @MainActor
     static func composeSplit(
+        for provider: ProviderID,
         services: PromptServices,
         userFacts: String,
         priorSummary: String?,
@@ -97,7 +99,8 @@ enum AssistantSystemPrompt {
         includeAppReference: Bool = true,
         compactAppReference: Bool = false,
         voiceMode: Bool = false,
-        toolMode: Bool = false
+        toolMode: Bool = false,
+        recentUserMessages: [String] = []
     ) -> Composed {
         let stable = stableSections(
             settings: services.settingsManager.settings,
@@ -107,7 +110,9 @@ enum AssistantSystemPrompt {
             voiceMode: voiceMode,
             toolMode: toolMode
         )
-        let variable = variableSections(services: services, priorSummary: priorSummary, contextRendered: contextRendered)
+        let variable = variableSections(
+            for: provider, services: services, priorSummary: priorSummary, contextRendered: contextRendered, recentUserMessages: recentUserMessages
+        )
         return Composed(
             stable: stable.joined(separator: "\n\n"),
             variable: variable.joined(separator: "\n\n")
@@ -156,8 +161,9 @@ enum AssistantSystemPrompt {
     /// The instructions for Apple's on-device model, rebuilt from the composed
     /// prompt.
     ///
-    /// Apple's window is 4,096 tokens for instructions, tools, transcript and
-    /// reply together (`AppleContextCompactor.contextWindow`). The shared
+    /// Apple's window is 4,096 tokens on iOS 26 for instructions, tools,
+    /// transcript and reply together (`AppleContextCompactor.minimumWindow`;
+    /// the model reports its own, `deviceWindow`). The shared
     /// stable half — `base`, the tool overlay and the location guidance — is
     /// about 11K tokens by the compactor's estimate, so on Apple it would overflow
     /// the window before any history is added. Apple therefore gets its own
@@ -267,7 +273,9 @@ enum AssistantSystemPrompt {
     ///
     /// Surface any hallucination corrections from the previous turn. The
     /// guards record these when they catch a fabricated number; we inject
-    /// ONE reminder into the next turn's variable (per-send) section.
+    /// ONE reminder into the next turn's variable (per-send) section, less
+    /// the corrections `provider` may not be given (an actual value read
+    /// from Apple Health).
     /// Composing does not retire it: the next reply's verification does, so
     /// a prompt re-composed for a fallback provider still carries it.
     /// Without this, the model fabricates the same number on every
@@ -275,21 +283,32 @@ enum AssistantSystemPrompt {
     /// heard the corrected number, the model thinks its claim was accepted).
     @MainActor
     private static func variableSections(
-        services: PromptServices, priorSummary: String?, contextRendered: String
+        for provider: ProviderID, services: PromptServices, priorSummary: String?, contextRendered: String, recentUserMessages: [String]
     ) -> [String] {
         var sections: [String] = [nowSnapshot(now: services.now)]
-        sections += trainingLoadSections(services)
+        if HealthDataSharing.forProvider(provider).withholdsAppleHealth { sections.append(AppleHealthWithheld.promptNote) }
+        sections += trainingLoadSections(services, recentUserMessages: recentUserMessages)
         if let liveMarker = activeWorkoutMarker(services.liveWorkoutBroker) { sections.append(liveMarker) }
-        if let corrections = MetricsVerifier.pendingCorrectionsBlock() {
+        if let corrections = MetricsVerifier.pendingCorrectionsBlock(for: provider) {
             sections.append(corrections)
         }
         if let summary = priorSummary, !summary.isEmpty {
             sections.append("# Earlier in this conversation\n" + summary)
         }
         if !contextRendered.isEmpty {
-            sections.append("# Current data\n" + contextRendered)
+            sections.append(currentDataHeader + contextRendered)
         }
         return sections
+    }
+
+    /// The heading of the data block, the last section of the per-send half;
+    /// `currentDataSection` reads it back for the reply's number check.
+    static let currentDataHeader = "# Current data\n"
+
+    /// The data block of a composed prompt: what follows its last
+    /// `currentDataHeader`. Nil when the prompt carries none.
+    static func currentDataSection(of composed: String) -> String? {
+        composed.range(of: currentDataHeader, options: .backwards).map { String(composed[$0.upperBound...]) }
     }
 
     /// Inline the dashboard's current training-load
@@ -323,8 +342,8 @@ enum AssistantSystemPrompt {
     ///      told me" / "from <tool>" tag, so the user has a
     ///      handle to see where any disagreement is coming from.
     @MainActor
-    private static func trainingLoadSections(_ services: PromptServices) -> [String] {
-        let signals = UserCorrectionDetector.detect(userMessages: Self.pendingRecentUserMessages)
+    private static func trainingLoadSections(_ services: PromptServices, recentUserMessages: [String]) -> [String] {
+        let signals = UserCorrectionDetector.detect(userMessages: recentUserMessages)
         var sections: [String] = []
         if let userBlock = UserCorrectionDetector.renderAssertedBlock(signals) {
             sections.append(userBlock)

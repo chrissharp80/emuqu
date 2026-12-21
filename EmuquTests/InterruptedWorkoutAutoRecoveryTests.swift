@@ -2,7 +2,7 @@
 import XCTest
 
 /// The registry the launch alert and launch auto-recovery share
-/// (`InterruptedWorkoutAutoRecovery`, SessionRecoveryCoordinator+Backup.swift).
+/// (`InterruptedWorkoutAutoRecovery`, SessionRecoveryCoordinator+InterruptedRecording.swift).
 /// A waiter is resumed by the recovery's `end`, by its limit, or at once by
 /// its own cancellation, and cancelling a waiter never releases the
 /// recovery it waited on.

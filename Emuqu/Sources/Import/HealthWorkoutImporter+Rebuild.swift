@@ -291,6 +291,7 @@ extension HealthWorkoutImporter {
         session.workoutMetadata?.samples = samples.map {
             Self.filled($0, pace: pace[$0.offsetSec], mets: mets[$0.offsetSec])
         }
+        session.workoutMetadata?.storeMETLoad()
     }
 
     /// Pace is seconds per kilometre; HealthKit reports metres per second. A

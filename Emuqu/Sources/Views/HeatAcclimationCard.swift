@@ -82,7 +82,18 @@ struct HeatAcclimationCard: View {
             noOutdoorWorkoutsCard
         case let .noRecordedWeather(count):
             noRecordedWeatherCard(count)
+        case .healthUnanswered:
+            healthUnansweredCard
         }
+    }
+
+    private var healthUnansweredCard: some View {
+        infoCard(
+            icon: "heart.text.square",
+            title: String(localized: "Heat acclimatization", bundle: LanguageManager.appBundle),
+            message: VO2MaxCopy.healthUnavailable,
+            action: nil
+        )
     }
 
     private var noOutdoorWorkoutsCard: some View {

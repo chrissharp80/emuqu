@@ -21,12 +21,11 @@ final class StrapStreamSession {
     }
 
     var isStreaming: Bool = false
-    var streamingElapsedSeconds: Int = 0
 
-    /// Streaming data storage — NOT observable to avoid SwiftUI thrashing on every beat.
-    /// During overnight sessions the array grows to 20,000+ points; publishing it would
-    /// trigger expensive view diffs every heartbeat and cause iOS to kill the app.
-    var _streamedRRPoints: [RRPoint] = []
+    /// The session's beats. Not observed: an overnight session holds 20,000+
+    /// points, and publishing every append would diff views on every beat.
+    /// Views read `streamedRRCount` and `recentRRPoints`.
+    @ObservationIgnored var _streamedRRPoints: [RRPoint] = []
 
     /// Lightweight published count so the UI can display beat totals without copying the array.
     var streamedRRCount: Int = 0
@@ -50,7 +49,6 @@ final class StrapStreamSession {
         _streamedRRPoints
     }
 
-    @ObservationIgnored var streamingTimer: Timer?
     var streamingStartTime: Date?
     var streamingCumulativeMs: Int64 = 0
     /// The streaming buffer's safety-cap warning has been logged this session.
@@ -93,7 +91,6 @@ final class StrapStreamSession {
             throw PolarManager.PolarError.alreadyRecording
         }
         resetStreamingState()
-        startStreamingElapsedTimer()
         if link.state.connectedDeviceType == .veritySense {
             // The Verity carries intervals on PPI, not on the HR service.
             feed.restart()
@@ -132,41 +129,13 @@ final class StrapStreamSession {
         hasLoggedStreamingCap = false
         ppiRemovedSinceLastBeat = false
         streamingStartTime = Date()
-        streamingElapsedSeconds = 0
         streamingReconnectCount = 0
         reconnectExhausted = false
         isStreaming = true
     }
 
-    /// Start elapsed time timer. Tolerance lets iOS coalesce with other
-    /// 1Hz wakeups; the UI only renders seconds so ±0.25s is invisible.
-    ///
-    /// `.common` mode so the timer fires during user interaction (default
-    /// `.scheduledTimer` runs in `.default` mode, which pauses while the run
-    /// loop is in `.eventTracking`). Any previous timer is invalidated first,
-    /// so two can never write `streamingElapsedSeconds`.
-    func startStreamingElapsedTimer() {
-        streamingTimer?.invalidate()
-        streamingTimer = nil
-        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.scheduleElapsedSecondsUpdate()
-        }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        streamingTimer = timer
-    }
-
-    nonisolated private func scheduleElapsedSecondsUpdate() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let startTime = self.streamingStartTime else { return }
-            self.streamingElapsedSeconds = Int(Date().timeIntervalSince(startTime))
-        }
-    }
-
-    /// The session's timer and clock stop; the buffer stays for the caller.
+    /// The session's clock stops; the buffer stays for the caller.
     func endStreaming() {
-        streamingTimer?.invalidate()
-        streamingTimer = nil
         streamingStartTime = nil
         isStreaming = false
     }
@@ -270,30 +239,4 @@ final class StrapStreamSession {
         debugLog("[PolarManager] ✓ Heartbeat: \(_streamedRRPoints.count) \(heartbeatLabel) collected")
         lastSignificantLogTime = now
     }
-
-    #if DEBUG
-        /// Exposes cumulative streamed time for unit tests without widening production API.
-        var streamingCumulativeMsForTesting: Int64 { streamingCumulativeMs }
-
-        /// Feed a batch as though it arrived `elapsedMs` after the session started.
-        func ingestHeartRateForTesting(_ samples: [StrapHRSample], elapsedMs: Int64) {
-            let start = streamingStartTime ?? Date()
-            ingestHeartRate(samples, receivedAt: start.addingTimeInterval(TimeInterval(elapsedMs) / 1000))
-        }
-
-        /// Initializes session buffering for deterministic tests without a timer.
-        func prepareStreamingStateForTesting(
-            startTime: Date = Date(),
-            cumulativeMs: Int64 = 0,
-            existingPoints: [RRPoint] = []
-        ) {
-            isStreaming = true
-            streamingStartTime = startTime
-            streamingCumulativeMs = cumulativeMs
-            _streamedRRPoints = existingPoints
-            streamedRRCount = _streamedRRPoints.count
-            recentRRPoints = Array(_streamedRRPoints.suffix(Self.recentRRWindowSize))
-            lastUIUpdateBeatCount = _streamedRRPoints.count
-        }
-    #endif
 }

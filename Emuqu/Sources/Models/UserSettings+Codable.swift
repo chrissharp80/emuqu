@@ -187,7 +187,6 @@ extension UserSettings {
         avatarImageData = Self.optional(Data.self, .avatarImageData, from: container)
         watchDisplayOnlyMode = Self.decoded(Bool.self, .watchDisplayOnlyMode, from: container, default: true)
         preferredSTTProvider = Self.decoded(STTProviderKind.self, .preferredSTTProvider, from: container, default: .apple)
-        preserveClipboardForPaste = Self.decoded(Bool.self, .preserveClipboardForPaste, from: container, default: true)
     }
 
     /// Migrate v1 → v2: the old `smartProviderRoutingEnabled` Bool meant "Auto".
@@ -363,7 +362,6 @@ extension UserSettings {
         try container.encodeIfPresent(avatarImageData, forKey: .avatarImageData)
         try container.encode(watchDisplayOnlyMode, forKey: .watchDisplayOnlyMode)
         try container.encode(preferredSTTProvider, forKey: .preferredSTTProvider)
-        try container.encode(preserveClipboardForPaste, forKey: .preserveClipboardForPaste)
     }
 
     /// Provider routing mode, onboarding, one-time migration flags, trial,
@@ -397,5 +395,59 @@ extension UserSettings {
         try container.encode(enableVoiceMode, forKey: .enableVoiceMode)
         try container.encode(enableWatchConnectivity, forKey: .enableWatchConnectivity)
         try container.encode(keepScreenOnDuringRecording, forKey: .keepScreenOnDuringRecording)
+    }
+}
+
+extension UserSettings {
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case customTags, birthday, fitnessLevel, biologicalSex, profileFieldsFromHealth
+        case baselineRMSSD, baselineHR, typicalSleepHours, defaultWindowSelectionMethod
+        case vo2MaxOverride, useHealthKitVO2Max, vo2MaxEstimate, maxHR, lactateThresholdHR, bodyWeightKg, userRestingHR, homeAddress
+        case runningFTPWatts, cyclingFTPWatts
+        case enableZwiftBroadcast, enableWebSearch
+        case enablePeriodicCoachUpdates, periodicCoachCadenceSec, enableAutoCoachReport
+        case defaultEmailRecipient, defaultEmailCC
+        case defaultRecoveryEmailRecipient, defaultRecoveryEmailCC
+        case defaultTrainingEmailRecipient, defaultTrainingEmailCC
+        case enableSleepIntegration, enableHRVSleepAugmentation, penalizeMissingSleep
+        case enableTrainingLoadIntegration
+        case trainingBreakStartDate, trainingBreakEndDate, trainingBreakReason
+        case comebackModeStartDate
+        case peakingDetectionEnabled
+        case intentionalOverreachActive
+        case intentionalOverreachEndDate
+        case dailyReportEnabled
+        case dailyReportDelivery
+        case dailyReportFixedTime, dailyReportFixedMinuteOfDay
+        case dailyReportFormat
+        case hrvAnomalyAlertsEnabled
+        case batteryLowAlertsEnabled
+        case syncFailureAlertsEnabled
+        case coachAlertsEnabled
+        case enableMileMarkerNotifications
+        case mileMarkerInterval
+        case enableTurnByTurnAlerts
+        case enableTurnMarkerUpdates
+        case preferredSTTProvider
+        case avatarImageData
+        case temperatureUnit
+        case trainingGoal
+        case watchDisplayOnlyMode
+        case smartProviderRoutingEnabled
+        case routingMode
+        case hasCompletedOnboarding, trialStartDate, iCloudSyncEnabled
+        case heatTrackingEnabled, hrrFromPeak
+        case hasAcknowledgedScoreArchitectureChange
+        case hasRunScoreHistoryRecompute
+        case hasFixedTempAsymmetry
+        case expectedBedtime, expectedBedtimeMinuteOfDay
+        case sessionMergeMode, customMergeGapHours, sleepSplitGapMinutes
+        case appearanceTheme, colorTheme
+        case enableHealthKitExport, exportSDNN, exportHeartRate, exportRestingHeartRate, exportSleepData
+        case defaultCaptureMode
+        case forceAIEnglish, hideFitnessTab
+        // Performance / battery toggles.
+        case enableAIAssistant, enableVoiceMode, enableWatchConnectivity, keepScreenOnDuringRecording
     }
 }

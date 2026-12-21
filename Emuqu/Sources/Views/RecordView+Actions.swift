@@ -1,8 +1,8 @@
 import SwiftUI
 
-// The connection section, actions and computed properties.
-// `RecordView.swift` holds the recording UI itself and the
-// morning-results preview.
+// The Record tab's battery state, recording actions and computed properties.
+// The sections the tab shows sit in their own files (`RecordView+LiveRecording`,
+// `+Acceptance`, `+QuickResults`, `+Results` for the morning-results preview).
 
 extension RecordView {
     // MARK: - Connection Section
@@ -170,7 +170,7 @@ extension RecordView {
     /// for the alert and the Retry card's reason.
     @MainActor
     private func stopInternalRecording() async {
-        await RecordingKeepAwake.during(settings: settingsManager.settings) {
+        await RecordingKeepAwake.during(settings: settingsManager.settings, screenWake: dependencies.services.screenWake) {
             do {
                 let session = try await collector.deviceRecording.stopSession()
                 applyStopOutcome(session, navigateOnSuccess: true)
@@ -202,7 +202,7 @@ extension RecordView {
     @MainActor
     private func performRetryFetch() async {
         isRetrying = true
-        await RecordingKeepAwake.during(settings: settingsManager.settings) {
+        await RecordingKeepAwake.during(settings: settingsManager.settings, screenWake: dependencies.services.screenWake) {
             do {
                 let session = try await collector.recovery.retryFetchRecording()
                 finishRetry(session)
@@ -318,19 +318,16 @@ extension RecordView {
 
 /// Keeps the screen on around a strap download when `settings` opt in
 /// (`shouldKeepScreenOnDuringRecording`: the toggle, on by default, and
-/// off in Low Power Mode). It takes the hold only when
-/// nothing else holds it, and gives back only a hold it took, so a flow that
-/// already kept the screen on (Get Me Back) is not cleared when the download
-/// ends — the same ownership rule as `GetMeBackView.resetScreenState`.
+/// off in Low Power Mode), through a hold on the app's `ScreenWakeController`,
+/// so another flow keeping the screen on (Get Me Back) keeps it on when the
+/// download ends, and the download keeps it on when that flow ends.
 /// Shared by Stop, Retry and Recover.
 enum RecordingKeepAwake {
     @MainActor
-    static func during(settings: UserSettings, _ work: () async -> Void) async {
-        let keepAwake = settings.shouldKeepScreenOnDuringRecording
-        let takesHold = keepAwake && !UIApplication.shared.isIdleTimerDisabled
-        if takesHold { UIApplication.shared.isIdleTimerDisabled = true }
+    static func during(settings: UserSettings, screenWake: ScreenWakeController, _ work: () async -> Void) async {
+        let hold = settings.shouldKeepScreenOnDuringRecording ? screenWake.keepAwake(reason: "strap download") : nil
         await work()
-        if takesHold { UIApplication.shared.isIdleTimerDisabled = false }
+        if let hold { screenWake.release(hold) }
     }
 }
 

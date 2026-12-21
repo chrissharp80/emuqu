@@ -63,7 +63,37 @@ extension TrainingHealthQueries {
     /// else the user's resting-HR setting, and the user's max HR. The live
     /// metrics and the cache's day-by-day series both resolve them here.
     func trainingHeartRateAnchors(relativeTo referenceDate: Date = Date()) async -> TrainingLoadSeries.HeartRateAnchors {
-        resolvedAnchors(appleRestingHR: await fetchAppleRestingHR(relativeTo: referenceDate))
+        resolvedAnchors(appleRestingHR: await appleRestingHRForAnchors(relativeTo: referenceDate))
+    }
+
+    /// Apple's resting HR as of `referenceDate` for the anchors. A read Apple
+    /// Health did not answer is not "no value": the resting HR the load is
+    /// already scored against stands (`WorkoutLoadRestingHR.anchors`: the
+    /// last Apple value read, else the setting), so a locked store does not
+    /// re-anchor every HR-only workout to the setting and have that kept.
+    private func appleRestingHRForAnchors(relativeTo referenceDate: Date) async -> Double? {
+        let read: Result<Double?, any Error>
+        do {
+            read = .success(try await answeredAppleRestingHR(relativeTo: referenceDate))
+        } catch {
+            read = .failure(error)
+        }
+        return Self.restingHRForAnchors(after: read, standing: { WorkoutLoadRestingHR.anchors.restingHR })
+    }
+
+    /// The resting HR the anchors take after Apple's read: the value it
+    /// answered, none when it answered with none (the setting then stands
+    /// in), and `standing` when it did not answer.
+    nonisolated static func restingHRForAnchors(
+        after read: Result<Double?, any Error>, standing: () -> Double
+    ) -> Double? {
+        switch read {
+        case let .success(value):
+            return value
+        case let .failure(error):
+            debugLog("[TrainingHealthQueries] Apple resting heart rate read unanswered: \(error.localizedDescription) — the anchors keep the resting HR they had", level: .warning)
+            return standing()
+        }
     }
 
     /// The anchors with Apple's resting HR as already read: the user's
@@ -292,11 +322,13 @@ extension TrainingHealthQueries {
         let vo2: VO2Readings
     }
 
-    /// The readings, each read Apple Health did not answer taken as none
-    /// (logged). Resting heart rate is read as of now, as the load's anchors
-    /// are; without it they fall back to the user's resting-HR setting.
+    /// The readings. Resting heart rate is read as of now, as the load's
+    /// anchors are: with none they fall back to the user's resting-HR
+    /// setting, and a read Apple Health did not answer keeps the resting HR
+    /// they had (`appleRestingHRForAnchors`). A VO2max read it did not
+    /// answer is taken as none (logged).
     private func loadReadings(relativeTo referenceDate: Date) async -> LoadReadings {
-        LoadReadings(appleRestingHR: await fetchAppleRestingHR(), vo2: await vo2Readings(relativeTo: referenceDate))
+        LoadReadings(appleRestingHR: await appleRestingHRForAnchors(relativeTo: Date()), vo2: await vo2Readings(relativeTo: referenceDate))
     }
 
     /// The load built from HealthKit workouts already fetched: `recentHealthKit`

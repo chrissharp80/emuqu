@@ -1,7 +1,9 @@
+import CloudKit
+import CryptoKit
 import Foundation
 
-// Whether iCloud may hold the sessions this device sent, and the marks that
-// set and clear it.
+// Whether iCloud may hold the sessions this device sent, the marks that set and
+// clear it, and creating the session zone that starts it.
 
 extension CloudKitSyncManager {
     /// Whether iCloud may hold sessions this device sent, in the account it
@@ -70,4 +72,30 @@ extension Notification.Name {
     /// Posted on the main actor by `CloudKitSyncManager.notePullRead`, with
     /// the manager as its object.
     static let cloudKitPullRead = Notification.Name("cloudKitPullRead")
+}
+
+extension CloudKitSyncManager {
+    /// Create the session zone unless this device already has. Only for the
+    /// confirmed account (`CloudAccountIdentity.isConfirmed`): a zone is never
+    /// created in another Apple ID's iCloud. Only while uploads are allowed
+    /// (`cloudUploadsAllowed`), read here: a sync turned off while its caller
+    /// waited on the network creates nothing. Otherwise it throws
+    /// `CloudAccountGuard.Halt.stopped`.
+    func ensureZoneExists() async throws {
+        guard !zoneCreated else { return }
+        guard isAccountConfirmed, cloudUploadsAllowed else { throw CloudAccountGuard.Halt.stopped }
+
+        let zone = CKRecordZone(zoneID: zoneID)
+        do {
+            _ = try await privateDB.save(zone)
+            noteZoneCreated()
+        } catch let error as CKError where error.code == .serverRejectedRequest {
+            // Usually the zone already exists. Confirmed by fetching it before
+            // it counts as created; a fetch that fails throws, so a refused
+            // zone is not reported as recreated.
+            _ = try await privateDB.recordZone(for: zoneID)
+            debugLog("[CloudKit] Zone save rejected (\(error.code.rawValue)) but the zone exists")
+            noteZoneCreated()
+        }
+    }
 }

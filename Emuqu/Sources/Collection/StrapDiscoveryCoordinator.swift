@@ -16,6 +16,10 @@ final class StrapDiscoveryState {
         @ObservationIgnored var heartRateFirstDeviceId: String?
         /// How long one of those attempts has for a beat. Tests shorten it.
         @ObservationIgnored var preLinkAttemptSec = StrapLinkConstants.preLinkAttemptSec
+        /// Ends a scan the user started after `scanTimeoutSec`.
+        @ObservationIgnored var scanTimeoutTask: Task<Void, Never>?
+        /// How long a scan runs before it stops on its own. Tests shorten it.
+        @ObservationIgnored var scanTimeoutSec = BLEScanConstants.scanTimeoutSec
     #endif
 }
 
@@ -39,6 +43,9 @@ struct StrapDiscoveryCoordinator {
 
     // MARK: - Scanning
 
+    /// Scans for straps until `stopScanning`, a connect, or
+    /// `StrapDiscoveryState.scanTimeoutSec` (`BLEScanConstants.scanTimeoutSec`)
+    /// passes, whichever comes first.
     func startScanning() {
         #if canImport(PolarBleSdk)
             prepareRadio()
@@ -80,7 +87,21 @@ struct StrapDiscoveryCoordinator {
                 guard let state, let found else { return }
                 await StrapDeviceSearch(state: state, found: found).consume(api: api)
             }
+            armScanTimeout()
             debugLog("[PolarManager] Scan started")
+        }
+
+        /// A scan left running (the sheet closed without Stop, the user
+        /// walked away) stops on its own, so it does not keep the radio busy.
+        private func armScanTimeout() {
+            found.scanTimeoutTask?.cancel()
+            let seconds = found.scanTimeoutSec
+            found.scanTimeoutTask = Task { [self] in
+                guard await pauseUnlessCancelled(seconds: seconds) else { return }
+                guard state.connectionState == .scanning else { return }
+                debugLog("[PolarManager] scan stopped after \(Int(seconds)) s with \(found.discoveredDevices.count) found", level: .info)
+                stopScanning()
+            }
         }
     #endif
 
@@ -89,6 +110,8 @@ struct StrapDiscoveryCoordinator {
             debugLog("[PolarManager] stopScanning called")
             found.searchTask?.cancel()
             found.searchTask = nil
+            found.scanTimeoutTask?.cancel()
+            found.scanTimeoutTask = nil
             if state.connectionState == .scanning {
                 state.connectionState = .disconnected
             }

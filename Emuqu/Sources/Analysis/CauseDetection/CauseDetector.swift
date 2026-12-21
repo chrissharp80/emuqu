@@ -64,9 +64,13 @@ struct DetectedCause {
 /// Context containing all data needed for cause detection
 struct CauseDetectionContext {
     let rmssd: Double
-    let stressIndex: Double
-    let lfHfRatio: Double
-    let dfaAlpha1: Double
+    /// Nil when the reading did not measure it: no rule reads a missing
+    /// marker as evidence, so a rule that needs one stays quiet without it.
+    let stressIndex: Double?
+    /// Nil when the reading did not measure it (see `stressIndex`).
+    let lfHfRatio: Double?
+    /// Nil when the reading did not measure it (see `stressIndex`).
+    let dfaAlpha1: Double?
     /// Nil when the reading holds pNN50 as an estimate: no rule reads it then.
     let pnn50: Double?
     let isGoodReading: Bool

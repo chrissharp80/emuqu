@@ -20,8 +20,8 @@
 //  Two invariants, both of the kind that only hold if you compare this file
 //  against the disclosure it claims to version:
 //
-//    1. `consentSchemaVersion` must be bumped whenever the consent sheet
-//       gains a material addition (a data-residency note, a web-search
+//    1. A provider's `disclosures` version must be raised whenever its consent
+//       sheet gains a material addition (a data-residency note, a web-search
 //       disclosure, a location-services disclosure, a model-training
 //       disclosure), or nobody is re-prompted.
 //
@@ -31,7 +31,7 @@
 //       re-added it resumes hosted sends with no second prompt.
 //
 //  Both are wired below and in `AIAssistantSettingsPage`. Consent records
-//  carry the date and schema they were granted under so the UI can show them.
+//  carry the date they were granted so the UI can show them.
 //
 
 import Foundation
@@ -42,15 +42,14 @@ import Foundation
 final class ProviderConsentTracker {
     static let shared = ProviderConsentTracker()
 
-    /// Bumped to invalidate prior consent across providers when the disclosure
-    /// text materially changes (added a new data category, switched provider
-    /// host, etc.).
+    /// The consent version of each provider that shows the consent sheet.
     ///
+    /// Up to version 10 one number covered every provider, and raising it
+    /// asked everyone again:
     /// - `1` — the original disclosure language.
     /// - `2` — covers the three additions made under version 1
     ///   without a bump: the DeepSeek data-residency note, the Tavily
-    ///   web-search disclosure, and the location-services disclosure. Everyone
-    ///   who consented under version 1 re-consents on their next hosted send.
+    ///   web-search disclosure, and the location-services disclosure.
     /// - `3` — names the data the sheet had left out: overnight vitals, the
     ///   profile, workout-coach updates sent without a question, and saved
     ///   memory facts, which can hold health conditions.
@@ -74,34 +73,77 @@ final class ProviderConsentTracker {
     ///   without a line on the sheet: the recovery scores and Emuqu's analysis
     ///   of the latest readings, and the live pace, distance, power, cadence
     ///   and α1 sent with interval calls during a workout.
+    /// - `10` — a provider that may train on what it receives (DeepSeek, and
+    ///   Gemini, whose free tier does) is shown only what Emuqu measures and
+    ///   computes, and the sheet says nothing read from Apple Health or the
+    ///   motion sensor goes to it.
     ///
-    /// **Bump this in the same change that edits the sheet.**
-    /// `ProviderConsentTrackerTests.testTheConsentSheetTextIsPinnedToTheSchemaVersion`
-    /// fails when the sheet's English text changes without a new digest
+    /// From 10 on each provider has its own version, so a change to one
+    /// provider's sheet asks only that provider's users again, and a change to
+    /// wording every sheet shares asks every provider's:
+    /// - `11`, every provider — Claude searches the web through Tavily like
+    ///   every other assistant, so its line on Anthropic's own search is gone;
+    ///   the Tavily line says Tavily keeps queries and may train AI models on
+    ///   them, and that Emuqu sends no figures, age or sex in a query.
+    /// - `12`, DeepSeek and Gemini — their sheets say what they are given
+    ///   as it is shaped for them: live pace and distance only from GPS, a
+    ///   foot pod or an indoor trainer and a foot pod's cadence, the profile
+    ///   values the user entered, the recovery scores and training load that
+    ///   can count Apple Health's sleep and workouts, and no memory saved
+    ///   before this version.
+    /// - `13`, every provider — the Tavily line says the screen reads words
+    ///   in English and the languages Emuqu is translated into. DeepSeek's
+    ///   and Gemini's sheets also say they get the elevation figures worked
+    ///   out from the barometer, which measure the terrain, but not its raw
+    ///   readings, that the METs worked out from the pedometer's pace are
+    ///   withheld with it, and that training load can count that pace.
+    /// - `14`, every provider — the web-search line says that with no Tavily
+    ///   key saved and Claude set up, the screened query goes on its own to
+    ///   Anthropic with the user's Claude key, and Anthropic runs the search,
+    ///   whichever assistant asked. DeepSeek's and Gemini's sheets also say
+    ///   that Apple's App Review Guidelines 5.1.2 and 5.1.3 leave Emuqu no
+    ///   choice about withholding Apple Health and motion data from them.
+    ///
+    /// When a provider's sheet changes, its version becomes one above the
+    /// highest any provider has: a number is never reused for a provider,
+    /// whose earlier consents may still be stored under it.
+    ///
+    /// **Change this in the same change that edits the sheet.**
+    /// `ProviderConsentTrackerTests.testEachConsentSheetIsPinnedToItsProvidersVersion`
+    /// fails when a provider's English text changes without a new digest
     /// recorded under a new version.
-    static let consentSchemaVersion = 9
+    static let disclosures: [ProviderID: Int] = [
+        .anthropic: 14,
+        .openai: 14,
+        .grok: 14,
+        .gemini: 14,
+        .deepseek: 14
+    ]
 
-    private static func storageKey(for provider: ProviderID) -> String {
-        "assistant.consent.v\(consentSchemaVersion).\(provider.rawValue)"
+    private static func storageKey(for provider: ProviderID, version: Int) -> String {
+        "assistant.consent.v\(version).\(provider.rawValue)"
     }
 
     /// When consent was granted, so Settings can show it. Additive metadata —
-    /// `storageKey` remains the sole gate, unchanged from version 1.
-    private static func grantedDateKey(for provider: ProviderID) -> String {
-        storageKey(for: provider) + ".grantedAt"
+    /// `storageKey` remains the sole gate.
+    private static func grantedDateKey(for provider: ProviderID, version: Int) -> String {
+        storageKey(for: provider, version: version) + ".grantedAt"
     }
 
     /// Provider IDs that require explicit consent before the first PHI/PII
-    /// payload leaves the device. Apple Intelligence runs on-device so it
-    /// is excluded.
-    static let providersRequiringConsent: Set<ProviderID> = [
-        .anthropic, .openai, .gemini, .grok, .deepseek
-    ]
+    /// payload leaves the device: those with a consent version. Apple
+    /// Intelligence runs on-device so it is excluded.
+    static let providersRequiringConsent: Set<ProviderID> = Set(disclosures.keys)
 
     private(set) var acknowledgedProviders: Set<ProviderID> = []
 
-    init() {
-        for provider in Self.providersRequiringConsent where UserDefaults.standard.bool(forKey: Self.storageKey(for: provider)) {
+    /// Where consent is kept: the standard defaults in the app, a suite of
+    /// its own in a test.
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        for (provider, version) in Self.disclosures where defaults.bool(forKey: Self.storageKey(for: provider, version: version)) {
             acknowledgedProviders.insert(provider)
         }
     }
@@ -115,13 +157,13 @@ final class ProviderConsentTracker {
     }
 
     /// Record that the user accepted the data-sharing disclosure for the
-    /// given provider. Persists across app launches; cleared if the schema
-    /// version bumps.
+    /// given provider. Persists across app launches; no longer counts once
+    /// the provider's sheet moves to a new version.
     func acknowledge(_ provider: ProviderID) {
-        guard Self.providersRequiringConsent.contains(provider) else { return }
+        guard let version = Self.disclosures[provider] else { return }
         acknowledgedProviders.insert(provider)
-        UserDefaults.standard.set(true, forKey: Self.storageKey(for: provider))
-        UserDefaults.standard.set(Date(), forKey: Self.grantedDateKey(for: provider))
+        defaults.set(true, forKey: Self.storageKey(for: provider, version: version))
+        defaults.set(Date(), forKey: Self.grantedDateKey(for: provider, version: version))
     }
 
     /// Withdraw consent for one provider. The next hosted send re-prompts.
@@ -132,13 +174,16 @@ final class ProviderConsentTracker {
     /// one-way: agree once, never take it back.
     func revoke(_ provider: ProviderID) {
         acknowledgedProviders.remove(provider)
-        UserDefaults.standard.removeObject(forKey: Self.storageKey(for: provider))
-        UserDefaults.standard.removeObject(forKey: Self.grantedDateKey(for: provider))
+        guard let version = Self.disclosures[provider] else { return }
+        defaults.removeObject(forKey: Self.storageKey(for: provider, version: version))
+        defaults.removeObject(forKey: Self.grantedDateKey(for: provider, version: version))
     }
 
-    /// When the user consented to the current schema for this provider, or nil
-    /// if they have not. Used by Settings to show what was agreed and when.
+    /// When the user consented to this provider's current sheet, or nil if
+    /// they have not. Used by Settings to show what was agreed and when.
     func consentGrantedAt(_ provider: ProviderID) -> Date? {
-        UserDefaults.standard.object(forKey: Self.grantedDateKey(for: provider)) as? Date
+        guard let version = Self.disclosures[provider],
+              defaults.bool(forKey: Self.storageKey(for: provider, version: version)) else { return nil }
+        return defaults.object(forKey: Self.grantedDateKey(for: provider, version: version)) as? Date
     }
 }

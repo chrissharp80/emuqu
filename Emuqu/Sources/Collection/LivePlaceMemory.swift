@@ -5,7 +5,9 @@ import Foundation
 /// where it started, read once off the main actor, and from them, every
 /// `refreshInterval`, the climb ahead and the past passes over the user's
 /// spot. The tick loop only reads the last answer, so nothing here costs the
-/// main actor more than starting a task.
+/// main actor more than starting a task. The same answers are kept from the
+/// past workouts as a provider that may train on its input sees them
+/// (`PlaceHistory.loadBoth`), for that provider's copy of the live workout.
 @MainActor
 final class LivePlaceMemory {
     /// The climb ahead the past passes agree on, or nil (no heading, no
@@ -13,11 +15,16 @@ final class LivePlaceMemory {
     private(set) var climbAhead: PlaceHistory.ClimbAhead?
     /// The past passes over the spot the user is on.
     private(set) var visitsHere: PlaceHistory.Visits?
+    /// `climbAhead` and `visitsHere` from the past workouts as a provider
+    /// that may train on its input sees them.
+    private(set) var climbAheadWithoutAppleHealth: PlaceHistory.ClimbAhead?
+    private(set) var visitsHereWithoutAppleHealth: PlaceHistory.Visits?
 
     static let refreshInterval: TimeInterval = 5
 
     /// Nil until the history near the start has been read.
     private var tracks: [PlaceHistory.Track]?
+    private var tracksWithoutAppleHealth: [PlaceHistory.Track] = []
     private var loading = false
     private var refreshing = false
     private var lastRefreshAt: Date?
@@ -28,7 +35,8 @@ final class LivePlaceMemory {
     /// Forget the last workout's history and answers.
     func reset() {
         generation += 1
-        (tracks, climbAhead, visitsHere, lastRefreshAt) = (nil, nil, nil, nil)
+        (tracks, tracksWithoutAppleHealth, climbAhead, visitsHere, lastRefreshAt) = (nil, [], nil, nil, nil)
+        (climbAheadWithoutAppleHealth, visitsHereWithoutAppleHealth) = (nil, nil)
         (loading, refreshing) = (false, false)
     }
 
@@ -43,7 +51,7 @@ final class LivePlaceMemory {
         }
         guard !tracks.isEmpty, !refreshing else { return }
         if let lastRefreshAt, now.timeIntervalSince(lastRefreshAt) < Self.refreshInterval { return }
-        refresh(tracks: tracks, location: location, heading: heading, now: now)
+        refresh(tracks: (tracks, tracksWithoutAppleHealth), location: location, heading: heading, now: now)
     }
 
     private func load(near location: CLLocation, excluding sessionStart: Date, archive: SessionArchive) {
@@ -52,23 +60,28 @@ final class LivePlaceMemory {
         let generation = generation
         Task { [weak self] in
             let loaded = await Task.detached(priority: .utility) {
-                PlaceHistory.load(from: archive, near: location, excluding: sessionStart)
+                PlaceHistory.loadBoth(from: archive, near: location, excluding: sessionStart)
             }.value
             guard let self, self.generation == generation else { return }
-            self.tracks = loaded
+            (self.tracks, self.tracksWithoutAppleHealth) = (loaded.whole, loaded.withoutAppleHealth)
             self.loading = false
         }
     }
 
-    private func refresh(tracks: [PlaceHistory.Track], location: CLLocation, heading: Double?, now: Date) {
+    /// Refreshes the answers from both track sets in one detached task.
+    private func refresh(
+        tracks: (whole: [PlaceHistory.Track], withoutAppleHealth: [PlaceHistory.Track]), location: CLLocation, heading: Double?, now: Date
+    ) {
         (refreshing, lastRefreshAt) = (true, now)
         let generation = generation
         Task { [weak self] in
-            let answers = await Task.detached(priority: .utility) {
-                PlaceHistory.answers(in: tracks, at: location, heading: heading)
+            let (whole, shaped) = await Task.detached(priority: .utility) {
+                (PlaceHistory.answers(in: tracks.whole, at: location, heading: heading),
+                 PlaceHistory.answers(in: tracks.withoutAppleHealth, at: location, heading: heading))
             }.value
             guard let self, self.generation == generation else { return }
-            (self.climbAhead, self.visitsHere, self.refreshing) = (answers.climbAhead, answers.visits, false)
+            (self.climbAhead, self.visitsHere, self.refreshing) = (whole.climbAhead, whole.visits, false)
+            (self.climbAheadWithoutAppleHealth, self.visitsHereWithoutAppleHealth) = (shaped.climbAhead, shaped.visits)
         }
     }
 }

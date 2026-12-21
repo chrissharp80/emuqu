@@ -248,13 +248,13 @@ final class VoiceTriggerQueueTests: XCTestCase {
     /// interval call) is the only copy of its call and stays.
     func testOverCapacityTheOldestScriptedLineGoesFirst() {
         var queue = VoiceTriggerQueue()
-        _ = queue.enqueue(.aiPrompt("Announce the interval", fallback: "Interval 2 of 5"))
+        _ = queue.enqueue(.aiPrompt(CoachPrompt("Announce the interval"), fallback: "Interval 2 of 5"))
         for index in 0 ..< VoiceTriggerQueue.capacity {
             _ = queue.enqueue(.spokenLiteral("line \(index)"))
         }
         XCTAssertEqual(queue.count, VoiceTriggerQueue.capacity)
         guard case let .aiPrompt(prompt, fallback) = queue.popFirst() else { return XCTFail("the AI prompt was dropped") }
-        XCTAssertEqual(prompt, "Announce the interval")
+        XCTAssertEqual(prompt.text(for: .allData), "Announce the interval")
         XCTAssertEqual(fallback, "Interval 2 of 5")
         XCTAssertEqual(text(queue.popFirst()), "line 1")
     }
@@ -262,7 +262,7 @@ final class VoiceTriggerQueueTests: XCTestCase {
     func testMuteDropsScriptedLinesAndKeepsPrompts() {
         var queue = VoiceTriggerQueue()
         _ = queue.enqueue(.spokenLiteral("Mile 3 in 8:45"))
-        _ = queue.enqueue(.aiPrompt("Summarise recovery", fallback: nil))
+        _ = queue.enqueue(.aiPrompt(CoachPrompt("Summarise recovery"), fallback: nil))
         queue.discardSpokenLines()
         XCTAssertEqual(queue.count, 1)
     }

@@ -193,48 +193,6 @@ final class ProviderStatusFailureTests: XCTestCase {
     }
 }
 
-/// The reasoning fields each OpenAI-compatible provider sends. Flo's tool
-/// rounds carry only calls and results, so a model whose API needs its
-/// reasoning echoed between rounds must run with reasoning off.
-final class OpenAICompatibleReasoningTests: XCTestCase {
-    private func body(for reasoning: OpenAICompatibleStreamer.Reasoning) throws -> [String: Any] {
-        let endpoint = try XCTUnwrap(URL(string: "https://example.invalid/chat/completions"))
-        let call = OpenAICompatibleStreamer.StreamCall(
-            providerID: .deepseek, endpoint: endpoint, reasoning: reasoning,
-            messages: [ChatTurn(role: .user, text: "How did I sleep?")],
-            model: DeepSeekProvider.models[0], contextRendered: "", systemPrompt: "rules",
-            tools: [], toolRounds: []
-        )
-        let request = try OpenAICompatibleStreamer.requestFor(call, apiKey: "test-key")
-        let data = try XCTUnwrap(request.httpBody)
-        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
-
-    /// DeepSeek thinks by default and then demands `reasoning_content` back
-    /// on the next tool round (HTTP 400 otherwise), so it is sent thinking off.
-    func testDeepSeekTurnsThinkingOff() throws {
-        XCTAssertEqual(DeepSeekProvider.reasoning, .thinkingDisabled)
-        let json = try body(for: DeepSeekProvider.reasoning)
-        XCTAssertEqual((json["thinking"] as? [String: Any])?["type"] as? String, "disabled")
-        XCTAssertNil(json["reasoning_effort"])
-    }
-
-    /// gpt-6-luna takes tools on Chat Completions only at effort "none".
-    func testOpenAISendsReasoningEffortNone() throws {
-        XCTAssertEqual(OpenAIProvider.reasoning, .effortNone)
-        let json = try body(for: OpenAIProvider.reasoning)
-        XCTAssertEqual(json["reasoning_effort"] as? String, "none")
-        XCTAssertNil(json["thinking"])
-    }
-
-    func testGrokSendsNoReasoningField() throws {
-        XCTAssertEqual(GrokProvider.reasoning, .modelDefault)
-        let json = try body(for: GrokProvider.reasoning)
-        XCTAssertNil(json["thinking"])
-        XCTAssertNil(json["reasoning_effort"])
-    }
-}
-
 // MARK: - End of stream
 
 /// Replays a server-sent-events reply through a provider's line reader,
@@ -249,7 +207,6 @@ enum SSEReplay {
         var inputTokens: [Int] = []
         var outputTokens: [Int] = []
         var endedWithDone = false
-        var serverToolResults: [String] = []
         var error: Error?
 
         var asProviderError: AIProviderError? {
@@ -300,8 +257,6 @@ enum SSEReplay {
                 case let .usage(input, output, _, _):
                     outcome.inputTokens.append(input)
                     outcome.outputTokens.append(output)
-                case let .serverToolResult(text):
-                    outcome.serverToolResults.append(text)
                 case .done:
                     outcome.endedWithDone = true
                 }
@@ -552,19 +507,17 @@ final class AnthropicEndOfStreamTests: XCTestCase {
             + sseEvent("content_block_stop", #"{"type":"content_block_stop","index":1}"#)
     }
 
-    /// The server web search's result titles and each citation's cited
-    /// text come out as server tool results, apart from the reply's text.
-    func testWebSearchResultsAndCitationsComeOutAsServerToolResults() async {
-        let result = #"{"type":"web_search_result","url":"https://example.com/boston","title":"Heartbreak Hill: 27 m of climb","encrypted_content":"opaque"}"#
-        let lines = sseEvent("content_block_start", #"{"type":"content_block_start","index":2,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":["# + result + "]}}")
-            + sseEvent("content_block_stop", #"{"type":"content_block_stop","index":2}"#)
-            + sseEvent("content_block_delta", #"{"type":"content_block_delta","index":3,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","cited_text":"The hill rises 27 m over half a mile.","url":"https://example.com/boston","title":"Boston"}}}"#)
-            + textEvent("It rises 27 m.")
-            + stop("end_turn")
-        let outcome = await replay(lines)
-        XCTAssertEqual(outcome.serverToolResults, ["Heartbreak Hill: 27 m of climb", "The hill rises 27 m over half a mile."])
-        XCTAssertEqual(outcome.text, "It rises 27 m.")
-        XCTAssertTrue(outcome.endedWithDone)
+    /// Claude searches through the app's own `web_search`, as every other
+    /// cloud model does, so its query passes `WebSearchQueryScreen`: the
+    /// request declares that tool as a custom one and no Anthropic
+    /// server-side tool.
+    func testClaudesWebSearchIsTheAppsOwnTool() throws {
+        let tools = ["get_sleep", "web_search"].map { ToolSpec(name: $0, description: $0, inputSchema: ToolSpec.InputSchema()) }
+        let declarations = try XCTUnwrap(AnthropicProvider.toolDeclarations(for: tools))
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: try JSONEncoder().encode(declarations)) as? [[String: Any]])
+        XCTAssertEqual(encoded.map { $0["name"] as? String }, ["get_sleep", "web_search"])
+        XCTAssertTrue(encoded.allSatisfy { $0["type"] == nil && $0["input_schema"] != nil }, "a server-side tool was declared: \(encoded)")
+        XCTAssertNil(AnthropicProvider.toolDeclarations(for: []))
     }
 
     func testCleanEOFWithoutMessageStopIsADroppedConnection() async {
@@ -640,127 +593,6 @@ final class AnthropicEndOfStreamTests: XCTestCase {
         XCTAssertNil(outcome.error)
         XCTAssertEqual(outcome.inputTokens, [120])
         XCTAssertEqual(outcome.outputTokens, [5])
-    }
-
-    // MARK: Paused turns
-
-    /// What the chat layer received across a paused turn's requests, and
-    /// each request's body as JSON.
-    private struct PausedReplay {
-        var text = ""
-        var doneCount = 0
-        var bodies: [[String: Any]] = []
-    }
-
-    /// Runs `continuingPausedTurns` with one canned reply per request (the
-    /// last reply repeats) and records every request body it sends.
-    private func replayPaused(_ replies: [[String]]) async throws -> PausedReplay {
-        let (events, continuation) = AsyncThrowingStream<AIStreamEvent, Error>.makeStream()
-        let first = AnthropicProvider.RequestBody(
-            model: "claude-sonnet-4-6", max_tokens: 2048, system: [],
-            messages: [.init(role: "user", content: .plain("Any news on the Boston marathon?"))],
-            stream: true, tools: nil
-        )
-        var result = PausedReplay()
-        try await AnthropicProvider.continuingPausedTurns(first, continuation: continuation) { request in
-            let body = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(request)) as? [String: Any]
-            result.bodies.append(body ?? [:])
-            let reply = replies[min(result.bodies.count, replies.count) - 1]
-            return try await AnthropicProvider.consumeSSE(SSEReplay.lines(reply), continuation: continuation)
-        }
-        continuation.finish()
-        for try await event in events {
-            if case let .textDelta(text) = event { result.text += text }
-            if case .done = event { result.doneCount += 1 }
-        }
-        return result
-    }
-
-    private func textBlock(_ text: String, index: Int) -> [String] {
-        sseEvent("content_block_start", #"{"type":"content_block_start","index":\#(index),"content_block":{"type":"text","text":""}}"#)
-            + sseEvent("content_block_delta", #"{"type":"content_block_delta","index":\#(index),"delta":{"type":"text_delta","text":"\#(text)"}}"#)
-            + sseEvent("content_block_stop", #"{"type":"content_block_stop","index":\#(index)}"#)
-    }
-
-    /// A reply that searched and then paused: text, the server's search call
-    /// (input streamed as partial JSON) and its result.
-    private var pausedReply: [String] {
-        textBlock("Searching. ", index: 0)
-            + sseEvent("content_block_start", #"{"type":"content_block_start","index":1,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{}}}"#)
-            + sseEvent("content_block_delta", #"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\": \"Boston marathon\"}"}}"#)
-            + sseEvent("content_block_stop", #"{"type":"content_block_stop","index":1}"#)
-            + sseEvent("content_block_start", #"{"type":"content_block_start","index":2,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://example.com/boston","title":"Boston","encrypted_content":"opaque"}]}}"#)
-            + sseEvent("content_block_stop", #"{"type":"content_block_stop","index":2}"#)
-            + stop("pause_turn")
-    }
-
-    /// A paused reply is sent back with its blocks as the assistant's
-    /// message, and the continuation finishes it: one reply, one `.done`, no
-    /// truncation marker.
-    func testPausedTurnIsContinuedWithItsContent() async throws {
-        let replay = try await replayPaused([pausedReply, textBlock("Found it.", index: 0) + stop("end_turn")])
-        XCTAssertEqual(replay.text, "Searching. Found it.")
-        XCTAssertEqual(replay.doneCount, 1)
-        XCTAssertEqual(replay.bodies.count, 2)
-        XCTAssertEqual((replay.bodies.first?["messages"] as? [[String: Any]])?.count, 1)
-
-        let messages = try XCTUnwrap(replay.bodies.last?["messages"] as? [[String: Any]])
-        XCTAssertEqual(messages.map { $0["role"] as? String }, ["user", "assistant"])
-        let blocks = try XCTUnwrap(messages.last?["content"] as? [[String: Any]])
-        XCTAssertEqual(blocks.map { $0["type"] as? String }, ["text", "server_tool_use", "web_search_tool_result"])
-        XCTAssertEqual(blocks[0]["text"] as? String, "Searching. ")
-        XCTAssertEqual((blocks[1]["input"] as? [String: Any])?["query"] as? String, "Boston marathon")
-        XCTAssertEqual(blocks[1]["id"] as? String, "srvtoolu_1")
-        let results = try XCTUnwrap(blocks[2]["content"] as? [[String: Any]])
-        XCTAssertEqual(results.first?["encrypted_content"] as? String, "opaque")
-    }
-
-    /// A reply that keeps pausing is sent back at most
-    /// `maxPauseContinuations` times, each time with all its content so far
-    /// in one assistant message, and then ends with the truncation marker.
-    func testPausedTurnStopsAfterTheContinuationBound() async throws {
-        let replay = try await replayPaused([pausedReply])
-        let limit = AnthropicProvider.maxPauseContinuations
-        XCTAssertEqual(replay.bodies.count, limit + 1)
-        XCTAssertTrue(replay.text.hasSuffix("…"))
-        XCTAssertEqual(replay.doneCount, 1)
-        let messages = try XCTUnwrap(replay.bodies.last?["messages"] as? [[String: Any]])
-        XCTAssertEqual(messages.count, 2)
-        XCTAssertEqual((messages.last?["content"] as? [Any])?.count, 3 * limit)
-    }
-}
-
-/// Stop cancels the reader's task. A reader whose lines then end cleanly
-/// reports cancellation, not a dropped connection.
-final class EndOfStreamCancellationTests: XCTestCase {
-    /// Runs `read` in a task that is cancelled before it reads anything,
-    /// and returns what it threw.
-    private func errorFromCancelledReader(
-        _ read: @escaping @Sendable (ProviderStream.Continuation) async throws -> Void
-    ) async -> Error? {
-        let (_, continuation) = AsyncThrowingStream<AIStreamEvent, Error>.makeStream()
-        let reader = Task {
-            withUnsafeCurrentTask { $0?.cancel() }
-            try await read(continuation)
-        }
-        do {
-            try await reader.value
-            return nil
-        } catch {
-            return error
-        }
-    }
-
-    func testCancelledReaderEndsAsCancellation() async {
-        let readers: [(String, @Sendable (ProviderStream.Continuation) async throws -> Void)] = [
-            ("openai", { try await OpenAICompatibleStreamer.consumeSSE(SSEReplay.lines([]), providerID: .openai, continuation: $0) }),
-            ("gemini", { try await GeminiProvider.consumeSSE(SSEReplay.lines([]), continuation: $0) }),
-            ("anthropic", { try await AnthropicProvider.consumeSSE(SSEReplay.lines([]), continuation: $0) })
-        ]
-        for (name, read) in readers {
-            let error = await errorFromCancelledReader(read)
-            XCTAssertTrue(error is CancellationError, "\(name): \(String(describing: error))")
-        }
     }
 }
 
@@ -863,29 +695,46 @@ final class PartialReplyTests: XCTestCase {
 
     // MARK: Mutating tools and the fallback chain
 
-    private func toolExchange(_ toolName: String) -> ToolExchange {
-        ToolExchange(toolUseID: UUID().uuidString, toolName: toolName, inputJSON: "{}", resultJSON: "{}")
+    private func toolExchange(_ toolName: String, _ inputJSON: String = "{}") -> ToolExchange {
+        ToolExchange(toolUseID: UUID().uuidString, toolName: toolName, inputJSON: inputJSON, resultJSON: "{}")
+    }
+
+    /// The registry every model's tool calls resolve through, over an empty archive.
+    private func makeRegistry() -> FactResolverRegistry {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PartialReplyTests-\(UUID().uuidString)", isDirectory: true)
+        return AppFactResolverFactory.build(archive: SessionArchive(directory: directory), settings: { UserSettings() }, services: FactServices(.current))
     }
 
     /// A turn that only read data may start over on another model; one that
     /// already added a contact or staged an email may not, or the fallback
-    /// does it a second time.
+    /// does it a second time. A read-only operation of an action that also
+    /// writes (the strap's status) is a read.
     func testOnlyAMutatingToolKeepsTheTurnFromStartingOverElsewhere() {
-        XCTAssertFalse(AssistantToolRunner.ranMutatingTool([[toolExchange("get_sleep"), toolExchange("web_search")]]))
-        XCTAssertTrue(AssistantToolRunner.ranMutatingTool([[toolExchange("get_sleep")], [toolExchange("assistant_contacts_add")]]))
-        XCTAssertTrue(AssistantToolRunner.ranMutatingTool([[toolExchange("assistant_email_compose")]]))
-        XCTAssertFalse(AssistantToolRunner.ranMutatingTool([]))
+        let registry = makeRegistry()
+        let ran = { (rounds: [[ToolExchange]]) in AssistantToolRunner.ranMutatingTool(rounds, registry: registry) }
+        XCTAssertFalse(ran([[toolExchange("get_sleep"), toolExchange("web_search")]]))
+        XCTAssertTrue(ran([[toolExchange("get_sleep")], [toolExchange("assistant_contacts_add")]]))
+        XCTAssertTrue(ran([[toolExchange("assistant_email_compose")]]))
+        XCTAssertFalse(ran([]))
+        XCTAssertFalse(ran([[toolExchange("app_task", #"{"do":"strap_status"}"#)]]))
+        XCTAssertTrue(ran([[toolExchange("app_task", #"{"do":"start_trail"}"#)]]))
+        XCTAssertFalse(AssistantToolRunner.ranMutatingTool([[toolExchange("assistant_contacts_add")]], registry: nil), "a turn with no registry ran no tool")
     }
 
-    /// The list follows the tool overlay's MUTATION TOOLS, so the model's
-    /// rules and the fallback rule name the same tools.
+    /// The tool overlay's MUTATION TOOLS and the actions whose write policy
+    /// declares a change name the same tools, so the model's rules and the
+    /// fallback rule agree.
     ///
-    /// Both directions: every name in the set is in the overlay, and every
-    /// tool the overlay lists under MUTATION TOOLS is in the set. A mutation
-    /// tool missing from the set would let a turn that changed something be
-    /// started over on another model.
-    func testEveryMutationToolThePromptNamesIsTreatedAsMutating() throws {
-        for name in AssistantToolRunner.mutatingToolNames where !name.hasPrefix("assistant_artifacts_") {
+    /// Both directions: every tool the overlay lists declares a change, and
+    /// every action that declares one (the artifact writes aside) is in the
+    /// overlay. A mutation tool whose policy said read-only would let a turn
+    /// that changed something be started over on another model.
+    func testEveryMutationToolThePromptNamesDeclaresAChange() throws {
+        let registry = makeRegistry()
+        let declaresAChange = { (name: String) in
+            registry.actionWritePolicy(forToolName: name)?.operations.values.contains { $0.changesSomething } ?? false
+        }
+        for name in CompactToolRouter.allowedActionNames where declaresAChange(name) && !name.hasPrefix("assistant_artifacts_") {
             XCTAssertTrue(AssistantSystemPrompt.toolOverlay.contains("`\(name)`"), name)
         }
         let overlay = AssistantSystemPrompt.toolOverlay
@@ -898,7 +747,7 @@ final class PartialReplyTests: XCTestCase {
             .map(\.element)
         XCTAssertFalse(listed.isEmpty, "no tool names found in the MUTATION TOOLS list")
         for name in listed {
-            XCTAssertTrue(AssistantToolRunner.mutatingToolNames.contains(name), "\(name) is a mutation tool but not in mutatingToolNames")
+            XCTAssertTrue(declaresAChange(name), "\(name) is a mutation tool but its write policy declares no change")
         }
     }
 
@@ -913,17 +762,31 @@ final class PartialReplyTests: XCTestCase {
         XCTAssertFalse(batch.isEmpty)
         XCTAssertLessThan(batch.count, turns.count)
         XCTAssertEqual(batch.map(\.id), Array(turns.prefix(batch.count)).map(\.id))
-        XCTAssertLessThanOrEqual(batch.map { AssistantViewModel.estimateTokens($0.text) + 4 }.reduce(0, +), budget)
+        XCTAssertLessThanOrEqual(batch.map { AppleContextCompactor.estimateTokens($0.text) + 4 }.reduce(0, +), budget)
     }
 
     /// One turn longer than the whole budget still goes, cut to it, so the
     /// summary cannot stall on it for good.
-    func testAnOversizedTurnIsCutToTheBudget() {
+    func testAnOversizedTurnIsCutToTheBudget() throws {
         let budget = AssistantViewModel.conversationTokenBudget(for: .apple)
         let long = ChatTurn(role: .user, text: String(repeating: "y", count: budget * 10))
         let batch = AssistantViewModel.summaryBatch([long], provider: .apple)
         XCTAssertEqual(batch.map(\.id), [long.id])
-        XCTAssertEqual(batch.first?.text.count, budget * 4)
+        let cut = try XCTUnwrap(batch.first?.text)
+        XCTAssertLessThanOrEqual(AppleContextCompactor.estimateTokens(cut), budget)
+        XCTAssertTrue(long.text.hasPrefix(cut))
+        XCTAssertGreaterThan(AppleContextCompactor.estimateTokens(cut), budget * 9 / 10, "cut far shorter than the budget")
+    }
+
+    /// Japanese, Korean and Chinese run near a token a character; the cut is
+    /// measured in the one estimate every budget uses, so such a turn is cut
+    /// to the budget, not to four times it.
+    func testACJKTurnIsCutToTheBudgetInTokens() throws {
+        let budget = AssistantViewModel.conversationTokenBudget(for: .apple)
+        let long = ChatTurn(role: .user, text: String(repeating: "睡", count: budget * 3))
+        let cut = try XCTUnwrap(AssistantViewModel.summaryBatch([long], provider: .apple).first?.text)
+        XCTAssertLessThanOrEqual(AppleContextCompactor.estimateTokens(cut), budget)
+        XCTAssertLessThan(cut.count, budget + 1)
     }
 
     // MARK: Fact extraction
@@ -933,6 +796,38 @@ final class PartialReplyTests: XCTestCase {
             ChatTurn(role: .user, text: "I'm training for a marathon in May."),
             ChatTurn(role: .assistant, text: "Then this week matters.")
         ]
+    }
+
+    /// A cloud model's extraction request is pinned byte for byte: the
+    /// instruction, the exchange, the known facts and the JSON rule. Apple's
+    /// guided request is the same instruction without the rule, since
+    /// guided generation holds its reply to the list of facts.
+    func testTheCloudExtractionRequestIsPinned() {
+        let prompt = AssistantViewModel.extractionPrompt(
+            userText: "I'm training for a marathon in May.", assistantText: "Then this week matters.", knownFacts: "- Runs in the morning"
+        )
+        let expected = """
+        Look at the user's latest message and the assistant's reply. Identify any NEW persistent \
+        facts about the USER that should be remembered across future conversations — things like \
+        ongoing health conditions, training goals, life events, preferences for how the assistant \
+        should respond. Skip anything already in "Known facts". Skip transient or one-off mentions.
+
+        User message:
+        I'm training for a marathon in May.
+
+        Assistant reply:
+        Then this week matters.
+
+        Known facts (do NOT repeat these):
+        - Runs in the morning
+
+        Output STRICT JSON only. No code fences, no preamble. Format:
+        {"facts": ["...", "..."]}
+        Use an empty array if nothing new is worth remembering.
+        """
+        XCTAssertEqual(AssistantViewModel.cloudExtractionPrompt(prompt), expected)
+        XCTAssertFalse(prompt.contains("JSON"), "Apple's guided request asks for no output format")
+        XCTAssertTrue(AssistantViewModel.extractionPrompt(userText: "a", assistantText: "b", knownFacts: "").hasSuffix("(none)"))
     }
 
     func testFactsAreReadFromACompletedReply() {
@@ -961,14 +856,14 @@ final class PartialReplyTests: XCTestCase {
         let (stream, continuation) = AsyncThrowingStream<AIStreamEvent, Error>.makeStream()
         continuation.yield(.textDelta("The user is training for"))
         continuation.finish(throwing: AIProviderError.network("The network connection was lost."))
-        let collected = await AssistantViewModel.collect(stream, timeoutSec: 5)
+        let collected = await AssistantViewModel.collect(stream, timeout: AssistantTimeout(seconds: 5))
         XCTAssertNil(collected)
     }
 
     func testCollectReturnsNothingForAStreamThatTimesOut() async {
         let (stream, continuation) = AsyncThrowingStream<AIStreamEvent, Error>.makeStream()
         continuation.yield(.textDelta("The user is training for"))
-        let collected = await AssistantViewModel.collect(stream, timeoutSec: 1)
+        let collected = await AssistantViewModel.collect(stream, timeout: AssistantTimeout(seconds: 1))
         continuation.finish()
         XCTAssertNil(collected)
     }
@@ -978,7 +873,7 @@ final class PartialReplyTests: XCTestCase {
         continuation.yield(.textDelta("Training for a May marathon."))
         continuation.yield(.done)
         continuation.finish()
-        let collected = await AssistantViewModel.collect(stream, timeoutSec: 5)
+        let collected = await AssistantViewModel.collect(stream, timeout: AssistantTimeout(seconds: 5))
         XCTAssertEqual(collected, "Training for a May marathon.")
     }
 }

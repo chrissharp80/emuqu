@@ -141,7 +141,7 @@ OBSERVER = re.compile(r'^\s*(?P<name>didSet|willSet)\b\s*(?:\(\w+\))?\s*\{')
 #     }()
 #
 # That is a function body with a different keyword in front of it —
-# `OpenAICompatibleStreamer.session`, `ArchiveMigrations+Steps.relinkEncoder` and
+# `OpenAICompatibleStreamer.session`, `ArchiveMigrations+Relink.relinkEncoder` and
 # `StoreKitManager.isPurchased` are all this shape at 28 to 41 lines. The spec
 # limit is about how much logic sits in one unreadable place, not about
 # which keyword introduced it.

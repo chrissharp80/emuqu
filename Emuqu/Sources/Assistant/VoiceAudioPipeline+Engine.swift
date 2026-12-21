@@ -3,8 +3,9 @@ import Foundation
 import Speech
 import UIKit
 
-// The audio-pipeline lifecycle — engine start/stop, recognition task setup and
-// restart.
+// The audio engine of a voice session: activating the session, building the
+// engine with voice processing and the mic tap, rebuilding it per turn or on a
+// configuration change.
 
 extension VoiceAudioPipeline {
     // MARK: - Audio pipeline lifecycle
@@ -146,17 +147,6 @@ extension VoiceAudioPipeline {
         }
     }
 
-    @MainActor
-    func consumeMicBuffer(_ bufferCopy: AVAudioPCMBuffer) {
-        controller.recognitionRequest?.append(bufferCopy)
-        // Only the user's turn: fed in every state, the bridge also took in
-        // the assistant's own speech and transcribed it with the next turn.
-        if controller.useWhisperKitForCurrentSession, controller.state == .listening {
-            controller.services.whisperKitSTTBridge.appendAudio(bufferCopy)
-        }
-        auditBufferActivity(bufferCopy)
-    }
-
     /// Route through `FRSafeInstallTap`. `installTap` raises
     /// Objective-C `NSException` on a format-mismatch / already-
     /// tapped condition that the pre-flight `setVoiceProcessingEnabled`
@@ -236,244 +226,12 @@ extension VoiceAudioPipeline {
         _ = FRSafeRemoveTap(controller.audioEngine.inputNode, 0, &removeErr)
     }
 
-    /// Tears down any existing task + request, then resets the per-task
-    /// diagnostic counters so the next 1110 tells us truthfully whether audio
-    /// was flowing THIS task.
-    @MainActor
-    func startFreshRecognitionTask() {
-        guard let recognizer = controller.recognizer else { return }
-        controller.recognitionTask?.cancel()
-        controller.recognitionTask = nil
-        controller.recognitionRequest?.endAudio()
-        let request = makeRecognitionRequest(for: recognizer)
-        controller.recognitionRequest = request
-        controller.buffersSinceTaskStart = 0
-        controller.peakRMSSinceTaskStart = 0
-        controller.lastBufferRMS = 0
-        controller.recognitionTaskGeneration += 1
-        let generation = controller.recognitionTaskGeneration
-        debugLog("[VoiceConv] new recognition task started (onDevice=\(request.requiresOnDeviceRecognition))")
-        controller.recognitionTask = recognizer.recognitionTask(with: request) { @Sendable [weak controller] result, error in
-            let text = result?.bestTranscription.formattedString
-            let isFinal = result?.isFinal ?? false
-            Task { @MainActor [weak controller] in
-                controller?.audio.applyRecognition(text: text, isFinal: isFinal, error: error, generation: generation)
-            }
-        }
-    }
-
-    /// The task a finalized turn ended goes to the turn's wait first
-    /// (`resolveFinalWait`), so its final result, or an error such as 1110
-    /// after `endAudio()`, never reaches the error handling below.
-    ///
-    /// A task this pipeline replaced or tore down still calls back: with its
-    /// cancellation (kLSRErrorDomain:301, which `handleRecognitionError`
-    /// restarts on) or a late result. Acting on it would restart recognition
-    /// over the fresh task, dropping the audio it had buffered (the start of
-    /// the user's turn), or write the old transcript over the new turn's. Only
-    /// the current task's callbacks count.
-    @MainActor
-    func applyRecognition(text: String?, isFinal: Bool, error: Error?, generation: Int) {
-        if generation == controller.finalizingGeneration {
-            resolveFinalWait(text: text, isFinal: isFinal, error: error)
-            return
-        }
-        guard generation == controller.recognitionTaskGeneration, controller.recognitionRequest != nil else { return }
-        if let error {
-            reportRecognitionError(error as NSError)
-        } else if let text, isFinal, controller.state == .listening {
-            handleTaskEnded(finalText: text)
-        } else if let text {
-            handleTranscription(text)
-        }
-    }
-
-    /// The finalizing task called back: its final result ends the turn's
-    /// wait with the final text, an error ends it with the partial, and a
-    /// late partial is kept for a wait that runs out.
-    @MainActor
-    private func resolveFinalWait(text: String?, isFinal: Bool, error: Error?) {
-        guard isFinal || error != nil else {
-            if let text { controller.partialTranscript = text }
-            return
-        }
-        let result = isFinal ? (text ?? controller.partialTranscript) : controller.partialTranscript
-        if let error { debugLog("[VoiceConv] recognition error after the turn's audio ended: \((error as NSError).domain):\((error as NSError).code) — sending the partial") }
-        controller.finalResultLatch?.deliver(result)
-        controller.finalizingGeneration = nil
-        controller.finalResultLatch = nil
-    }
-
-    /// The current task ended on its own while listening (the recognizer
-    /// ends a task after a stretch of silence): a non-empty final result is
-    /// the user's turn; an empty one leaves nothing to send, so a fresh task
-    /// takes over. A turn already handed over for transcription
-    /// (`turnStartedAt` cleared by `finalizeUserTurn`) is left alone.
-    @MainActor
-    private func handleTaskEnded(finalText: String) {
-        guard controller.turnStartedAt != nil else {
-            debugLog("[VoiceConv] recognition task ended while the turn is being transcribed — left to that transcription")
-            return
-        }
-        guard !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            debugLog("[VoiceConv] recognition task ended with an empty final result while listening — starting a fresh task")
-            startFreshRecognitionTask()
-            controller.turnStartedAt = Date()
-            return
-        }
-        debugLog("[VoiceConv] recognition task delivered its final result while listening — finalising")
-        handleTranscription(finalText)
-        finalizeEndedTask()
-    }
-
-    /// Prefer on-device recognition when supported — works offline, is
-    /// faster, and avoids the silent failure when the device can't reach
-    /// Apple's server-side controller.recognizer.
-    ///
-    /// When the recognizer has no on-device model for the locale, the audio
-    /// goes to Apple's speech service. The speech-recognition permission
-    /// prompt (`NSSpeechRecognitionUsageDescription`) tells the user on-device
-    /// recognition is used only where the device and language support it, and
-    /// every task logs which path it took (`onDevice=`).
-    ///
-    /// `.search` biases the language model toward shorter chat-style
-    /// utterances rather than long-form prose. Per Apple Developer Forums
-    /// / Voice + Speech researchers: this commits faster than `.dictation`
-    /// in interactive contexts.
-    private func makeRecognitionRequest(for recognizer: SFSpeechRecognizer) -> SFSpeechAudioBufferRecognitionRequest {
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        if #available(iOS 16.0, *) { request.addsPunctuation = true }
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
-        request.taskHint = .search
-        return request
-    }
-
-    /// Log a controller.recognizer failure at the right volume, then hand it to
-    /// `handleRecognitionError` for recovery.
-    ///
-    /// Log-level gating. The 1110 "No speech detected" error
-    /// fires NORMALLY when the user is silent OR when we're in `.speaking`
-    /// (TTS is playing, mic is suppressed by half-duplex), so it would
-    /// otherwise flood the log. Promote to .warning ONLY when the code
-    /// isn't 1110 (truly anomalous), or when we were listening and zero
-    /// audio buffers arrived — which suggests the audio engine actually
-    /// died. Otherwise demote to .info so the diagnostic detail still ships
-    /// but doesn't drown the log.
-    private func reportRecognitionError(_ nsError: NSError) {
-        let isSilenceCode = nsError.code == 1110 && nsError.domain == "kAFAssistantErrorDomain"
-        let mightBeRealProblem = !isSilenceCode || (controller.state == .listening && controller.buffersSinceTaskStart == 0)
-        let logLevel: DebugLogger.LogLevel = mightBeRealProblem ? .warning : .info
-        debugLog("[VoiceConv] recognition error: \(nsError.domain):\(nsError.code) — \(nsError.localizedDescription)", level: logLevel)
-        logAudioPipelineDiagnostic(level: logLevel)
-        handleRecognitionError(nsError)
-    }
-
-    /// Enrich the warning with audio-pipeline controller.state so the exported error
-    /// catalog (which filters to warnings/errors) tells us WHY the recogniser
-    /// reported no speech:
-    ///   • buffers=0            → mic tap dead; audio route or engine is broken.
-    ///   • buffers>0, peak<0.01 → mic heard silence; phone in pocket, wrong
-    ///                            route, user far away.
-    ///   • buffers>0, peak>0.05 → audio flowed with real energy but Apple's
-    ///                            recogniser didn't classify it as speech.
-    ///
-    /// This dump (buffers / peakRMS / engine controller.state /
-    /// port type) is user-environment-fingerprinting in os_log if it ships in
-    /// Release. The error code itself is always logged by the caller so a
-    /// triage grep finds the failure; only the dump is DEBUG-only.
-    private func logAudioPipelineDiagnostic(level: DebugLogger.LogLevel) {
-        #if DEBUG
-        let engineRunning = controller.audioEngine.isRunning
-        let route = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType.rawValue ?? "unknown"
-        let diag = "buffers=\(controller.buffersSinceTaskStart) peakRMS=\(String(format: "%.4f", controller.peakRMSSinceTaskStart)) lastRMS=\(String(format: "%.4f", controller.lastBufferRMS)) engine=\(engineRunning) route=\(route) state=\(controller.state)"
-        debugLog("[VoiceConv] recognition error diagnostic: \(diag)", level: level)
-        #endif
-    }
-
-    @MainActor
-    func handleRecognitionError(_ error: NSError) {
-        guard shouldRestartRecognition(after: error) else { return }
-        // Cooldown guard — if we just restarted, don't loop.
-        if let last = controller.lastRecognitionRestartAt,
-           Date().timeIntervalSince(last) < controller.recognitionRestartCooldownSec {
-            return
-        }
-        controller.lastRecognitionRestartAt = Date()
-        debugLog("[VoiceConv] restarting recognition task after \(error.domain):\(error.code)")
-        startFreshRecognitionTask()
-    }
-
-    /// Deliberately NOT a permissive `default → restart`. A permissive
-    /// default would mean ANY error during .listening triggers a fresh
-    /// recognition task, including transient errors where the
-    /// existing task is about to deliver a final result. That
-    /// kills in-flight transcription mid-utterance and makes
-    /// recognition feel sluggish / drop words. A 1.5 s cooldown
-    /// is not enough: the cancel-and-restart cycle itself drops
-    /// any audio buffered in the task's internal pipeline.
-    ///
-    /// So: restart ONLY on the two known-safe
-    /// codes (1110 "no speech" + 301 "cancelled"). Other errors
-    /// mean the task is genuinely terminating; the next user
-    /// turn's natural begin will start a fresh task. The
-    /// "voice silently dies" failure mode is handled by the
-    /// task-end handling (`handleTaskEnded`) and the first-partial /
-    /// stalled-transcript watchdogs
-    /// in VoiceAudioPipeline+Audio.swift, which
-    /// are smarter about distinguishing dead-task from
-    /// healthy-but-quiet states.
-    ///
-    /// Restarting the recognition task while TTS is playing
-    /// thrashes AVAudio: every restart re-arms the mic loop, which competes
-    /// with the speech synthesiser for the audio session and can interrupt
-    /// playback mid-sentence. Only restart while we're genuinely listening;
-    /// the natural .speaking → .listening transition at TTS end re-arms
-    /// recognition cleanly.
-    @MainActor
-    private func shouldRestartRecognition(after error: NSError) -> Bool {
-        VoiceTurnPolicy.shouldRestartRecognition(
-            errorDomain: error.domain, errorCode: error.code, state: controller.state
-        )
-    }
-
-    @MainActor
-    func handleTranscription(_ text: String) {
-        controller.partialTranscript = text
-        // Track transcript growth as a SECONDARY commit signal (primary is
-        // RMS-VAD silence). Without this backup, ambient noise that keeps the
-        // RMS detector alive can prevent a turn from ever finalising even
-        // though the recogniser has long since stopped picking up new words.
-        if text.count != controller.lastTranscriptLength {
-            controller.lastTranscriptLength = text.count
-            controller.lastTranscriptGrowthAt = Date()
-        }
-    }
-
-    /// A new user turn on the session's running engine: fresh accumulators,
-    /// a fresh recognition request, the silence timer, `.listening`. The
-    /// engine is not restarted per turn while echo cancellation runs; it is
-    /// built at the session's first turn, again when a configuration change
-    /// or a failed rebuild left it stopped (`ensureSessionEngine`), and at
-    /// every turn without echo cancellation (`stopEngineForRebuild`).
-    @MainActor
-    func beginUserTurn() {
-        resetTurnAccumulators()
-        if !controller.echoCancelled { stopEngineForRebuild() }
-        guard ensureSessionEngine() else { return }
-        startFreshRecognitionTask()
-        armSilenceTimer()
-        controller.state = .listening
-    }
-
     /// Without echo cancellation the speaker's own audio can trip the input's
     /// feedback protection and leave the mic muted until the engine is
     /// rewired, so each turn rebuilds it (`ensureSessionEngine`), which also
     /// tries voice processing again.
     @MainActor
-    private func stopEngineForRebuild() {
+    func stopEngineForRebuild() {
         guard controller.enginePhase == .running else { return }
         debugLog("[VoiceConv] no echo cancellation this turn: rebuilding the engine")
         removeEngineConfigurationObserver()
@@ -483,7 +241,7 @@ extension VoiceAudioPipeline {
     /// Builds the engine when the session has none running. A build that
     /// fails says so and ends voice.
     @MainActor
-    private func ensureSessionEngine() -> Bool {
+    func ensureSessionEngine() -> Bool {
         guard controller.enginePhase == .stopped else { return true }
         do {
             try buildSessionEngine()
@@ -569,121 +327,6 @@ extension VoiceAudioPipeline {
         let turns = controller.assistantViewModel.turns
         guard let index = controller.activeAssistantIndex, turns.indices.contains(index) else { return 0 }
         return max(0, turns[index].text.count - controller.spokenCharCursor)
-    }
-
-    /// Everything a new turn has to forget: VAD voice + silence accumulators,
-    /// the transcript-growth tracker behind the stalled-transcript backup, the
-    /// turn-start stamp for the 30 s max-duration watchdog, the turn
-    /// generation that late results from earlier turns are checked against
-    /// (`userTurnGeneration`), and the empty-
-    /// re-arm counter (capped across CONSECUTIVE empties, not lifetime, so a
-    /// new user-driven turn always gets the full retry budget).
-    @MainActor
-    private func resetTurnAccumulators() {
-        controller.partialTranscript = ""
-        controller.lastVoiceDetectedAt = nil
-        controller.totalVoiceSecondsThisTurn = 0
-        controller.lastTranscriptGrowthAt = nil
-        controller.lastTranscriptLength = 0
-        controller.turnStartedAt = Date()
-        controller.userTurnGeneration += 1
-        controller.firstPartialRestartsThisTurn = 0
-        controller.consecutiveEmptyReArms = 0
-    }
-
-    /// Deep-copy a PCM buffer captured in a realtime audio tap so it
-    /// survives being read after the tap callback returns (the engine
-    /// reuses the original's backing store). `nonisolated` — it runs on
-    /// the audio render thread, never the main actor. Copies the raw
-    /// AudioBufferList bytes so it's format-agnostic (float or int16).
-    nonisolated static func deepCopyPCMBuffer(_ src: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-        guard let copy = AVAudioPCMBuffer(pcmFormat: src.format, frameCapacity: src.frameCapacity) else {
-            return nil
-        }
-        copy.frameLength = src.frameLength
-        let srcList = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: src.audioBufferList))
-        let dstList = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
-        guard srcList.count == dstList.count else { return nil }
-        for i in 0 ..< srcList.count {
-            guard let sData = srcList[i].mData, let dData = dstList[i].mData else { continue }
-            let bytes = min(Int(srcList[i].mDataByteSize), Int(dstList[i].mDataByteSize))
-            memcpy(dData, sData, bytes)
-            dstList[i].mDataByteSize = UInt32(bytes)
-        }
-        return copy
-    }
-
-    /// Computes RMS of the buffer and updates voice-activity-detection controller.state.
-    /// Drives end-of-turn detection (silence after sustained voice) without
-    /// trusting the recogniser's noisy transcript.
-    func auditBufferActivity(_ buffer: AVAudioPCMBuffer) {
-        controller.bufferTickCount += 1
-        if controller.bufferTickCount == 1 || controller.bufferTickCount % 200 == 0 {
-            debugLog("[VoiceConv] tap tick #\(controller.bufferTickCount), frames=\(buffer.frameLength)")
-        }
-        guard let rms = Self.rms(of: buffer) else { return }
-        recordBufferRMS(rms)
-        // Already on the main actor: the tap block hopped here with its deep
-        // copy (`makeMicTapBlock`), so VAD runs in buffer order.
-        processVAD(rms: rms, at: Date())
-    }
-
-    /// Root-mean-square amplitude of the buffer's first channel, or nil when
-    /// the buffer carries no float samples.
-    /// `internal` so the barge-in measurement can be tested. This decides
-    /// whether the user is speaking over the assistant; too sensitive and the
-    /// assistant cuts itself off on room noise, too dull and it talks over the
-    /// user.
-    static func rms(of buffer: AVAudioPCMBuffer) -> Float? {
-        guard let channelData = buffer.floatChannelData?[0] else { return nil }
-        let frames = Int(buffer.frameLength)
-        guard frames > 0 else { return nil }
-        var sumSquares: Float = 0
-        for i in 0 ..< frames {
-            let s = channelData[i]
-            sumSquares += s * s
-        }
-        return sqrt(sumSquares / Float(frames))
-    }
-
-    /// Running summary for diagnostics — surfaced in the recognition error
-    /// log so an exported error catalog answers "was audio even flowing
-    /// when Apple reported no-speech-detected?" without the full verbose
-    /// log attached.
-    private func recordBufferRMS(_ rms: Float) {
-        controller.buffersSinceTaskStart += 1
-        if rms > controller.peakRMSSinceTaskStart { controller.peakRMSSinceTaskStart = rms }
-        controller.lastBufferRMS = rms
-        if !controller.bufferLoggedNonSilent, rms > 0.003 {
-            controller.bufferLoggedNonSilent = true
-            debugLog("[VoiceConv] ✅ first non-silent audio buffer received (rms=\(String(format: "%.4f", rms)))", level: .info)
-        }
-    }
-
-    /// Barge-in tracking: stamps the moment audio drops BELOW the (higher)
-    /// barge-in threshold. `controller.checkForBargeIn` measures elapsed time since that
-    /// stamp to require sustained loud voice.
-    ///
-    /// The `.speaking` branch is diagnostic — it logs when we see loud audio
-    /// while the AI is speaking, so we can tell whether the mic is actually
-    /// reading user voice (or just AI bleed-through) at the moment they try
-    /// to interrupt.
-    @MainActor
-    func processVAD(rms: Float, at now: Date) {
-        // Approximate buffer duration so we can tally "active voice time".
-        if let last = controller.lastBufferAt {
-            let dt = now.timeIntervalSince(last)
-            if dt > 0, dt < 0.5, rms > controller.voiceRMSThreshold, controller.state == .listening {
-                controller.totalVoiceSecondsThisTurn += dt
-            }
-        }
-        controller.lastBufferAt = now
-        if rms > controller.voiceRMSThreshold { controller.lastVoiceDetectedAt = now }
-        if rms < controller.bargeInRMSThreshold {
-            controller.lastSubBargeInRMSAt = now
-        } else if controller.state == .speaking, controller.bufferTickCount % 5 == 0 {
-            debugLog("[VoiceConv] 🔊 loud-audio during speaking: rms=\(String(format: "%.4f", rms))")
-        }
     }
 
 }

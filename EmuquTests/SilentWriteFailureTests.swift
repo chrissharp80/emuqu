@@ -68,10 +68,11 @@ final class SilentWriteFailureTests: XCTestCase {
         return night
     }
 
-    /// Puts a directory where the archive writes its deleted-session index, so
-    /// every delete in this test's archive fails and rolls back.
+    /// Puts a directory where the archive writes its deletion records
+    /// (`deletions.json`, the write a delete depends on), so every delete in
+    /// this test's archive fails and rolls back.
     private func blockDeletedIndexWrites() throws {
-        let deletedIndex = archive.deletedIndexFile
+        let deletedIndex = archive.deletionRecordsFile
         if FileManager.default.fileExists(atPath: deletedIndex.path) {
             try FileManager.default.removeItem(at: deletedIndex)
         }
@@ -160,9 +161,13 @@ final class SilentWriteFailureTests: XCTestCase {
     func testHRRTheArchiveRefusesIsKeptAndStoredByTheRetry() throws {
         let collector = RRCollector(
             polarManager: PolarManager(), healthKit: HealthKitManager.forTests(), archive: archive,
+            rawBackup: TestCollectorStores.rawBackup(in: directory), baselineTracker: TestCollectorStores.baselineTracker(in: directory),
             settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current)
         )
-        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        let recorder = WorkoutRecorder(
+            core: collector.recordingCore, conversation: VoiceConversationController.shared,
+            services: TestCollectorStores.workoutServices(in: directory)
+        )
         var workout = HRVSession(sessionType: .workout)
         workout.workoutMetadata = WorkoutMetadata(sport: .run)
         workout.state = .complete

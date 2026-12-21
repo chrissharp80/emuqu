@@ -80,21 +80,27 @@ extension PlaceHistory {
     static let nearbyRadiusMeters = 5_000.0
 
     /// The newest past GPS workouts that passed within `nearbyRadiusMeters`
-    /// of `start`, leaving out the workout that began at `excluding`.
-    static func load(from archive: SessionArchive, near start: CLLocation, excluding: Date) -> [Track] {
+    /// of `start`, leaving out the workout that began at `excluding`: whole,
+    /// and as a provider that may train on its input sees the same workouts
+    /// (`HealthDataShaping.session`: none Apple Health supplied, no Apple
+    /// Watch heart rate, no route read from Apple Health, no pedometer
+    /// distance). Each workout is read once for both.
+    static func loadBoth(from archive: SessionArchive, near start: CLLocation, excluding: Date) -> (whole: [Track], withoutAppleHealth: [Track]) {
         let entries = archive.store.entries
             .filter { $0.sessionType == .workout && abs($0.date.timeIntervalSince(excluding)) > 1 }
             .sorted { $0.date > $1.date }
-        var tracks: [Track] = []
+        var loaded: (whole: [Track], withoutAppleHealth: [Track]) = ([], [])
         var read = 0
         for entry in entries.prefix(scanLimit) where read < trackLimit {
             guard let session = archive.retrieveLightweightOrLog(entry.sessionId) else { continue }
             let segments = Self.tracks(from: session)
             guard !segments.isEmpty else { continue }
             read += 1
-            tracks += segments.filter { passesNear($0, start) }
+            let shaped = HealthDataShaping.session(session, sharing: .withoutAppleHealth).map(Self.tracks(from:)) ?? []
+            loaded.whole += segments.filter { passesNear($0, start) }
+            loaded.withoutAppleHealth += shaped.filter { passesNear($0, start) }
         }
-        return tracks
+        return loaded
     }
 
     /// `track(from:)` cut at each join between recorded segments

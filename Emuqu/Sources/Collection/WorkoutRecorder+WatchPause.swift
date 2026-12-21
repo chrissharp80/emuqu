@@ -86,12 +86,13 @@ extension WorkoutRecorder {
 
     /// Leaves out of the workout what was sampled after active second
     /// `elapsed`: the active count stops there, and the per-second samples,
-    /// wrist-HR rows and power readings past it are dropped.
+    /// wrist-HR and pedometer rows and power readings past it are dropped.
     func keepRecording(throughElapsed elapsed: Int) {
         lifecycle.elapsedSeconds = min(lifecycle.elapsedSeconds, elapsed)
         let kept = capture.workoutSamples.filter { $0.offsetSec <= lifecycle.elapsedSeconds }
         capture.workoutSamples = kept
         capture.wristHROffsets = capture.wristHROffsets.filter { $0 <= lifecycle.elapsedSeconds }
+        capture.pedometerOffsets = capture.pedometerOffsets.filter { $0 <= lifecycle.elapsedSeconds }
         capture.power = Self.powerTally(of: kept)
     }
 }

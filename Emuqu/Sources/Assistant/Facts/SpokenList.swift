@@ -186,7 +186,7 @@ struct SpokenListEditor {
             : String(localized: "Start a new list, “\(title)”, with “\(Self.spokenJoined(items))”?", bundle: LanguageManager.appBundle)
         let body = SpokenList.listNoteText(title: title, entries: items)
         guard context.gate(action: "assistant.lists.start", target: body, question: question) == nil else { return .awaitingSpokenYes }
-        store.add(kind: .note, body: body)
+        store.add(kind: .note, body: body, sensitivity: nil)
         return listSaveOutcome
     }
 
@@ -218,7 +218,7 @@ struct SpokenListEditor {
         let body = SpokenList.listNoteText(title: list.listTitle, entries: entries)
         guard AssistantMemoryNamespace.artifactBodyProblem(body) == nil else { return nil }
         guard context.gate(action: "assistant.lists.change", target: list.id.uuidString + "\n" + body, question: question) == nil else { return .awaitingSpokenYes }
-        guard store.updateBody(id: list.id, body: body) != nil else { return nil }
+        guard store.updateBody(id: list.id, body: body, sensitivity: nil) != nil else { return nil }
         return listSaveOutcome
     }
 

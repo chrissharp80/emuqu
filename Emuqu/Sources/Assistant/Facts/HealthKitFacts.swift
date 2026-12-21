@@ -26,7 +26,8 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
             description: "Whether HealthKit is available on this device. False on the simulator and on devices where Apple's framework is missing.",
             valueType: "Bool"
         ) {
-            .boolean(services.healthKitManager.isHealthKitAvailable)
+            guard let health = services.healthKitManager else { return AppleHealthWithheld.answer("Whether Apple Health is available") }
+            return .boolean(health.isHealthKitAvailable)
         }
     }
 
@@ -45,18 +46,24 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
     }
 
     @MainActor private func resolveAppHealthkitHeartRateLatest() async -> FactValue {
-        guard services.healthKitManager.isHealthKitAvailable else {
+        guard let health = services.healthKitManager else { return AppleHealthWithheld.answer("The last heart rate in Apple Health") }
+        guard health.isHealthKitAvailable else {
             return .missing(reason: .notRecorded, detail: "HealthKit not available on this device")
         }
         let now = Date()
         let samples: [HeartRateSample]
-        switch await fetchedHeartRateSamples(since: now.addingTimeInterval(-24 * 60 * 60)) {
+        switch await fetchedHeartRateSamples(from: health, since: now.addingTimeInterval(-24 * 60 * 60)) {
         case let .success(fetchedSamples)?: samples = fetchedSamples
         case let .failure(error)?:
             return HealthFactAnswer.missing(forFailure: error, noneDetail: "Apple Health has no heart rate Emuqu can read for the last 24 hours")
         case nil:
             return .missing(reason: .notYetComputed, detail: "HealthKit didn't answer within 3 s — this says nothing about whether there are samples; try again")
         }
+        return Self.latestHeartRateRecord(samples, now: now)
+    }
+
+    /// The newest of `samples` with its source and age, or `.notRecorded`.
+    private static func latestHeartRateRecord(_ samples: [HeartRateSample], now: Date) -> FactValue {
         guard let last = samples.max(by: { $0.date < $1.date }) else {
             return .missing(reason: .notRecorded, detail: "no HR samples in the last 24 hours")
         }
@@ -67,15 +74,16 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
         ])
     }
 
-    // 3 s ceiling. A thrown HealthKit error reports the query failure; a
+    // `AssistantTimeout.onDeviceRead` ceiling. A thrown HealthKit error reports the query failure; a
     // timeout returns nil, which the caller reports as a timeout.
     @MainActor private func fetchedHeartRateSamples(
-        since dayAgo: Date
+        from health: HealthKitManager, since dayAgo: Date
     ) async -> Result<[HeartRateSample], Error>? {
         let now = Date()
-        return await FactResolveTimeout.withTimeout(seconds: 3) {
+        let heartRate = health.heartRate
+        return await FactResolveTimeout.withTimeout(.onDeviceRead) {
             do {
-                return .success(try await services.healthKitManager.heartRate.fetchHeartRateSamplesDetailed(from: dayAgo, to: now))
+                return .success(try await heartRate.fetchHeartRateSamplesDetailed(from: dayAgo, to: now))
             } catch {
                 return .failure(error)
             }
@@ -114,20 +122,16 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
     }
 
     @MainActor private func resolveAppHealthkitActivityWeek() async -> FactValue {
-        guard services.healthKitManager.isHealthKitAvailable else {
+        guard let health = services.healthKitManager else { return AppleHealthWithheld.answer("Steps, distance and flights") }
+        guard health.isHealthKitAvailable else {
             return .missing(reason: .notRecorded, detail: "HealthKit not available on this device")
         }
-        let vitals = services.healthKitManager.vitals
-        let days: [HealthKitManager.DayActivityAnswer]? = await FactResolveTimeout.withTimeout(seconds: Self.activityWeekTimeoutSec) {
+        let vitals = health.vitals
+        let days: [HealthKitManager.DayActivityAnswer]? = await FactResolveTimeout.withTimeout(.healthKitHistory) {
             await vitals.fetchDailyActivityAnswer(days: 7)
         }
         return Self.activityWeekValue(days)
     }
-
-    /// The ceiling on the seven-day activity read, in seconds.
-    static let activityWeekTimeoutSec: Double = 5
-    /// The ceiling on today's activity read, in seconds.
-    static let todayActivityTimeoutSec: Double = 3
 
     /// `app.healthkit.activity_week` from the day answers (nil: the read
     /// timed out). A day Apple Health did not answer is an item with
@@ -155,11 +159,12 @@ struct AppHealthKitNamespace: FactNamespaceResolver {
     }
 
     @MainActor private func resolveAppHealthkitTodayActivity() async -> FactValue {
-        guard services.healthKitManager.isHealthKitAvailable else {
+        guard let health = services.healthKitManager else { return AppleHealthWithheld.answer("Today's steps, distance and flights") }
+        guard health.isHealthKitAvailable else {
             return .missing(reason: .notRecorded, detail: "HealthKit not available on this device")
         }
-        let vitals = services.healthKitManager.vitals
-        let today: HealthKitManager.DayActivityAnswer? = await FactResolveTimeout.withTimeout(seconds: Self.todayActivityTimeoutSec) {
+        let vitals = health.vitals
+        let today: HealthKitManager.DayActivityAnswer? = await FactResolveTimeout.withTimeout(.onDeviceRead) {
             await vitals.fetchDailyActivityAnswer(days: 1).first
         }
         return Self.todayActivityValue(today)

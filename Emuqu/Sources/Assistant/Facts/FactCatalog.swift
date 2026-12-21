@@ -68,7 +68,7 @@ struct ActionParam: Sendable {
 ///   • `.sync` — the ~226 in-memory / archive / settings reads. Their
 ///     closures run inline on the main actor.
 ///   • `.awaitable` — the handful that genuinely wait on the outside
-///     world (Tavily, HealthKit, Overpass/OSM, CLGeocoder, cold GPS).
+///     world (web search, HealthKit, Overpass/OSM, CLGeocoder, cold GPS).
 ///     `@MainActor`, the same isolation as the sync entries; their
 ///     awaits SUSPEND the main actor instead of
 ///     blocking it.
@@ -299,8 +299,8 @@ extension FactEntry {
     /// await the outside world (HealthKit, network, geocoding). The
     /// closure is `@MainActor` and SUSPENDS instead of blocking; pair
     /// every external wait inside it with
-    /// `FactResolveTimeout.withTimeout(seconds:)` and a timeout
-    /// fallback value.
+    /// `FactResolveTimeout.withTimeout(_:onDeadline:_:)`, a named
+    /// `AssistantTimeout` and a timeout fallback value.
     static func fixedAsync(
         key: String,
         description: String,
@@ -377,7 +377,7 @@ extension FactEntry {
 
     /// Async action. Same contract as `fixedAsync`: the
     /// `@MainActor` closure suspends on its external waits (wrapped in
-    /// `FactResolveTimeout.withTimeout(seconds:)`) instead of parking the main
+    /// `FactResolveTimeout.withTimeout(_:onDeadline:_:)`) instead of parking the main
     /// thread behind a `DispatchSemaphore`.
     static func actionAsync(
         key: String,

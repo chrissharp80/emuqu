@@ -80,7 +80,7 @@ final class RawRRBackup: @unchecked Sendable {
     /// `indexLock` alone is not enough. If `appendBackup` took the
     /// lock, read `backedUpCount`, RELEASED it, did all the file I/O, then
     /// re-took the lock to store the new count, overlapping calls would
-    /// corrupt the file: `WorkoutTicker+Tick` fires
+    /// corrupt the file: `WorkoutTicker+CrashBackup` fires
     /// `incrementalBackup` from `Task.detached` on every 1 Hz tick, and
     /// detached tasks have no ordering guarantee relative to one another — so
     /// two overlapping calls both read the same `previousCount`, both encode
@@ -221,11 +221,13 @@ final class RawRRBackup: @unchecked Sendable {
 
     /// The backup directory is recomputed the same way `init()` does, and this
     /// stays lockless so it is safe to call from
-    /// `CrashLogManager.recordTermination` at launch time.
-    static func terminationForensicsSummary(for sessionId: UUID) -> TerminationForensicsSummary? {
+    /// `CrashLogManager.recordTermination` at launch time. Nil when there is
+    /// no index or no row for the session; throws when the index is there
+    /// but cannot be read or decoded, which says nothing about the backup.
+    static func terminationForensicsSummary(for sessionId: UUID) throws -> TerminationForensicsSummary? {
         let fm = FileManager.default
         let backupDirectory = Self.resolveBackupDirectory()
-        guard let entry = Self.storedIndexEntry(for: sessionId, in: backupDirectory) else { return nil }
+        guard let entry = try Self.storedIndexEntry(for: sessionId, in: backupDirectory) else { return nil }
         return TerminationForensicsSummary(
             lastBackupTime: entry.lastBackupTime,
             beatCount: entry.beatCount,
@@ -235,14 +237,15 @@ final class RawRRBackup: @unchecked Sendable {
         )
     }
 
-    /// One session's row read straight off the on-disk backup index.
-    private static func storedIndexEntry(for sessionId: UUID, in backupDirectory: URL) -> BackupIndex? {
-        guard let data = try? Data(contentsOf: backupDirectory.appendingPathComponent("backup_index.json")) else {
-            return nil
-        }
+    /// One session's row read straight off the on-disk backup index; nil when
+    /// there is no index or no row for it. Throws when the index is there but
+    /// cannot be read or decoded.
+    static func storedIndexEntry(for sessionId: UUID, in backupDirectory: URL) throws -> BackupIndex? {
+        let url = backupDirectory.appendingPathComponent("backup_index.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([BackupIndex].self, from: data))?.first { $0.id == sessionId }
+        return try decoder.decode([BackupIndex].self, from: Data(contentsOf: url)).first { $0.id == sessionId }
     }
 
     // MARK: - Initialization
@@ -517,7 +520,8 @@ final class RawRRBackup: @unchecked Sendable {
     ///   disk, false if skipped (too soon, no data) or a write threw
     @discardableResult
     func incrementalBackup(
-        points: [RRPoint], sessionId: UUID, deviceId: String? = nil, captureDate: Date? = nil, force: Bool = false, interval: TimeInterval = 60
+        points: [RRPoint], sessionId: UUID, deviceId: String? = nil, captureDate: Date? = nil, force: Bool = false,
+        interval: TimeInterval = RawRRBackup.incrementalBackupIntervalSeconds
     ) -> Bool {
         guard !points.isEmpty else { return false }
         return appendQueue.sync {
@@ -546,6 +550,16 @@ final class RawRRBackup: @unchecked Sendable {
             debugLog("[RawRRBackup] ❌ Incremental backup failed: \(error)", level: .error)
             return false
         }
+    }
+
+    /// How often a recording's beats are appended to its backup.
+    static let incrementalBackupIntervalSeconds: TimeInterval = 60
+
+    /// Whether `incrementalBackup` would write for `sessionId` now, read from
+    /// the index alone, so a caller can skip copying the beats when it would not.
+    func isIncrementalBackupDue(sessionId: UUID, interval: TimeInterval = RawRRBackup.incrementalBackupIntervalSeconds) -> Bool {
+        let lastBackup = indexLock.withLock { index.first { $0.id == sessionId }?.lastBackupTime }
+        return Self.isDue(lastBackup: lastBackup, interval: interval)
     }
 
     /// No previous backup means write immediately on first data.
@@ -585,6 +599,30 @@ final class RawRRBackup: @unchecked Sendable {
         let ids = index.filter { $0.captureDate >= cutoff }.map(\.id)
         indexLock.unlock()
         return ids
+    }
+
+    /// One backup as the index lists it: no backup file is opened.
+    struct IndexedBackup: Sendable, Equatable {
+        let id: UUID
+        let captureDate: Date
+        let beatCount: Int
+    }
+
+    /// The index rows of `ids` whose beats are on disk, newest first: read
+    /// from the index and a file check, with no decode. A row whose file is
+    /// gone is left out, since nothing could be restored from it.
+    func indexedBackups(for ids: Set<UUID>) -> [IndexedBackup] {
+        let rows = indexLock.withLock { index.filter { ids.contains($0.id) } }.filter(holdsBeatFile)
+        return rows.map { IndexedBackup(id: $0.id, captureDate: $0.captureDate, beatCount: Self.beatCount(of: $0)) }
+            .sorted { $0.captureDate > $1.captureDate }
+    }
+
+    /// Whether the file that holds a row's beats is there: the whole-night
+    /// file a stop writes, or the append-only points file.
+    private func holdsBeatFile(_ row: BackupIndex) -> Bool {
+        let wholeNight = row.fileName.map { backupDirectory.appendingPathComponent($0) }
+        let candidates = [wholeNight, row.backedUpCount == nil ? nil : pointsURL(for: row.id)].compactMap { $0 }
+        return candidates.contains { fileManager.fileExists(atPath: $0.path) }
     }
 
     /// Retrieve a backup entry by session ID (supports both legacy and append-only formats)
@@ -630,6 +668,12 @@ final class RawRRBackup: @unchecked Sendable {
         let currentIndex = index
         indexLock.unlock()
         return currentIndex.compactMap { readableBackup($0.id) }.sorted { $0.captureDate > $1.captureDate }
+    }
+
+    /// `allBackups()`, read and decoded off the main actor: every backup file
+    /// is opened and decrypted.
+    func allBackupsOffMainActor() async -> [BackupEntry] {
+        await Task.detached(priority: .userInitiated) { [self] in allBackups() }.value
     }
 
     /// The backup, or nil when it is missing or does not decode — a decode

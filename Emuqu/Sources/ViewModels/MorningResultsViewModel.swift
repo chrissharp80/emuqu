@@ -123,7 +123,7 @@ final class MorningResultsViewModel {
                 vitals: ReanalysisService.scoringVitals(of: session, result: analysis),
                 typicalSleepHours: settings.typicalSleepHours
             ),
-            trainingContext: training, config: scoringConfig, useBaselineHRV: true,
+            trainingContext: training, config: scoringConfig(for: session), useBaselineHRV: true,
             perceivedReadiness: session.perceivedReadiness, ansBalance: liveAnsBalance,
             referenceDate: session.endDate ?? session.startDate
         )
@@ -211,8 +211,10 @@ final class MorningResultsViewModel {
         settingsManager.settings
     }
 
-    var scoringConfig: RecoveryScoreCalculator.ScoringConfiguration {
-        RecoveryScoreCalculator.ScoringConfiguration(from: settings)
+    /// The configuration `session` is scored with: its frozen age and
+    /// Comeback status, else the settings as of its night, never today's.
+    func scoringConfig(for session: HRVSession) -> RecoveryScoreCalculator.ScoringConfiguration {
+        RecoveryScoreCalculator.ScoringConfiguration(for: session, settings: settings)
     }
 
     /// Composite recovery score (0-100) combining HRV (60%), sleep (25%), and vitals (15%) under the v3.oct2026 architecture.
@@ -253,7 +255,7 @@ final class MorningResultsViewModel {
                 baselineStats: baselineStats, sleepData: healthKitSleep, vitals: recoveryVitals,
                 typicalSleepHours: settings.typicalSleepHours
             ),
-            trainingContext: trainingContext, config: scoringConfig,
+            trainingContext: trainingContext, config: scoringConfig(for: displaySession),
             ansBalance: liveAnsBalance, referenceDate: sessionReferenceDate
         ).breakdown?.compositeScore
         return composite.flatMap(ScoreVerdict.shownValue)
@@ -298,7 +300,7 @@ final class MorningResultsViewModel {
                 typicalSleepHours: settings.typicalSleepHours
             ),
             trainingContext: trainingContext,
-            config: scoringConfig,
+            config: scoringConfig(for: displaySession),
             ansBalance: liveAnsBalance,
             referenceDate: sessionReferenceDate
         ).displayBreakdown
@@ -323,7 +325,8 @@ final class MorningResultsViewModel {
             factors: live.factors,
             penalties: live.penalties,
             spo2PenaltyApplied: live.spo2PenaltyApplied,
-            scoringVersion: ScoringVersion.unversioned
+            scoringVersion: ScoringVersion.unversioned,
+            scoredWith: live.scoredWith
         )
     }
 
@@ -419,7 +422,7 @@ final class MorningResultsViewModel {
             sleep: AnalysisSleepInput(from: healthKitSleep),
             sleepTrend: AnalysisSleepTrendInput(from: sleepTrendStats),
             trainingContext: displaySession.trainingSnapshot ?? displayResult.trainingContext,
-            userAge: currentSettings.age,
+            userAge: scoringConfig(for: displaySession).userAge,
             biologicalSex: currentSettings.biologicalSex,
             currentReadiness: readiness?.score,
             todayTrimp: readiness?.todayTrimp ?? 0,

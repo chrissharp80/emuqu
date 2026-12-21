@@ -111,4 +111,21 @@ extension ArchiveIntegrityTests {
         XCTAssertNil(try archive.retrieve(early.id)?.linkedSessionIds)
         XCTAssertEqual(try archive.retrieve(second.id)?.linkedSessionIds, [first.id])
     }
+
+    /// A relinked entry keeps whether its session came whole from Apple
+    /// Health, so the assistant's sharing check reads the index instead of
+    /// the session file.
+    func testARelinkedEntryKeepsItsAppleHealthSource() throws {
+        let start = Self.nightAnchoredDate(daysAgo: 17)
+        let early = recording(start, minutes: 90, meanRR: 1000)
+        let late = recording(start.addingTimeInterval(4 * 3600), minutes: 120, meanRR: 850)
+        for session in [early, late] {
+            _ = try archive.archive(session, skipSameNightMerge: true)
+        }
+
+        archive.migrations.relinkSameNightSessions()
+
+        XCTAssertEqual(try archive.retrieve(late.id)?.linkedSessionIds, [early.id], "the night was not relinked")
+        XCTAssertEqual(archive.store.entries.first { $0.sessionId == late.id }?.healthKitSourced, false)
+    }
 }

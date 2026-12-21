@@ -13,7 +13,7 @@ final class CardSnapshotTests: XCTestCase {
     private func hosted(_ view: some View) -> some View {
         view
             .environment(SnapshotFixtures.collector())
-            .environment(SettingsManager.shared)
+            .environment(AppDependencies.current.app.settingsManager)
     }
 
     // MARK: - Recap cards (these leave the app)

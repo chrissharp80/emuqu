@@ -85,14 +85,53 @@ final class ConfirmationTargetTests: XCTestCase {
         )
     }
 
-    private func engageDirections(to label: String) {
+    private func engageDirections(to label: String, fromAppleHealth: Bool = false) {
         let from = CLLocationCoordinate2D(latitude: 35.000, longitude: -89.650)
         let to = CLLocationCoordinate2D(latitude: 35.000, longitude: -89.6495)
         var coordinates = [from, to]
         let step = ActiveRouteSession.InternalStep(
             instructions: "Head east", distance: 46, polyline: MKPolyline(coordinates: &coordinates, count: coordinates.count)
         )
-        ActiveRouteSession.shared.engageSyntheticRoute(steps: [step], totalDistance: 46, totalDuration: 40, destinationLabel: label, destinationCoord: to)
+        ActiveRouteSession.shared.engageSyntheticRoute(
+            steps: [step], totalDistance: 46, totalDuration: 40, destinationLabel: label, destinationCoord: to, fromAppleHealth: fromAppleHealth
+        )
+    }
+
+    /// The question goes back to the provider as the tool's answer: one that
+    /// may train on its input is not told the name of a saved route read from
+    /// Apple Health, which every other answer leaves out; a provider that
+    /// does not train is.
+    func testStoppingARouteFromAppleHealthDoesNotNameItToATrainingProvider() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ConfirmationTargets-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            do {
+                try FileManager.default.removeItem(at: directory)
+            } catch {
+                // swallow-ok: the folder is temporary.
+            }
+        }
+        let viewModel = AssistantViewModel(
+            services: ChatServices(.current),
+            store: ConversationStore(fileURL: directory.appendingPathComponent("conversation.json")),
+            factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("user_facts.json"))
+        )
+        let dependencies = AppDependencies()
+        dependencies.overrides.assistantViewModel = viewModel
+        let installed = AppDependencies.install(dependencies)
+        defer { installed.end() }
+        ActiveRouteSession.shared.disengage()
+        defer { ActiveRouteSession.shared.disengage() }
+        engageDirections(to: "Watch loop", fromAppleHealth: true)
+        viewModel.turns = [ChatTurn(role: .user, text: "Stop the directions")]
+        for (sharing, named) in [(HealthDataSharing.withoutAppleHealth, false), (.allData, true)] {
+            let router = CompactToolRouter(registry: AppFactResolverFactory.build(
+                archive: SessionArchive(directory: directory), settings: { UserSettings() }, services: FactServices(.current, sharing: sharing)
+            ))
+            let answer = await router.resolveTool(name: "directions_clear", argsJSON: "{}")
+            let asked = question(answer) ?? ""
+            XCTAssertFalse(asked.isEmpty, "expected the confirmation question: \(answer)")
+            XCTAssertEqual(asked.contains("Watch loop"), named, "\(sharing): \(asked)")
+        }
     }
 
     /// The live tool: with directions to "Cabin" engaged, routing to the

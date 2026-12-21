@@ -125,6 +125,17 @@ final class RawRRBackupTests: XCTestCase {
         XCTAssertEqual(backup.unarchivedSessionIds, [kept])
     }
 
+    /// The Trash lists a backup only while its beats are on disk to restore.
+    func testABackupWhoseFileIsGoneIsNotListed() throws {
+        let (kept, gone) = (UUID(), UUID())
+        try backup.backup(points: makePoints(count: 50), sessionId: kept)
+        try backup.backup(points: makePoints(count: 50), sessionId: gone)
+        let goneFile = try XCTUnwrap(backup.existingIndexEntry(gone)?.fileName)
+        try FileManager.default.removeItem(at: directory.appendingPathComponent(goneFile))
+
+        XCTAssertEqual(backup.indexedBackups(for: [kept, gone]).map(\.id), [kept])
+    }
+
     // MARK: - Incremental Backup
 
     func testIncrementalBackup_firstCall_writesImmediately() {

@@ -2,7 +2,7 @@ import Foundation
 
 // The composition root's saved-session reanalysis: the instances it shares
 // with the recording collector, and the factory that builds the reanalysis
-// from explicit parts. `CollectionServices` in `AppDependencies.swift`
+// from explicit parts. `CollectionServices` (`CollectionServices.swift`)
 // serves them.
 
 /// Saved-session reanalysis and what it shares with the recording collector,
@@ -49,10 +49,18 @@ struct SessionReanalysisParts {
     let invalidateZones: @MainActor (UUID) -> Void
     /// Whether a session is the night on the review card, not yet accepted.
     var isAwaitingReview: @MainActor (UUID) -> Bool = { _ in false }
+    /// Carries a rewritten session onto the review card when the card holds
+    /// that night (`RRCollector.takeArchivedCopy`). Called on the main actor
+    /// before the archive signal is bumped.
+    var adoptRewrite: @MainActor (ArchivedSessionRewrite) -> Void = { _ in }
+    /// Where pulled workouts wait for their profile figures: the app's own
+    /// defaults, a suite of its own in a test.
+    var pulledFigures = PulledWorkoutFiguresQueue(defaults: .standard)
 
     /// The container's archive, HealthKit, scoring context, archive signal,
-    /// iCloud sync, a resolver for its training-metrics cache, and its chart
-    /// zones cache's invalidation, resolved when first called.
+    /// iCloud sync, a resolver for its training-metrics cache, its chart
+    /// zones cache's invalidation, resolved when first called, and the app
+    /// collector's review card, which takes rewritten sessions.
     @MainActor
     static func fromContainer(_ dependencies: AppDependencies) -> SessionReanalysisParts {
         SessionReanalysisParts(
@@ -66,7 +74,8 @@ struct SessionReanalysisParts {
             isAwaitingReview: { id in
                 guard let state = dependencies.app.collectorBox.collector?.sessionState else { return false }
                 return state.needsAcceptance && state.reviewArchivedSessionId == id
-            }
+            },
+            adoptRewrite: { rewrite in dependencies.app.collectorBox.collector?.takeArchivedCopy(rewrite) }
         )
     }
 }
@@ -85,7 +94,10 @@ extension AppDependencies {
             sleepQueries: parts.healthKit.sleepQueries,
             scoring: parts.scoring,
             archiveSignal: parts.archiveSignal,
-            trainingMetricsCache: parts.trainingMetricsCache
+            bodyMass: VO2HealthReader(access: parts.healthKit.access, training: parts.healthKit.training),
+            pulledFigures: parts.pulledFigures,
+            trainingMetricsCache: parts.trainingMetricsCache,
+            adoptRewrite: parts.adoptRewrite
         )
     }
 

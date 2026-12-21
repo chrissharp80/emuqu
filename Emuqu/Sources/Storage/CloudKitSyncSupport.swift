@@ -129,8 +129,8 @@ final class CloudKitSettingsSync {
     /// which post the same settings change. A hash only; the settings
     /// themselves are never put in UserDefaults.
     static let editFingerprintKey = "cloudkit.settingsEditFingerprint"
-    /// Sticky per-launch flag. Set when the UserSettings record type isn't
-    /// in production schema yet — same retry-storm protection as
+    /// Sticky per-launch flag. Set when the server refuses the settings save
+    /// (`handlePushFailure`) — same retry-storm protection as
     /// `CloudKitSyncManager.schemaUnavailable`, applied to the settings
     /// sync path. Without this, every `.flowRecoverySettingsChanged`
     /// notification keeps re-arming the debounce → another doomed push.
@@ -503,18 +503,21 @@ final class CloudKitSettingsSync {
         return true
     }
 
-    /// A permanent schema error means the CloudKit UserSettings record type
-    /// hasn't been promoted to production. Cancel the debounce so we don't
+    /// A save the server refused (`CloudSchemaFault.refusedSave`: CloudKit
+    /// calls `serverRejectedRequest` nonrecoverable, and the settings record
+    /// carries no field a retry could leave off) cannot succeed this launch,
+    /// a record type missing from the production schema among the causes.
+    /// Settings sync pauses and the debounce is cancelled, so it does not
     /// fire again every 2 s on every settings tweak.
     private func handlePushFailure(_ error: Error) -> String {
         if let stopped = error as? PushNoLongerAllowed {
             status = .idle
             return stopped.reason
         }
-        guard !CloudKitSyncManager.isPermanentSchemaError(error) else {
+        guard CloudSchemaFault.of(error, during: .save) != .refusedSave else {
             schemaUnavailable = true
             debounceTask?.cancel()
-            debugLog("[CloudKitSettings] push failed — schema not in production, suspending settings sync this launch", level: .error)
+            debugLog("[CloudKitSettings] push refused by the server, suspending settings sync this launch", level: .error)
             status = .error(Self.schemaPausedMessage)
             return Self.schemaPausedMessage
         }
@@ -524,8 +527,13 @@ final class CloudKitSettingsSync {
     }
 
     /// Set once the settings record an earlier build uploaded has been
-    /// rewritten with iCloud Sync off, or found not to exist.
-    static let scrubbedKey = "FlowRecovery.cloudkit.settingsHealthScrub.v1.done"
+    /// rewritten with iCloud Sync off, or found not to exist. Version 2 also
+    /// leaves out the weights the VO2max estimate dated that may be Apple
+    /// Health's (`UserSettings.withoutHealthFilledProfile`), which version 1
+    /// left in.
+    static let scrubbedKey = "FlowRecovery.cloudkit.settingsHealthScrub.v2.done"
+    /// The earlier version's key, removed when version 2 is done.
+    static let legacyScrubbedKey = "FlowRecovery.cloudkit.settingsHealthScrub.v1.done"
 
     /// With iCloud Sync off, rewrite once the settings record uploaded while
     /// it was on: a plaintext copy an older build wrote is sealed and cleared,
@@ -544,14 +552,20 @@ final class CloudKitSettingsSync {
             let sealed = try CloudPayloadCodec.sealForUpload(CloudSettingsRecord.scrubbed(json, markedBy: local))
             CloudSettingsRecord.write(sealed, to: record, modifiedAt: (record[CloudSettingsRecord.modifiedAtField] as? Date) ?? Date())
             _ = try await privateDB.save(record)
-            defaults.set(true, forKey: Self.scrubbedKey)
+            Self.noteScrubDone(in: defaults)
         } catch let error as CKError where CloudHealthScrubCoordinator.meansNoRecord(error) {
-            defaults.set(true, forKey: Self.scrubbedKey)
+            Self.noteScrubDone(in: defaults)
         } catch let error as RestoreError {
             noteUnrewritableRecord(error)
         } catch {
             debugLog("[CloudKitSettings] stored record not rewritten yet: \(error.localizedDescription)", level: .warning)
         }
+    }
+
+    /// Marks the scrub done under this version's key and drops the earlier one.
+    private static func noteScrubDone(in defaults: UserDefaults) {
+        defaults.set(true, forKey: scrubbedKey)
+        defaults.removeObject(forKey: legacyScrubbedKey)
     }
 
     /// A record that is damaged is left to the device that wrote it, and the
@@ -564,7 +578,7 @@ final class CloudKitSettingsSync {
             return
         }
         debugLog("[CloudKitSettings] stored record not rewritten: \(error.localizedDescription) — left to the device that wrote it", level: .warning)
-        UserDefaults.standard.set(true, forKey: Self.scrubbedKey)
+        Self.noteScrubDone(in: UserDefaults.standard)
     }
 
     /// Saving a zone that already exists succeeds, so any error here is a

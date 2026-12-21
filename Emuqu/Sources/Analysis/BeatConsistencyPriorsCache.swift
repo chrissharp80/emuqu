@@ -397,7 +397,7 @@ final class BeatConsistencyPriorsCache {
     private func warmOne(_ id: UUID, archive: SessionArchive) async {
         guard entries[id] == nil, !featureless.contains(id) else { return }
         let outcome = await Task.detached(priority: .utility) { () -> WarmOutcome in
-            guard let prior = try? archive.retrieve(id) else { return .unavailable }
+            guard let prior = attempt("BeatConsistencyPriors.retrieve", { try archive.retrieve(id) }) ?? nil else { return .unavailable }
             return Self.baselineFeatures(from: prior).map(WarmOutcome.features) ?? WarmOutcome.featureless
         }.value
         guard archive.store.exists(id) else { return }

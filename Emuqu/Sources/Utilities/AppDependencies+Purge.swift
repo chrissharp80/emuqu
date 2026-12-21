@@ -2,7 +2,7 @@ import Foundation
 
 // The composition root's half of "Delete All My Data": every store the purge
 // clears or reads back, handed over as closures so the purge reads no
-// container. `AppDependencies.swift` holds the rest of the root.
+// container. `AppDependencies.swift` and the service groups hold the rest of the root.
 
 extension AppDependencies {
     /// What `DataPurgeService.purgeAllUserData` clears and reads back.

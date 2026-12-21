@@ -49,10 +49,17 @@ enum StoredSessionTree {
     ])
 
     /// A workout's stored fields that reach the model: everything but the
-    /// per-second samples, the HealthKit offsets and the GPS track.
+    /// per-second samples, the HealthKit and pedometer offsets (row marks the
+    /// samples they name are read with), the GPS track and its fix times and
+    /// segments, the sensor trace and the effort tags. What measured
+    /// the distance and where the route and elevation came from
+    /// (`distanceSource`, `routeFromAppleHealth`, `elevationFromAppleHealth`,
+    /// and the marks on the max heart rate, body weight and route names) are
+    /// Emuqu's own record and reach it.
     private static let workoutMetadataAllowList: StoredFields = .only(Dictionary(uniqueKeysWithValues: [
-        "sport", "distanceMeters", "elevationGainMeters", "elevationLossMeters", "splits", "laps", "liveMarkers", "pauseSpans",
-        "activeSeconds", "hrrSamples", "decouplingPercent", "efficiencyFactor", "luciaTRIMP", "hrTSS", "activeKilocalories", "analysisSnapshot",
+        "sport", "distanceMeters", "distanceSource", "routeFromAppleHealth", "elevationFromAppleHealth", "maxHeartRateFromAppleHealth",
+        "bodyWeightFromAppleHealth", "recognizedRouteFromAppleHealth", "extrapolationRouteFromAppleHealth", "elevationGainMeters", "elevationLossMeters", "splits", "laps", "liveMarkers", "pauseSpans",
+        "activeSeconds", "hrrSamples", "decouplingPercent", "efficiencyFactor", "luciaTRIMP", "hrTSS", "metLoad", "activeKilocalories", "analysisSnapshot",
         "partialDataReason", "recoveredAt", "extrapolatedTRIMP", "extrapolationConfidence", "extrapolationRouteName",
         "recognizedRouteName", "weatherSnapshot", "workoutFeeling", "workoutFeelingNote", "averagePowerWatts",
         "normalizedPowerWatts", "peakPowerWatts", "powerTSS", "intensityFactor", "variabilityIndex", "ftpAtTimeOfSession",

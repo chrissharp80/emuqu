@@ -2,34 +2,13 @@ import CoreMotion
 import Foundation
 import UIKit
 
-// `start()` and its helpers. The state it resets lives in the recorder's
-// owned pieces; pause and resume live in `WorkoutPauseControl`.
+// `start()`: the start sequence and its deferred tail. The source it records
+// from, the state it resets, the sensors it brings up, the context providers,
+// the recording-state write and the interval plan each have their own
+// `WorkoutSessionLifecycle+` file; pause and resume live in `WorkoutPauseControl`.
 
 extension WorkoutSessionLifecycle {
     // MARK: - Public control
-
-    /// Which heart-rate source drives this workout.
-    ///
-    /// **Strap** (Polar H10 / Verity Sense): beat-to-beat RR intervals. Enables
-    ///   every HRV-grade metric (RMSSD, SDNN, pNN50, DFA α1, LF/HF, Pa:Hr
-    ///   decoupling at precision). This is the *canonical* source and the
-    ///   default when a strap is connected.
-    ///
-    /// **Apple Watch**: 1 Hz wrist HR via HKWorkoutSession. Apple Watch
-    ///   Series 4+ optical HR is clinically validated for workout HR within
-    ///   ±5 bpm under good skin contact. Gets you HR, zones, calories,
-    ///   workout log, HRR — **but not HRV**, because there's no RR stream.
-    ///   If the user picks this and asks for DFA α1 later, the app shows
-    ///   "not available — requires chest strap."
-    ///
-    /// **None**: track-only (time, distance, GPS, cadence, steps). No HR
-    ///   data. Useful for quick walks where the user hasn't put a strap on
-    ///   and doesn't care about HR.
-    enum HRSource: String, Equatable {
-        case strap
-        case watch
-        case none
-    }
 
     /// Start a workout session with an explicit HR source.
     /// - `strap`: requires a connected, not-already-busy Polar strap.
@@ -40,12 +19,11 @@ extension WorkoutSessionLifecycle {
     ///   drives an `IntervalController` that advances through each step by
     ///   time/distance and announces transitions via the voice coach.
     ///
-    /// Per-step diagnostic logs make a hang during start() pinpointable from
-    /// the debug log. start() does a lot synchronously on the
-    /// main thread (Polar streaming start, BLE peripheral broadcaster, GPS,
-    /// pedometer, foot-pod reconnect, disk write). Without an entry
-    /// log before the first observable side effect, a hang shows up as a long
-    /// stretch of silence with no entry point.
+    /// Everything a start builds that is slow to build the first time (the
+    /// GPS stack, the Zwift peripheral manager) is built before the tap
+    /// (`WorkoutRecorder.prepareStart`), so the work here only starts what is
+    /// already built. The one start-latency number is tap → recording screen
+    /// (`WorkoutStartLatencyTracker`).
     ///
     /// The correlation scope spans the whole workout, from this entry to
     /// `stop()`. It deliberately uses begin/end rather than the scoped helper:
@@ -62,56 +40,24 @@ extension WorkoutSessionLifecycle {
         thresholds: [WorkoutThreshold] = [],
         route: Route? = nil
     ) throws {
-        services.workoutStartLatencyTracker.recordStartEntry()
         lifecycle.beginWorkoutCorrelation()
         var startCompleted = false
         defer { if !startCompleted { abandonFailedStart() } }
         debugLog("[Recorder.start] entry sport=\(sport.rawValue) source=\(source.rawValue) hasPlan=\(intervalPlan != nil) thresholds=\(thresholds.count) hasRoute=\(route != nil)")
-        var stamps = StartStamps()
         try guardStartablePhase()
         let effectiveSource = try resolveEffectiveSource(requested: source)
-        stamps.mark("preflight")
         let session = Self.makeStartingSession(sport: sport, provenance: makeStartProvenance(effectiveSource: effectiveSource))
-        stamps.mark("session")
         try beginPolarStreamingOrDefer(effectiveSource: effectiveSource, workoutId: session.id)
         applyStartParameters(thresholds: thresholds, route: route)
-        stamps.mark("polarStream")
-        bringUpRecording(session: session, sport: sport, effectiveSource: effectiveSource, intervalPlan: intervalPlan, stamps: &stamps)
-        debugLog("[Recorder.start] sync-breakdown " + stamps.breakdown())
-        services.workoutStartLatencyTracker.recordStartReturned()
+        bringUpRecording(session: session, sport: sport, effectiveSource: effectiveSource, intervalPlan: intervalPlan)
         startCompleted = true
     }
 
-    /// A start that threw: close its correlation scope and drop its latency
-    /// stamps, so neither tags nor measures a later start.
+    /// A start that threw: close its correlation scope and drop its tap
+    /// stamp, so neither tags nor measures a later start.
     private func abandonFailedStart() {
         lifecycle.endWorkoutCorrelation()
         services.workoutStartLatencyTracker.recordStartAbandoned()
-    }
-
-    /// Per-block timing inside the synchronous body of `start()`, so a
-    /// multi-second start shows exactly which block ate the time instead of
-    /// leaving it to be inferred from the spacing of per-step debugLog calls.
-    struct StartStamps {
-        private let t0 = Date()
-        private var marks: [(name: String, at: Date)] = []
-
-        mutating func mark(_ name: String) { marks.append((name, Date())) }
-
-        /// `"preflight=12ms session=3ms … TOTAL=…"` — each span measured from
-        /// the previous mark, plus the wall-clock total.
-        func breakdown() -> String {
-            var parts: [String] = []
-            var prev = t0
-            for mark in marks {
-                parts.append("\(mark.name)=\(Self.ms(prev, mark.at))ms")
-                prev = mark.at
-            }
-            parts.append("TOTAL=\(Self.ms(t0, prev))ms")
-            return parts.joined(separator: " ")
-        }
-
-        private static func ms(_ a: Date, _ b: Date) -> Int { Int(b.timeIntervalSince(a) * 1000) }
     }
 
     private static func makeStartingSession(sport: Sport, provenance: DeviceProvenance?) -> HRVSession {
@@ -126,36 +72,25 @@ extension WorkoutSessionLifecycle {
     }
 
     /// Everything after the Polar stream starts: per-workout state, the phase
-    /// flip, HR observation, and the deferred (off-main / next-runloop) work.
-    private func bringUpRecording(
-        session: HRVSession,
-        sport: Sport,
-        effectiveSource: HRSource,
-        intervalPlan: IntervalPlan?,
-        stamps: inout StartStamps
-    ) {
+    /// flip, HR observation, the start cue, the broadcast, and the sensors.
+    /// The Polar publisher has no data for a watch or none source, so only a
+    /// strap start observes it; `currentHR` is then driven from the Watch
+    /// bridge in the tick loop. The start cue's haptic and chime play here,
+    /// and its speech goes to its own queue (`StartCueSpeaker`).
+    private func bringUpRecording(session: HRVSession, sport: Sport, effectiveSource: HRSource, intervalPlan: IntervalPlan?) {
         resetPerWorkoutState(session: session, startDate: session.startDate, effectiveSource: effectiveSource)
         installAIContextProviders()
-        stamps.mark("resets+providers")
-        flipPhaseToRecordingWithProbes()
-        stamps.mark("phaseFlip")
-        // HR subscription sits immediately after `lifecycle.phase = .recording`
-        // so it survives slow cold-start work. For watch / none sources the Polar publisher has no
-        // data anyway; `currentHR` is driven from the Watch bridge in the tick
-        // loop.
-        wireEarlyHRObservationAndStampAnnounce(effectiveSource: effectiveSource)
-        stamps.mark("observeHR")
-        queueStartAnnouncement(sport: sport)
-        stamps.mark("announceQueue")
-        deferZwiftBroadcastAndResetGeocoding()
-        stamps.mark("geocodingReset")
-        launchDeferredStartWork(session: session, sport: sport, intervalPlan: intervalPlan)
-        stamps.mark("tail")
+        lifecycle.phase = .recording
+        if effectiveSource == .strap { ticker.observeHeartRate() }
+        WorkoutStartCue.announceStart(sport: sport, haptics: services.hapticCuePlayer, speaker: services.startCueSpeaker)
+        startZwiftBroadcastIfAllowed()
+        resetGeocoding(services.roadGeocodingService)
+        startSensorsAndTail(session: session, sport: sport, intervalPlan: intervalPlan)
     }
 
-    private func launchDeferredStartWork(session: HRVSession, sport: Sport, intervalPlan: IntervalPlan?) {
+    private func startSensorsAndTail(session: HRVSession, sport: Sport, intervalPlan: IntervalPlan?) {
         resetCachedBaselinesAndLaunchBaselineTask(sport: sport)
-        deferLocationTrackingStart(sport: sport)
+        startLocationTracking(sport: sport)
         requestMotionAccessIfUndetermined(sport: sport)
         startPedometer(sport: sport)
         reconnectOrDisconnectSecondarySensors(sport: sport)
@@ -163,12 +98,11 @@ extension WorkoutSessionLifecycle {
         launchStartTailTask(sport: sport, startDate: session.startDate, intervalPlan: intervalPlan)
     }
 
-    /// start() — phase guard (first slice of the sync-breakdown `preflight` span).
-    /// A second start while a workout records or finalizes (a Watch Start, a
+    /// start() — phase guard. A second start while a workout records or finalizes (a Watch Start, a
     /// double tap) is refused. `.finished` and `.failed` mean the last
     /// workout's summary or error is still up; a start from a surface that
     /// does not dismiss it first (the Watch's Start, which
-    /// `AppLaunchTasks.startWorkoutFromWatch` lets through) goes ahead, and
+    /// `WatchWorkoutControl` lets through) goes ahead, and
     /// `applyStartParameters` clears the old summary once the start can no
     /// longer fail.
     func guardStartablePhase() throws {
@@ -199,493 +133,13 @@ extension WorkoutSessionLifecycle {
         coaching.gradeMemo = nil
     }
 
-    /// start() — source-conditional pre-flight + strap downgrade cascade (sync-breakdown `preflight` span).
-    ///
-    /// Only the strap path checks Polar — watch / none users don't need the
-    /// strap connected and shouldn't be blocked on it. Watch-only sessions
-    /// capture no RR, so HRV-grade metrics (RMSSD, SDNN, DFA α1, LF/HF) won't
-    /// be computed; the UI warns the user of this before `start()`.
-    ///
-    /// For `.strap`: if the strap dropped out between the user tapping the
-    /// start button on the ready screen and this `start()` running (BLE
-    /// disconnect, app backgrounded briefly, strap fell off), we downgrade
-    /// rather than throw. The user expected to start a workout — failing the
-    /// start with "Not connected" after they JUST saw "ready to start with
-    /// strap connected" is confusing. Downgrading lets the
-    /// workout proceed and the post-summary notes the missing HR source.
-    func resolveEffectiveSource(requested source: HRSource) throws -> HRSource {
-        guard source == .strap else { return source }
-        try stopOwnStaleStreamOrRefuse()
-        // The cascade itself lives in `WorkoutHRSourceResolver` — pure, and
-        // tested. Everything below is the side effects it decided on.
-        let resolution = currentSourceResolution(requested: source)
-        WorkoutHRSourceResolver.log(resolution)
-        // The source to record comes from the resolver too; nil is a busy strap.
-        guard let resolved = WorkoutHRSourceResolver.provenanceSource(for: resolution) else {
-            throw WorkoutRecorderError.strapBusy
-        }
-        if case .reconnectThenUseStrap = resolution {
-            core.strapDiscovery.connectToLastDevice()
-        }
-        return resolved
-    }
-
-    /// Reads what is actually attached right now and asks the resolver. The
-    /// live reads are here; the decision they feed is pure and tested.
-    private func currentSourceResolution(requested source: HRSource) -> WorkoutHRSourceResolver.Resolution {
-        WorkoutHRSourceResolver.resolve(
-            requested: source,
-            strapIsRecordingOnDevice: core.strapRecording.isRecordingOnDevice,
-            strapIsConnected: core.strapLink.connectionState == .connected,
-            hasKnownDevices: !core.strapPairings.knownDevices.isEmpty,
-            isWatchPaired: services.watchConnectivityBridge.isWatchPaired
-        )
-    }
-
-    /// A live Polar stream while no workout records is either this recorder's
-    /// own lingering post-workout stream (the HRR capture keeps it open up to
-    /// 120 s) or another session's: RRCollector's overnight and quick
-    /// streaming buffer on the same manager, and a Verity Sense overnight, an
-    /// overnight without the strap's internal backup, or a quick reading is
-    /// not `isRecordingOnDevice`, so the resolver does not see it. Our own
-    /// stream (the start stamp this recorder took) is stopped inline so the
-    /// user is not bounced; this catches starts that skip the summary's
-    /// `acknowledgeFinished` (the Watch's Start, or Start before the summary
-    /// has rendered). Any other stream refuses the start with `strapBusy`
-    /// rather than discard that session's buffered beats.
-    ///
-    /// So does a night the Record screen is still ending: its stream has
-    /// stopped, but it has yet to stop and download the strap's recording and,
-    /// on a Verity Sense, release the link. A workout started then had its
-    /// backup stopped by the night's gate, its recording downloaded as the
-    /// night, or its strap disconnected under it.
-    private func stopOwnStaleStreamOrRefuse() throws {
-        guard !core.recordScreenLifecycle.isEndingOvernight else {
-            debugLog("[Recorder.start] BAIL: a night's ending still holds the strap", level: .warning)
-            throw WorkoutRecorderError.strapBusy
-        }
-        let stream = core.strapStream
-        guard stream.isStreaming else { return }
-        guard stream.isBuffering(startedAt: lifecycle.ownedStrapStreamStart) else {
-            debugLog("[Recorder.start] BAIL — the strap is buffering for another session", level: .warning)
-            throw WorkoutRecorderError.strapBusy
-        }
-        debugLog("[Recorder.start] stale Polar stream detected with recorder idle — stopping inline before new session")
-        _ = stream.stopStreaming()
-    }
-
-    /// start() — device-provenance construction from the post-downgrade source (sync-breakdown `session` span).
-    ///
-    /// Provenance reflects the chosen source so downstream analysis (and
-    /// the post-summary) knows which fields are trustworthy. Use the
-    /// post-downgrade `effectiveSource` so a strap-was-requested-but-
-    /// disconnected workout records as `.none` and the analyzer doesn't
-    /// expect HRV-grade data that was never captured.
-    func makeStartProvenance(effectiveSource: HRSource) -> DeviceProvenance {
-        let identity: (id: String, model: String, type: PolarDeviceType?)
-        switch effectiveSource {
-        case .strap:
-            identity = (
-                core.strapLink.connectedDeviceId ?? "unknown",
-                core.strapLink.connectedDeviceType?.displayName ?? "Polar device",
-                core.strapLink.connectedDeviceType
-            )
-        case .watch:
-            identity = ("apple-watch", "Apple Watch", nil)
-        case .none:
-            identity = ("none", "No HR Source", nil)
-        }
-        return DeviceProvenance.current(
-            deviceId: identity.id,
-            deviceModel: identity.model,
-            deviceType: identity.type,
-            firmwareVersion: nil,
-            recordingMode: .streaming
-        )
-    }
-
-    /// start() — owns `step=polar.startStreaming` (sync-breakdown `polarStream` span).
-    ///
-    /// Strap-only: start buffering the strap's beats. Watch / none don't need it.
-    ///
-    /// This never waits for the strap. Buffering starts whether or not the
-    /// strap is linked yet — `resolveEffectiveSource` has already asked a
-    /// disconnected strap to reconnect — and the link delivers beats as soon as
-    /// the strap is ready. If it never comes, the tick's `HRArbitration` tells
-    /// the user why there is no heart rate; the workout is never blocked.
-    func beginPolarStreamingOrDefer(effectiveSource: HRSource, workoutId: UUID) throws {
-        lifecycle.strapNotice = nil
-        guard effectiveSource == .strap else { return }
-        debugLog("[Recorder.start] step=polar.startStreaming (link: \(core.strapLink.connectionState))")
-        try core.strapStream.startStreaming()
-        lifecycle.ownedStrapStreamStart = core.strapStream.streamingStartTime
-        debugLog("[Recorder.start] step=polar.startStreaming done")
-        startDeviceInternalBackupIfPossible(workoutId: workoutId, streamStart: lifecycle.ownedStrapStreamStart)
-    }
-
-    /// start() — per-workout state resets (sync-breakdown `resets+providers` span).
-    func resetPerWorkoutState(session: HRVSession, startDate: Date, effectiveSource: HRSource) {
-        lifecycle.activeHRSource = effectiveSource
-
-        lifecycle.currentSession = session
-        lifecycle.sessionStartDate = startDate
-        lifecycle.startWork = StartWorkLedger(pending: [])
-        capture.collectedPoints = []
-        resetClockAndPauseState()
-        workoutHR.reset()
-        capture.lastIngestedPointCount = 0
-        capture.workoutSamples = []
-        capture.sampleHeadTrimmed = false
-        signals.livePace.reset()
-        sensors.footPodOdometer = FootPodOdometer()
-        capture.power = WorkoutPowerTally()
-        capture.distanceAtEarlyStop = nil
-        motion.powerWatts = nil
-        motion.footPodActive = false
-        signals.lastStrapHRAt = nil
-        dfa.reset(sessionStart: startDate)
-        voiceCoach.reset()
-    }
-
-    /// The pause flags too: a workout stopped while paused left them set, and
-    /// the next one started paused, its clock frozen.
-    private func resetClockAndPauseState() {
-        lifecycle.elapsedSeconds = 0
-        lifecycle.isPaused = false
-        lifecycle.autoPaused = false
-        lifecycle.pausedMotion = PausedMotionLedger()
-        lifecycle.pauseTimeline = PauseTimeline()
-        lifecycle.deviceBackupArmedAt = nil
-        lifecycle.liveSnapshotAtStop = nil
-        // A workout that ended standing still must not carry its stationary
-        // count into this one and auto-pause on the first still tick.
-        pauseControl.autoPause.reset()
-    }
-
-    /// start() — installs the AI snapshot/samples providers (sync-breakdown `resets+providers` span).
-    func installAIContextProviders() {
-        installConversationContextProviders()
-        installLiveWorkoutSamplesProvider()
-    }
-
-    /// Hand the conversation controller a closure that returns the current
-    /// factual workout snapshot on each turn. This is what lets the AI
-    /// answer "what's my HR?" with the real value rather than guessing.
-    ///
-    /// The hallucination guard reads the live workout broker, as the chat
-    /// does (`MetricsVerifier.verifyReply`), not a context of its own.
-    private func installConversationContextProviders() {
-        conversation.contextSnapshotProvider = { [weak self] in
-            guard let self, let sport = lifecycle.currentSession?.sport else { return nil }
-            return aiContext.buildContext(sport: sport).asFactSheet()
-        }
-    }
-
-    /// Registers a samples provider with
-    /// the broker so the AI's `workout.live.timeline` tool can pull
-    /// recent correlated HR / elevation / pace / power samples on
-    /// demand without us shipping the buffer through the broker every
-    /// tick. The provider is `@MainActor`, as `capture.workoutSamples` is:
-    /// the broker calls it only from `publish`, on the recorder's main-actor
-    /// tick, and hands other threads the answer it kept. Cleared at stop via
-    /// broker.clear().
-    private func installLiveWorkoutSamplesProvider() {
-        services.liveWorkoutBroker.registerSamplesProvider { [weak capture] in
-            capture?.workoutSamples ?? []
-        }
-    }
-
-    /// start() — owns `step=phase=.recording` and the probe-pre / probe-post main-actor latency probes (sync-breakdown `phaseFlip` span).
-    ///
-    /// Main-actor responsiveness probes. Every observable side effect of
-    /// start() runs off the synchronous path, yet user debug logs have shown
-    /// the queued Tasks not running for
-    /// ~2.9 s after start() returned. SwiftUI's render of
-    /// FitnessRecordingView is the prime suspect (heavy view body, 8
-    /// ObservedObjects). These probes time-stamp BEFORE phase=.recording
-    /// and AFTER phase=.recording so the debug log shows
-    ///   (a) baseline main-actor latency (probe-pre)  and
-    ///   (b) the post-phase render gap (probe-post).
-    /// If (b) is multi-second while (a) is sub-100 ms, the view body is
-    /// the cause and we have a concrete number to target.
-    func flipPhaseToRecordingWithProbes() {
-        Self.probeMainActorLatency(label: "probe-pre")
-        lifecycle.phase = .recording
-        debugLog("[Recorder.start] step=phase=.recording")
-        services.workoutStartLatencyTracker.recordPhaseFlip()
-        Self.probeMainActorLatency(label: "probe-post (after phase=.recording)")
-    }
-
-    /// Stamp now, then log how long the main actor took to get around to the
-    /// queued Task. Scheduled synchronously so the stamp reflects the caller's
-    /// position in start(), not the Task's.
-    private static func probeMainActorLatency(label: String) {
-        let scheduledAt = Date()
-        Task { @MainActor in
-            let ms = Int(Date().timeIntervalSince(scheduledAt) * 1000)
-            debugLog("[Recorder.start] \(label) fired after \(ms)ms")
-        }
-    }
-
-    /// start() — early HR subscription + announce stamp (sync-breakdown `observeHR` span).
-    ///
-    /// When the announce Task and HR subscription are queued from late in
-    /// start(), AFTER 300+ lines of synchronous cold-start work (BLE
-    /// reconnects, CLLocation setup, AVAudioSession activation, disk write), a
-    /// cold first start keeps the main thread busy long enough that the
-    /// announce Task can't run: no "started" voice and no HR, and the user
-    /// perceives nothing happening. Both are wired up immediately after the
-    /// phase flip so they survive whatever slowdown follows.
-    ///
-    /// `effectiveSource` (post-downgrade) is used, not the caller-supplied
-    /// `source`. If the strap dropped between the ready screen and `start()`,
-    /// `effectiveSource` is `.watch`/`.none` and the Polar publisher has no
-    /// data — subscribing here would wire a sink to a dead publisher, a real
-    /// cause of "no HR despite the UI saying recording."
-    ///
-    /// The announce path is not called inline here. Inline, it can stall
-    /// start() for seconds: `AVSpeechSynthesisVoice.speechVoices()` IPC can
-    /// stall after an audio-session interruption, and first-use Taptic Engine
-    /// spin-up via a fresh `UINotificationFeedbackGenerator()` adds to it.
-    /// Both are mitigated upstream
-    /// (voice is cached via `_voiceCacheLookup`; haptic generators are
-    /// pre-warmed at app launch), and announce itself is hopped into a
-    /// `Task { @MainActor }` by `queueStartAnnouncement`. `recordAnnounceFire`
-    /// stays stamped synchronously so the tap-to-voice metric remains
-    /// comparable to historical logs.
-    func wireEarlyHRObservationAndStampAnnounce(effectiveSource: HRSource) {
-        if effectiveSource == .strap {
-            ticker.observeHeartRate()
-        }
-        services.workoutStartLatencyTracker.recordAnnounceFire()
-    }
-
-    /// start() — queues the announceStart Task (sync-breakdown `announceQueue` span).
-    func queueStartAnnouncement(sport: Sport) {
-        // When this Task fires tells us whether MainActor
-        // was free or contended after phase=.recording. A "1 minute"
-        // start would show this Task delayed N seconds, naming the cause.
-        let _announceScheduledAt = Date()
-        Task { @MainActor [services] in
-            let delayMs = Int(Date().timeIntervalSince(_announceScheduledAt) * 1000)
-            if delayMs > 250 {
-                debugLog("[Recorder.start] ⚠️ announceStart Task delayed \(delayMs)ms after schedule — MainActor was contended", level: .warning)
-            }
-            WorkoutStartCue.announceStart(sport: sport, audio: services.backgroundAudioManager)
-        }
-    }
-
-    /// start() — owns `step=zwiftBroadcaster.start (deferred)` and the geocoding reset (sync-breakdown `geocodingReset` span).
-    func deferZwiftBroadcastAndResetGeocoding() {
-        deferZwiftBroadcast()
-        resetGeocoding(services.roadGeocodingService)
-    }
-
-    /// Start advertising HR + power as a BLE peripheral if the user opted in.
-    /// Per-tick updates are pushed from `incrementalBackupTick`; here we only
-    /// flip on the advertisement so trainer apps can pair the moment the
-    /// workout begins.
-    ///
-    /// Deferred because `CBPeripheralManager.startAdvertising`
-    /// blocks on first call when the BLE radio is cold-starting (post-reboot,
-    /// post-Airplane-mode toggle, or after an iOS Bluetooth daemon recycle).
-    /// Zwift pairing isn't needed in the first second of the workout — deferred
-    /// so it can't block the start path even when the radio is wedged. A
-    /// workout stopped before the deferred task runs has already stopped the
-    /// broadcast, so the task re-checks that the workout is still recording.
-    ///
-    /// The setting alone is not enough: it comes back from the iCloud settings
-    /// backup on a new device, where the disclosure was never shown. Only a
-    /// device that accepted it (`BroadcasterDisclosure`) broadcasts.
-    private func deferZwiftBroadcast() {
-        guard BroadcasterDisclosure.allowsBroadcast(settingEnabled: settingsProvider().enableZwiftBroadcast) else { return }
-        debugLog("[Recorder.start] step=zwiftBroadcaster.start (deferred)")
-        Task { @MainActor [weak self] in
-            guard let self, case .recording = lifecycle.phase else { return }
-            let t0 = Date()
-            services.zwiftPeripheralBroadcaster.startBroadcasting()
-            let ms = Int(Date().timeIntervalSince(t0) * 1000)
-            debugLog("[Recorder.start] step=zwiftBroadcaster.start deferred done (\(ms)ms)")
-        }
-    }
-
-    /// start() — owns `step=sensors.location.startTracking (deferred)` (sync-breakdown `tail` span).
-    ///
-    /// Deferred by exactly one run-loop hop, and no further. A deferral that
-    /// waits until SwiftUI has finished mounting `FitnessRecordingView`
-    /// defends against one rare iOS-26 race where CLLocationManager setters
-    /// hung for 17 s on the main thread after a BLE power-cycle, but it makes
-    /// EVERY workout wait ~11–12 s before GPS begins tracking: a rare hang
-    /// avoided at the cost of a GPS delay on every workout. The
-    /// fine-grained `step=1…8` logs inside `startTracking()` pinpoint any
-    /// hang at exactly the setter that blocks.
-    ///
-    /// The one hop exists because inline,
-    /// `sensors.location.startTracking` can take about 3 s on a walk start,
-    /// main-thread block between the user's tap and the recording UI that
-    /// makes the workout feel slow to start. `CLLocationManager.startUpdatingLocation` is
-    /// documented as non-blocking, but its first call after an authorization
-    /// change / cold start synchronously prompts CoreLocation to negotiate
-    /// accuracy + delivery cadence with locationd, which is what eats the 3 s.
-    /// The first location fix doesn't arrive for ~5-15 s anyway, so a one-hop
-    /// deferral loses no data — it just unblocks the user-tap path.
-    /// `lifecycle.phase` is already `.recording`, so the UI renders immediately and
-    /// the GPS metrics tile fills in whenever the first fix lands.
-    ///
-    /// The hop re-checks that the workout is still recording (a stop in
-    /// between has already called `stopTracking`), and re-applies a pause
-    /// taken in between, since `startTracking` starts unpaused.
-    func deferLocationTrackingStart(sport: Sport) {
-        guard sport.usesGPS else { return }
-        debugLog("[Recorder.start] step=location.startTracking (deferred)")
-        let ledger = lifecycle
-        ledger.startWork.pending.insert(.location)
-        Task { @MainActor [weak self] in
-            defer { ledger.startWork.pending.remove(.location) }
-            guard let self else { return }
-            guard case .recording = lifecycle.phase else { return }
-            let lt0 = Date()
-            sensors.location.startTracking()
-            sensors.location.isPaused = lifecycle.isPaused
-            let ltMs = Int(Date().timeIntervalSince(lt0) * 1000)
-            debugLog("[Recorder.start] step=location.startTracking deferred done (\(ltMs)ms)")
-        }
-    }
-
-    /// Holds the one-off query below until CoreMotion answers it.
-    private static let motionAccessProbe = CMPedometer()
-
-    /// Ask for Motion & Fitness access when the workout starts, so iOS shows
-    /// its prompt on the recording screen rather than later (otherwise it
-    /// first appears over the Workout Summary). An empty pedometer query is what
-    /// raises the prompt: CoreMotion has no explicit request call. Only for
-    /// sports that use motion data — the pedometer sports and GPS sports,
-    /// whose elevation comes from the barometer — and only while the answer
-    /// is still undetermined. Called inline: the query answers through its
-    /// handler on a serial queue (`CMPedometer.h`), so it cannot hold up the
-    /// start.
-    func requestMotionAccessIfUndetermined(sport: Sport) {
-        guard Self.pedometerSports.contains(sport) || sport.usesGPS,
-              CMPedometer.authorizationStatus() == .notDetermined,
-              CMPedometer.isStepCountingAvailable() else { return }
-        let now = Date()
-        Self.motionAccessProbe.queryPedometerData(from: now, to: now) { @Sendable _, _ in }
-    }
-
-    /// Sports whose distance and cadence come from the pedometer.
-    static let pedometerSports: Set<Sport> = [.walk, .run, .trailRun, .hike, .treadmill]
-
-    /// start() — owns `step=sensors.pedometer.start` (sync-breakdown `tail` span).
-    ///
-    /// Pedometer runs for every motion-based sport. CMPedometer works
-    /// indoors (no GPS) and is the source of truth for walk/run distance
-    /// when GPS is unavailable or unreliable.
-    ///
-    /// Called inline: `startUpdates` delivers its results on a serial queue
-    /// (`CMPedometer.h`), and the step log below measures the call itself.
-    func startPedometer(sport: Sport) {
-        guard Self.pedometerSports.contains(sport) else { return }
-        let pt0 = Date()
-        sensors.pedometer.start()
-        let ptMs = Int(Date().timeIntervalSince(pt0) * 1000)
-        debugLog("[Recorder.start] step=pedometer.start done (\(ptMs)ms)")
-        if ptMs > 100 {
-            debugLog("[Recorder.start] ⚠️ pedometer.start exceeded 100ms threshold", level: .warning)
-        }
-    }
-
-    /// start() — owns `step=footpod.reconnect` / `step=footpod.disconnect` / `step=concept2.reconnectLast` (sync-breakdown `tail` span).
-    ///
-    /// Auto-reconnect previously-paired secondary sensors at workout start.
-    /// Without this, the foot pod / FTMS bike trainer / PM5 rower stay
-    /// disconnected even when the user paired them previously — they'd have to
-    /// dig through Settings every time. Fire-and-forget per device: the connect
-    /// callback updates the manager's published state, which feeds the live
-    /// snapshot. If the device isn't in range / dead battery, the manager
-    /// simply stays disconnected and the workout proceeds without it.
-    ///
-    /// The Concept2 reconnect runs one main-actor hop later, like the GPS
-    /// start. It does not need to finish before `start()` returns: the
-    /// manager publishes state when the device comes online.
-    ///
-    /// Scope: the rower, and the foot-pod manager — which is also the reader
-    /// for Cycling Power (0x1818) and FTMS Indoor Bike Data (0x2AD2), so a
-    /// power-capable trainer (KICKR, Tacx Neo, Zwift Hub) is kept and
-    /// reconnected for `.bike` / `.indoorBike` (see `manageFootPod`).
-    func reconnectOrDisconnectSecondarySensors(sport: Sport) {
-        manageFootPod(for: sport, pod: services.footPodManager)
-        services.concept2Manager.holdLinkForWorkout(sport == .row)
-        guard sport == .row,
-              !services.concept2Manager.knownDevices.isEmpty,
-              services.concept2Manager.connectionState == .disconnected
-        else { return }
-        debugLog("[Recorder.start] step=concept2.reconnectLast (deferred)")
-        let concept2 = services.concept2Manager
-        let ledger = lifecycle
-        ledger.startWork.pending.insert(.secondarySensors)
-        Task { @MainActor in
-            defer { ledger.startWork.pending.remove(.secondarySensors) }
-            concept2.reconnectLast()
-            debugLog("[Recorder.start] step=concept2.reconnectLast done")
-        }
-    }
-
-    /// start() — off-main PersistedRecordingState save for crash recovery (sync-breakdown `tail` span).
-    ///
-    /// Persist recording state so a crash / force-quit / iOS kill can be
-    /// recovered on next launch via SessionRecoveryService. The raw RR
-    /// points written by incrementalBackupTick (below) are the actual
-    /// recovery source; this record just tells the recovery service
-    /// "hey, there's a workout that didn't finish cleanly".
-    ///
-    /// Runs off-main. `UserDefaults.standard.set` is
-    /// documented as fast but in practice IPCs into `cfprefsd` and CAN
-    /// stall the calling thread for seconds under daemon contention.
-    /// Persistence completes within ~50 ms
-    /// of phase=.recording on the background queue, which is fine for
-    /// crash recovery (we only need the record on disk before iOS
-    /// SIGKILLs, not synchronously in the start path).
-    ///
-    /// The save and the archive's clear (`retireRedundantBackups`) run in
-    /// order on `recordingStateQueue`, so a slow save can never land after
-    /// the clear and leave a record for a workout already in history. The
-    /// key is shared with RRCollector's overnight and quick recordings, which
-    /// a `.watch` or `.none` workout can run beside: their record is left in
-    /// place, not overwritten, and this workout's raw backup stays
-    /// recoverable without it.
-    func persistRecordingStateOffMain(session: HRVSession, startDate: Date, sport: Sport) {
-        let state = PersistedRecordingState(
-            sessionId: session.id,
-            startTime: startDate,
-            sessionType: .workout,
-            phase: "workout:\(sport.rawValue)",
-            useDeviceInternalBackup: nil
-        )
-        Self.recordingStateQueue.async {
-            if let held = PersistedRecordingState.load(), held.sessionType != .workout {
-                debugLog("[Recorder.start] PersistedRecordingState holds a \(held.sessionType.rawValue) recording — leaving it in place")
-                return
-            }
-            let t0 = Date()
-            PersistedRecordingState.save(state)
-            let ms = Int(Date().timeIntervalSince(t0) * 1000)
-            if ms > 50 {
-                debugLog("[Recorder.start] PersistedRecordingState.save took \(ms)ms (off-main)")
-            }
-        }
-    }
-
-    /// Serial queue for this recorder's `PersistedRecordingState` save and
-    /// clear, off the main thread (both IPC into `cfprefsd`).
-    static let recordingStateQueue = DispatchQueue(label: "WorkoutRecorder.persistedRecordingState", qos: .utility)
-
-    /// start() — the deferred tail task: diagnostics sampler, Watch workout session, interval plan, ticker.
+    /// start() — the deferred tail task: diagnostics sampler, Watch workout
+    /// session, interval plan, ticker.
     ///
     /// These steps run in a `Task { @MainActor }` after start() returns. None
     /// is needed for "the workout has started" (diagnostics sampler, watch
     /// bridge, ticker), so running them after it lets SwiftUI mount
-    /// FitnessRecordingView first. Each step is timed so the debug log shows
-    /// which one (if any) is slow; it bails early on phase if the user
+    /// FitnessRecordingView first. It bails early on phase if the user
     /// already stopped the workout before the Task got to run.
     func launchStartTailTask(sport: Sport, startDate: Date, intervalPlan: IntervalPlan?) {
         let ledger = lifecycle
@@ -699,67 +153,26 @@ extension WorkoutSessionLifecycle {
     /// The tail task's body; does nothing once the workout has stopped.
     private func runStartTail(sport: Sport, startDate: Date, intervalPlan: IntervalPlan?) {
         guard case .recording = lifecycle.phase else { return }
-        var stamps = StartStamps()
         services.systemDiagnosticsManager.startSamplingDuringRecording(for: .workout)
-        stamps.mark("diag")
-        // Kick the paired Watch into its own HKWorkoutSession so the wrist
-        // HR is dense (1 Hz) and forwarded back here if the strap drops.
-        // No-op if no Watch is paired or reachable.
+        // The Watch runs its own HKWorkoutSession, for the keep-alive and the
+        // dense (1 Hz) wrist HR forwarded back here if the strap drops.
+        // Opening its app reaches it whether or not it was open; in legacy
+        // mode the start message also goes out, as before.
+        launchWatchApp(for: sport)
         if !settingsProvider().watchDisplayOnlyMode {
             watchBridge.startWatchWorkoutSession(sport: sport)
         }
-        stamps.mark("watch")
         loadIntervalPlan(intervalPlan, startAt: startDate)
-        stamps.mark("intervals")
         ticker.startTicker()
-        stamps.mark("ticker")
-        debugLog("[Recorder.start] tail-task " + stamps.breakdown())
     }
 
-    /// Load an interval plan if provided. The controller's `onStepChange` hook
-    /// pipes each transition into the voice coach as an AI-spoken line so the
-    /// user hears "next: 3-minute threshold, Zone 4, go" at the right moment.
-    /// `onFinish` tells them the structured block is done — any time after
-    /// counts as cool-down.
-    @MainActor
-    private func loadIntervalPlan(_ plan: IntervalPlan?, startAt startDate: Date) {
-        guard let plan else {
-            intervalController.clear()
-            return
-        }
-        intervalController.onStepChange = { [weak self] step, stepNum, total in
-            guard let self else { return }
-            Self.announceStep(step, number: stepNum, of: total, on: conversation)
-        }
-        intervalController.onFinish = { [weak self] in
-            guard let self else { return }
-            Self.announce(
-                on: conversation,
-                prompt: "Tell the runner their structured interval block is complete in one brief calm sentence.",
-                fallback: IntervalSpokenCue.blockComplete
-            )
-        }
-        intervalController.load(plan: plan, startAt: startDate)
-    }
-    @MainActor
-    private static func announceStep(_ step: IntervalStep, number: Int, of total: Int, on conversation: VoiceConversationController) {
-        let line = IntervalSpokenCue.step(step, number: number, of: total)
-        announce(
-            on: conversation,
-            prompt: "Announce this interval step in one short, calm sentence for a runner wearing AirPods, no more than 15 words, keep it conversational: \(line)",
-            fallback: line
-        )
+    /// Opens the Watch app for this workout (`WatchWorkoutLaunch`), off the
+    /// start path: the answer only reaches the log.
+    private func launchWatchApp(for sport: Sport) {
+        let launch = services.watchWorkoutLaunch
+        Task { @MainActor in _ = await launch.launch(for: sport) }
     }
 
-    /// An AI-worded interval call, or the scripted one when the AI can't be
-    /// asked (Flo off, its notice not accepted, no consent for the provider),
-    /// fails, replies with nothing, or has said nothing a few seconds in, so
-    /// interval calls are never silent. The conversation decides which, when
-    /// the call comes up (`speakAIResponse(toPrompt:fallback:)`).
-    @MainActor
-    private static func announce(on conversation: VoiceConversationController, prompt: String, fallback: String) {
-        conversation.speakAIResponse(toPrompt: prompt, fallback: fallback)
-    }
 }
 
 // MARK: - File-scope helpers
@@ -773,63 +186,5 @@ extension WorkoutSessionLifecycle {
 /// ended hours ago in a different town. Called inline: the reset only
 /// writes the service's own main-actor state.
 private func resetGeocoding(_ geocoding: RoadGeocodingService) {
-    let t0 = Date()
     geocoding.reset()
-    let ms = Int(Date().timeIntervalSince(t0) * 1000)
-    if ms > 50 {
-        debugLog("[Recorder.start] step=geocodingReset done (\(ms)ms) — slower than expected", level: .warning)
-    }
-}
-
-@MainActor
-/// Sport-gated: the type of exercise decides which meters and wearables to
-/// look for. Waking a shoe pod over BLE for every sport is useless on bike/row, and
-/// for the user it surfaces as 'why is the strap busy reconnecting some
-/// sensor I'm not using?'.
-///
-/// The same manager reads bike trainers and power meters (Cycling Power,
-/// FTMS Indoor Bike Data), so on `.bike` / `.indoorBike` a remembered
-/// power-capable device is kept and reconnected: disconnecting it left an
-/// indoor ride with no power, no NP/IF/power TSS, and a Zwift broadcast of
-/// heart rate only. Anywhere else the linked device is DISCONNECTED so it
-/// doesn't deliver stale cadence/pace into the workout context (a bike's
-/// pedal cadence ≠ run cadence).
-private func manageFootPod(for sport: Sport, pod: FootPodManager) {
-    let usesPod = footPodManagerServes(sport, pod: pod)
-    pod.holdLinkForWorkout(usesPod)
-    if usesPod {
-        guard let device = footPodDeviceToReconnect(for: sport, pod: pod),
-              pod.connectionState == .disconnected else { return }
-        debugLog("[Recorder.start] step=footpod.reconnect (deferred, sport=\(sport.rawValue))")
-        Task { @MainActor in
-            pod.connect(deviceId: device.id)
-            debugLog("[Recorder.start] step=footpod.reconnect done")
-        }
-    } else {
-        guard pod.connectionState == .connected else { return }
-        debugLog("[Recorder.start] step=footpod.disconnect (deferred, sport=\(sport.rawValue) doesn't use foot pod)")
-        Task { @MainActor in
-            pod.disconnect()
-            debugLog("[Recorder.start] step=footpod.disconnect done")
-        }
-    }
-}
-
-/// Foot sports (the pedometer sports) use a shoe pod; bike sports use the
-/// manager only when a remembered device carries power (a trainer or power
-/// meter), wherever it sits in the remembered list.
-@MainActor
-private func footPodManagerServes(_ sport: Sport, pod: FootPodManager) -> Bool {
-    if WorkoutSessionLifecycle.pedometerSports.contains(sport) { return true }
-    guard sport == .bike || sport == .indoorBike else { return false }
-    return pod.knownDevices.contains { $0.supportsPower }
-}
-
-/// The remembered device a workout of this sport reconnects: the most recent
-/// one for a foot sport (as `reconnectLast` picks), the most recent
-/// power-carrying one for a bike sport. Nil when none is remembered.
-@MainActor
-private func footPodDeviceToReconnect(for sport: Sport, pod: FootPodManager) -> FootPodManager.KnownFootPod? {
-    guard sport == .bike || sport == .indoorBike else { return pod.knownDevices.first }
-    return pod.knownDevices.first { $0.supportsPower }
 }

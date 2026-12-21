@@ -65,7 +65,8 @@ enum DashboardSessionPolicy {
     }
 
     /// The gate + selection `latestOvernightScore` and the summary seed share:
-    /// the latest night's longest-duration reliable overnight that carries a
+    /// the latest night's representative (`nightRepresentative`, the rule
+    /// History folds a night by) among its reliable overnights that carry a
     /// frozen score.
     private static func latestScoredOvernightEntry(
         in entries: [SessionArchiveEntry], calendar: Calendar
@@ -75,7 +76,7 @@ enum DashboardSessionPolicy {
         }
         let byNight = Dictionary(grouping: overnight) { calendar.startOfDay(for: SessionDay.date(of: $0)) }
         return byNight.keys.max().flatMap { night in
-            byNight[night]?.max(by: { entryDuration($0) < entryDuration($1) })
+            byNight[night].flatMap(nightRepresentative(of:))
         }
     }
 

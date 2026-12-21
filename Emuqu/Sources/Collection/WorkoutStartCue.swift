@@ -2,209 +2,40 @@ import AudioToolbox
 import AVFoundation
 import Foundation
 import os
-import UIKit
 
-/// The multi-modal "recording has started" cue.
+/// The "recording has started" cue and the compact-voice cache the spoken
+/// cues share. The haptic is `HapticCuePlayer`'s and the speech
+/// `StartCueSpeaker`'s; this type holds no synthesizer.
 ///
-/// It is a self-contained mechanism: a few pre-warmed statics, a handful of
-/// functions, and a file-scope voice cache that between them touch no
-/// recorder state at all. As its own type it states the pre-warm contract —
-/// `prepare()` at launch, never construct a feedback generator on the
-/// workout-start hot path — where it belongs.
-///
-/// A namespace rather than an instance: every layer here is process-wide by
-/// nature — one Taptic Engine, one speech synthesizer, one system sound.
+/// Three layers, in priority order, so the user knows recording has begun
+/// even with the phone already locked:
+///   1. The confirmation haptic (felt in silent mode and through a pocket).
+///   2. The system "Sent" chime (respects the ring/silent switch like any UI
+///      sound).
+///   3. The spoken "<Sport> started": AirPods users hear it confirm the tap.
+/// Each is independent, so one misbehaving leaves the others.
 enum WorkoutStartCue {
-    // MARK: - Workout-start alert
-    //
-    // Multi-modal feedback so the user knows recording has actually begun
-    // even if they just locked the phone. Three layers:
-    //   1. Haptic success thump (always, even in silent mode).
-    //   2. System "Sent" chime (plays at unsilenced volume; respects phone's
-    //      ring/silent switch like any UI sound).
-    //   3. Short spoken TTS via AVSpeechSynthesizer ("Walk started") —
-    //      AirPods users hear this confirm their tap, and it's how
-    //      iSmoothRun signals start.
-    //
-    // All three wrapped so if any single layer misbehaves (e.g. synthesizer
-    // permission denied) the others still fire.
     static let startChimeSoundID: SystemSoundID = 1013  // system "Sent"
-    /// Retained synthesizer so the utterance isn't deallocated mid-speech.
-    /// Local-scoped `AVSpeechSynthesizer` goes out of scope the moment the
-    /// function returns and the TTS stops with it. Static keeps it alive
-    /// for the lifetime of the app — same instance reused across start
-    /// announcements, which is fine (it queues if re-invoked).
+
+    /// Plays the haptic and the chime, and hands the spoken line to
+    /// `speaker`, which says it on its own queue. The phrase and language are
+    /// read here, on the main actor, so the speaker never hops back to it.
     ///
-    /// `nonisolated(unsafe)` because the synthesizer is called from
-    /// `Task.detached` in `announceStart` (so the cue cannot queue behind the
-    /// recording view's first mount) while its delegate is set on the main
-    /// actor. Apple documents
-    /// `AVSpeechSynthesizer` as thread-safe (its delegate callbacks and
-    /// internal queueing serialize access), so opting out of strict-actor
-    /// isolation here is correct rather than a soundness hole.
-    nonisolated(unsafe) static let announceSynthesizer = AVSpeechSynthesizer()
-
-    /// Ends the start cue's hold on the audio session when the utterance
-    /// finishes or is cancelled. Retained here because a synthesizer holds its
-    /// delegate weakly. Sendable, so the detached announce task tracks its
-    /// utterance with it.
-    @MainActor static let cueReleaser = CueAudioSessionReleaser()
-
-    /// Pre-warmed haptic generators. Init + first `.notificationOccurred` on a
-    /// cold Taptic Engine can block the calling thread for hundreds of ms to
-    /// several seconds. Keep one of each retained for the
-    /// app's life and call `prepare()` at launch so the engine is warm when
-    /// the user taps Start. Never construct UI*FeedbackGenerator() inline on
-    /// the workout-start hot path.
-    @MainActor static let notificationFeedback = UINotificationFeedbackGenerator()
-    @MainActor static let impactFeedback = UIImpactFeedbackGenerator(style: .heavy)
-
-    /// `announceStart` is fire-and-forget from the recorder's perspective:
-    /// it owes nothing to start() except scheduling the user-feedback layers
-    /// in priority order. Haptic + chime are sub-10 ms when the generators are
-    /// pre-warmed (we warm at launch). Voice utterance build + speak() ALWAYS
-    /// hops off the main actor — the speech daemon can stall the calling
-    /// thread for tens of seconds on first cold use after an audio interruption.
-    ///
-    /// The two known main-thread stallers are
-    ///   (a) `AVSpeechSynthesisVoice.speechVoices()` enumeration via
-    ///       `cachedCompactVoice`, which IPCs into the speech daemon and
-    ///       blocks for up to tens of seconds on first cold call after an
-    ///       audio session interruption, and
-    ///   (b) initial Taptic Engine spin-up via `UINotificationFeedbackGenerator`
-    ///       construction.
-    /// Both are mitigated: voice is cached (see `cachedCompactVoice`)
-    /// and haptic generators are pre-warmed. Belt-and-braces, the utterance
-    /// build + speak() is hopped onto a detached Task so even if voice
-    /// enumeration stalls, the main actor doesn't wait for it.
-    /// `audio` holds the session for the spoken announcement.
+    /// The speech starts from a detached task: one inheriting the main actor
+    /// would first wait for the main actor, which is busy mounting the
+    /// recording screen; a detached task goes straight to the speaker's
+    /// queue, and its body only awaits.
     @MainActor
-    static func announceStart(sport: Sport, audio: BackgroundAudioManager) {
-        let t0 = Date()
-        // Pre-warmed generators (see `notificationFeedback` / `impactFeedback`
-        // above). `.prepare()` is fired at launch; firing again here is a free
-        // no-op on a warm engine.
-        notificationFeedback.notificationOccurred(.success)
-        let t1 = Date()
-        // Secondary heavy thump so the user feels it through a pocket.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            impactFeedback.impactOccurred()
-        }
+    static func announceStart(sport: Sport, haptics: HapticCuePlayer, speaker: StartCueSpeaker) {
+        haptics.play(.workoutStarted)
         AudioServicesPlaySystemSound(startChimeSoundID)
-        let t2 = Date()
-        speakStartAnnouncementOffMain(sportName: sport.localizedName, audio: audio)
-        let t3 = Date()
-        let hapticMs = Int(t1.timeIntervalSince(t0) * 1000)
-        let chimeMs = Int(t2.timeIntervalSince(t1) * 1000)
-        let tailMs = Int(t3.timeIntervalSince(t2) * 1000)
-        debugLog("[announceStart] inline haptic=\(hapticMs)ms chime=\(chimeMs)ms tail=\(tailMs)ms")
-    }
-
-    /// Capture `lang` on the calling actor (this method
-    /// is @MainActor) BEFORE the detached hop. Doing
-    /// `await MainActor.run { Locale.current.language... }`
-    /// inside the detached Task serialises behind whatever
-    /// else the main actor is doing — and at workout-start the
-    /// main actor is rendering `FitnessRecordingView` for the first
-    /// time (8 ObservedObjects, charts, map), so the hop can leave
-    /// seconds of silence between Recorder.start returning and the
-    /// "Walk started" announcement. Passing the value in eliminates the hop entirely.
-    @MainActor
-    private static func speakStartAnnouncementOffMain(sportName: String, audio: BackgroundAudioManager) {
         // The app's language, not the phone's, for both words and voice: an
         // English "<sport> started" would be read by the phone's voice.
-        let lang = LanguageManager.appLocale.language.languageCode?.identifier ?? "en"
-        let phrase = String(localized: "\(sportName) started", bundle: LanguageManager.appBundle)
-        let releaser = cueReleaser
-        announceSynthesizer.delegate = releaser
-        let announceWork = Task.detached(priority: .userInitiated) {
-            await buildAndSpeakStartUtterance(phrase: phrase, lang: lang, audio: audio, releaser: releaser)
-        }
-        installAnnounceWatchdog(for: announceWork)
-    }
-
-    /// Runs off the main actor, including the cue's
-    /// `AVAudioSession.setActive(true)` in `beginCue()`. That call
-    /// synchronously blocks the calling thread while iOS negotiates
-    /// with the audio service, and when the service is in a recovery
-    /// state (e.g., after a phone-call interruption) the negotiation can take
-    /// tens of seconds — on the main actor it would freeze the entire workout
-    /// UI. The session
-    /// is held only for this utterance: `releaser` ends this cue's hold
-    /// when it finishes or is cancelled, and a callback for any other
-    /// utterance can't end it.
-    ///
-    /// Speak via SafeObjC shim. NSException from
-    /// a degraded speech daemon would otherwise crash the app.
-    ///
-    /// The voice lookup is a blocking call that cancellation cannot
-    /// interrupt, so cancellation is checked once it returns: when the
-    /// watchdog has already given up on the cue, it is skipped rather than
-    /// spoken late. A cue whose playback claim failed is skipped too;
-    /// `beginCue()` logs it.
-    private static func buildAndSpeakStartUtterance(
-        phrase: String,
-        lang: String,
-        audio: BackgroundAudioManager,
-        releaser: CueAudioSessionReleaser
-    ) async {
-        let s0 = Date()
-        let utterance = makeStartUtterance(phrase: phrase, lang: lang)
-        let s1 = Date()
-        guard !Task.isCancelled else {
-            debugLog("[announceStart] voice prep outran the watchdog (\(Int(s1.timeIntervalSince(s0) * 1000))ms) — cue skipped, not spoken late")
-            return
-        }
-        guard let token = audio.beginCue() else { return }
-        releaser.track(utterance, token: token, on: audio)
-        var speakErr: NSError?
-        let speakOK = FRSafeSpeak(announceSynthesizer, utterance, &speakErr)
-        let s2 = Date()
-        let voiceMs = Int(s1.timeIntervalSince(s0) * 1000)
-        let speakMs = Int(s2.timeIntervalSince(s1) * 1000)
-        guard speakOK else {
-            releaser.release(utterance)
-            debugLog("[announceStart] off-main speak FAILED (utter+voice=\(voiceMs)ms): \(speakErr?.localizedDescription ?? "?")", level: .warning)
-            return
-        }
-        debugLog("[announceStart] off-main utter+voice=\(voiceMs)ms speak.queue=\(speakMs)ms")
-    }
-
-    private static func makeStartUtterance(phrase: String, lang: String) -> AVSpeechUtterance {
-        let utterance = AVSpeechUtterance(string: phrase)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        utterance.voice = Self.cachedCompactVoice(forLanguage: lang)
-        utterance.volume = 0.9
-        return utterance
-    }
-
-    /// Wall-clock watchdog. The user's haptic + chime
-    /// ALREADY fired by the time we're here. If the speech daemon
-    /// is degraded (phone-call interruption recovery, route change,
-    /// Bluetooth daemon stuck) and the utterance/voice prep
-    /// OR speak() blocks, the workout-start UX shouldn't pay for
-    /// it. After 800 ms we just stop waiting — the user lost the
-    /// spoken "Walk started" but the workout already started.
-    ///
-    /// The cancel it sends is honoured once the stalled voice lookup returns
-    /// (`buildAndSpeakStartUtterance` skips the cue then); a stall inside
-    /// the speak call itself cannot be stopped, and that utterance may still
-    /// play when the daemon recovers. Either way the user got the haptic +
-    /// chime, which is the actually-important feedback.
-    ///
-    /// A finished task is not cancelled, so completion is tracked on its own:
-    /// only work still running at 800 ms is reported as stalled.
-    private static func installAnnounceWatchdog(for announceWork: Task<Void, Never>) {
-        let finished = OSAllocatedUnfairLock(initialState: false)
-        Task.detached(priority: .background) {
-            await announceWork.value
-            finished.withLock { $0 = true }
-        }
-        Task.detached(priority: .background) {
-            await sleepQuietly(800_000_000, context: "installAnnounceWatchdog")
-            guard !finished.withLock({ $0 }), !announceWork.isCancelled else { return }
-            announceWork.cancel()
-            debugLogExternal("[announceStart] the speech daemon didn't start inside 800 ms — the spoken cue is skipped unless it was already queued; the haptic and chime already played", cause: .os)
+        let language = LanguageManager.appLocale.language.languageCode?.identifier ?? "en"
+        let phrase = String(localized: "\(sport.localizedName) started", bundle: LanguageManager.appBundle)
+        let requestedAt = Date()
+        Task.detached(priority: .userInitiated) {
+            await speaker.announce(phrase, language: language, requestedAt: requestedAt)
         }
     }
 
@@ -242,8 +73,9 @@ enum WorkoutStartCue {
     ///
     /// Cached, so `speechVoices()` runs ONCE per language per app launch.
     /// Enumerates on the calling thread when the language isn't cached yet,
-    /// so call it from a detached task: the first enumeration can block for
-    /// seconds while the speech daemon starts.
+    /// so call it off the main actor, on a queue that may block
+    /// (`StartCueSpeaker`, `voiceLookupQueue`): the first enumeration has
+    /// taken up to 791 ms in device logs.
     static func cachedCompactVoice(forLanguage lang: String) -> AVSpeechSynthesisVoice? {
         let key = voiceCacheKey(lang)
         if let cached = _voiceCacheLookup(key) { return cached }
@@ -252,13 +84,14 @@ enum WorkoutStartCue {
         return voice
     }
 
-    /// Fill the voice cache for `lang` off the main actor, so neither the
-    /// first workout cue nor launch waits on the speech daemon. A language
-    /// already cached, or already being filled, starts nothing.
+    /// Fill the voice cache for `lang` on `voiceLookupQueue`, so neither the
+    /// first workout cue nor launch waits on the speech daemon, and no Swift
+    /// concurrency thread blocks on it. A language already cached, or
+    /// already being filled, starts nothing.
     static func prewarm(forLanguage lang: String) {
         let key = voiceCacheKey(lang)
         guard _voiceCacheLookup(key) == nil, _voicePrewarms.withLock({ $0.insert(key).inserted }) else { return }
-        Task.detached(priority: .utility) {
+        voiceLookupQueue.async {
             _ = cachedCompactVoice(forLanguage: key)
             _ = _voicePrewarms.withLock { $0.remove(key) }
         }
@@ -271,11 +104,10 @@ enum WorkoutStartCue {
         lang.replacingOccurrences(of: "_", with: "-")
     }
 
-    /// The actual `speechVoices()` enumeration. This is the call documented at
-    /// the top of `announceStart` as the staller — it IPCs into the speech
-    /// daemon, so it runs on whatever thread calls it and callers keep it off
-    /// the main actor. Kept isolated here so it has exactly ONE call site we
-    /// can instrument or replace.
+    /// The actual `speechVoices()` enumeration. It is a synchronous call into
+    /// the speech service, so it runs on whatever thread calls it and callers
+    /// keep it off the main actor and off Swift concurrency threads. Kept
+    /// here so it has exactly ONE call site to instrument or replace.
     private static func _enumerateCompactVoice(forLanguage lang: String) -> AVSpeechSynthesisVoice? {
         let t0 = Date()
         let voices = AVSpeechSynthesisVoice.speechVoices()
@@ -315,6 +147,11 @@ private func _voiceCacheLookup(_ key: String) -> AVSpeechSynthesisVoice? {
 private func _voiceCacheStore(_ key: String, _ value: AVSpeechSynthesisVoice) {
     _voiceCache.withLockUnchecked { $0[key] = value }
 }
+
+/// Where a prewarm enumerates voices: `speechVoices()` is a synchronous call
+/// into the speech service that has taken up to 791 ms, so it runs on a queue
+/// of its own, not on a Swift concurrency thread.
+private let voiceLookupQueue = DispatchQueue(label: "com.emuqu.voice-lookup", qos: .utility)
 
 /// Cache keys a `prewarm(forLanguage:)` is enumerating right now, so repeated
 /// misses for one language start one enumeration, not one per cue.

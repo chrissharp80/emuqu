@@ -82,7 +82,7 @@ extension WorkoutNamespace {
     }
 
     private func resolveWorkoutLiveRouteTopology() -> FactValue {
-        guard let snap = services.liveWorkoutBroker.currentSnapshot() else {
+        guard let snap = services.liveWorkoutFeed.snapshot() else {
             return .missing(reason: .notRecorded, detail: "no live workout")
         }
         guard let topo = snap.routeTopology else {
@@ -155,7 +155,7 @@ extension WorkoutNamespace {
     }
 
     private func resolveWorkoutLiveWeather() -> FactValue {
-        guard let snap = services.liveWorkoutBroker.currentSnapshot() else {
+        guard let snap = services.liveWorkoutFeed.snapshot() else {
             return .missing(reason: .notRecorded, detail: "no live workout")
         }
         guard let w = snap.weather else {
@@ -183,7 +183,7 @@ extension WorkoutNamespace {
     }
 
     private func resolveWorkoutLiveRecognizedRoute() -> FactValue {
-        guard let snap = services.liveWorkoutBroker.currentSnapshot() else {
+        guard let snap = services.liveWorkoutFeed.snapshot() else {
             return .missing(reason: .notRecorded, detail: "no live workout")
         }
         // Matched path — return the same fields as before.
@@ -227,10 +227,16 @@ extension WorkoutNamespace {
     // `RouteLibrary.findMatch` itself; this fact reports the
     // gross library size so the AI can distinguish 'empty
     // library' from 'library has routes but none fit'.)
+    //
+    // A distance the pedometer measured, which this provider is not given,
+    // is said to be withheld (`AppleHealthWithheld`) instead of reported.
     private func unmatchedRouteRecord(_ snap: AssistantContext.LiveWorkoutSnapshot) -> FactValue {
         let coveredMeters = snap.distanceMeters
         let triggerMeters: Double = RouteLibrary.detectionTriggerMeters
-        let savedCount: Int = services.savedRouteStore.routes.count
+        let savedCount: Int = services.savedRoutes.count
+        if savedCount > 0, snap.withheldPedometerReadings?.distanceFromPedometer == true {
+            return Self.distanceNotSharedRecord(savedCount: savedCount, triggerMeters: triggerMeters)
+        }
         let (status, detail) = recognizerStatus(
             coveredMeters: coveredMeters,
             triggerMeters: triggerMeters,
@@ -242,6 +248,15 @@ extension WorkoutNamespace {
             "covered_meters": .double(coveredMeters),
             "trigger_meters": .double(triggerMeters),
             "detail": .string(detail)
+        ])
+    }
+
+    /// The recognizer's record when the distance so far is the pedometer's,
+    /// which this provider is not given.
+    private static func distanceNotSharedRecord(savedCount: Int, triggerMeters: Double) -> FactValue {
+        .record([
+            "status": .string("distance_not_shared"), "saved_route_count": .integer(savedCount),
+            "trigger_meters": .double(triggerMeters), "covered_meters": AppleHealthWithheld.answer("The live distance")
         ])
     }
 
@@ -270,7 +285,8 @@ extension WorkoutNamespace {
     Live route-recognition status. When the GPS track has matched a route in the user's saved library, returns: status='matched', name (e.g. 'Daily 1'), auto_detected (bool), direction ('forward'/'reverse')?, total_distance_meters?, \
     climbs_ahead_total?. When NOT matched yet, still returns a diagnostic record so the model can communicate WHY: status='sport_not_supported' (recognition never runs for this sport — only run, trail run, walk, hike, bike), \
     'no_saved_routes' (the library has no routes at all), 'awaiting_distance' (the recognizer needs \
-    trigger_meters of movement before it tries; covered_meters shows progress), or 'no_match' (enough distance covered, attempted, no saved route fits). The diagnostic record also carries saved_route_count (all saved routes, \
+    trigger_meters of movement before it tries; covered_meters shows progress), 'no_match' (enough distance covered, attempted, no saved route fits), or 'distance_not_shared' \
+    (the distance so far is the iPhone pedometer's, which is not shared with this assistant). The diagnostic record also carries saved_route_count (all saved routes, \
     every sport) and a plain-language detail, so the model can say 'you have 3 saved routes but none match your current path' vs 'you haven't saved any routes yet' instead of a bare 'no route'.
     """
 
@@ -379,7 +395,7 @@ extension WorkoutNamespace {
         ) {
             // `effectiveRunningFTP` is MainActor
             // (touches FTPAutoEstimator's UserDefaults cache).
-            let ftp = services.settingsManager.settings.effectiveRunningFTP
+            let ftp = services.settings.effectiveRunningFTP
             return .from(ftp, detail: "running FTP not set; no archived ≥20 min Stryd workout to auto-estimate from")
         }
     }
@@ -390,7 +406,7 @@ extension WorkoutNamespace {
             description: "User's cycling FTP in watts (CPS / FTMS bike power meter FTP). Anchors power-based training load, intensity factor, and power zones for bike / indoor bike sports. Nil when the user hasn't set it.",
             valueType: "Int"
         ) {
-            .from(services.settingsManager.settingsSnapshot.effectiveCyclingFTP, detail: "cycling FTP not set in Biometrics settings")
+            .from(services.settings.effectiveCyclingFTP, detail: "cycling FTP not set in Biometrics settings")
         }
     }
 
@@ -720,10 +736,10 @@ enum SegmentPointSampler {
     /// leaves out the in-flight session). The index has no GPS flag, so
     /// sessions load newest first until 30 tracks are read.
     static func matches(
-        in archive: SessionArchive, near target: CLLocation, radius: Double, within bound: DateInterval? = nil,
+        in archive: FactArchive, near target: CLLocation, radius: Double, within bound: DateInterval? = nil,
         include: (SessionArchiveEntry) -> Bool = { _ in true }
     ) -> [FactValue] {
-        let entries = archive.store.entries
+        let entries = archive.entries
             .filter { $0.sessionType == .workout && (bound?.containsBeforeEnd($0.date) ?? true) && include($0) }
             .sorted { $0.date > $1.date }
         var tracksRead = 0

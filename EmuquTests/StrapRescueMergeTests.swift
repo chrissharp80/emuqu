@@ -358,9 +358,8 @@ final class StrapRescueMergeTests: XCTestCase {
     }
 
     private func makeCollector() -> RRCollector {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
-        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        let manager = PolarManager(radio: radio)
+        manager.connectForTest(id: deviceId, type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.settleWithoutSummary()
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(

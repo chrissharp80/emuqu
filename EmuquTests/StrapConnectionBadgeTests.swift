@@ -16,8 +16,7 @@ final class StrapConnectionBadgeTests: XCTestCase {
     private let deviceId = "H10-BADGE"
 
     private func connectedManager() -> PolarManager {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = FakeStrapRadio()
+        let manager = PolarManager(radio: FakeStrapRadio())
         manager.linkEvents.apply(.connected(deviceId: deviceId, name: "Polar H10 BADGE"))
         return manager
     }

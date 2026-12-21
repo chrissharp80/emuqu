@@ -71,7 +71,7 @@ enum TurnRouter {
         /// Whether the turn may reach the web at all. Off unless the shell
         /// says otherwise, so a web-search question moves nowhere while
         /// Settings → Flo → Web search is off.
-        var webSearch = WebSearchAccess(isEnabled: false, hasTavilyKey: false)
+        var webSearch = WebSearchAccess(isEnabled: false, hasSearchRoute: false)
     }
 
     struct Inputs: Equatable {
@@ -242,7 +242,8 @@ enum TurnRouter {
 
     /// Web-search override. Apple Intelligence calls the app's tools
     /// (`AppleToolDispatcher`), all but `web_search`: the query would go to
-    /// Tavily, which only the cloud providers' consent sheet discloses. A
+    /// Tavily or Anthropic, which only the cloud providers' consent sheet
+    /// discloses. A
     /// turn that asks for a web search and resolved to Apple goes to the
     /// first consented cloud instead, keeping its tier so the chat bubble's
     /// tier indicator shows the swap. Every other tool request stays where
@@ -330,9 +331,10 @@ extension TurnRouter {
     struct WebSearchAccess: Equatable {
         /// Settings → Flo → Web search.
         let isEnabled: Bool
-        /// A Tavily key is saved, so every cloud model can run `web_search`;
-        /// without one only Anthropic can, through its server-side search.
-        let hasTavilyKey: Bool
+        /// A search can be sent (`WebSearchService.hasRoute`): a Tavily key
+        /// is saved, or a Claude key Claude may be sent a request with. Then
+        /// every cloud model can run `web_search`; without a route none can.
+        let hasSearchRoute: Bool
     }
 
     /// The model an Apple turn moves to when Apple's model asks for
@@ -346,8 +348,8 @@ extension TurnRouter {
     /// selected model, or the model a cloud pick's tier mapped to) and the
     /// mode routes (every mode but Manual, where the turn stays with the
     /// pick), and only to the first available, consented cloud in registry
-    /// order. That cloud must also be able to search: web search is on, and a
-    /// Tavily key is saved or the cloud is Anthropic.
+    /// order. That cloud must also be able to search: web search is on and a
+    /// search route exists.
     static func webSearchEscalation(
         inputs: Inputs, access: WebSearchAccess, decidedProvider: ProviderID
     ) -> (id: ProviderID, model: ModelOption)? {
@@ -357,14 +359,16 @@ extension TurnRouter {
     }
 
     /// The first available, consented cloud in registry order that can run
-    /// a web search now, or nil while web search is off: the one rule of the
-    /// web-search override and the escalation.
+    /// a web search now, or nil while web search is off or no search route
+    /// exists: the one rule of the web-search override and the escalation.
+    /// Every cloud model searches through the app's `web_search`, which sends
+    /// its query to Tavily or, with no Tavily key, to Anthropic with the
+    /// user's Claude key (`WebSearchService`).
     static func searchCapableCloud(inputs: Inputs, access: WebSearchAccess) -> ProviderID? {
-        guard access.isEnabled else { return nil }
+        guard access.isEnabled, access.hasSearchRoute else { return nil }
         return inputs.providerOrder.first { id in
             guard id != .apple, let state = inputs.providers[id] else { return false }
             return state.isAvailable && state.isConsented && state.canSearchWeb
-                && (access.hasTavilyKey || id == .anthropic)
         }
     }
 }

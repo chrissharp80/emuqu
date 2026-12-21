@@ -11,7 +11,7 @@ import os
 //     `.voiceChat` mode with a live mic tap during voice chats.
 //   • `dictation` — tap-to-talk in the Assistant composer, mic only.
 //   • `workoutCue` — `BackgroundAudioManager`, `.playback` with
-//     `.mixWithOthers`, held only from `beginCue()` to the last `endCue(_:)`
+//     `.mixWithOthers`, held only from `activateCue()` to the last `endCue(_:)`
 //     while a spoken workout cue (the start announcement, a coach alert, a
 //     mile marker, a route line) plays.
 //   • `breathingGuide` — the breathing guide's spoken cues, playback; the
@@ -43,7 +43,7 @@ final class AudioSessionCoordinator: Sendable {
         case voice
         /// One or more spoken workout cues in flight (`.playback`, mixable):
         /// the start announcement and every workout voice coach line. Claimed
-        /// by `BackgroundAudioManager.beginCue()` and released when the last
+        /// by `BackgroundAudioManager.activateCue()` and released when the last
         /// held cue ends.
         case workoutCue
         /// Tap-to-talk dictation in the Assistant composer (mic only).

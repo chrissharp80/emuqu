@@ -39,6 +39,11 @@ struct Route: Codable, Identifiable, Equatable {
     /// `<trkseg>`, a recorded workout's segment; `TrackSegments`). No
     /// distance, climb or line joins one to the point before. Nil for one.
     var segmentStarts: [Int]?
+    /// True when the track is, or may be, a route read from an Apple Watch
+    /// workout in Apple Health (`SavedRoute.mayBeFromAppleHealth`): what is
+    /// worked out along it while a workout follows it is not given to a
+    /// provider that may train on its input. Nil for a GPX file or a trail.
+    var fromAppleHealth: Bool?
 
     struct Point: Codable, Equatable {
         let latitude: Double

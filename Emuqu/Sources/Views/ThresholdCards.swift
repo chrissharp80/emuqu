@@ -25,4 +25,6 @@ struct ThresholdCards {
     }
 
     var session: HRVSession { sessionBox.value }
+
+    var unitsPref: UnitsPreference { UnitsPreferenceStore.current }
 }

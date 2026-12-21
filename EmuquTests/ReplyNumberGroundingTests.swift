@@ -7,8 +7,9 @@ import XCTest
 final class ReplyNumberGroundingTests: XCTestCase {
     private let lastNight = #"{"value":{"score":22,"previous_score":40,"rmssd_ms":32.04,"overnight_mean_hr_bpm":67.2,"overnight_nadir_hr_bpm":53,"total_sleep_minutes":252,"efficiency_percent":92.1}}"#
 
+    /// `sources` as tool results: JSON read by field, anything else as text.
     private func ungrounded(_ reply: String, _ sources: [String]) -> [String] {
-        ReplyNumberGrounding.ungrounded(in: reply, sources: sources).map(\.text)
+        ReplyNumberGrounding.ungrounded(in: reply, sources: GroundingSources(toolResults: sources)).map(\.text)
     }
 
     /// The reply from a real conversation, every number in it from the night's record.
@@ -35,6 +36,65 @@ final class ReplyNumberGroundingTests: XCTestCase {
         let night = #"{"value":{"duration_sec":3600}}"#
         XCTAssertEqual(ungrounded("You recorded for 60 minutes.", [night]), [])
         XCTAssertEqual(ungrounded("Your RMSSD was 60 ms.", [night]), ["60"])
+    }
+
+    /// A unit ties a number to the kind of value it reads: a heart rate of
+    /// 53 bpm grounds "53 bpm" and a bare "53", never "53 ms" of RMSSD.
+    func testAUnitTiesANumberToItsKind() {
+        let night = #"{"value":{"overnight_nadir_hr_bpm":53}}"#
+        XCTAssertEqual(ungrounded("Your RMSSD was 53 ms.", [night]), ["53"])
+        XCTAssertEqual(ungrounded("Your nadir was 53 bpm.", [night]), [])
+        XCTAssertEqual(ungrounded("It was 53.", [night]), [])
+        XCTAssertEqual(ungrounded("Your RMSSD was 53 ms.", ["Lowest heart rate 53 bpm"]), ["53"], "a text source's unit counts too")
+        XCTAssertEqual(ungrounded("Your RMSSD was 53 ms.", [#"{"value":{"latest":53}}"#]), [], "a value whose field names no unit may be any kind")
+    }
+
+    /// `analyze_data`'s statistics take the kind of the metric beside them.
+    func testAStatisticTakesItsMetricsKind() {
+        let mean = #"{"value":{"metric":"rmssd_ms","op":"mean","mean":45.2}}"#
+        XCTAssertEqual(ungrounded("Your RMSSD averaged 45.2 ms.", [mean]), [])
+        XCTAssertEqual(ungrounded("Your heart rate averaged 45.2 bpm.", [mean]), ["45.2"])
+    }
+
+    /// A difference or percent change counts only between two numbers the
+    /// same sentence states, in one unit: values a reply spreads across
+    /// sentences, or of two kinds, license no arithmetic.
+    func testADifferenceNeedsBothValuesInTheSentence() {
+        let week = #"{"value":[{"overnight_nadir_hr_bpm":47},{"overnight_nadir_hr_bpm":55}]}"#
+        XCTAssertEqual(ungrounded("Lowest 47 bpm, highest 55 bpm, 8 bpm apart.", [week]), [])
+        XCTAssertEqual(ungrounded("Lowest 47 bpm, highest 55 bpm. That is 8 bpm apart.", [week]), ["8"])
+        let mixed = #"{"value":{"rmssd_ms":48,"overnight_nadir_hr_bpm":41}}"#
+        XCTAssertEqual(ungrounded("RMSSD 48 ms and nadir 41 bpm, 17% higher.", [mixed]), ["17"])
+        let twoNights = #"{"value":[{"rmssd_ms":48},{"rmssd_ms":41}]}"#
+        XCTAssertEqual(ungrounded("RMSSD 48 ms against 41 ms, 17% higher.", [twoNights]), [])
+        XCTAssertEqual(ungrounded("RMSSD 48 ms, 17% higher.", [twoNights]), ["17"])
+    }
+
+    /// The user's own messages ground what they state; Flo's earlier replies
+    /// are no source at all.
+    func testTheUsersMessagesGround() {
+        let stated = GroundingSources(userStated: ["my resting HR was 48 at the doctor"])
+        XCTAssertEqual(ReplyNumberGrounding.ungrounded(in: "A resting rate of 48 bpm is a good sign.", sources: stated).map(\.text), [])
+        XCTAssertEqual(ReplyNumberGrounding.ungrounded(in: "A resting rate of 48 bpm is a good sign.", sources: .none).map(\.text), ["48"])
+    }
+
+    /// The data block Apple is given in its prompt grounds its reply; the
+    /// prompt's instruction text before it does not.
+    func testThePromptsDataSectionGroundsAndItsRulesDoNot() throws {
+        let prompt = "Example: RMSSD 72 ms." + AssistantSystemPrompt.Composed.cacheSplitMarker + AssistantSystemPrompt.currentDataHeader + "RMSSD baseline: 48.0ms"
+        let data = try XCTUnwrap(AssistantSystemPrompt.currentDataSection(of: prompt))
+        let sources = GroundingSources(appData: [data])
+        XCTAssertEqual(ReplyNumberGrounding.ungrounded(in: "Your baseline is 48 ms.", sources: sources).map(\.text), [])
+        XCTAssertEqual(ReplyNumberGrounding.ungrounded(in: "Your RMSSD was 72 ms.", sources: sources).map(\.text), ["72"])
+        XCTAssertNil(AssistantSystemPrompt.currentDataSection(of: "Example: RMSSD 72 ms."))
+    }
+
+    /// The app's change lines ground a change said as its size.
+    func testAChangeLineGroundsItsSize() {
+        let changes = "RMSSD vs yesterday: difference -7.0 ms, percent_change -14.6%"
+        let sources = GroundingSources(appData: [changes])
+        XCTAssertEqual(ReplyNumberGrounding.ungrounded(in: "Your RMSSD is 7 ms lower, down 14.6%.", sources: sources).map(\.text), [])
+        XCTAssertEqual(ReplyNumberGrounding.ungrounded(in: "Your RMSSD is 9 ms lower.", sources: sources).map(\.text), ["9"])
     }
 
     /// An average the model computed itself is not a value it was given: it
@@ -122,7 +182,7 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("Your nadir was ٤١٫٣ bpm."))
         XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("Your nadir was ４１．３ bpm."))
         let reply = "Your nadir was ٤٩ bpm. You slept well."
-        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: [lastNight])
+        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: GroundingSources(toolResults: [lastNight]))
         XCTAssertEqual(numbers.map(\.text), ["49"])
         XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: reply), "You slept well.")
     }
@@ -167,7 +227,7 @@ final class ReplyNumberGroundingTests: XCTestCase {
     }
 
     func testOnlyTheSentencesStatingInventedNumbersAreCut() {
-        let numbers = ReplyNumberGrounding.ungrounded(in: "Your nadir was 49 bpm. You slept well.", sources: [lastNight])
+        let numbers = ReplyNumberGrounding.ungrounded(in: "Your nadir was 49 bpm. You slept well.", sources: GroundingSources(toolResults: [lastNight]))
         XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: "Your nadir was 49 bpm. You slept well."), "You slept well.")
         XCTAssertEqual(ReplyNumberGrounding.replySentences("RMSSD 32.0 ms. Good."), ["RMSSD 32.0 ms.", " Good."])
     }
@@ -187,7 +247,7 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertEqual(ungrounded("走行距離は3.96kmでした。", [#"{"distance_m":3960}"#]), [])
         XCTAssertEqual(ungrounded("2026年11月30日の22時41分に記録しました。", []), [])
         let reply = "最低心拍数は41bpmでした。よく眠れました。"
-        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: [])
+        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: .none)
         XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: reply), "よく眠れました。")
     }
 
@@ -249,7 +309,9 @@ final class ReplyNumberGroundingTests: XCTestCase {
 
     // MARK: - The tool loop
 
-    private func makeViewModel() -> AssistantViewModel {
+    /// A chat over the app's services, or over `consent` in place of the
+    /// app's consent when one is given.
+    private func makeViewModel(consent: ProviderConsentTracker? = nil) -> AssistantViewModel {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ReplyNumberGroundingTests-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock {
@@ -259,31 +321,63 @@ final class ReplyNumberGroundingTests: XCTestCase {
                 // swallow-ok: the folder is temporary and may never have been created.
             }
         }
+        let dependencies: AppDependencies
+        if let consent {
+            dependencies = AppDependencies()
+            dependencies.overrides.providerConsentTracker = consent
+        } else {
+            dependencies = .current
+        }
         return AssistantViewModel(
-            services: ChatServices(.current),
+            services: ChatServices(dependencies),
             store: ConversationStore(fileURL: directory.appendingPathComponent("conversation.json")),
             factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("user_facts.json"))
         )
     }
 
-    private func run(_ rounds: [[AIStreamEvent]]) async throws -> (reply: String, sent: SentMessages) {
+    /// Consent to OpenAI, kept in a defaults suite of the test's own rather
+    /// than the app's.
+    private func openAIConsent() throws -> ProviderConsentTracker {
+        let suiteName = "ReplyNumberGroundingTests.\(UUID().uuidString)"
+        let consent = ProviderConsentTracker(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        consent.acknowledge(.openai)
+        return consent
+    }
+
+    private func run(
+        _ rounds: [[AIStreamEvent]],
+        history: [ChatTurn] = [ChatTurn(role: .user, text: "What was my lowest heart rate this week?")]
+    ) async throws -> (reply: String, sent: SentMessages) {
         let flags = FeatureFlags.shared
         let wasOn = flags.value(for: .providerOpenAIEnabled)
         flags.set(true, for: .providerOpenAIEnabled)
-        ProviderConsentTracker.shared.acknowledge(.openai)
+        let consent = try openAIConsent()
         addTeardownBlock { flags.set(wasOn, for: .providerOpenAIEnabled) }
-        let viewModel = makeViewModel()
-        let question = ChatTurn(role: .user, text: "What was my lowest heart rate this week?")
+        let viewModel = makeViewModel(consent: consent)
         let reply = ChatTurn(role: .assistant, text: "", providerID: .openai)
-        viewModel.turns = [question, reply]
+        viewModel.turns = history + [reply]
         let sent = SentMessages()
         let registry = FactResolverRegistry { Date() }
         registry.register(NightlyHeartRateNamespace())
         try await viewModel.tools.runToolUseLoop(
             provider: SequencedRoundsProvider(rounds: rounds, sent: sent), model: AppleFoundationProvider.model,
-            outbound: [question], systemPrompt: "", tools: [], factRegistry: registry, turnID: reply.id
+            outbound: history, systemPrompt: "", tools: [], factRegistries: .serving(registry), turnID: reply.id
         )
         return (viewModel.turns.last?.text ?? "", sent)
+    }
+
+    /// A number only Flo's own earlier reply holds is not data: repeating it
+    /// with no lookup this turn is asked again.
+    func testANumberOnlyAnEarlierReplyHoldsIsReasked() async throws {
+        let history = [
+            ChatTurn(role: .user, text: "How was last night?"),
+            ChatTurn(role: .assistant, text: "Your RMSSD was 61 ms.", providerID: .openai),
+            ChatTurn(role: .user, text: "And the night before?")
+        ]
+        let (reply, sent) = try await run([[.textDelta("Your RMSSD was 61 ms again."), .done], [.textDelta("Sleep looked steady."), .done]], history: history)
+        XCTAssertEqual(sent.requests.count, 2, "the earlier reply's number was taken as data")
+        XCTAssertEqual(reply, "Sleep looked steady.")
     }
 
     private let lookup: [AIStreamEvent] = [.toolUse(id: "1", name: "lookup_fact", inputJSON: #"{"key":"nightly.heart_rate"}"#), .done]
@@ -296,17 +390,6 @@ final class ReplyNumberGroundingTests: XCTestCase {
         XCTAssertTrue(reask.contains("41.3"), "the re-ask names the number: \(reask)")
     }
 
-    /// A number the provider's own web search returned grounds the reply
-    /// as a tool result does: the answer is shown, not re-asked and cut.
-    func testANumberFromTheServerWebSearchIsGrounded() async throws {
-        let answer = "Heartbreak Hill rises 27 m."
-        XCTAssertEqual(ReplyNumberGrounding.ungrounded(in: answer, sources: []).map(\.text), ["27"], "Sanity: the number is not in the user's data")
-        let searched: [AIStreamEvent] = [.serverToolResult("Heartbreak Hill rises 27 m over half a mile."), .textDelta(answer), .done]
-        let (reply, sent) = try await run([searched])
-        XCTAssertEqual(reply, answer)
-        XCTAssertEqual(sent.requests.count, 1)
-    }
-
     /// A sentence stating a number waits, off the chat and out of the saved
     /// conversation, until the turn's grounding check has passed, as voice
     /// waits for it: the invented 41.3 is never on screen, even for a
@@ -316,9 +399,9 @@ final class ReplyNumberGroundingTests: XCTestCase {
         let flags = FeatureFlags.shared
         let wasOn = flags.value(for: .providerOpenAIEnabled)
         flags.set(true, for: .providerOpenAIEnabled)
-        ProviderConsentTracker.shared.acknowledge(.openai)
+        let consent = try openAIConsent()
         addTeardownBlock { flags.set(wasOn, for: .providerOpenAIEnabled) }
-        let viewModel = makeViewModel()
+        let viewModel = makeViewModel(consent: consent)
         let question = ChatTurn(role: .user, text: "What was my lowest heart rate this week?")
         let reply = ChatTurn(role: .assistant, text: "", providerID: .openai)
         viewModel.turns = [question, reply]
@@ -332,7 +415,7 @@ final class ReplyNumberGroundingTests: XCTestCase {
         registry.register(NightlyHeartRateNamespace())
         try await viewModel.tools.runToolUseLoop(
             provider: provider, model: AppleFoundationProvider.model,
-            outbound: [question], systemPrompt: "", tools: [], factRegistry: registry, turnID: reply.id
+            outbound: [question], systemPrompt: "", tools: [], factRegistries: .serving(registry), turnID: reply.id
         )
         XCTAssertTrue(seen.texts.contains { $0.hasPrefix("You slept well.") }, "text with no number streams: \(seen.texts)")
         for text in seen.texts + seen.saved {
@@ -478,7 +561,7 @@ extension ReplyNumberGroundingTests {
         XCTAssertEqual(ungrounded("Your TSB is negative thirty-one point seven.", [#"{"tsb":-31.7}"#]), [])
         XCTAssertTrue(StreamTextBuffer.statesANumberToCheck("Your nadir was forty-one beats per minute."))
         let reply = "Your nadir was forty-nine beats per minute. You slept well."
-        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: [lastNight])
+        let numbers = ReplyNumberGrounding.ungrounded(in: reply, sources: GroundingSources(toolResults: [lastNight]))
         XCTAssertEqual(ReplyGroundingCheck.removingSentences(stating: numbers, from: reply), "You slept well.")
     }
 
@@ -513,7 +596,7 @@ extension ReplyNumberGroundingTests {
     /// scale; a slash before any other number is a date.
     func testADropMayBeSaidAsItsSize() {
         let trend = #"{"value":{"change":-46,"slope_per_week":-0.66,"min":-17.2,"percent_change":-14.5}}"#
-        let stated = { ReplyNumberGrounding.ungrounded(in: $0, sources: [trend]).map(\.text) }
+        let stated = { ReplyNumberGrounding.ungrounded(in: $0, sources: GroundingSources(toolResults: [trend])).map(\.text) }
         XCTAssertEqual(stated("Your bedtime moved 46 minutes earlier, 0.66 minutes a week, 14.5% lower."), [])
         XCTAssertEqual(stated("Your lowest was 17.2 degrees."), ["17.2"])
     }

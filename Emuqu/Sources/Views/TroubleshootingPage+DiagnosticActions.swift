@@ -78,7 +78,6 @@ extension TroubleshootingPage {
 
     private func copyLogToClipboard() {
         let logger = dependencies.app.debugLogger
-        let settingsManager = dependencies.app.settingsManager
         Task {
             let text = await Task.detached(priority: .userInitiated) {
                 logger.exportLogs()
@@ -86,8 +85,9 @@ extension TroubleshootingPage {
             await MainActor.run {
                 // The export scrubs health values (`DebugLogger.scrubPHI`),
                 // but still carries session ids and what was said to the
-                // assistant, so the copy is local-only and expiring.
-                PasteboardWriter.copy(text, preserveForPaste: settingsManager.settings.preserveClipboardForPaste)
+                // assistant, so the copy is local-only and cleared after ten
+                // minutes.
+                PasteboardWriter.copy(text)
                 logCopiedConfirmation = true
             }
         }

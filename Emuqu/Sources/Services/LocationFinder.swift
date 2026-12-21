@@ -24,9 +24,9 @@ enum LocationFinder {
     // The fix itself is taken off the main actor:
     // `CLLocationUpdate.liveUpdates()` (iOS 17+) is an async sequence that
     // needs no runloop on the caller. The authorization probe and prompt are
-    // NOT main-actor free: `CLLocationManager` must be created on the main
-    // thread, so they hop to the main actor (`locationAuthorizationStatus()`,
-    // `requestAndAwaitAnswer()`). That is safe for today's callers,
+    // NOT main-actor free: they use the manager created on the main actor,
+    // whose run loop receives its delegate callbacks, so they hop there
+    // (`locationAuthorizationStatus()`, `requestWhenInUseAuthorization()`). That is safe for today's callers,
     // which all `await` from a task, and would deadlock a caller that blocked
     // the main thread on a semaphore waiting for this.
 
@@ -57,7 +57,7 @@ enum LocationFinder {
     /// Trigger the iOS prompt and wait for the user's answer. Allow →
     /// proceed. Don't Allow → permissionDenied.
     nonisolated private static func promptForAuthorization() async throws {
-        let status = await requestAndAwaitAnswer()
+        let status = await requestWhenInUseAuthorization()
         guard status == .authorizedWhenInUse || status == .authorizedAlways else {
             throw LookupError.permissionDenied
         }
@@ -73,8 +73,9 @@ enum LocationFinder {
     private static var authorizationManager: CLLocationManager?
 
     /// The retained manager, created on first use with the waiter as its
-    /// delegate. Apple's docs: CLLocationManager init +
-    /// requestWhenInUseAuthorization must happen on the main thread.
+    /// delegate. Created on the main actor: Core Location calls the delegate
+    /// on the run loop of the thread that created the manager, and the main
+    /// thread has one (`CLLocationManager` docs).
     private static func mainThreadManager() -> CLLocationManager {
         if let manager = authorizationManager { return manager }
         let manager = CLLocationManager()
@@ -90,9 +91,12 @@ enum LocationFinder {
         mainThreadManager().authorizationStatus
     }
 
-    /// Registers a waiter, then shows the prompt. Both run on the main actor,
-    /// where the delegate callback lands, so no answer can slip between them.
-    private static func requestAndAwaitAnswer() async -> CLAuthorizationStatus {
+    /// Asks for When-In-Use access and returns the user's answer (the current
+    /// status at once when they were asked before). Registers a waiter, then
+    /// shows the prompt. Both run on the main actor, where the delegate
+    /// callback lands, so no answer can slip between them. The one place the
+    /// app asks for location access outside a workout.
+    static func requestWhenInUseAuthorization() async -> CLAuthorizationStatus {
         let manager = mainThreadManager()
         return await authorizationWaiter.awaitAnswer(currentStatus: manager.authorizationStatus) {
             manager.requestWhenInUseAuthorization()

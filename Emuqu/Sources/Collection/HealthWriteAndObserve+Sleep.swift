@@ -3,7 +3,7 @@ import HealthKit
 
 // Sleep export, the per-session metric exports and the sleep observer:
 // writing nights back to HealthKit and watching for new ones. Querying and
-// estimating a single night lives in `SleepHealthQueries+Queries.swift`.
+// estimating a single night lives in `SleepHealthQueries+HeartRateEstimate.swift`.
 
 extension HealthWriteAndObserve {
     // MARK: - Shared helpers
@@ -320,28 +320,35 @@ extension HealthWriteAndObserve {
         }
     }
 
-    /// The reference date is the latest sample END: a night is filed under
-    /// the morning it ends on, and a start (even the median one) from before
-    /// midnight resolved to the previous night. The app's own sleep exports
-    /// never reach here (`HealthSampleWatch.othersSamples`) — they are not
-    /// new data, and must not fire the wake push.
-    fileprivate static func handleSleepSamplesArrived(
+    /// Applies a batch of other sources' sleep samples, and returns once it
+    /// has: the version views re-fetch on, the night's cache warm and the
+    /// wake-triggered push, in that order. Deliveries for the sleep anchor run
+    /// one at a time (`HealthSampleWatch.ReadGate`), and a Watch sync that
+    /// lands during one is read once more after it, so a burst ends with the
+    /// cache holding the last batch's night without a debounce wait.
+    ///
+    /// Held under a background task assertion: HealthKit may have woken the
+    /// app in the background for this, and the observer's completion is
+    /// called only after this returns. The reference date is the latest
+    /// sample END: a night is filed under the morning it ends on, and a start
+    /// (even the median one) from before midnight resolved to the previous
+    /// night. The app's own sleep exports never reach here
+    /// (`HealthSampleWatch.othersSamples`): they are not new data, and must
+    /// not fire the wake push. Repeated wake-push calls on one morning are
+    /// no-ops (the scheduler gates them).
+    @MainActor
+    fileprivate static func applySleepSamples(
         _ samples: [HKSample], observation: HealthObservation, sleepQueries: SleepHealthQueries,
         morningNotifications: MorningNotificationScheduler
-    ) {
-        let categorySamples = samples.compactMap { $0 as? HKCategorySample }
-        guard let freshestEnd = categorySamples.map(\.endDate).max() else { return }
-        scheduleSleepCacheWarm(referenceDate: freshestEnd, observation: observation, sleepQueries: sleepQueries)
-        // Wake-triggered morning push. If the freshest sleep sample we just
-        // received has an endDate inside the wake-detection window (last 90
-        // min) and the scheduler hasn't already fired today, deliver the
-        // morning push immediately instead of waiting for the fixed-time
-        // fallback. Gating + freshness checks live inside the scheduler so all
-        // observer fires can safely call this — repeated calls on the same
-        // morning are cheap no-ops.
-        Task { @MainActor in
-            await morningNotifications.deliverWakeTriggeredPushIfAppropriate(sleepEnd: freshestEnd)
-        }
+    ) async {
+        let assertion = BackgroundTaskAssertion(name: "HealthKit sleep delivery")
+        defer { assertion.end() }
+        observation.sleepDataVersion += 1
+        let ends = samples.compactMap { ($0 as? HKCategorySample)?.endDate }
+        guard let freshestEnd = ends.max() else { return }
+        debugLog("[SleepObserver] \(samples.count) sleep samples from other sources, latest end \(freshestEnd)", level: .info)
+        await warmSleepCache(referenceDate: freshestEnd, from: sleepQueries)
+        await morningNotifications.deliverWakeTriggeredPushIfAppropriate(sleepEnd: freshestEnd)
     }
 
     /// Warm the SleepDataCache for the night these samples belong to. The
@@ -349,21 +356,6 @@ extension HealthWriteAndObserve {
     /// minutes of wake. Caching the processed SleepData here means the morning
     /// "I'm Up" path reads it from the cache instead of querying Health.
     ///
-    /// Debounced. Apple Watch syncs in bursts; any in-flight
-    /// warm task is cancelled so only the trailing batch's fetch lands. The
-    /// short sleep before the actual fetch gives a window for the next observer
-    /// fire to cancel us first.
-    private static func scheduleSleepCacheWarm(
-        referenceDate: Date, observation: HealthObservation, sleepQueries: SleepHealthQueries
-    ) {
-        observation.sleepCacheWarmTask?.cancel()
-        observation.sleepCacheWarmTask = Task { @MainActor in
-            await sleepQuietly(1_500_000_000, context: "scheduleSleepCacheWarm") // 1.5 s coalesce
-            guard !Task.isCancelled else { return }
-            await warmSleepCache(referenceDate: referenceDate, from: sleepQueries)
-        }
-    }
-
     /// A locked phone (errorDatabaseInaccessible) or missing permissions leaves
     /// the cache as-is; the next observer fire after unlock will populate it.
     @MainActor
@@ -393,9 +385,8 @@ extension HealthWriteAndObserve {
 /// are delivered when it starts.
 ///
 /// HealthKit delivers on its own queue. The version bump and the sample
-/// handling both touch main-actor state, so they share one hop — if
-/// the bump hops and the handler does not, `sleepDataVersion`
-/// can publish before the samples it is announcing have been processed.
+/// handling both run in `applySleepSamples`, in order, on the main actor,
+/// before HealthKit is told the delivery is done.
 @MainActor
 private func makeSleepObserverQuery(
     for sleepType: HKCategoryType,
@@ -409,11 +400,8 @@ private func makeSleepObserverQuery(
         for: sleepType, anchorKey: "HealthSampleWatch.sleepAnchor.v1", store: owner.access.store
     ) { [weak observation = owner.observation, sleepQueries = owner.sleepQueries] samples in
         guard let observation else { return }
-        Task { @MainActor in
-            observation.sleepDataVersion += 1
-            HealthWriteAndObserve.handleSleepSamplesArrived(
-                samples, observation: observation, sleepQueries: sleepQueries, morningNotifications: morningNotifications
-            )
-        }
+        await HealthWriteAndObserve.applySleepSamples(
+            samples, observation: observation, sleepQueries: sleepQueries, morningNotifications: morningNotifications
+        )
     }
 }

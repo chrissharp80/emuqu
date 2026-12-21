@@ -20,8 +20,8 @@ import os
 ///
 /// **Privacy.** The model runs on-device, but some tools reach the network:
 /// location names and directions come from Apple's geocoder and MapKit, as
-/// on every provider. Web search would send the query to Tavily, which only
-/// the cloud providers' consent sheet discloses (Apple has none), so Apple
+/// on every provider. Web search would send the query to Tavily or Anthropic,
+/// which only the cloud providers' consent sheet discloses (Apple has none), so Apple
 /// never runs it. When the turn may move to a consented cloud model that can
 /// search (`armWebSearchEscalation`), the call ends the Apple attempt with
 /// `AppleWebSearchEscalation` and the chat runs the turn on that model;
@@ -61,9 +61,10 @@ final class AppleToolDispatcher {
     /// Tool calls since the last `setRegistry` or `setToolOutputAllowance`.
     private var callsThisTurn = 0
     /// Whether this turn has called a tool that changes the user's data or the
-    /// app's state (`AssistantToolRunner.mutatingToolNames`). Counted when the
-    /// call is made, as the cloud loop counts its rounds, and kept across
-    /// attempts: only a new turn (`setRegistry`) clears it.
+    /// app's state, by the write its action declares for the call
+    /// (`CompactToolRouter.declaredWrite`). Counted when the call is
+    /// made, as the cloud loop counts its rounds, and kept across attempts:
+    /// only a new turn (`setRegistry`) clears it.
     private(set) var ranMutatingTool = false
     /// Whether one of those calls this turn did what it was asked, rather
     /// than being refused or waiting for the user's yes.
@@ -124,9 +125,10 @@ final class AppleToolDispatcher {
     /// The tool results of the current attempt, which a reply's numbers must come from.
     private(set) var resultsThisAttempt: [String] = []
 
-    /// `result`, with `madeAChange` set when it says the tool did its work.
-    private func notingChange(by name: String, _ result: String) -> String {
-        madeAChange = madeAChange || UnmadeChangeClaim.didChange(tool: name, resultJSON: result)
+    /// `result`, with `madeAChange` set when it says the call did the write
+    /// its action declares.
+    private func notingChange(by write: ActionWrite?, _ result: String) -> String {
+        madeAChange = madeAChange || UnmadeChangeClaim.didChange(write: write, resultJSON: result)
         return result
     }
 
@@ -192,15 +194,21 @@ final class AppleToolDispatcher {
             outputAllowance.charge(note)
             return note
         }
-        let router = CompactToolRouter(registry: registry)
-        let value = await router.resolveTool(name: name, argsJSON: argumentsJSON)
-        // `FactValue.toToolResultJSON(asOf:)` renders the same envelope
-        // the cloud providers see when they get a tool result back
-        // (`{"value": …, "missingReason": …}`), keeping wire-shape
-        // parity between Apple and the cloud providers, then cut to the
-        // attempt's allowance.
+        return await resolved(name: name, argumentsJSON: argumentsJSON, in: registry)
+    }
+
+    /// Runs one admitted call through `CompactToolRouter`, counting it as a
+    /// change when its action declares one for the call (`ranMutatingTool`,
+    /// when the call is made). `FactValue.toToolResultJSON(asOf:)` renders the
+    /// same envelope the cloud providers get back (`{"value": …,
+    /// "missingReason": …}`), keeping wire-shape parity between Apple and the
+    /// cloud providers, then cut to the attempt's allowance.
+    private func resolved(name: String, argumentsJSON: String, in registry: FactResolverRegistry) async -> String {
+        let write = CompactToolRouter.declaredWrite(toolName: name, rawArgs: argumentsJSON, in: registry)
+        if write?.changesSomething ?? false { ranMutatingTool = true }
+        let value = await CompactToolRouter(registry: registry).resolveTool(name: name, argsJSON: argumentsJSON)
         let asOf = registry.now()
-        return keptForGrounding(outputAllowance.admit(notingChange(by: name, value.toToolResultJSON(asOf: asOf)), asOf: asOf))
+        return keptForGrounding(outputAllowance.admit(notingChange(by: write, value.toToolResultJSON(asOf: asOf)), asOf: asOf))
     }
 
     /// Ends the Apple attempt with `AppleWebSearchEscalation` when the turn may
@@ -228,10 +236,7 @@ final class AppleToolDispatcher {
             return .missing(reason: .invalidParameter, detail: "web search isn't available on the on-device model")
         }
         callsThisTurn += 1
-        guard callsThisTurn > AssistantToolRunner.maxToolCallsPerTurn else {
-            if AssistantToolRunner.mutatingToolNames.contains(name) { ranMutatingTool = true }
-            return nil
-        }
+        guard callsThisTurn > AssistantToolRunner.maxToolCallsPerTurn else { return nil }
         return .missing(reason: .rateLimited, detail: "tool budget exceeded for this turn — answer with what you have")
     }
 }

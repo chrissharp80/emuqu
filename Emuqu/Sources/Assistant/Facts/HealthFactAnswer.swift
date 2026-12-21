@@ -26,9 +26,9 @@ enum HealthFactAnswer {
     /// A bounded read of `read`: nil when it did not finish within
     /// `seconds`, else its result.
     static func boundedRead<T: Sendable>(
-        seconds: Double, _ read: @escaping @Sendable () async throws -> T
+        within timeout: AssistantTimeout, _ read: @escaping @Sendable () async throws -> T
     ) async -> Result<T, any Error>? {
-        await FactResolveTimeout.withTimeout(seconds: seconds) {
+        await FactResolveTimeout.withTimeout(timeout) {
             do {
                 return .success(try await read())
             } catch {

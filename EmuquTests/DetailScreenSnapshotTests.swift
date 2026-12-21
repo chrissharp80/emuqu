@@ -16,7 +16,7 @@ final class DetailScreenSnapshotTests: XCTestCase {
     private func hosted(_ view: some View) -> some View {
         NavigationStack { view }
             .environment(SnapshotFixtures.collector())
-            .environment(SettingsManager.shared)
+            .environment(AppDependencies.current.app.settingsManager)
             .environment(StoreKitManager.shared)
             .environment(ArchiveSignal())
     }

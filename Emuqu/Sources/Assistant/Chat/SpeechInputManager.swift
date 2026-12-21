@@ -250,8 +250,9 @@ final class SpeechInputManager {
     /// Ends wait number `wait` after `finalResultTimeout` if it is still
     /// waiting; a later stop's wait is not this timer's to end.
     private func scheduleFinalResultTimeout(for wait: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.finalResultTimeout) { [weak self] in
-            MainActor.assumeIsolated { self?.resumeFinalResultWaiter(onlyWait: wait) }
+        Task { [weak self] in
+            await sleepQuietly(UInt64(Self.finalResultTimeout * 1_000_000_000), context: "SpeechInputManager.finalResultTimeout")
+            self?.resumeFinalResultWaiter(onlyWait: wait)
         }
     }
 

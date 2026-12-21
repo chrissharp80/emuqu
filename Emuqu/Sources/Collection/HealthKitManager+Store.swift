@@ -10,7 +10,7 @@ extension HealthKitManager {
 
     typealias SleepTrendStats = Emuqu.SleepTrendStats
 
-    // Sleep queries and HR-based estimation live in SleepHealthQueries+Queries.swift;
+    // Sleep queries and HR-based estimation live in SleepHealthQueries*.swift;
     // trends, exports, and the sleep observer in HealthWriteAndObserve+Sleep.swift
 
     // MARK: - Training Load & Fitness Data
@@ -23,18 +23,18 @@ extension HealthKitManager {
 
     typealias RecoveryVitals = Emuqu.RecoveryVitals
 
-    // Recovery vitals fetch implementations live in VitalsHealthQueries+Queries.swift
+    // Recovery vitals fetch implementations live in VitalsHealthQueries.swift
 
     // Training load, workout queries, and VO2max fetch implementations live in
-    // TrainingHealthQueries+Queries.swift
+    // the TrainingHealthQueries*.swift files
 
     // SDNN export implementations live in HealthWriteAndObserve+HRV.swift
 
     // MARK: - Apple Health Export
 
-    // exportHeartRate and exportRestingHeartRate live in HeartRateHealthQueries+Queries.swift
+    // exportHeartRate and exportRestingHeartRate live in HeartRateHealthQueries+Export.swift
     // exportHRV and removeExportedHRV live in HealthWriteAndObserve+HRV.swift
-    // exportHeartRateSeries lives in HeartRateHealthQueries+Queries.swift
+    // exportHeartRateSeries lives in HeartRateHealthQueries+Export.swift
     // exportSleepToHealthKit, deleteAllAppWrittenSleepSamples, and exportSessionMetrics
     // live in HealthWriteAndObserve+Sleep.swift
 
@@ -44,7 +44,7 @@ extension HealthKitManager {
 
     // MARK: - Vitals Data Observer
 
-    // start/stopObservingVitalsData live in VitalsHealthQueries+Queries.swift
+    // start/stopObservingVitalsData live in VitalsHealthQueries+Observers.swift
 
     // MARK: - Errors
 

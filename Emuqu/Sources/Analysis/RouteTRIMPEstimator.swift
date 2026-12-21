@@ -16,7 +16,7 @@ import Foundation
 ///   • Power-based TSS (Coggan; Stryd RSS) is the most accurate
 ///     HR-free intensity proxy and outperforms hrTSS on variable
 ///     workouts. When a power meter is present we already compute
-///     `powerTSS` directly in `WorkoutFinalizer+Finalize`. This
+///     `powerTSS` directly in `WorkoutFinalizer+WorkoutMetrics`. This
 ///     estimator does NOT duplicate that — it's the route-history
 ///     path for runners without power.
 ///   • For runners without power, the best HR-free estimate is to
@@ -63,11 +63,23 @@ enum RouteTRIMPEstimator {
         let estimatedTRIMP: Double
         let confidence: Double
         let routeName: String
+        /// Whether that saved route may be one read from an Apple Watch
+        /// workout in Apple Health (`SavedRoute.mayBeFromAppleHealth`).
+        let routeMayBeFromAppleHealth: Bool
         /// True when the recorded TRIMP was so low (or nil) that the
         /// estimate is dominated by route history, not the recorded
         /// session. Lets the UI say "based on N prior runs" rather
         /// than "estimated for the full route."
         let priorDominant: Bool
+
+        /// The estimate `scaled` gives along `route`.
+        init(_ scaled: (trimp: Double, confidence: Double, priorDominant: Bool), along route: SavedRoute) {
+            estimatedTRIMP = scaled.trimp
+            confidence = scaled.confidence
+            routeName = route.name
+            routeMayBeFromAppleHealth = route.mayBeFromAppleHealth
+            priorDominant = scaled.priorDominant
+        }
     }
 
     /// Compute the route-extrapolated TRIMP for a workout.
@@ -168,9 +180,7 @@ enum RouteTRIMPEstimator {
         guard let scaled = scaledEstimate(
             priorAvgRatio: priorAvgRatio, recordedRatio: recordedRatio, priorCount: ratios.count, targetDistance: target
         ) else { return nil }
-        return Estimate(
-            estimatedTRIMP: scaled.trimp, confidence: scaled.confidence, routeName: match.savedRoute.name, priorDominant: scaled.priorDominant
-        )
+        return Estimate(scaled, along: match.savedRoute)
     }
 
     /// The saved route the priors must have run, with what matching needs.

@@ -2,8 +2,9 @@ import CloudKit
 import Foundation
 
 /// Rewrites the iCloud session records uploaded before the payload left out
-/// every Apple Health reading (`CloudSessionPayload`), so no earlier upload
-/// keeps one (Guideline 5.1.3(ii)).
+/// every Apple Health and motion reading and every figure that gives one
+/// back (`CloudSessionPayload`), so no earlier upload keeps one (Guideline
+/// 5.1.3(ii)).
 ///
 /// The ids to rewrite are taken once from the uploaded set and kept in a
 /// persisted list, drained a bounded batch per sync, so the work never
@@ -16,19 +17,25 @@ import Foundation
 ///     of Apple Health whole has its record deleted (`scrubInPlace`). No local
 ///     session and no record that is not already in iCloud is written.
 ///
-/// Version 6 of the list covers the nocturnal heart-rate dip, which with the
-/// nocturnal median gives back Apple Health's daytime resting heart rate and
-/// which version 5 left in. Any analysed session can hold it, so the list
-/// holds every uploaded id (`idsToRewrite`).
+/// Version 8 of the list judges the figures worked out from a profile value
+/// Apple Health filled in (max heart rate, zone times, active energy) by what
+/// each workout recorded when it worked them out, and leaves all of them out
+/// of a workout saved without that record, where version 7 went by the
+/// settings of the day. It also covers the zone times binned from Apple Watch
+/// heart rate, the names of saved routes that may be Apple Health's, and
+/// everything version 7 covered: the iPhone's motion readings (step count,
+/// cadence, the pedometer's distance and pace, the barometer trace) and the
+/// nocturnal heart-rate dip. The list holds every uploaded id
+/// (`idsToRewrite`).
 ///
 /// A strong reference: the manager builds a fresh coordinator for each use.
 @MainActor
 struct CloudHealthScrubCoordinator {
     let manager: CloudKitSyncManager
 
-    static let remainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v6.remaining"
-    static let initializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v6.initialized"
-    /// Earlier lists' keys, removed when version 6 starts and by a remote wipe.
+    static let remainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v8.remaining"
+    static let initializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v8.initialized"
+    /// Earlier lists' keys, removed when version 8 starts and by a remote wipe.
     static let legacyKeys = [
         "FlowRecovery.cloudkit.hkSanitizeReupload.v2.remaining",
         "FlowRecovery.cloudkit.hkSanitizeReupload.v2.initialized",
@@ -37,7 +44,11 @@ struct CloudHealthScrubCoordinator {
         "FlowRecovery.cloudkit.hkSanitizeReupload.v4.remaining",
         "FlowRecovery.cloudkit.hkSanitizeReupload.v4.initialized",
         "FlowRecovery.cloudkit.hkSanitizeReupload.v5.remaining",
-        "FlowRecovery.cloudkit.hkSanitizeReupload.v5.initialized"
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v5.initialized",
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v6.remaining",
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v6.initialized",
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v7.remaining",
+        "FlowRecovery.cloudkit.hkSanitizeReupload.v7.initialized"
     ]
     /// Records handled per sync.
     static let batchSize = 10
@@ -81,8 +92,9 @@ struct CloudHealthScrubCoordinator {
     }
 
     /// The uploaded ids this version rewrites: every one, since the dip is
-    /// on the analysis of any session type. The list a previous version had
-    /// still to rewrite is inside it.
+    /// on the analysis of any session type and a workout of any sport can
+    /// hold motion readings. The list a previous version had still to
+    /// rewrite is inside it.
     static func idsToRewrite(uploaded: Set<UUID>) -> [String] {
         uploaded.map(\.uuidString).sorted()
     }
@@ -198,8 +210,9 @@ struct CloudHealthScrubCoordinator {
     private func saveStripped(_ session: HRVSession, over record: CKRecord) async throws {
         let zoneID = manager.zoneID
         let recordType = manager.recordType
+        let fields = manager.optionalFields
         let rebuilt = try await Task.detached(priority: .utility) {
-            try CloudKitSyncManager.buildSessionRecord(from: session, zoneID: zoneID, recordTypeName: recordType)
+            try CloudKitSyncManager.buildSessionRecord(from: session, zoneID: zoneID, recordTypeName: recordType, fields: fields)
         }.value
         defer { manager.cleanupTempAsset(for: rebuilt) }
         let kept: Set<String> = ["isDeleted", CloudKitSessionFreshness.modifiedAtField]

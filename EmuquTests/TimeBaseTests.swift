@@ -179,7 +179,7 @@ final class TimeBaseTests: XCTestCase {
     /// A Watch Pause tapped 40 s before it arrived: the workout pauses at the
     /// tap and the samples the phone took after it are not the workout's.
     func testAWatchPauseThatArrivedLateLeavesOutWhatFollowedTheTap() {
-        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
         let now = Date()
         let started = now.addingTimeInterval(-600)
         recorder.lifecycle.sessionStartDate = started
@@ -203,6 +203,8 @@ final class TimeBaseTests: XCTestCase {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
                 archive: SessionArchive(directory: directory),
+                rawBackup: TestCollectorStores.rawBackup(in: directory),
+                baselineTracker: TestCollectorStores.baselineTracker(in: directory),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )
@@ -305,7 +307,7 @@ final class TimeBaseTests: XCTestCase {
     }
 
     private func recordingWorkout(startedAgo seconds: TimeInterval) -> WorkoutRecorder {
-        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
         recorder.lifecycle.sessionStartDate = Date().addingTimeInterval(-seconds)
         recorder.lifecycle.elapsedSeconds = Int(seconds)
         recorder.lifecycle.phase = .recording

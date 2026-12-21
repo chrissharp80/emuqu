@@ -5,7 +5,9 @@
 //  What reaches the user from a provider: the error shown when a key's
 //  account has no credit (never a pointer to an outside purchase, App Store
 //  3.1.1), the tools Apple Intelligence's small window keeps for a question,
-//  and how an Apple reply that reaches its token cap ends.
+//  how an Apple reply that reaches its token cap ends, the reasoning fields
+//  each OpenAI-compatible request carries, and a Stop that ends a stream
+//  reader as cancellation rather than a dropped connection.
 //
 
 @testable import Emuqu
@@ -289,5 +291,81 @@ final class ProviderModelNameTests: XCTestCase {
         for provider in ProviderID.allCases {
             XCTAssertNil(provider.distinctModelName(provider.displayName), "\(provider)")
         }
+    }
+}
+
+/// Stop cancels the reader's task. A reader whose lines then end cleanly
+/// reports cancellation, not a dropped connection.
+final class EndOfStreamCancellationTests: XCTestCase {
+    /// Runs `read` in a task that is cancelled before it reads anything,
+    /// and returns what it threw.
+    private func errorFromCancelledReader(
+        _ read: @escaping @Sendable (ProviderStream.Continuation) async throws -> Void
+    ) async -> Error? {
+        let (_, continuation) = AsyncThrowingStream<AIStreamEvent, Error>.makeStream()
+        let reader = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await read(continuation)
+        }
+        do {
+            try await reader.value
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    func testCancelledReaderEndsAsCancellation() async {
+        let readers: [(String, @Sendable (ProviderStream.Continuation) async throws -> Void)] = [
+            ("openai", { try await OpenAICompatibleStreamer.consumeSSE(SSEReplay.lines([]), providerID: .openai, continuation: $0) }),
+            ("gemini", { try await GeminiProvider.consumeSSE(SSEReplay.lines([]), continuation: $0) }),
+            ("anthropic", { try await AnthropicProvider.consumeSSE(SSEReplay.lines([]), continuation: $0) })
+        ]
+        for (name, read) in readers {
+            let error = await errorFromCancelledReader(read)
+            XCTAssertTrue(error is CancellationError, "\(name): \(String(describing: error))")
+        }
+    }
+}
+
+/// The reasoning fields each OpenAI-compatible provider sends. Flo's tool
+/// rounds carry only calls and results, so a model whose API needs its
+/// reasoning echoed between rounds must run with reasoning off.
+final class OpenAICompatibleReasoningTests: XCTestCase {
+    private func body(for reasoning: OpenAICompatibleStreamer.Reasoning) throws -> [String: Any] {
+        let endpoint = try XCTUnwrap(URL(string: "https://example.invalid/chat/completions"))
+        let call = OpenAICompatibleStreamer.StreamCall(
+            providerID: .deepseek, endpoint: endpoint, reasoning: reasoning,
+            messages: [ChatTurn(role: .user, text: "How did I sleep?")],
+            model: DeepSeekProvider.models[0], contextRendered: "", systemPrompt: "rules",
+            tools: [], toolRounds: []
+        )
+        let request = try OpenAICompatibleStreamer.requestFor(call, apiKey: "test-key")
+        let data = try XCTUnwrap(request.httpBody)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    /// DeepSeek thinks by default and then demands `reasoning_content` back
+    /// on the next tool round (HTTP 400 otherwise), so it is sent thinking off.
+    func testDeepSeekTurnsThinkingOff() throws {
+        XCTAssertEqual(DeepSeekProvider.reasoning, .thinkingDisabled)
+        let json = try body(for: DeepSeekProvider.reasoning)
+        XCTAssertEqual((json["thinking"] as? [String: Any])?["type"] as? String, "disabled")
+        XCTAssertNil(json["reasoning_effort"])
+    }
+
+    /// gpt-6-luna takes tools on Chat Completions only at effort "none".
+    func testOpenAISendsReasoningEffortNone() throws {
+        XCTAssertEqual(OpenAIProvider.reasoning, .effortNone)
+        let json = try body(for: OpenAIProvider.reasoning)
+        XCTAssertEqual(json["reasoning_effort"] as? String, "none")
+        XCTAssertNil(json["thinking"])
+    }
+
+    func testGrokSendsNoReasoningField() throws {
+        XCTAssertEqual(GrokProvider.reasoning, .modelDefault)
+        let json = try body(for: GrokProvider.reasoning)
+        XCTAssertNil(json["thinking"])
+        XCTAssertNil(json["reasoning_effort"])
     }
 }

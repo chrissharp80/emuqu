@@ -82,7 +82,7 @@ final class SpokenRequestTests: XCTestCase {
     func testTheAlertQuestionSurvivesTheNumberCheck() {
         let live = context()
         let state = MetricsVerifier.AppState(
-            settings: live.userSettings, trainingMetricsCache: AppDependencies().analysis.trainingMetricsCache, archive: live.archive, now: live.now, liveWorkout: live.liveWorkout
+            settings: live.userSettings, trainingMetricsCache: AppDependencies().analysis.trainingMetricsCache, archive: live.archive, now: live.now, sharing: .allData, liveWorkout: live.liveWorkout
         )
         for words in ["heart rate over 170", "heart rate under 130", "5 miles"] {
             let question = WorkoutControlNamespace.addAlertQuestion(words)
@@ -133,8 +133,8 @@ final class SpokenRequestTests: XCTestCase {
     func testAListTheModelSavedIsTheSameList() throws {
         let chat = try makeChat()
         defer { chat.installed.end() }
-        chat.store.add(kind: .note, body: "Grocery list:\n• bread\n• coffee")
-        chat.store.add(kind: .note, body: "call the dentist")
+        chat.store.add(kind: .note, body: "Grocery list:\n• bread\n• coffee", sensitivity: nil)
+        chat.store.add(kind: .note, body: "call the dentist", sensitivity: nil)
         XCTAssertEqual(say("what's on my list", in: chat), "Grocery list: bread and coffee.")
     }
 
@@ -216,10 +216,11 @@ final class SpokenRequestTests: XCTestCase {
     }
 
     func testOnlyAToolThatDidItBacksAClaim() {
-        XCTAssertTrue(UnmadeChangeClaim.didChange(tool: "assistant_artifacts_add", resultJSON: #"{"value":{"created":true}}"#))
-        XCTAssertFalse(UnmadeChangeClaim.didChange(tool: "assistant_artifacts_add", resultJSON: #"{"value":{"status":"confirmation_required"}}"#))
-        XCTAssertFalse(UnmadeChangeClaim.didChange(tool: "assistant_artifacts_add", resultJSON: #"{"missingReason":"invalidParameter"}"#))
-        XCTAssertFalse(UnmadeChangeClaim.didChange(tool: "find_data", resultJSON: #"{"value":[]}"#))
+        XCTAssertTrue(UnmadeChangeClaim.didChange(write: .confirmed, resultJSON: #"{"value":{"created":true}}"#))
+        XCTAssertFalse(UnmadeChangeClaim.didChange(write: .confirmed, resultJSON: #"{"value":{"status":"confirmation_required"}}"#))
+        XCTAssertFalse(UnmadeChangeClaim.didChange(write: .confirmed, resultJSON: #"{"missingReason":"invalidParameter"}"#))
+        XCTAssertFalse(UnmadeChangeClaim.didChange(write: nil, resultJSON: #"{"value":[]}"#), "a read tool declares no write")
+        XCTAssertFalse(UnmadeChangeClaim.didChange(write: .readOnly, resultJSON: #"{"value":{"connected":true}}"#))
     }
 
     // MARK: Fixtures

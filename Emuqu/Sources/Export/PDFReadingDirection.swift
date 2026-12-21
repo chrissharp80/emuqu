@@ -1,0 +1,117 @@
+// The report language's reading direction and right-to-left page mirroring.
+
+import Foundation
+import PDFKit
+import UIKit
+
+/// Which way the report's language reads, and the page mirroring that follows
+/// from it.
+///
+/// The renderers lay every page out left-to-right at absolute coordinates, so
+/// they get none of the mirroring SwiftUI gives the screens. In a
+/// right-to-left language `beginPage` mirrors the page's x axis instead:
+/// tables, grids, name/value rows, cards, bars and chart axes and legends all
+/// land on the opposite side, the way Arabic reads. Text goes through the
+/// `pdfDraw` helpers and the route map through `drawingLeftToRight`, which
+/// flip their own box back, so glyphs, numbers and geography are never drawn
+/// back to front.
+enum PDFReadingDirection {
+    static var isRightToLeft: Bool {
+        LanguageManager.appLocale.language.characterDirection == .rightToLeft
+    }
+
+    /// The step and interpretation bullet, pointing the way the text runs.
+    static var bullet: String { isRightToLeft ? "←" : "→" }
+
+    /// A paragraph style aligned to where the language starts a line: the
+    /// right margin in Arabic, the left otherwise.
+    static func paragraphStyle() -> NSMutableParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .natural
+        style.baseWritingDirection = isRightToLeft ? .rightToLeft : .leftToRight
+        return style
+    }
+
+    /// `text` set apart from the line around it in a right-to-left language,
+    /// so an Arabic duration ("10 د 22 ث") inside a line that starts with a
+    /// Latin label keeps its own word and number order. Unchanged otherwise.
+    static func isolated(_ text: String) -> String {
+        isRightToLeft ? "\u{2068}\(text)\u{2069}" : text
+    }
+
+    /// Starts a new page, with its x axis mirrored in a right-to-left
+    /// language. Every renderer starts its pages here.
+    static func beginPage(_ context: UIGraphicsPDFRendererContext) {
+        context.beginPage()
+        guard isRightToLeft, !isMirrored(context.cgContext) else { return }
+        let bounds = context.pdfContextBounds
+        context.cgContext.translateBy(x: bounds.minX + bounds.maxX, y: 0)
+        context.cgContext.scaleBy(x: -1, y: 1)
+    }
+
+    /// Whether the current drawing context is mirrored. UIKit contexts flip
+    /// y, so an unmirrored one maps with a negative determinant; a mirrored
+    /// page flips x as well, which makes it positive.
+    static var isDrawingMirrored: Bool {
+        guard let context = UIGraphicsGetCurrentContext() else { return false }
+        return isMirrored(context)
+    }
+
+    private static func isMirrored(_ context: CGContext) -> Bool {
+        let transform = context.ctm
+        return transform.a * transform.d - transform.b * transform.c > 0
+    }
+
+    /// Runs `draw` with the strip from `minX` for `width` flipped back, so
+    /// what it draws sits in the strip's mirrored place but reads
+    /// left-to-right: text, the route map, and a number set beside its unit.
+    /// On an unmirrored page it just runs `draw`.
+    static func drawingLeftToRight(minX: CGFloat, width: CGFloat, _ draw: () -> Void) {
+        guard let context = UIGraphicsGetCurrentContext(), isMirrored(context) else { return draw() }
+        context.saveGState()
+        context.translateBy(x: 2 * minX + width, y: 0)
+        context.scaleBy(x: -1, y: 1)
+        draw()
+        context.restoreGState()
+    }
+
+    /// `attributes` with the paragraph alignment pinned to the page: text
+    /// that starts at a box's left edge starts at its right on a mirrored
+    /// page. Natural alignment is resolved here too, as the left edge (the
+    /// right when mirrored), because UIKit would otherwise resolve it from the
+    /// language the app launched in rather than the report's language.
+    static func anchoredAttributes(_ attributes: [NSAttributedString.Key: Any]?, mirrored: Bool) -> [NSAttributedString.Key: Any] {
+        var anchored = attributes ?? [:]
+        anchored[.paragraphStyle] = anchoredStyle(attributes?[.paragraphStyle] as? NSParagraphStyle, mirrored: mirrored)
+        return anchored
+    }
+
+    /// `text` with every paragraph's alignment pinned to the page, as
+    /// `anchoredAttributes` does for a plain string.
+    static func anchoredText(_ text: NSAttributedString, mirrored: Bool) -> NSAttributedString {
+        let anchored = NSMutableAttributedString(attributedString: text)
+        let whole = NSRange(location: 0, length: anchored.length)
+        text.enumerateAttribute(.paragraphStyle, in: whole) { value, range, _ in
+            let style = anchoredStyle(value as? NSParagraphStyle, mirrored: mirrored)
+            anchored.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        return anchored
+    }
+
+    private static func anchoredStyle(_ style: NSParagraphStyle?, mirrored: Bool) -> NSParagraphStyle {
+        let anchored = (style?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+        anchored.alignment = anchoredAlignment(anchored.alignment, mirrored: mirrored)
+        return anchored
+    }
+
+    /// The layout's natural side is the left, the right once mirrored;
+    /// centred and justified text stay as they are.
+    private static func anchoredAlignment(_ alignment: NSTextAlignment, mirrored: Bool) -> NSTextAlignment {
+        switch (alignment, mirrored) {
+        case (.left, true), (.natural, true): .right
+        case (.right, true): .left
+        case (.natural, false): .left
+        default: alignment
+        }
+    }
+}

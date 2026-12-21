@@ -28,7 +28,6 @@ extension SessionDataMigrations {
     /// then handed to the repair, which picks its own candidates (complete,
     /// analysed sessions); none is a completed run too.
     func runTrimpRepairMigrationIfNeeded() async {
-        let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: Self.trimpRepairMigrationKey) else { return }
         guard settingsManager.settings.enableTrainingLoadIntegration else {
             defaults.set(true, forKey: Self.trimpRepairMigrationKey)
@@ -39,7 +38,8 @@ extension SessionDataMigrations {
         debugLog("[TrimpRepairMigration] Starting — \(sessions.count) sessions in archive")
         let result = await reanalysisService.repairTrainingSnapshots(sessions: sessions) { _, _ in }
         let finished = Self.endMigrationPass(
-            key: Self.trimpRepairMigrationKey, complete: result.coversEverySession && trainingRecalibrationFinished
+            key: Self.trimpRepairMigrationKey, complete: result.coversEverySession && trainingRecalibrationFinished,
+            defaults: defaults
         )
         debugLog("[TrimpRepairMigration] \(finished ? "Complete" : "Pass done, runs again"). Repaired \(result.repaired) of \(result.candidates) candidates (\(result.unanswered) unanswered, \(result.errors) errors).")
     }

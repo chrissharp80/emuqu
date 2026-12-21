@@ -188,12 +188,12 @@ struct AboutFlowView: View {
     }
 
     /// What the app is and where its data goes. The iCloud sentence is the
-    /// one other screens use for the same promise; Apple Health readings are
-    /// left out of the sync, not merely encrypted.
+    /// one other screens use for the same promise; Apple Health and motion
+    /// readings are left out of the sync, not merely encrypted.
     private var aboutText: String {
         [
             String(localized: "An HRV recovery and training-load app.", bundle: LanguageManager.appBundle),
-            String(localized: "Your data stays on this iPhone. Optional iCloud sync between your devices is encrypted on the iPhone first and leaves out readings from Apple Health.", bundle: LanguageManager.appBundle),
+            String(localized: "Your data stays on this iPhone. Optional iCloud sync between your devices is encrypted on the iPhone first and leaves out readings from Apple Health and the iPhone's motion sensor.", bundle: LanguageManager.appBundle),
             String(localized: "Beyond that, data leaves the iPhone only in reports you send, to a cloud AI you turn on, and in the lookups outdoor workouts and trail search make: your approximate location for weather, nearby roads and elevation, as the privacy policy lists.", bundle: LanguageManager.appBundle)
         ].joined(separator: " ")
     }

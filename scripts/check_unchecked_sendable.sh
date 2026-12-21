@@ -26,19 +26,20 @@ ALLOWLIST=(
     "Emuqu/Sources/Analysis/BaselineTracker.swift"
     "Emuqu/Sources/Assistant/Chat/ConversationStore.swift"
     "Emuqu/Sources/Assistant/Chat/WhisperKitSTTBridge.swift"
+    # HealthWriteAndObserve: HealthKit's observer completion handler is not
+    # declared Sendable; `ObserverCompletion` carries it to the read's queue
+    # and calls it once under a lock.
+    "Emuqu/Sources/Collection/HealthWriteAndObserve.swift"
     # StrapRadio: the Polar SDK handle. The SDK marshals every call onto its
     # own queues but does not declare itself Sendable; `StrapAPI` is the one
     # place that contract is asserted.
     "Emuqu/Sources/Collection/StrapRadio.swift"
-    # WorkoutStartCue: the start announcement synthesizer is driven from one
-    # detached task so it never queues behind the recording view's first mount.
-    "Emuqu/Sources/Collection/WorkoutStartCue.swift"
     "Emuqu/Sources/Services/AmbientLocationService.swift"
     "Emuqu/Sources/Services/BreadcrumbStore.swift"
     # WatchConnectivityBridge+Session: WCSession's reply handler is not
     # declared Sendable; the box carries it to the main actor and back.
     "Emuqu/Sources/Services/WatchConnectivityBridge+Session.swift"
-    "Emuqu/Sources/Storage/SessionArchive.swift"
+    "Emuqu/Sources/Storage/ArchiveIndexState.swift"
     "Emuqu/Sources/Storage/RawRRBackup.swift"
     "Emuqu/Sources/Storage/WorkoutTrackBackup.swift"
     "Emuqu/Sources/Utilities/KeyboardPerfSignpost.swift"
@@ -111,10 +112,10 @@ ACTUAL_COUNT=$(printf '%s\n' "$REAL_HITS" | grep -c . || true)
 # annotation rather than raising it to make CI green. What makes each
 # admitted escape safe is written beside it in its file, and the ALLOWLIST
 # comments above name the owner where the file does not say it at the type.
-# Two are kept on purpose rather than as debt: WorkoutStartCue.swift (start-cue
-# synthesizer spoken off main) and WatchConnectivityBridge+Session.swift
-# (asynchronous Watch reply). Removing those by moving the work onto the main
-# actor is a behaviour regression, not a cleanup.
+# Two are kept on purpose rather than as debt: WatchConnectivityBridge+Session.swift
+# (asynchronous Watch reply) and HealthWriteAndObserve.swift (HealthKit's
+# observer completion, called after the delivery). Each boxes a framework
+# completion handler that is not declared Sendable.
 BUDGET_FILE=".ci/unchecked_sendable_budget.txt"
 if [[ ! -f "$BUDGET_FILE" ]]; then
     echo "check_unchecked_sendable: missing $BUDGET_FILE" >&2

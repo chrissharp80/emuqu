@@ -13,10 +13,6 @@ final class HealthObservation {
     @ObservationIgnored var sleepObserverQuery: HKQuery?
     /// Incremented each time other sources' sleep samples arrive.
     var sleepDataVersion: Int = 0
-    /// The pending sleep-cache warm. Apple Watch syncs sleep samples in
-    /// bursts of a dozen within a few seconds; each burst cancels the warm
-    /// before it, so only the last batch's fetch lands in the cache.
-    @ObservationIgnored var sleepCacheWarmTask: Task<Void, Never>?
     /// The running observer queries for the overnight vitals (respiratory
     /// rate, SpO2, wrist temperature, resting HR), which Apple Watch writes
     /// minutes to hours after sleep ends.

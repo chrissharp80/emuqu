@@ -59,7 +59,7 @@ final class WristHRMarkerTests: XCTestCase {
     // MARK: - Crash backup
 
     func testCrashBackupKeepsTheMarkersWithTheSamples() throws {
-        let backup = WorkoutTrackBackup()
+        let backup = try WorkoutTrackBackup(directory: temporaryBackupFolder())
         let id = UUID()
         defer { backup.discard(id) }
         let start = Date(timeIntervalSince1970: 1_000)
@@ -84,7 +84,7 @@ final class WristHRMarkerTests: XCTestCase {
     /// stops growing, and a backup that wrote "everything past the count on
     /// disk" wrote nothing more for the rest of the workout.
     func testCrashBackupKeepsWritingAfterTheOldestSamplesAreTrimmed() throws {
-        let backup = WorkoutTrackBackup()
+        let backup = try WorkoutTrackBackup(directory: temporaryBackupFolder())
         let id = UUID()
         defer { backup.discard(id) }
         let start = Date(timeIntervalSince1970: 1_000)
@@ -109,7 +109,7 @@ final class WristHRMarkerTests: XCTestCase {
     /// A snapshot taken before the last one written, arriving late (the
     /// appends run on unordered detached tasks), adds nothing.
     func testCrashBackupIgnoresAnOlderSnapshotArrivingLate() throws {
-        let backup = WorkoutTrackBackup()
+        let backup = try WorkoutTrackBackup(directory: temporaryBackupFolder())
         let id = UUID()
         defer { backup.discard(id) }
         let start = Date(timeIntervalSince1970: 1_000)

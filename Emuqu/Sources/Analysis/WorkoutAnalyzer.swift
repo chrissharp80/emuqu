@@ -68,7 +68,7 @@ import Foundation
 //     shows this HR as an LT1 (aerobic-threshold) estimate only. It is
 //     NOT offered as an LTHR value: LT1 sits well below LTHR, and using
 //     it as the hrTSS denominator would inflate every later load figure
-//     (see ThresholdCards+Cards.swift). It never modifies TRIMP / hrTSS
+//     (see ThresholdCards+LT1Estimate.swift). It never modifies TRIMP / hrTSS
 //     inputs.
 //
 // What's NOT implemented and why:

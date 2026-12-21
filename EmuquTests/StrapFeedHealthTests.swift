@@ -179,9 +179,8 @@ final class StrapBackgroundReleaseTests: XCTestCase {
     private let deviceId = "H10-BACKGROUND"
 
     private func connectedManager(_ radio: FakeStrapRadio) -> PolarManager {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
-        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        let manager = PolarManager(radio: radio)
+        manager.connectForTest(id: deviceId, type: .h10)
         manager.linkState.readiness.linkEstablished()
         return manager
     }
@@ -197,7 +196,7 @@ final class StrapBackgroundReleaseTests: XCTestCase {
     func testStrapIsKeptDuringASession() {
         let radio = FakeStrapRadio()
         let manager = connectedManager(radio)
-        manager.stream.prepareStreamingStateForTesting()
+        manager.stream.beginForTest()
         XCTAssertFalse(manager.releaseStrapForBackground())
         XCTAssertFalse(radio.calls.contains(.disconnect(deviceId)))
     }
@@ -223,8 +222,7 @@ final class StrapBackgroundReleaseTests: XCTestCase {
     }
 
     func testDisconnectedStrapHasNothingToLetGo() {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = FakeStrapRadio()
+        let manager = PolarManager(radio: FakeStrapRadio())
         XCTAssertFalse(manager.releaseStrapForBackground())
     }
 
@@ -276,8 +274,7 @@ final class StrapBackgroundReleaseTests: XCTestCase {
     /// A connect still pending is cancelled at once, not left open for hours.
     func testAConnectStillPendingIsCancelledAtOnce() {
         let radio = FakeStrapRadio()
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
+        let manager = PolarManager(radio: radio)
         manager.linkState.connectionState = .connecting
         manager.linkState.pendingDeviceId = deviceId
 

@@ -125,9 +125,11 @@ final class HRRBaselineTests: XCTestCase {
     /// The summary card shows what Settings asks for: from the peak, named and
     /// ungraded; from Stop, graded as before.
     func testTheCardFollowsTheSetting() {
-        let settings = SettingsManager.shared
-        let before = settings.settings.hrrFromPeak
-        addTeardownBlock { @MainActor in settings.settings.hrrFromPeak = before }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HRRBaselineTests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+        addTeardownBlock { @MainActor in _ = settings.flushPendingWritesSynchronously() }
         let card = WorkoutStatsCards(session: workout(hrr: stored), settingsManager: settings, track: [])
 
         settings.settings.hrrFromPeak = true
@@ -164,15 +166,17 @@ final class HRRBaselineTests: XCTestCase {
         let old = try JSONDecoder().decode(HRRSample.self, from: Data(#"{"offsetSec":60,"hr":128,"drop":22,"peakHR":150,"provenance":"strap"}"#.utf8))
         _ = try archive.archive(workout(hrr: [old], startedDaysAgo: 3), skipSameNightMerge: true)
         _ = try archive.archive(workout(hrr: stored, startedDaysAgo: 2), skipSameNightMerge: true)
-        let services = FactServices(.current)
-        let before = services.settingsManager.settings.hrrFromPeak
-        addTeardownBlock { @MainActor in services.settingsManager.settings.hrrFromPeak = before }
+        let settingsManager = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+        addTeardownBlock { @MainActor in _ = settingsManager.flushPendingWritesSynchronously() }
+        let dependencies = AppDependencies()
+        dependencies.overrides.settingsManager = settingsManager
+        let services = FactServices(dependencies)
 
         for (fromPeak, expected) in [(false, 22.0), (true, 44.0)] {
             var settings = UserSettings()
             settings.hrrFromPeak = fromPeak
             let frozen = settings
-            services.settingsManager.settings.hrrFromPeak = fromPeak
+            settingsManager.settings.hrrFromPeak = fromPeak
             let registry = AppFactResolverFactory.build(archive: archive, settings: { frozen }, services: services)
             guard case let .double(mean) = await registry.resolveAsync("hrr.recent_avg_1min(last_30d)") else {
                 return XCTFail("the 1-minute average answers with peak \(fromPeak ? "on" : "off")")
@@ -207,6 +211,28 @@ final class HRRBaselineTests: XCTestCase {
         let apple = [HRRSample(offsetSec: 60, hr: 130, drop: 20, peakHR: 150, provenance: .healthKitComputed)]
             .measured(from: HRRReference(stopHR: 150, peakHR: 172, fromWatch: false)).shown(from: .peak)
         XCTAssertFalse(WorkoutRecorder.hrrInterjectionPrompt(samples: apple, one: apple[0]).contains("down to"), "130 bpm was never measured")
+    }
+
+    /// A heart rate above the rate at Stop one minute on is said as a rise,
+    /// never as a negative drop.
+    func testTheSpokenLineSaysARiseAsARise() {
+        let rose = [HRRSample(offsetSec: 60, hr: 154, drop: -4, peakHR: 150, provenance: .strap)].shown(from: .stop)
+        let prompt = WorkoutRecorder.hrrInterjectionPrompt(samples: rose, one: rose[0])
+        XCTAssertTrue(prompt.contains("rose 4 bpm"))
+        XCTAssertFalse(prompt.contains("-4"))
+    }
+
+    /// A provider that may train on what it receives hears only the strap's
+    /// recovery: an Apple Watch or Apple Health reading is not quoted to it,
+    /// and with no strap reading there is no prompt (the fallback is said).
+    func testTheSpokenLineQuotesOnlyTheStrapToATrainingProvider() throws {
+        let watch = HRRSample(offsetSec: 60, hr: 120, drop: 31, peakHR: 151, provenance: .watchSamples)
+        let strap = HRRSample(offsetSec: 61, hr: 128, drop: 23, peakHR: 151, provenance: .strap)
+        XCTAssertNil(WorkoutRecorder.hrrInterjectionPrompt(shown: [watch], sharing: .withoutAppleHealth))
+        XCTAssertTrue(try XCTUnwrap(WorkoutRecorder.hrrInterjectionPrompt(shown: [watch], sharing: .allData)).contains("dropped 31 bpm"))
+        let mixed = try XCTUnwrap(WorkoutRecorder.hrrInterjectionPrompt(shown: [watch, strap], sharing: .withoutAppleHealth))
+        XCTAssertTrue(mixed.contains("dropped 23 bpm"))
+        XCTAssertFalse(mixed.contains("31"))
     }
 
     // MARK: - The setting

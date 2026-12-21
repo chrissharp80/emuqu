@@ -54,7 +54,7 @@ final class MetricBasedCauseDetector: CauseDetectionStrategy {
     ) -> DetectedCause? {
         guard illnessSignals.consecutiveDeclines >= 3,
               context.rmssd < HRVThresholds.rmssdGood,
-              context.stressIndex > HRVThresholds.stressIndexElevated else { return nil }
+              let stress = context.stressIndex, stress > HRVThresholds.stressIndexElevated else { return nil }
         return DetectedCause(
             cause: String(localized: "Sustained HRV Decline", bundle: NarrativeLanguage.bundle),
             confidence: .moderateHigh,
@@ -92,16 +92,17 @@ final class MetricBasedCauseDetector: CauseDetectionStrategy {
         signals illnessSignals: IllnessSignals
     ) -> DetectedCause? {
         // Very low HRV with high stress.
-        if context.rmssd < HRVThresholds.rmssdLow, context.stressIndex > Self.highStressIndex {
+        if context.rmssd < HRVThresholds.rmssdLow, let stress = context.stressIndex, stress > Self.highStressIndex {
             return immuneResponseCause()
         }
         // Elevated HR with high stress.
-        if illnessSignals.hrElevated, context.stressIndex > HRVThresholds.stressIndexElevated,
+        if illnessSignals.hrElevated, let stress = context.stressIndex, stress > HRVThresholds.stressIndexElevated,
            context.rmssd < HRVThresholds.rmssdGood {
             return elevatedRestingHRCause(signals: illnessSignals)
         }
         // Low HRV with elevated stress.
-        guard context.rmssd < HRVThresholds.rmssdReduced, context.stressIndex > Self.lowHRVStressIndex else { return nil }
+        guard context.rmssd < HRVThresholds.rmssdReduced,
+              let stress = context.stressIndex, stress > Self.lowHRVStressIndex else { return nil }
         return DetectedCause(
             cause: String(localized: "Low HRV with Elevated Stress Index", bundle: NarrativeLanguage.bundle),
             confidence: .moderate,
@@ -226,7 +227,8 @@ final class MetricBasedCauseDetector: CauseDetectionStrategy {
             return causes
         }
 
-        if context.lfHfRatio > HRVThresholds.lfHfSympatheticDominance, context.stressIndex > HRVThresholds.stressIndexElevated {
+        if let lfHf = context.lfHfRatio, lfHf > HRVThresholds.lfHfSympatheticDominance,
+           let stress = context.stressIndex, stress > HRVThresholds.stressIndexElevated {
             causes.append(DetectedCause(
                 cause: String(localized: "Unidentified Stress", bundle: NarrativeLanguage.bundle),
                 confidence: .moderateHigh,
@@ -249,7 +251,8 @@ final class MetricBasedCauseDetector: CauseDetectionStrategy {
             return causes
         }
 
-        if context.rmssd < HRVThresholds.rmssdReduced, context.dfaAlpha1 > HRVThresholds.dfaAlpha1HighVariability {
+        if context.rmssd < HRVThresholds.rmssdReduced,
+           let alpha1 = context.dfaAlpha1, alpha1 > HRVThresholds.dfaAlpha1HighVariability {
             causes.append(DetectedCause(
                 cause: String(localized: "Possible Sleep Debt", bundle: NarrativeLanguage.bundle),
                 confidence: .moderate,
@@ -273,7 +276,7 @@ final class MetricBasedCauseDetector: CauseDetectionStrategy {
 
         if context.rmssd < HRVThresholds.rmssdGood,
            let pnn50 = context.pnn50, pnn50 < HRVThresholds.pnn50Low,
-           context.dfaAlpha1 > Self.trainingLoadDFAAlpha1 {
+           let alpha1 = context.dfaAlpha1, alpha1 > Self.trainingLoadDFAAlpha1 {
             causes.append(DetectedCause(
                 cause: String(localized: "Accumulated Training Load", bundle: NarrativeLanguage.bundle),
                 confidence: .lowModerate,
@@ -291,8 +294,8 @@ final class MetricBasedCauseDetector: CauseDetectionStrategy {
         var causes: [DetectedCause] = []
 
         if context.rmssd < HRVThresholds.rmssdGood,
-           context.stressIndex > Self.dehydrationStressIndex,
-           context.lfHfRatio < HRVThresholds.lfHfOptimalUpper {
+           let stress = context.stressIndex, stress > Self.dehydrationStressIndex,
+           let lfHf = context.lfHfRatio, lfHf < HRVThresholds.lfHfOptimalUpper {
             causes.append(DetectedCause(
                 cause: String(localized: "Dehydration or Fasting", bundle: NarrativeLanguage.bundle),
                 confidence: .lowModerate,

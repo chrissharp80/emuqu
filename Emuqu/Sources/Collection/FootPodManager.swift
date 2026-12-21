@@ -33,92 +33,11 @@ import Foundation
 //   - Stryd's proprietary LSS / Leg Spring Stiffness / Wind Detection protocol.
 //   - Calibration offsets (treadmill distance correction).
 //   - Simultaneous multi-device (one foot pod at a time is the norm).
-//   - Background-mode reconnect (CoreBluetooth state-restoration). The
-//     `bluetooth-central` UIBackgroundMode is already declared in Info.plist
-//     so iOS keeps the central alive during a workout that started in the
-//     foreground. State-restoration would need a full UUID-preservation
-//     path we haven't yet needed.
-/// The connect-by-identifier step the BLE sensor managers share
-/// (`FootPodManager`, `Concept2Manager`). Each keeps its own central,
-/// characteristics, and parsing; only this handshake is common.
-///
-/// Building a `CBCentralManager` is what shows the iOS Bluetooth prompt, so
-/// each manager builds its central on first use by `central`, from a scan or
-/// connect the user asked for (or a reconnect to a sensor they paired).
-/// Creating the manager object itself never builds one; `centralIfCreated`
-/// is how teardown paths reach the central without building it.
-@MainActor
-protocol BLEPeripheralConnecting: AnyObject {
-    /// The central, built on first access.
-    var central: CBCentralManager { get }
-    /// The central if something has already built it; nil before that.
-    var centralIfCreated: CBCentralManager? { get }
-    /// Pending reconnect: Bluetooth was not powered on yet, or the peripheral
-    /// was not retrievable by id and must be picked up from a scan's results.
-    var pendingReconnectId: String? { get set }
-    func attach(peripheral: CBPeripheral)
-    func startScanning()
-    func stopScanning()
-}
-
-extension BLEPeripheralConnecting {
-    /// Connect to a specific peripheral. Pass a discovered or known device id.
-    func connect(deviceId: String) {
-        stopScanning()
-        // A central built moments ago is not powered on yet, and CoreBluetooth
-        // refuses lookups until it is; `.poweredOn` connects the parked id.
-        guard central.state == .poweredOn else {
-            pendingReconnectId = deviceId
-            return
-        }
-        // Ask CoreBluetooth to retrieve by identifier (works for
-        // previously-paired peripherals the system still knows about).
-        if let uuid = UUID(uuidString: deviceId),
-           let peripheral = central.retrievePeripherals(withIdentifiers: [uuid]).first {
-            attach(peripheral: peripheral)
-            return
-        }
-        // Fallback: peripheral must be in this scan's results; defer connect.
-        pendingReconnectId = deviceId
-        startScanning()
-    }
-}
-
-/// The measurement subscriptions a BLE sensor link is waiting on, from
-/// service discovery to the notification-state answer for each
-/// characteristic. A link counts as connected only once a subscription is
-/// confirmed; when every awaited step has failed and none is confirmed, the
-/// link can deliver nothing and is ended rather than left looking connected.
-struct BLESubscriptionTally {
-    /// Characteristics whose notifications the sensor confirmed.
-    private(set) var confirmed: Set<CBUUID> = []
-    private var awaited = 0
-
-    /// A fresh link: nothing confirmed, nothing awaited.
-    mutating func reset() {
-        confirmed = []
-        awaited = 0
-    }
-
-    /// Discovery found `steps` services, each now looked into.
-    mutating func expect(_ steps: Int) {
-        awaited = steps
-    }
-
-    /// One awaited step finished and opened `next` further ones (a service's
-    /// characteristics found, each now subscribing; zero when it failed).
-    /// True when nothing is awaited and nothing is confirmed.
-    mutating func settle(opening next: Int = 0) -> Bool {
-        awaited = max(0, awaited - 1) + next
-        return awaited == 0 && confirmed.isEmpty
-    }
-
-    /// The sensor confirmed notifications on `characteristic`.
-    mutating func confirm(_ characteristic: CBUUID) {
-        confirmed.insert(characteristic)
-        awaited = max(0, awaited - 1)
-    }
-}
+//   - CoreBluetooth state restoration after iOS ends the app. A workout is
+//     not resumed after a relaunch (`InterruptedSessionInfo.isResumable`), so
+//     a restored link would serve nothing. The `bluetooth-central`
+//     UIBackgroundMode keeps the central alive during a workout that started
+//     in the foreground.
 
 @Observable
 @MainActor
@@ -236,8 +155,20 @@ final class FootPodManager: NSObject, BLEPeripheralConnecting {
         let id: String // CBPeripheral.identifier.uuidString
         let name: String
         /// True if this peripheral advertised Cycling Power — so Stryd-class
-        /// devices show "power + pace" instead of "pace only".
+        /// devices show "power + pace" instead of "pace only". False for an
+        /// entry stored before the flag was kept.
         let supportsPower: Bool
+
+        init(id: String, name: String, supportsPower: Bool) {
+            (self.id, self.name, self.supportsPower) = (id, name, supportsPower)
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            name = try container.decode(String.self, forKey: .name)
+            supportsPower = try container.decodeIfPresent(Bool.self, forKey: .supportsPower) ?? false
+        }
     }
 
     struct DiscoveredFootPod: Identifiable, Equatable {
@@ -283,8 +214,14 @@ final class FootPodManager: NSObject, BLEPeripheralConnecting {
     @ObservationIgnored private var subscriptions = BLESubscriptionTally()
     /// Pending reconnect when central starts in `.poweredOff` then powers on.
     var pendingReconnectId: String?
-    /// Suppress scan during connect so we don't thrash the central.
+    /// Ends a scan left running (`BLEScanConstants.scanTimeoutSec`).
     @ObservationIgnored private var scanTimeoutTimer: Timer?
+    /// The waits between reconnects to a sensor whose connect keeps failing
+    /// mid-workout. Read by tests.
+    @ObservationIgnored private(set) var reconnectBackoff = BLEReconnectBackoff()
+    /// The pending reconnect after a failed connect, cancelled when the link
+    /// is let go.
+    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
 
     /// BLE SIG service UUIDs — short form is fine; CoreBluetooth expands.
     /// `nonisolated static let` so `nonisolated` CoreBluetooth delegate
@@ -343,11 +280,12 @@ final class FootPodManager: NSObject, BLEPeripheralConnecting {
         armScanTimeout()
     }
 
-    /// Safety: auto-stop the scan after 20 s so we don't drain battery if the
-    /// user walks away from the settings sheet without tapping Stop.
+    /// Safety: auto-stop the scan after `BLEScanConstants.scanTimeoutSec` so
+    /// we don't drain battery if the user walks away from the settings sheet
+    /// without tapping Stop.
     private func armScanTimeout() {
         scanTimeoutTimer?.invalidate()
-        scanTimeoutTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in
+        scanTimeoutTimer = Timer.scheduledTimer(withTimeInterval: BLEScanConstants.scanTimeoutSec, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.endTimedOutScan() }
         }
     }
@@ -379,6 +317,7 @@ final class FootPodManager: NSObject, BLEPeripheralConnecting {
     /// Bluetooth was off — is cancelled.
     func holdLinkForWorkout(_ holds: Bool) {
         workoutHoldsLink = holds
+        if !holds { cancelReconnect() }
         guard !holds, expectsLink else { return }
         pendingReconnectId = nil
         if connectionState == .connecting { disconnect() }
@@ -386,6 +325,7 @@ final class FootPodManager: NSObject, BLEPeripheralConnecting {
 
     func disconnect() {
         expectsLink = false
+        cancelReconnect()
         if let p = activePeripheral {
             centralIfCreated?.cancelPeripheralConnection(p)
         }
@@ -473,25 +413,56 @@ final class FootPodManager: NSObject, BLEPeripheralConnecting {
         defaults.set(data, forKey: knownDevicesKey)
     }
 
+    /// A stored list that does not decode is kept under `…unreadable` and
+    /// logged, so the next save of the paired list does not write over the
+    /// only copy of the sensors it held.
     private func loadKnownDevices() {
-        guard let data = defaults.data(forKey: knownDevicesKey),
-              let list = try? JSONDecoder().decode([KnownFootPod].self, from: data)
-        else { return }
+        guard let data = defaults.data(forKey: knownDevicesKey) else { return }
+        guard let list = attempt("footPod.knownDevices.decode", { try JSONDecoder().decode([KnownFootPod].self, from: data) }) else {
+            defaults.set(data, forKey: knownDevicesKey + ".unreadable")
+            return
+        }
         knownDevices = list
+    }
+
+    /// A failed connect is asked for again after the backoff's wait, so one
+    /// failure does not end pace, cadence and power for the rest of the
+    /// workout, and a sensor that keeps failing is not asked every two
+    /// seconds.
+    private func retryConnect(_ peripheral: CBPeripheral) {
+        let delay = reconnectBackoff.nextDelay()
+        debugLog("[FootPod] Reconnect failed mid-workout — asking again in \(Int(delay)) s", level: .info)
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            guard await pauseUnlessCancelled(seconds: delay) else { return }
+            guard let self, self.expectsLink, self.workoutHoldsLink, self.connectionState == .disconnected else { return }
+            self.attach(peripheral: peripheral)
+        }
+    }
+
+    /// The link is let go: no reconnect is pending, and the next failure
+    /// waits the shortest time again.
+    private func cancelReconnect() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectBackoff.reset()
     }
 }
 
 // MARK: - CBCentralManagerDelegate
 
-extension FootPodManager: CBCentralManagerDelegate {
-    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        let state = central.state
-        Task { @MainActor in self.applyBluetoothState(state) }
+/// The central runs on the main queue (`central`), so CoreBluetooth calls
+/// these on the main thread, in the order it delivers them. The
+/// `@preconcurrency` conformance makes them main-actor methods and checks
+/// that at each call; applying them directly keeps that order, which a `Task`
+/// per callback did not.
+extension FootPodManager: @preconcurrency CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        applyBluetoothState(central.state)
     }
 
     /// `.poweredOn` also drains any reconnect the caller parked while the radio
     /// was unavailable, and starts a scan that was waiting for it.
-    @MainActor
     private func applyBluetoothState(_ state: CBManagerState) {
         switch state {
         case .poweredOn:
@@ -511,7 +482,6 @@ extension FootPodManager: CBCentralManagerDelegate {
         }
     }
 
-    @MainActor
     /// Bluetooth off mid-workout drops the pod without a disconnect callback.
     /// Its id is parked so `.poweredOn` connects it again.
     private func parkReconnectIfMidWorkout() {
@@ -525,7 +495,7 @@ extension FootPodManager: CBCentralManagerDelegate {
         connect(deviceId: pending)
     }
 
-    nonisolated func centralManager(
+    func centralManager(
         _ central: CBCentralManager,
         didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any],
@@ -535,22 +505,17 @@ extension FootPodManager: CBCentralManagerDelegate {
         let name = peripheral.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String)
             ?? String(localized: "Foot pod", bundle: LanguageManager.appBundle)
         let services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
-        let supportsPower = services.contains(Self.cyclingPowerService)
-        let rssi = RSSI.intValue
-        Task { @MainActor in
-            let entry = DiscoveredFootPod(id: id, name: name, rssi: rssi, supportsPower: supportsPower)
-            if let existing = self.discoveredDevices.firstIndex(where: { $0.id == id }) {
-                self.discoveredDevices[existing] = entry
-            } else {
-                self.discoveredDevices.append(entry)
-            }
-            self.attachIfPendingReconnect(peripheral)
+        let entry = DiscoveredFootPod(id: id, name: name, rssi: RSSI.intValue, supportsPower: services.contains(Self.cyclingPowerService))
+        if let existing = discoveredDevices.firstIndex(where: { $0.id == id }) {
+            discoveredDevices[existing] = entry
+        } else {
+            discoveredDevices.append(entry)
         }
+        attachIfPendingReconnect(peripheral)
     }
 
     /// `connect(deviceId:)` parks a device CoreBluetooth couldn't retrieve and
     /// scans for it; this is where the scan picks it up.
-    @MainActor
     private func attachIfPendingReconnect(_ peripheral: CBPeripheral) {
         guard pendingReconnectId == peripheral.identifier.uuidString else { return }
         pendingReconnectId = nil
@@ -558,48 +523,20 @@ extension FootPodManager: CBCentralManagerDelegate {
         attach(peripheral: peripheral)
     }
 
-    nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        Task { @MainActor in
-            guard self.linkConnected(peripheral.identifier) else { return }
-            peripheral.delegate = self
-            peripheral.discoverServices([Self.runningSpeedCadenceService, Self.cyclingPowerService, Self.fitnessMachineService])
-        }
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard linkConnected(peripheral.identifier) else { return }
+        peripheral.delegate = self
+        peripheral.discoverServices([Self.runningSpeedCadenceService, Self.cyclingPowerService, Self.fitnessMachineService])
     }
 
-    nonisolated func centralManager(
-        _ central: CBCentralManager,
-        didFailToConnect peripheral: CBPeripheral,
-        error: Error?
-    ) {
-        Task { @MainActor in
-            guard self.linkFailedToConnect(peripheral.identifier, error: error) else { return }
-            self.retryConnect(peripheral)
-        }
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard linkFailedToConnect(peripheral.identifier, error: error) else { return }
+        retryConnect(peripheral)
     }
 
-    /// A reconnect that failed mid-workout is asked for again after a short
-    /// pause (a failure can come back at once, so not in a tight loop), so
-    /// one failure does not end pace, cadence and power for the rest of the
-    /// workout.
-    @MainActor
-    private func retryConnect(_ peripheral: CBPeripheral) {
-        debugLog("[FootPod] Reconnect failed mid-workout — asking again")
-        Task { @MainActor [weak self] in
-            await sleepQuietly(2_000_000_000, context: "foot pod reconnect after a failed connect")
-            guard let self, self.expectsLink, self.workoutHoldsLink, self.connectionState == .disconnected else { return }
-            self.attach(peripheral: peripheral)
-        }
-    }
-
-    nonisolated func centralManager(
-        _ central: CBCentralManager,
-        didDisconnectPeripheral peripheral: CBPeripheral,
-        error: Error?
-    ) {
-        Task { @MainActor in
-            guard self.linkDropped(peripheral.identifier) else { return }
-            self.attach(peripheral: peripheral)
-        }
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard linkDropped(peripheral.identifier) else { return }
+        attach(peripheral: peripheral)
     }
 }
 
@@ -681,9 +618,11 @@ extension FootPodManager {
 
     /// A measurement notification from `id`, stamped `now`; one from any
     /// other device is dropped, so a sensor switched away from cannot fill in
-    /// this one's readings.
+    /// this one's readings. A sensor that delivers starts the reconnect
+    /// waits over; one that links and drops before delivering does not.
     func receivedMeasurement(_ data: Data, characteristic: CBUUID, from id: UUID, now: Date = Date()) {
         guard isLinked(id) else { return }
+        reconnectBackoff.reset()
         switch characteristic {
         case Self.rscMeasurementChar_UUID: parseRSC(data: data, now: now)
         case Self.cyclingPowerMeasurementChar_UUID: parsePower(data: data, now: now)
@@ -712,18 +651,17 @@ extension FootPodManager {
 
 // MARK: - CBPeripheralDelegate
 
-extension FootPodManager: CBPeripheralDelegate {
-    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        Task { @MainActor in
-            let services = (peripheral.services ?? []).filter { Self.measurementCharacteristic(for: $0.uuid) != nil }
-            guard self.linkFoundServices(peripheral.identifier, recognised: services.count, error: error) else { return }
-            Self.discoverMeasurementCharacteristics(on: peripheral, in: services)
-        }
+/// The peripheral's callbacks come on the central's main queue, in delivery
+/// order; see the central conformance above.
+extension FootPodManager: @preconcurrency CBPeripheralDelegate {
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        let services = (peripheral.services ?? []).filter { Self.measurementCharacteristic(for: $0.uuid) != nil }
+        guard linkFoundServices(peripheral.identifier, recognised: services.count, error: error) else { return }
+        Self.discoverMeasurementCharacteristics(on: peripheral, in: services)
     }
 
     /// Only the measurement characteristic of each recognised service is
     /// requested: discovering everything wakes characteristics we never read.
-    @MainActor
     private static func discoverMeasurementCharacteristics(on peripheral: CBPeripheral, in services: [CBService]) {
         for service in services {
             guard let characteristic = measurementCharacteristic(for: service.uuid) else { continue }
@@ -742,42 +680,20 @@ extension FootPodManager: CBPeripheralDelegate {
         }
     }
 
-    nonisolated func peripheral(
-        _ peripheral: CBPeripheral,
-        didDiscoverCharacteristicsFor service: CBService,
-        error: Error?
-    ) {
-        Task { @MainActor in
-            let wanted = Self.measurementCharacteristic(for: service.uuid)
-            let found = (service.characteristics ?? []).filter { $0.uuid == wanted }
-            let id = peripheral.identifier
-            guard self.linkFoundCharacteristics(id, measurements: found.map(\.uuid), error: error) else { return }
-            for characteristic in found { peripheral.setNotifyValue(true, for: characteristic) }
-        }
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        let wanted = Self.measurementCharacteristic(for: service.uuid)
+        let found = (service.characteristics ?? []).filter { $0.uuid == wanted }
+        guard linkFoundCharacteristics(peripheral.identifier, measurements: found.map(\.uuid), error: error) else { return }
+        for characteristic in found { peripheral.setNotifyValue(true, for: characteristic) }
     }
 
-    nonisolated func peripheral(
-        _ peripheral: CBPeripheral,
-        didUpdateNotificationStateFor characteristic: CBCharacteristic,
-        error: Error?
-    ) {
-        let uuid = characteristic.uuid
-        let isNotifying = characteristic.isNotifying
-        Task { @MainActor in
-            self.linkNotificationChanged(peripheral.identifier, characteristic: uuid, isNotifying: isNotifying, error: error)
-        }
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        linkNotificationChanged(peripheral.identifier, characteristic: characteristic.uuid, isNotifying: characteristic.isNotifying, error: error)
     }
 
-    nonisolated func peripheral(
-        _ peripheral: CBPeripheral,
-        didUpdateValueFor characteristic: CBCharacteristic,
-        error: Error?
-    ) {
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard let data = characteristic.value else { return }
-        let uuid = characteristic.uuid
-        Task { @MainActor in
-            self.receivedMeasurement(data, characteristic: uuid, from: peripheral.identifier)
-        }
+        receivedMeasurement(data, characteristic: characteristic.uuid, from: peripheral.identifier)
     }
 
     // MARK: - Packet decoding

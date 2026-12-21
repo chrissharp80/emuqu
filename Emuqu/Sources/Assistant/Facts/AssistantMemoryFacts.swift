@@ -41,7 +41,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
             description: "How many cross-session memory facts the user has saved for the AI to remember.",
             valueType: "Int"
         ) {
-            .integer(services.userFactsStore.factsSnapshot.count)
+            .integer(visibleFacts.count)
         }
     }
 
@@ -51,7 +51,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
             description: "Every cross-session memory fact, newest first. Each entry has id, text, created_at. These are also injected into every system prompt — listing them lets you transparently answer 'what do you remember about me?'.",
             valueType: "List"
         ) {
-            let facts = services.userFactsStore.factsSnapshot
+            let facts = visibleFacts
             if facts.isEmpty {
                 return .missing(reason: .notRecorded, detail: "user has no saved memory facts")
             }
@@ -118,21 +118,30 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard autoMemoryOn || latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("save a memory fact while auto-memory is off")
         }
-        return Self.saveMemoryFact(text, store: services.userFactsStore, context: .live(services))
+        return Self.saveMemoryFact(text, store: services.userFactsStore, sharing: services.sharing, context: .live(services))
+    }
+
+    /// The saved facts this registry's provider may read
+    /// (`HealthDataSharing.mayRead`): a fact written with Apple Health data
+    /// in front of the model is left out for one that may train on it.
+    private var visibleFacts: [UserFactsStore.Fact] {
+        services.userFactsStore.factsSnapshot.filter { services.sharing.mayRead($0.sensitivity) }
     }
 
     /// Saves a fact once the user, shown its exact text by the app, confirmed
     /// it. A fact the model wrote from something it read (a web page, an
     /// email, a contact's notes) would otherwise ride in every future system
     /// prompt. Saved as the user's (`UserFactsStore.Fact.Origin.user`), since
-    /// only their yes gets it this far.
+    /// only their yes gets it this far, with the mark of the turn the model
+    /// wrote it on (`HealthDataSharing.replyMark` of `sharing`, the
+    /// provider's).
     @MainActor
-    static func saveMemoryFact(_ text: String, store: UserFactsStore, context: DestructiveActionContext) -> FactValue {
+    static func saveMemoryFact(_ text: String, store: UserFactsStore, sharing: HealthDataSharing, context: DestructiveActionContext) -> FactValue {
         let question = String(localized: "Save “\(text)” to your memory?", bundle: LanguageManager.appBundle)
         if let unconfirmed = context.gate(action: "assistant.memory.add", target: text, question: question) {
             return unconfirmed
         }
-        return storeFact(text, in: store)
+        return storeFact(text, in: store, sharing: sharing)
     }
 
     /// Every saved fact rides in every system prompt, so the tool holds it
@@ -143,10 +152,12 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     /// wrote: `added` is true only once the fact is on disk; false with a note
     /// when an existing fact has the same text (case and trailing punctuation
     /// ignored) or the save failed; `evicted_oldest` lists the facts dropped
-    /// to stay within `UserFactsStore.maxFacts`.
+    /// to stay within `UserFactsStore.maxFacts` that the provider `sharing`
+    /// names may read, and `evicted_unshown` counts the others, whose text it
+    /// is not given (`addedRecord`).
     @MainActor
-    static func storeFact(_ text: String, in store: UserFactsStore) -> FactValue {
-        switch store.add(text, origin: .user) {
+    static func storeFact(_ text: String, in store: UserFactsStore, sharing: HealthDataSharing) -> FactValue {
+        switch store.add(text, origin: .user, sensitivity: sharing.replyMark) {
         case .alreadySaved:
             return .record(["added": .boolean(false), "text": .string(text), "note": .string("already saved — an existing fact has the same text")])
         case .nothingToSave:
@@ -154,13 +165,19 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         case .notSaved, .noRoom:
             return .record(["added": .boolean(false), "text": .string(text), "note": .string("not saved — the memory could not be written; tell the user and do not say it was remembered")])
         case let .added(evicted):
-            return addedRecord(text, evicted: evicted)
+            return addedRecord(text, evicted: evicted, sharing: sharing)
         }
     }
 
-    private static func addedRecord(_ text: String, evicted: [UserFactsStore.Fact]) -> FactValue {
+    /// The saved fact with the facts the add dropped, as the provider
+    /// `sharing` names may be told of them: the text of each it may read
+    /// (`HealthDataSharing.mayRead`), and only how many others were
+    /// replaced, since their text was written with what it may not be given.
+    private static func addedRecord(_ text: String, evicted: [UserFactsStore.Fact], sharing: HealthDataSharing) -> FactValue {
+        let shown = evicted.filter { sharing.mayRead($0.sensitivity) }
         var rec: [String: FactValue] = ["added": .boolean(true), "text": .string(text)]
-        if !evicted.isEmpty { rec["evicted_oldest"] = .list(evicted.map { .string($0.text) }) }
+        if !shown.isEmpty { rec["evicted_oldest"] = .list(shown.map { .string($0.text) }) }
+        if shown.count < evicted.count { rec["evicted_unshown"] = .integer(evicted.count - shown.count) }
         return .record(rec)
     }
 
@@ -171,7 +188,8 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     marathon in October', user_quote='remember I'm training for a marathon in October'. Required param: text (the thing to remember, plain English, ≤160 chars; longer text is refused). With auto-memory off, a call without a \
     user_quote found in the user's latest message is refused. The first call saves nothing and returns status=confirmation_required with an ask_user \
     question: ask it and end your reply; call again with the same text only if their next message is a plain yes. De-duplicates against existing facts case-insensitively: added=false means it was already saved. At 25 facts \
-    the oldest is dropped (one auto-memory saved before one the user saved) and named in evicted_oldest — tell the user.
+    the oldest is dropped (one auto-memory saved before one the user saved) and named in evicted_oldest — tell the user. evicted_unshown counts dropped facts whose text \
+    you are not given: tell the user that many older saved facts were replaced, without guessing what they said.
     """
 
     /// Whether `quote` is the user's own words from their most recent chat
@@ -246,6 +264,9 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("remove a memory fact")
         }
+        guard visibleFacts.contains(where: { $0.id == id }) else {
+            return .missing(reason: .notRecorded, detail: "no memory fact with id \(id.uuidString)")
+        }
         return Self.removeMemoryFact(id: id, store: services.userFactsStore, context: .live(services))
     }
 
@@ -313,7 +334,20 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     }
 
     private func openArtifactCount() -> Int {
-        services.assistantArtifactStore.artifacts.filter { $0.status == .open }.count
+        visibleArtifacts(includeResolved: false).count
+    }
+
+    /// The artifacts this registry's provider may read
+    /// (`HealthDataSharing.mayRead`), newest first: one whose body was written
+    /// with Apple Health data in front of the model is left out for a
+    /// provider that may train on it.
+    private func visibleArtifacts(includeResolved: Bool) -> [AssistantArtifactStore.Artifact] {
+        services.assistantArtifactStore.list(includeResolved: includeResolved).filter { services.sharing.mayRead($0.sensitivity) }
+    }
+
+    /// The artifact `id` when this registry's provider may read it.
+    private func visibleArtifact(_ id: UUID) -> AssistantArtifactStore.Artifact? {
+        visibleArtifacts(includeResolved: true).first { $0.id == id }
     }
 
     private var assistantArtifactsListEntry: FactEntry {
@@ -325,7 +359,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     }
 
     private func resolveAssistantArtifactsList() -> FactValue {
-        let items = services.assistantArtifactStore.list(includeResolved: false)
+        let items = visibleArtifacts(includeResolved: false)
         if items.isEmpty {
             return .missing(reason: .notRecorded, detail: "no open artifacts")
         }
@@ -363,7 +397,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     }
 
     private func resolveAssistantArtifactsListAll() -> FactValue {
-        let items = services.assistantArtifactStore.list(includeResolved: true)
+        let items = visibleArtifacts(includeResolved: true)
         if items.isEmpty {
             return .missing(reason: .notRecorded, detail: "no artifacts")
         }
@@ -400,10 +434,19 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         guard latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("save an artifact")
         }
-        let store = services.assistantArtifactStore
-        let context = DestructiveActionContext.live(services)
-        guard let idStr = args["id"], !idStr.isEmpty else { return Self.addArtifact(kind: kind, body: body, store: store, context: context) }
-        return Self.replaceArtifactBody(idStr, body: body, store: store, context: context)
+        return saveArtifact(kind: kind, body: body, replacing: args["id"])
+    }
+
+    /// Saves a new artifact, or replaces the text of the one `idStr` names
+    /// when this registry's provider may read it, marked with the mark of the
+    /// turn the model wrote it on (`HealthDataSharing.replyMark`).
+    private func saveArtifact(kind: AssistantArtifactStore.Kind, body: String, replacing idStr: String?) -> FactValue {
+        let (store, mark, context) = (services.assistantArtifactStore, services.sharing.replyMark, DestructiveActionContext.live(services))
+        guard let idStr, !idStr.isEmpty else { return Self.addArtifact(kind: kind, body: body, store: store, sensitivity: mark, context: context) }
+        if let id = UUID(uuidString: idStr), visibleArtifact(id) == nil {
+            return .missing(reason: .notRecorded, detail: "no artifact with id \(idStr); save it without an id to start it")
+        }
+        return Self.replaceArtifactBody(idStr, body: body, store: store, sensitivity: mark, context: context)
     }
 
     /// The longest artifact text kept. `assistant.artifacts.list` reads every
@@ -423,14 +466,17 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     /// app, confirmed it. The quote only shows the user asked for something; a
     /// body the model wrote from a page or an email it read is shown to the
     /// user before it is kept, and the yes is bound to both fields.
+    /// `sensitivity` is the mark of the turn the model wrote `body` on.
     @MainActor
-    static func addArtifact(kind: AssistantArtifactStore.Kind, body: String, store: AssistantArtifactStore, context: DestructiveActionContext) -> FactValue {
+    static func addArtifact(
+        kind: AssistantArtifactStore.Kind, body: String, store: AssistantArtifactStore, sensitivity: TurnSensitivity?, context: DestructiveActionContext
+    ) -> FactValue {
         if let tooLong = artifactBodyProblem(body) { return tooLong }
         let target = kind.rawValue + "\n" + body
         if let unconfirmed = context.gate(action: "assistant.artifacts.add", target: target, question: addQuestion(kind, body: body)) {
             return unconfirmed
         }
-        return savedArtifactRecord(store.add(kind: kind, body: body), created: true, save: store.lastSave)
+        return savedArtifactRecord(store.add(kind: kind, body: body, sensitivity: sensitivity), created: true, save: store.lastSave)
     }
 
     /// The app's question for a new artifact, naming its kind and text.
@@ -447,7 +493,9 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
     /// a second copy beside the first, once the user, shown the text it
     /// replaces and the new text, confirmed it.
     @MainActor
-    static func replaceArtifactBody(_ idStr: String, body: String, store: AssistantArtifactStore, context: DestructiveActionContext) -> FactValue {
+    static func replaceArtifactBody(
+        _ idStr: String, body: String, store: AssistantArtifactStore, sensitivity: TurnSensitivity?, context: DestructiveActionContext
+    ) -> FactValue {
         guard let id = UUID(uuidString: idStr) else {
             return .missing(reason: .invalidParameter, detail: "id must be the UUID an earlier save returned")
         }
@@ -459,7 +507,7 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         if let unconfirmed = context.gate(action: "assistant.artifacts.replace", target: idStr + "\n" + body, question: question) {
             return unconfirmed
         }
-        guard let updated = store.updateBody(id: id, body: body) else {
+        guard let updated = store.updateBody(id: id, body: body, sensitivity: sensitivity) else {
             return .missing(reason: .notRecorded, detail: "no artifact with id \(idStr); save it without an id to start it")
         }
         return savedArtifactRecord(updated, created: false, save: store.lastSave)
@@ -536,6 +584,9 @@ struct AssistantMemoryNamespace: FactNamespaceResolver {
         }
         guard latestUserMessageContains(args["user_quote"]) else {
             return Self.userRequestRequired("change an artifact's status")
+        }
+        guard visibleArtifact(id) != nil else {
+            return .missing(reason: .notRecorded, detail: "no artifact with id \(id.uuidString)")
         }
         return Self.updateArtifactStatus(id: id, status: status, store: services.assistantArtifactStore, context: .live(services))
     }

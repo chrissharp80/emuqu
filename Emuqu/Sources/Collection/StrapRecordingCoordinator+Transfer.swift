@@ -22,48 +22,56 @@ extension StrapRecordingCoordinator {
     /// only older recordings throws `noRecordingSinceSessionStart` rather
     /// than hand back an earlier night as this one.
     ///
-    /// Each phase runs under `budget`'s hard deadline, and `cancelActiveTransfer()`
-    /// ends it at once. Whatever happens, the app's recording state is left
-    /// settled, never mid-`.stopping` or `.fetching`.
-    func fetchRecording(recordedSince: Date?, budget: StrapRecordingPolicy.TransferBudget) async throws -> StrapRecording {
-        try await fetchRecording(.newest(since: recordedSince), budget: budget)
+    /// Each phase runs under `budget`'s hard deadline, and a Cancel of
+    /// `transfer` (`cancel(_:)`) ends it at once. Whatever happens, the app's recording state is left
+    /// settled, never mid-`.stopping` or `.fetching`. `transfer` is the
+    /// calling flow's (`beginTransfer`), which a Cancel marks.
+    func fetchRecording(
+        recordedSince: Date?, budget: StrapRecordingPolicy.TransferBudget, transfer: StrapTransfer
+    ) async throws -> StrapRecording {
+        try await fetchRecording(.newest(since: recordedSince), budget: budget, transfer: transfer)
     }
 
     /// `fetchRecording(recordedSince:budget:)` for the recording this app
     /// started for a device-recording session: on a Verity Sense, the
     /// recordings the sensor listed just before that start are left out
     /// (`StrapRecordingSelection.armedRecording`).
-    func fetchArmedRecording(recordedSince: Date?, budget: StrapRecordingPolicy.TransferBudget) async throws -> StrapRecording {
-        try await fetchRecording(.armedRecording(since: recordedSince), budget: budget)
+    func fetchArmedRecording(
+        recordedSince: Date?, budget: StrapRecordingPolicy.TransferBudget, transfer: StrapTransfer
+    ) async throws -> StrapRecording {
+        try await fetchRecording(.armedRecording(since: recordedSince), budget: budget, transfer: transfer)
     }
 
     /// One H10 exercise by the id it is stored under: the rescue of each
     /// recording the app does not hold before a start clears the strap.
-    func fetchRecording(exerciseId: String, budget: StrapRecordingPolicy.TransferBudget) async throws -> StrapRecording {
-        try await fetchRecording(.exercise(id: exerciseId), budget: budget)
+    func fetchRecording(
+        exerciseId: String, budget: StrapRecordingPolicy.TransferBudget, transfer: StrapTransfer
+    ) async throws -> StrapRecording {
+        try await fetchRecording(.exercise(id: exerciseId), budget: budget, transfer: transfer)
     }
 
     private func fetchRecording(
-        _ selection: StrapRecordingSelection, budget: StrapRecordingPolicy.TransferBudget
+        _ selection: StrapRecordingSelection, budget: StrapRecordingPolicy.TransferBudget, transfer: StrapTransfer
     ) async throws -> StrapRecording {
         guard let api = strapAPI, let deviceId = linkState.connectedDeviceId,
               linkState.connectionState == .connected else { throw PolarManager.PolarError.notConnected }
         device.transfersInFlight += 1
         defer { device.transfersInFlight -= 1 }
+        if budget.showsProgress { device.shownTransfer = transfer }
         do {
-            let stopped = try await runBounded(seconds: budget.stopSeconds, phase: "stop") {
-                try await self.stopRunningRecording(api: api, deviceId: deviceId, showsProgress: budget.showsProgress)
+            let stopped = try await runBounded(seconds: budget.stopSeconds, phase: "stop", transfer: transfer) {
+                try await self.stopRunningRecording(api: api, deviceId: deviceId, showsProgress: budget.showsProgress, transfer: transfer)
             }
-            let recording = try await runBounded(seconds: budget.downloadSeconds, phase: "download") {
+            let recording = try await runBounded(seconds: budget.downloadSeconds, phase: "download", transfer: transfer) {
                 try await self.downloadWithRetries(
                     api: api, deviceId: deviceId, selection: selection,
-                    showsProgress: budget.showsProgress, justStopped: stopped
+                    showsProgress: budget.showsProgress, justStopped: stopped, transfer: transfer
                 )
             }
             await noteDownloaded(recording, showsProgress: budget.showsProgress)
             return recording
         } catch {
-            throw settleFailedTransfer(error)
+            throw settleFailedTransfer(error, transfer: transfer)
         }
     }
 
@@ -74,7 +82,7 @@ extension StrapRecordingCoordinator {
     /// (`quickFetchDecision`); an H10 keeps its file either way and is always
     /// asked.
     func fetchRecordingIfAvailable(
-        recordedSince: Date?, budget: StrapRecordingPolicy.TransferBudget = .unattended
+        recordedSince: Date?, budget: StrapRecordingPolicy.TransferBudget = .unattended, transfer: StrapTransfer
     ) async -> StrapRecording? {
         let decision = StrapRecordingPolicy.quickFetchDecision(
             hasAPI: strapAPI != nil, hasDeviceId: linkState.connectedDeviceId != nil,
@@ -85,7 +93,7 @@ extension StrapRecordingCoordinator {
             return nil
         }
         do {
-            return try await fetchRecording(recordedSince: recordedSince, budget: budget)
+            return try await fetchRecording(recordedSince: recordedSince, budget: budget, transfer: transfer)
         } catch {
             reportUnattendedFailure(error)
             return nil
@@ -104,34 +112,52 @@ extension StrapRecordingCoordinator {
 
     // MARK: - Starting, bounding and cancelling a transfer
 
-    /// A flow that is about to take something off the strap starts here. The
-    /// fetch itself never clears the flag: a Cancel or Skip tapped while the
-    /// flow was still reconnecting must survive into the download.
-    func beginTransfer() {
-        device.fetchCancelled = false
+    /// A flow that is about to take something off the strap starts here,
+    /// once, and passes the transfer to every step, its reconnect and each
+    /// item of a loop included, ending it when it is done (`endTransfer`).
+    /// Beginning never clears a Cancel: one tapped while the flow was still
+    /// reconnecting survives into the download, and one tapped during
+    /// another flow is not undone by this one starting.
+    func beginTransfer() -> StrapTransfer {
+        StrapTransfer()
     }
 
-    /// The user's Cancel: the flag stops the retry loop between attempts (the
-    /// transfer flows pass `!fetchCancelled` as the readiness wait's
-    /// `keepWaiting`, which `whenFeatureUsable` also checks before each
-    /// retry), and cancelling the running phase ends a call the strap never
-    /// answers.
-    func cancelActiveTransfer() {
-        device.fetchCancelled = true
-        device.activeTransfer?.cancel()
+    func endTransfer(_ transfer: StrapTransfer) {
+        if device.shownTransfer === transfer { device.shownTransfer = nil }
+    }
+
+    /// A Cancel of one flow's transfer: it is marked, which stops its retry
+    /// loop between attempts and its readiness waits (the transfer flows pass
+    /// `!transfer.isCancelled` as the wait's `keepWaiting`, which
+    /// `whenFeatureUsable` also checks before each retry), and the phase it
+    /// is running ends, so a call the strap never answers ends at once.
+    /// Other flows' transfers are left running.
+    func cancel(_ transfer: StrapTransfer) {
+        transfer.cancel()
         debugLog("[PolarManager] Fetch cancellation requested")
     }
 
-    /// One phase under its hard deadline, cancellable from `cancelActiveTransfer()`.
+    /// The Cancel on the Record screen's download progress: the transfer
+    /// whose progress it shows (`StrapRecordingState.shownTransfer`).
+    func cancelShownTransfer() {
+        guard let shown = device.shownTransfer else { return }
+        cancel(shown)
+    }
+
+    /// One phase under its hard deadline, cancellable by a Cancel of `transfer`.
     func runBounded<T: Sendable>(
-        seconds: UInt64, phase: String, _ operation: @escaping @Sendable () async throws -> T
+        seconds: UInt64, phase: String, transfer: StrapTransfer, _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        if device.fetchCancelled { throw CancellationError() }
+        if transfer.isCancelled { throw CancellationError() }
         let timeout = PolarManager.PolarError.fetchFailed("strap \(phase) timed out after \(seconds)s (strap unresponsive)")
         let task = Task { try await Deadline.race(seconds: TimeInterval(seconds), timeout: timeout, operation: operation) }
         let handle = StrapTransferHandle(cancel: { task.cancel() })
         device.activeTransfer = handle
-        defer { if device.activeTransfer?.id == handle.id { device.activeTransfer = nil } }
+        transfer.setRunningPhase(handle.cancel)
+        defer {
+            transfer.setRunningPhase(nil)
+            if device.activeTransfer?.id == handle.id { device.activeTransfer = nil }
+        }
         return try await withTaskCancellationHandler {
             try await task.value
         } onCancel: {
@@ -144,10 +170,10 @@ extension StrapRecordingCoordinator {
     /// reads as one to the caller, since the user asked for it to stop; when
     /// it had also failed some other way (a phase deadline that ran out
     /// after the Cancel), that cause goes in the log rather than being lost.
-    private func settleFailedTransfer(_ error: Error) -> Error {
+    private func settleFailedTransfer(_ error: Error, transfer: StrapTransfer) -> Error {
         device.fetchProgress = nil
         if device.recordingState != .idle { device.recordingState = .idle }
-        guard error is CancellationError || device.fetchCancelled else {
+        guard error is CancellationError || transfer.isCancelled else {
             debugLog("[PolarManager] Strap transfer failed: \(error)")
             return error
         }
@@ -160,7 +186,8 @@ extension StrapRecordingCoordinator {
     /// download is on record, but not as saved: the beats are only in memory
     /// until the flow that took them writes them to disk and says so
     /// (`noteSaved`, `noteDownloadsSaved`), and until then the strap's copy
-    /// stays recoverable and is never cleared.
+    /// stays recoverable and is never cleared. The finished progress clears
+    /// itself after a beat; the transfer does not wait for it.
     private func noteDownloaded(_ recording: StrapRecording, showsProgress: Bool) async {
         device.recordingState = .idle
         device.hasStoredExercise = true
@@ -170,9 +197,7 @@ extension StrapRecordingCoordinator {
         }
         debugLog("[PolarManager] Downloaded \(recording.points.count) beats, started \(recording.startedAt?.description ?? "unknown")")
         guard showsProgress else { return }
-        await device.updateProgress(.complete, progress: 1.0, message: "Downloaded \(recording.points.count) heartbeats!")
-        await Self.sleepIgnoringCancellation(500_000_000, context: "strap download completion UI delay")
-        device.fetchProgress = nil
+        await device.showDownloadCompleteBriefly(message: "Downloaded \(recording.points.count) heartbeats!")
     }
 
     // MARK: - Reconnecting for a transfer
@@ -181,8 +206,8 @@ extension StrapRecordingCoordinator {
     /// recording and holding before anything is decided from those flags.
     /// True when the strap is connected. Bounded by
     /// `StrapRecordingPolicy.reconnectWindowSeconds` and ended at once by
-    /// Cancel or Skip.
-    func reconnectForTransfer() async -> Bool {
+    /// Cancel or Skip, which mark `transfer`.
+    func reconnectForTransfer(_ transfer: StrapTransfer) async -> Bool {
         guard linkState.connectionState != .connected else { return true }
         debugLog("[PolarManager] Strap not connected — reconnecting for the transfer…")
         discovery.connectToLastDevice()
@@ -190,7 +215,7 @@ extension StrapRecordingCoordinator {
         device.transfersInFlight += 1
         defer { device.transfersInFlight -= 1 }
         do {
-            return try await runBounded(seconds: UInt64(window) + 5, phase: "reconnect") {
+            return try await runBounded(seconds: UInt64(window) + 5, phase: "reconnect", transfer: transfer) {
                 await self.awaitLinkAndRecordingState(until: Date().addingTimeInterval(window))
             }
         } catch {
@@ -229,12 +254,14 @@ extension StrapRecordingCoordinator {
 
     /// Stop whatever the strap is recording, as its own status reports it.
     /// True when a recording was running and is now stopped.
-    private func stopRunningRecording(api: any StrapRadio, deviceId: String, showsProgress: Bool) async throws -> Bool {
+    private func stopRunningRecording(
+        api: any StrapRadio, deviceId: String, showsProgress: Bool, transfer: StrapTransfer
+    ) async throws -> Bool {
         if linkState.connectedDeviceType == .veritySense {
-            return try await stopVeritySenseIfRecording(api: api, deviceId: deviceId, showsProgress: showsProgress)
+            return try await stopVeritySenseIfRecording(api: api, deviceId: deviceId, showsProgress: showsProgress, transfer: transfer)
         }
         return try await stopH10Recording(
-            api: api, deviceId: deviceId, awaitFinalize: true, showsProgress: showsProgress, cancellable: true,
+            api: api, deviceId: deviceId, awaitFinalize: true, showsProgress: showsProgress, transfer: transfer,
             streamHoldsIt: false
         )
     }
@@ -251,14 +278,18 @@ extension StrapRecordingCoordinator {
     /// late answer resumes it. Acting on it would stop the strap after the
     /// caller moved on, possibly ending a recording started since, so a
     /// cancelled stop sends nothing.
+    ///
+    /// `transfer` is the flow's whose Cancel ends the readiness wait; nil for
+    /// a stop no Cancel may skip (a stale Cancel must not leave the strap
+    /// running).
     func stopH10Recording(
-        api: any StrapRadio, deviceId: String, awaitFinalize: Bool, showsProgress: Bool, cancellable: Bool,
+        api: any StrapRadio, deviceId: String, awaitFinalize: Bool, showsProgress: Bool, transfer: StrapTransfer?,
         streamHoldsIt: Bool
     ) async throws -> Bool {
         if showsProgress { await device.updateProgress(.stopping, progress: 0.05, message: "Checking recording status...") }
         let status = try await link.whenFeatureUsable(
             .h10Recording, until: Date().addingTimeInterval(StrapRecordingPolicy.featureReadyWindowSeconds),
-            while: { !cancellable || !device.fetchCancelled },
+            while: { transfer?.isCancelled != true },
             perform: { try await h10RecordingStatus(api: api, deviceId: deviceId) }
         )
         try Task.checkCancellation()
@@ -272,7 +303,7 @@ extension StrapRecordingCoordinator {
         let startedAt = StrapExerciseDecoder.recordingStart(fromExerciseId: status.entryId)
         markRecordingStopped(startedAt: startedAt)
         if streamHoldsIt, let startedAt { device.downloadLedger.markSaved(recordingStartedAt: startedAt) }
-        if awaitFinalize { await awaitH10FileFinalize(api: api, deviceId: deviceId, entryId: status.entryId, showsProgress: showsProgress) }
+        if awaitFinalize { await awaitH10FileFinalize(api: api, deviceId: deviceId, entryId: status.entryId, showsProgress: showsProgress, transfer: transfer) }
         return true
     }
 
@@ -287,24 +318,28 @@ extension StrapRecordingCoordinator {
     }
 
     /// A Verity Sense lists only completed recordings, so a running one is
-    /// stopped first. A stop that fails is logged and the completed
-    /// recordings are read anyway.
-    private func stopVeritySenseIfRecording(api: any StrapRadio, deviceId: String, showsProgress: Bool) async throws -> Bool {
+    /// stopped first and the listing is read until it holds the recording
+    /// just closed (`awaitVerityListing`). A stop that fails is logged and the
+    /// completed recordings are read anyway.
+    private func stopVeritySenseIfRecording(
+        api: any StrapRadio, deviceId: String, showsProgress: Bool, transfer: StrapTransfer
+    ) async throws -> Bool {
         let ongoing = try await link.whenFeatureUsable(
             .offlineRecording, until: Date().addingTimeInterval(StrapRecordingPolicy.featureReadyWindowSeconds),
-            while: { !device.fetchCancelled },
+            while: { !transfer.isCancelled },
             perform: { try await veritySenseRecordingStatus(api: api, deviceId: deviceId) }
         )
         guard ongoing else { return false }
         if showsProgress { await device.updateProgress(.stopping, progress: 0.05, message: "Stopping recording...") }
+        let listedBefore = await verityListedKeys(api: api, deviceId: deviceId)
         do {
             try await stopOfflinePpiRecording()
-            await sleepQuietly(500_000_000, context: "Verity Sense stop before download")
-            return true
         } catch {
             debugLog("[PolarManager] Could not stop the Verity Sense recording — reading completed ones: \(error)")
             return false
         }
+        await awaitVerityListing(api: api, deviceId: deviceId, before: listedBefore, transfer: transfer)
+        return true
     }
 
     /// Wait for the H10 to list the finished file before the download reads
@@ -314,11 +349,13 @@ extension StrapRecordingCoordinator {
     /// (`entryId`; any entry when the strap gave none), so an older exercise
     /// still listed does not end the wait. Bounded so a missing file falls
     /// through to the retry loop.
-    private func awaitH10FileFinalize(api: any StrapRadio, deviceId: String, entryId: String, showsProgress: Bool) async {
+    private func awaitH10FileFinalize(
+        api: any StrapRadio, deviceId: String, entryId: String, showsProgress: Bool, transfer: StrapTransfer?
+    ) async {
         if showsProgress { await device.updateProgress(.finalizing, progress: 0.2, message: "Strap is saving data...") }
         let started = Date()
         for poll in 1 ... 30 {
-            if device.fetchCancelled || Task.isCancelled { return }
+            if transfer?.isCancelled == true || Task.isCancelled { return }
             if await h10Lists(entryId: entryId, api: api, deviceId: deviceId) {
                 debugLog("[MorningTiming] H10 finalize ready after \(Int(Date().timeIntervalSince(started) * 1000))ms (\(poll) polls)")
                 return
@@ -359,7 +396,7 @@ extension StrapRecordingCoordinator {
                 timeout: PolarManager.PolarError.fetchFailed("H10 stop timed out after \(budget.stopSeconds)s")
             ) {
                 try await self.stopH10Recording(
-                    api: api, deviceId: deviceId, awaitFinalize: false, showsProgress: false, cancellable: false,
+                    api: api, deviceId: deviceId, awaitFinalize: false, showsProgress: false, transfer: nil,
                     streamHoldsIt: streamHoldsIt
                 )
             }
@@ -384,7 +421,9 @@ extension StrapRecordingCoordinator {
     func stopRecordingAfterSave(streamHoldsIt: Bool) async {
         device.transfersInFlight += 1
         defer { device.transfersInFlight -= 1 }
-        guard await reconnectForTransfer() else {
+        let transfer = beginTransfer()
+        defer { endTransfer(transfer) }
+        guard await reconnectForTransfer(transfer) else {
             debugLogExternal("The strap didn't come back after the workout, so its own recording couldn't be stopped. It is asked again before the next recording starts.", cause: .strap)
             return
         }
@@ -396,21 +435,22 @@ extension StrapRecordingCoordinator {
     /// Quick retries while a just-stopped file finishes writing, then link
     /// resets for a transfer the SDK has wedged (`StrapRecordingPolicy.retryStep`).
     private func downloadWithRetries(
-        api: any StrapRadio, deviceId: String, selection: StrapRecordingSelection, showsProgress: Bool, justStopped: Bool
+        api: any StrapRadio, deviceId: String, selection: StrapRecordingSelection, showsProgress: Bool, justStopped: Bool,
+        transfer: StrapTransfer
     ) async throws -> StrapRecording {
         var attempt = 1
         while true {
-            if device.fetchCancelled || Task.isCancelled { throw CancellationError() }
+            if transfer.isCancelled || Task.isCancelled { throw CancellationError() }
             do {
                 return try await readWhenUsable(
-                    api: api, deviceId: deviceId, selection: selection, attempt: attempt, showsProgress: showsProgress
+                    api: api, deviceId: deviceId, selection: selection, attempt: attempt, showsProgress: showsProgress, transfer: transfer
                 )
             } catch {
                 let failure = Self.classify(error)
                 debugLog("[PolarManager] Strap download attempt \(attempt) failed (\(failure)) \(Self.errorIdentity(error)): \(error)", level: .warning)
                 try await prepareNextAttempt(
                     StrapRecordingPolicy.retryStep(after: failure, attempt: attempt, justStopped: justStopped),
-                    after: error, attempt: attempt, showsProgress: showsProgress
+                    after: error, attempt: attempt, showsProgress: showsProgress, transfer: transfer
                 )
                 attempt += 1
             }
@@ -418,11 +458,12 @@ extension StrapRecordingCoordinator {
     }
 
     private func readWhenUsable(
-        api: any StrapRadio, deviceId: String, selection: StrapRecordingSelection, attempt: Int, showsProgress: Bool
+        api: any StrapRadio, deviceId: String, selection: StrapRecordingSelection, attempt: Int, showsProgress: Bool,
+        transfer: StrapTransfer
     ) async throws -> StrapRecording {
         try await link.whenFeatureUsable(
             downloadFeature, until: Date().addingTimeInterval(StrapRecordingPolicy.featureReadyWindowSeconds),
-            while: { !device.fetchCancelled },
+            while: { !transfer.isCancelled },
             perform: {
                 try await readRecording(
                     api: api, deviceId: deviceId, selection: selection, attempt: attempt, showsProgress: showsProgress
@@ -489,7 +530,7 @@ extension StrapRecordingCoordinator {
     }
 
     private func prepareNextAttempt(
-        _ step: StrapRecordingPolicy.RetryStep, after error: Error, attempt: Int, showsProgress: Bool
+        _ step: StrapRecordingPolicy.RetryStep, after error: Error, attempt: Int, showsProgress: Bool, transfer: StrapTransfer
     ) async throws {
         switch step {
         case .giveUp:
@@ -500,13 +541,13 @@ extension StrapRecordingCoordinator {
             if showsProgress {
                 await device.updateProgress(.reconnecting, progress: 0.35, attempt: attempt + 1, maxAttempts: StrapRecordingPolicy.maxDownloadAttempts, message: "Resetting connection...")
             }
-            await resetLinkForRetry()
+            await resetLinkForRetry(transfer)
         }
     }
 
     /// Reset the link, then wait on its own events for the strap to come back
     /// and its recording feature to be usable again.
-    private func resetLinkForRetry() async {
+    private func resetLinkForRetry(_ transfer: StrapTransfer) async {
         debugLog("[PolarManager] Resetting the strap link before the next download attempt...")
         if link.beginLinkReset() {
             _ = await link.awaitDisconnection(until: Date().addingTimeInterval(StrapRecordingPolicy.linkDropWaitSeconds))
@@ -514,7 +555,7 @@ extension StrapRecordingCoordinator {
         let outcome = await link.awaitFeature(
             downloadFeature,
             until: Date().addingTimeInterval(StrapRecordingPolicy.featureReadyWindowSeconds),
-            while: { !device.fetchCancelled }
+            while: { !transfer.isCancelled }
         )
         debugLog("[PolarManager] Link reset for retry — \(downloadFeature): \(outcome)")
     }
@@ -629,15 +670,6 @@ extension StrapRecordingCoordinator {
     private static func convertToRRPoints(_ exercise: PolarExerciseData) -> [RRPoint] {
         debugLog("[PolarManager] Converting exercise data: \(exercise.samples.count) samples")
         return StrapExerciseDecoder.rrPoints(fromIntervalsMs: exercise.samples.map(Int.init))
-    }
-
-    /// Preserve non-throwing sleep semantics while surfacing interruptions in logs.
-    private static func sleepIgnoringCancellation(_ nanoseconds: UInt64, context: String) async {
-        do {
-            try await Task.sleep(nanoseconds: nanoseconds)
-        } catch {
-            debugLog("[PolarManager] Sleep interrupted during \(context): \(error)")
-        }
     }
 }
 

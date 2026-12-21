@@ -1,241 +1,4 @@
 import Foundation
-import HealthKit
-
-// MARK: - Split
-
-/// A split is a fixed-distance segment (typically 1 km or 1 mi) auto-emitted
-/// during a GPS workout. Indoor sessions have no splits.
-struct Split: Codable, Equatable {
-    let index: Int                      // 1-based
-    let distanceMeters: Double
-    let durationSeconds: Double
-    let averageHR: Double?
-    let averagePaceSecPerKm: Double?
-    let elevationGainMeters: Double?
-    /// Avg α1 over the split window. `nil` for splits
-    /// computed before this field was added (older sessions decode to
-    /// `nil` via `decodeIfPresent` semantics) or for splits where no
-    /// usable α1 samples landed in the window. The summary view shows
-    /// the column only when the value is present.
-    var averageAlpha1: Double?
-}
-
-// MARK: - Lap
-
-/// A lap: a user- or interval-triggered segment (not distance-based). The
-/// recorder does not create laps today; the type is kept so `laps` stored by
-/// another build still decodes, and the iCloud copy strips its heart rate.
-struct Lap: Codable, Equatable {
-    let index: Int
-    let startOffsetSec: Double          // from session start
-    let endOffsetSec: Double
-    let distanceMeters: Double?
-    let averageHR: Double?
-    let maxHR: Double?
-    let averagePaceSecPerKm: Double?
-}
-
-// MARK: - Live Marker
-
-/// A timestamped marker for the post-session timeline (interval transitions,
-/// hill crests, user taps, sensor disconnects). Nothing in the app places
-/// markers today; the type is kept so `liveMarkers` stored by another build
-/// still decodes and round-trips.
-struct LiveMarker: Codable, Equatable {
-    enum Kind: String, Codable {
-        case userFlag
-        case intervalStart
-        case intervalEnd
-        case hillTop
-        case strapDisconnect
-        case strapReconnect
-        case autoPause
-        case autoResume
-    }
-
-    let kind: Kind
-    let offsetSec: Double
-    let note: String?
-}
-
-// MARK: - Per-tick Sample
-//
-// Captured once per UI tick (~1 Hz) during recording so the post-summary can
-// draw actual charts (HR over time, pace over time, cadence over time) instead
-// of relying on aggregates. We keep it simple: sparse optional fields, one
-// row per second. A 60-minute workout is 3600 rows — a few hundred KB at
-// most after zlib compression, well worth the explainability.
-struct WorkoutSample: Codable, Equatable {
-    /// Seconds since session start.
-    let offsetSec: Int
-    /// Smoothed HR (bpm). Nil when the strap was silent at this tick.
-    let heartRate: Int?
-    /// Cumulative distance in meters at this tick. Reflects max(GPS,
-    /// pedometer, foot-pod) so indoor sports without GPS still get a curve.
-    let distanceMeters: Double?
-    /// Instantaneous pace in seconds per kilometer. Nil when speed too low
-    /// to be meaningful (we'd get 40-minute-mile artifacts otherwise).
-    let paceSecPerKm: Double?
-    /// Live cadence. Foot-pod reading if connected, else pedometer. Nil for
-    /// bike sports.
-    let cadenceStepsPerMin: Double?
-    /// Altitude in meters (if GPS was contributing).
-    let altitudeMeters: Double?
-    /// DFA α1 at this tick — informative for post-session physiology charts.
-    let alpha1: Double?
-    /// METs at this tick — derived from speed + grade + sport as a rough
-    /// energy-expenditure proxy. "Rough" because we don't have a treadmill
-    /// integration or power meter input; METs from heart rate alone would
-    /// require a user VO2max and is less reliable.
-    let mets: Double?
-    /// Instantaneous power in watts from a connected foot-pod / running
-    /// power meter (Stryd). Nil when no power-capable pod is active.
-    let powerWatts: Int?
-
-    /// A copy with α1 replaced. Used by the post-session re-analyzer, which
-    /// recomputes α1 from the raw RR series and leaves every other field alone.
-    func withAlpha1(_ alpha1: Double?) -> WorkoutSample {
-        WorkoutSample(
-            offsetSec: offsetSec,
-            heartRate: heartRate,
-            distanceMeters: distanceMeters,
-            paceSecPerKm: paceSecPerKm,
-            cadenceStepsPerMin: cadenceStepsPerMin,
-            altitudeMeters: altitudeMeters,
-            alpha1: alpha1,
-            mets: mets,
-            powerWatts: powerWatts
-        )
-    }
-
-    /// A copy with `heartRate` replaced. Used by the finalize-time wrist-HR
-    /// backfill, which splices Apple Watch HR into ticks where the strap was
-    /// silent and leaves every other field alone.
-    func withHeartRate(_ heartRate: Int?) -> WorkoutSample {
-        WorkoutSample(
-            offsetSec: offsetSec,
-            heartRate: heartRate,
-            distanceMeters: distanceMeters,
-            paceSecPerKm: paceSecPerKm,
-            cadenceStepsPerMin: cadenceStepsPerMin,
-            altitudeMeters: altitudeMeters,
-            alpha1: alpha1,
-            mets: mets,
-            powerWatts: powerWatts
-        )
-    }
-
-    // Custom decode so older sessions (before powerWatts existed) don't fail
-    // to deserialize. Every other field is required from day one.
-    enum CodingKeys: String, CodingKey {
-        case offsetSec, heartRate, distanceMeters, paceSecPerKm
-        case cadenceStepsPerMin, altitudeMeters, alpha1, mets, powerWatts
-    }
-
-    init(
-        offsetSec: Int,
-        heartRate: Int? = nil,
-        distanceMeters: Double? = nil,
-        paceSecPerKm: Double? = nil,
-        cadenceStepsPerMin: Double? = nil,
-        altitudeMeters: Double? = nil,
-        alpha1: Double? = nil,
-        mets: Double? = nil,
-        powerWatts: Int? = nil
-    ) {
-        self.offsetSec = offsetSec
-        self.heartRate = heartRate
-        self.distanceMeters = distanceMeters
-        self.paceSecPerKm = paceSecPerKm
-        self.cadenceStepsPerMin = cadenceStepsPerMin
-        self.altitudeMeters = altitudeMeters
-        self.alpha1 = alpha1
-        self.mets = mets
-        self.powerWatts = powerWatts
-    }
-
-    // spec:long-function A Codable decoder cannot be decomposed in Swift:
-    // every stored property must be initialized before any method on `self`
-    // may be called, so a `private mutating func decodeX(...)` helper is
-    // rejected outright, and `let` properties can only be assigned by `init`.
-    // The alternatives are defaulting every property in its declaration (which
-    // turns a missing assignment from a compile error into a silent nil) or
-    // restructuring the on-disk JSON (a data migration, for a formatting rule).
-    // Body is one assignment per field, in the same order as the encoder.
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        offsetSec = try c.decode(Int.self, forKey: .offsetSec)
-        heartRate = try c.decodeIfPresent(Int.self, forKey: .heartRate)
-        distanceMeters = try c.decodeIfPresent(Double.self, forKey: .distanceMeters)
-        paceSecPerKm = try c.decodeIfPresent(Double.self, forKey: .paceSecPerKm)
-        cadenceStepsPerMin = try c.decodeIfPresent(Double.self, forKey: .cadenceStepsPerMin)
-        altitudeMeters = try c.decodeIfPresent(Double.self, forKey: .altitudeMeters)
-        alpha1 = try c.decodeIfPresent(Double.self, forKey: .alpha1)
-        mets = try c.decodeIfPresent(Double.self, forKey: .mets)
-        powerWatts = try c.decodeIfPresent(Int.self, forKey: .powerWatts)
-    }
-}
-
-// MARK: - Pause spans
-
-/// One pause in a recorded workout, as `PauseTimeline.Span` records it.
-struct WorkoutPauseSpan: Codable, Equatable, Sendable {
-    /// The active (pause-excluded) second the pause began at.
-    let atElapsed: Int
-    /// The pause's wall-clock length in seconds.
-    let seconds: Double
-
-    /// A recording's pauses for `WorkoutMetadata.pauseSpans`; nil when there
-    /// were none.
-    static func spans(of timeline: PauseTimeline) -> [WorkoutPauseSpan]? {
-        let spans = timeline.spans.map { WorkoutPauseSpan(atElapsed: $0.atElapsed, seconds: $0.seconds) }
-        return spans.isEmpty ? nil : spans
-    }
-}
-
-extension WorkoutMetadata {
-    /// The pause-excluded second, the clock of `WorkoutSample.offsetSec`, of a
-    /// moment `wallClockSeconds` after the workout started: wall time minus
-    /// the pauses that ended before it. A moment inside a pause maps to the
-    /// second the pause began. Without recorded pauses the clocks agree.
-    func activeOffset(forWallClockSeconds wallClockSeconds: Double) -> Int {
-        var pausedBefore = 0.0
-        for span in (pauseSpans ?? []).sorted(by: { $0.atElapsed < $1.atElapsed }) {
-            let pauseStart = Double(span.atElapsed) + pausedBefore
-            guard wallClockSeconds > pauseStart else { break }
-            if wallClockSeconds < pauseStart + span.seconds { return span.atElapsed }
-            pausedBefore += span.seconds
-        }
-        return Int(wallClockSeconds - pausedBefore)
-    }
-
-    /// The inverse of `activeOffset(forWallClockSeconds:)`: seconds after the
-    /// workout started, on the wall clock, of the pause-excluded second
-    /// `activeOffset` — the active second plus every pause that began before
-    /// it. The second a pause began at maps to the start of that pause.
-    func wallClockSeconds(forActiveOffset activeOffset: Int) -> Double {
-        let pausedBefore = (pauseSpans ?? []).reduce(0.0) { total, span in
-            span.atElapsed < activeOffset ? total + span.seconds : total
-        }
-        return Double(activeOffset) + pausedBefore
-    }
-
-    /// Seconds of the workout spent moving, the clock pace, calories and a
-    /// TCX lap's timer time are measured on: the active time stored at save
-    /// (`activeSeconds`), else the last per-second sample's
-    /// offset (the ticker records none while paused), else
-    /// `wallClockDuration` less the recorded pauses. Nil when neither is
-    /// known.
-    func movingSeconds(wallClockDuration: Double?) -> Double? {
-        if let activeSeconds, activeSeconds > 0 { return activeSeconds }
-        if let moving = totalDurationSec(), moving > 0 { return moving }
-        guard let wallClockDuration else { return nil }
-        let paused = (pauseSpans ?? []).reduce(0.0) { $0 + $1.seconds }
-        return max(0, wallClockDuration - paused)
-    }
-}
-
-// MARK: - Workout Metadata
 
 /// All workout-specific data attached to an HRVSession whose sessionType is
 /// `.workout`. Non-workout sessions leave this nil.
@@ -273,6 +36,36 @@ struct WorkoutMetadata: Codable, Equatable {
     /// Total distance covered in meters (GPS-derived, treadmill pedometer, or
     /// indoor-bike trainer).
     var distanceMeters: Double?
+    /// The sensor `distanceMeters` came from. Nil for a workout saved before
+    /// it was kept, one rebuilt from per-second rows that do not say which
+    /// sensor led, and one with no distance (`distanceMayBeFromPedometer`).
+    var distanceSource: WorkoutDistanceSource?
+    /// True when the route (`gpsPolyline`, `gpsFixTimes`, `gpsSegmentStarts`)
+    /// and the splits measured along it were read from an Apple Watch
+    /// workout in Apple Health (`SessionRecoveryCoordinator.recoverRouteFromAppleWatch`):
+    /// they stay out of iCloud and away from a provider that may train on its
+    /// input (`CloudSessionPayload.withoutAppleHealthReadings`). False for the
+    /// phone's own route in a rebuild; nil when nothing recorded it
+    /// (`routeMayBeFromAppleHealth`).
+    var routeFromAppleHealth: Bool?
+    /// True when the elevation gain and loss were measured along that route
+    /// (no barometer reading was kept); false when a rebuild measured it
+    /// otherwise; nil when nothing recorded it.
+    var elevationFromAppleHealth: Bool?
+
+    /// Whether the route may be Apple Health's: marked so, or the route of a
+    /// rebuilt workout (`recoveredAt`) saved before rebuilds recorded where
+    /// their route came from, which may have been read from an Apple Watch
+    /// workout. Every reader that keeps a route from iCloud or from a
+    /// provider that may train on its input asks this, never the mark alone.
+    var routeMayBeFromAppleHealth: Bool {
+        routeFromAppleHealth ?? (recoveredAt != nil)
+    }
+
+    /// The same for the elevation measured along that route.
+    var elevationMayBeFromAppleHealth: Bool {
+        elevationFromAppleHealth ?? (recoveredAt != nil)
+    }
     /// Total elevation gain in meters.
     var elevationGainMeters: Double?
     var elevationLossMeters: Double?
@@ -304,6 +97,12 @@ struct WorkoutMetadata: Codable, Equatable {
     /// (Apple Watch wrist HR) rather than the strap. The iCloud upload drops
     /// those rows' heart rate; this device keeps it. Nil when no row did.
     var healthKitHROffsets: [Int]?
+    /// `offsetSec` of each sample whose distance or pace the iPhone
+    /// pedometer measured (`WorkoutCapture.pedometerOffsets`), a Core Motion
+    /// reading a provider that may train on its input is not given
+    /// (`HealthDataShaping`, `pedometerRows`). Empty when no row was. Nil for
+    /// a workout saved before the rows were marked.
+    var pedometerOffsets: [Int]?
     /// Every GPS fix with its chip speed, and every barometer reading, as
     /// recorded: what the VO2max estimate reads grade and speed from. App-
     /// recorded like `gpsPolyline`, so it travels to iCloud as the route does.
@@ -333,6 +132,14 @@ struct WorkoutMetadata: Codable, Equatable {
     /// Heart-rate Training Stress Score (TrainingPeaks convention).
     var hrTSS: Double?
 
+    /// The METs load (`computedMETLoad`) worked out from the rows when they
+    /// were saved, kept so the load reads the same where a row's METs are
+    /// left out (`HealthDataShaping.withoutMotionReadings`): on another
+    /// device that pulled the workout, and for a provider that may train on
+    /// its input. Nil for a workout saved before it was kept, until
+    /// `WorkoutMETLoadBackfill` fills it on the device that holds the rows.
+    var metLoad: Double?
+
     /// Active energy, kcal, written just after the workout was saved
     /// (`WorkoutEnergyWriteBack`): the per-tick METs plus the climb, at the
     /// body weight in effect on the workout's date
@@ -341,6 +148,16 @@ struct WorkoutMetadata: Codable, Equatable {
     /// Nil for a workout saved without it, whose calories come from its
     /// samples at the Settings weight.
     var activeKilocalories: Double?
+
+    /// True when the AI snapshot's max heart rate and the analysis
+    /// snapshot's zone times were worked out at a max heart rate set by
+    /// formula from a birthday Apple Health filled in; false when not; nil on
+    /// a workout saved before it was recorded. Recorded as they are worked
+    /// out (`WorkoutMetadata+AppleHealthMarks.swift`).
+    var maxHeartRateFromAppleHealth: Bool?
+    /// The same for the active energy and the snapshot's calories and a body
+    /// weight Apple Health filled in or supplied (`WorkoutEnergyWriteBack`).
+    var bodyWeightFromAppleHealth: Bool?
 
     // MARK: Pre-computed analysis snapshot
     //
@@ -386,6 +203,11 @@ struct WorkoutMetadata: Codable, Equatable {
     /// here so the summary doesn't need to re-resolve the route ID
     /// against `SavedRouteStore` on every render.
     var extrapolationRouteName: String?
+    /// True when that route may be one read from an Apple Watch workout in
+    /// Apple Health (`SavedRoute.mayBeFromAppleHealth`); false when not; nil
+    /// on a workout saved before it was recorded
+    /// (`extrapolationNameMayBeFromAppleHealth`).
+    var extrapolationRouteFromAppleHealth: Bool?
 
     /// Name of the saved-library route this workout was
     /// bound to at start (auto-recognized OR user-loaded). Distinct
@@ -395,6 +217,9 @@ struct WorkoutMetadata: Codable, Equatable {
     /// queries can reliably filter past sessions for "the same loop."
     /// Nil for unbound / one-off GPX runs.
     var recognizedRouteName: String?
+    /// The same mark for the route `recognizedRouteName` names
+    /// (`recognizedRouteNameMayBeFromAppleHealth`).
+    var recognizedRouteFromAppleHealth: Bool?
 
     // MARK: Environment (heat acclimatization)
 
@@ -461,250 +286,12 @@ struct WorkoutMetadata: Codable, Equatable {
     /// reflected their fitness AT that time.
     var ftpAtTimeOfSession: Int?
 
-    // MARK: - Preferred training load (cross-source resolver)
-    //
-    // Published research (TrainingPeaks, Stryd RSS, Coggan)
-    // is consistent: power-based TSS is significantly more accurate than
-    // HR-based TSS for variable-intensity work because HR lags and
-    // undercounts surges. When a power meter contributed to the session,
-    // powerTSS is the canonical load number — not a fallback. This
-    // resolver makes that the rule across the app: display tiles, the
-    // recent-workouts list, the AI coach, and load-trajectory rows all
-    // pick the best available source through the same property.
-    //
-    // Scale note: powerTSS, hrTSS and the METs load are calibrated so
-    // 100 = one hour at threshold. luciaTRIMP (used only when no hrTSS was
-    // stored: HRmax or HRrest unknown at finalize, or a legacy session) and
-    // extrapolatedTRIMP (`RouteTRIMPEstimator`, the backup for HR-dropout
-    // sessions) are stored on Banister's TRIMP scale, and are placed on the
-    // TSS scale through the hrTSS rule (`HeartRateAnchors.tss`) before they
-    // are shown, summed or compared, so every tier reads on one scale.
-    enum TrainingLoadSource: String {
-        /// Coggan power-based TSS. Best available; HR-independent.
-        case power
-        /// HR-based TSS (HRSS formulation). Solid for steady efforts.
-        case hr
-        /// Metabolic-equivalent-of-task load derived from
-        /// the workout's per-sample `mets` curve (which itself comes
-        /// from sport × pace × grade). Works on any workout that has
-        /// GPS or foot-pod pace — no HR, no power, no saved route
-        /// required. Computed at read time from already-stored sample
-        /// data, so historical workouts fix themselves without a
-        /// migration.
-        case mets
-        /// Banister Lucia TRIMP. Older scale, last-resort.
-        case banister
-        /// Route-history extrapolation when HR was lost mid-workout.
-        case routeHistory
-
-        /// Whether the value stored for this source is on Banister's TRIMP
-        /// scale, so it goes through the hrTSS rule (`HeartRateAnchors.tss`)
-        /// before it meets a TSS.
-        var isTRIMPScale: Bool { self == .banister || self == .routeHistory }
-
-        /// Canonical short label for a workout's load. Every source's value
-        /// is on the TSS scale by the time it is shown (`preferredTrainingLoad`,
-        /// `effectiveLoad`), so every source reads "LOAD".
-        var displayLabel: String { String(localized: "LOAD", bundle: LanguageManager.appBundle) }
-    }
-
     /// The mean heart rate of the per-second samples, the readings each
     /// split's heart rate is the mean of. Nil when no sample carries one.
     var meanSampleHeartRate: Double? {
         let readings = (samples ?? []).compactMap(\.heartRate)
         guard !readings.isEmpty else { return nil }
         return Double(readings.reduce(0, +)) / Double(readings.count)
-    }
-
-    /// METs-based load on the same TSS scale (100 = 1 h
-    /// at threshold). Sum METs × dt across the sample stream to get
-    /// MET-hours, then normalize against a 12-MET threshold anchor
-    /// (Friel / ACSM convention for lactate-threshold metabolic rate
-    /// in a fit endurance athlete). The math is honest on its scale:
-    ///   • 1 hr steady walk at 4 METs → 33 (matches "easy aerobic")
-    ///   • 30 min hard run at 14 METs → 58 (matches "tempo")
-    ///   • 1 hr threshold ride at 12 METs → 100 (anchor)
-    ///
-    /// Why this is a sensible fallback above luciaTRIMP for HR-missing
-    /// sessions: it uses real captured physical motion (pace + grade)
-    /// rather than a synthesized HR. For the user's daily walk where
-    /// the strap dropped, this returns ~30–40 instead of 1.
-    ///
-    /// Uses the richest path the data supports: the per-sample stream, else
-    /// one bucket from distance and duration. The bucket's duration comes
-    /// from the per-second samples, so a session with a distance but no
-    /// samples returns nil, as does one with no usable motion data at all.
-    var computedMETLoad: Double? {
-        perSampleMETLoad() ?? bucketMETLoad()
-    }
-
-    /// Path A — per-sample integration. Most accurate; uses every pace+grade
-    /// tick. Skipped when the stream is too sparse or all-nil, and abandoned
-    /// unless at least a quarter of the samples carried a usable METs reading —
-    /// below that the foot pod / GPS usually stopped reporting pace partway
-    /// through, and integrating would dramatically underestimate the real effort.
-    private func perSampleMETLoad() -> Double? {
-        guard let samples, samples.count >= 30 else { return nil }
-        let sorted = samples.sorted { $0.offsetSec < $1.offsetSec }
-        var metHours = 0.0
-        var validRows = 0
-        for i in 0 ..< sorted.count {
-            guard let mets = sorted[i].mets, mets > 0 else { continue }
-            metHours += mets * Self.sampleSeconds(sorted, at: i) / 3600.0
-            validRows += 1
-        }
-        guard validRows * 4 >= sorted.count, metHours > 0.01 else { return nil }
-        return loadFromMETHours(metHours)
-    }
-
-    /// How long the sample at `i` represents. Capped at 30 s — anything longer
-    /// is a real recording gap (pause, GPS dropout) and we shouldn't claim the
-    /// user was working at the prior MET level through it.
-    private static func sampleSeconds(_ sorted: [WorkoutSample], at i: Int) -> Double {
-        guard i + 1 < sorted.count else { return 1.0 }
-        let gap = sorted[i + 1].offsetSec - sorted[i].offsetSec
-        return min(30.0, max(1.0, Double(gap)))
-    }
-
-    /// Path B — single-bucket fallback. Uses total distance, moving
-    /// duration and sport, so a walk whose per-sample pace was too sparse
-    /// for Path A (GPS dropped, or the Stryd didn't carry per-second pace)
-    /// still gets a load number here. The moving duration is the last
-    /// sample's offset (`totalDurationSec`), so a workout with no samples at
-    /// all gets nil from this path too.
-    ///
-    /// This is the path that keeps strap-dropped daily
-    /// walks from landing at "1 TRIMP" when every other tier returns nil.
-    /// Coarse but honest: the same MET table each per-sample MET uses
-    /// (`METLookup`), read once at the session's mean speed.
-    private func bucketMETLoad() -> Double? {
-        guard let distance = distanceMeters, distance > 50,
-              let avgKmh = averageKmh(),
-              let bucketMETs = METLookup.mets(sport: sport, speedKmh: avgKmh), bucketMETs > 0,
-              let durationSec = totalDurationSec(), durationSec >= 60
-        else { return nil }
-        return loadFromMETHours(bucketMETs * (durationSec / 3600.0))
-    }
-
-    /// Mean km/h from the session totals — distance / elapsed.
-    /// Used by the single-bucket METs fallback when per-sample pace
-    /// isn't usable.
-    private func averageKmh() -> Double? {
-        guard let distance = distanceMeters, distance > 0,
-              let durationSec = totalDurationSec(), durationSec > 0
-        else { return nil }
-        let km = distance / 1000.0
-        let hours = durationSec / 3600.0
-        let kmh = km / hours
-        // Sanity ceiling at 60 km/h — anything above means GPS
-        // accumulated noise (e.g. car-leg in the track). Don't
-        // claim a 30 MET sprint in that case.
-        guard kmh > 0.5, kmh < 60 else { return nil }
-        return kmh
-    }
-
-    /// Moving seconds: the last sample's offset. The ticker stamps each
-    /// sample with the moving-time counter and records none while paused,
-    /// so this excludes paused stretches. Nil without samples — the caller
-    /// is welcome to use `endDate - startDate` from the parent session.
-    private func totalDurationSec() -> Double? {
-        if let last = samples?.max(by: { $0.offsetSec < $1.offsetSec })?.offsetSec {
-            return Double(last)
-        }
-        return nil
-    }
-
-    private func loadFromMETHours(_ metHours: Double) -> Double? {
-        guard metHours > 0.01 else { return nil }
-        // Threshold-equivalent MET-hour for normalisation. 12 METs
-        // is a reasonable anchor for a fit endurance athlete's
-        // lactate threshold (ACSM / Friel). Could later be
-        // personalised from the user's VO2max, but a fixed anchor
-        // keeps the ratio self-consistent across sessions and
-        // across users until we do that work properly.
-        let thresholdMETs = 12.0
-        let load = metHours / thresholdMETs * 100.0
-        return load > 0.5 ? load : nil
-    }
-
-    /// Power TSS: the stored figure when there is one, otherwise derived at
-    /// read time from the stored NP and `ftp` (the user's effective FTP,
-    /// `FTPAnchors.current`), so a workout finalized before an FTP was known
-    /// gains one without a re-archive.
-    ///
-    /// Coggan formula: `IF² × moving hours × 100`, where
-    /// `IF = NP / FTP`, computed by `TrainingLoadPrecedence.readTimePowerTSS`
-    /// so this figure and the one ATL/CTL count are the same. Nil when NP or
-    /// FTP is missing.
-    func powerTSS(ftp: TrainingLoadPrecedence.FTPAnchors) -> Double? {
-        storedPowerTSS ?? TrainingLoadPrecedence.readTimePowerTSS(self, ftp: ftp)
-    }
-
-    /// The power TSS frozen at finalize, re-derived over MOVING time.
-    ///
-    /// TSS is IF² × hours of effort × 100, and NP is computed over the moving
-    /// samples only, so the hours must be moving hours too. A stored value can
-    /// cover start-to-stop wall-clock time, so a 60-minute ride with a 30-minute
-    /// café stop at IF 0.8 stores 96 TSS instead of 64. When the frozen
-    /// IF (which carries the FTP of that day) and the per-second samples are
-    /// both present, the moving-time figure is returned; otherwise the stored
-    /// value. Stored fields only, so it is safe off the main actor.
-    var storedPowerTSS: Double? {
-        if let intensity = intensityFactor, intensity > 0,
-           let movingSec = totalDurationSec(), movingSec > 60 {
-            return intensity * intensity * (movingSec / 3600.0) * 100.0
-        }
-        guard let stored = powerTSS, stored > 0 else { return nil }
-        return stored
-    }
-
-    /// Confidence `RouteTRIMPEstimator` gives an estimate built with no
-    /// prior run of the route (today's own ratio, scaled). Anything above
-    /// it was built from at least one prior run.
-    static let routeEstimateNoPriorConfidence = 0.4
-
-    /// The recorded HR load must be below this share of the route estimate
-    /// for the estimate to replace it. The estimate blends 60 % prior and
-    /// 40 % recorded, so recorded < 0.5 × estimate means the recorded load
-    /// is under ~37 % of the user's usual load on that route — a strap
-    /// dropout (TRIMP ≈ 2), not an easy day (which the 60/40 blend would
-    /// otherwise inflate).
-    static let routeDropoutRecordedShare = 0.5
-
-    /// True when the route-history estimate, not the recorded HR load, is
-    /// this workout's load: the estimate rests on prior runs of the same
-    /// route, and the recorded TRIMP is a dropout fraction of it. Stored
-    /// fields only, so `TrainingLoadPrecedence` applies the same rule.
-    var routeEstimateReplacesHRLoad: Bool {
-        guard let estimate = extrapolatedTRIMP, estimate > 0,
-              let confidence = extrapolationConfidence,
-              confidence > Self.routeEstimateNoPriorConfidence
-        else { return false }
-        return (luciaTRIMP ?? 0) < Self.routeDropoutRecordedShare * estimate
-    }
-
-    /// Preferred numeric load + the source it came from: the tier
-    /// `TrainingLoadPrecedence.stored` picks under the FTPs `ftp`
-    /// (`FTPAnchors.current(settings)` of the settings the caller renders
-    /// with), on the TSS scale at `heartRate` (`TrainingLoadPrecedence.onTSSScale`),
-    /// the figure ATL/CTL count. Order is by published accuracy:
-    ///   1. powerTSS (Coggan, with Stryd / cycling power; either
-    ///      the stored value over moving time OR derived at read time
-    ///      from NP and the current effective FTP — incl. auto-estimate)
-    ///   2. extrapolatedTRIMP, only when `routeEstimateReplacesHRLoad`:
-    ///      the strap dropped, so every HR-derived figure below is a
-    ///      fraction of the real effort
-    ///   3. hrTSS (HRSS, with HR + LTHR)
-    ///   4. METs-based load (per-sample sport+pace+grade)
-    ///   5. luciaTRIMP (Banister, HR-only)
-    ///   6. extrapolatedTRIMP (route-history, when nothing else exists)
-    ///
-    /// Callers use the source tag to label the displayed number
-    /// honestly ("Coggan · power", "METs · partial", etc.).
-    nonisolated func preferredTrainingLoad(
-        ftp: TrainingLoadPrecedence.FTPAnchors, heartRate: TrainingLoadSeries.HeartRateAnchors
-    ) -> (value: Double, source: TrainingLoadSource)? {
-        TrainingLoadPrecedence.stored(self, ftp: ftp).map { TrainingLoadPrecedence.onTSSScale($0, anchors: heartRate) }
     }
 
     // MARK: Rowing-specific (from Concept2 PM5)
@@ -761,18 +348,20 @@ struct WorkoutMetadata: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion
         case sport
-        case gpsPolyline, gpsFixTimes, gpsSegmentStarts, distanceMeters, elevationGainMeters, elevationLossMeters
+        case gpsPolyline, gpsFixTimes, gpsSegmentStarts, distanceMeters, distanceSource, elevationGainMeters, elevationLossMeters
+        case routeFromAppleHealth, elevationFromAppleHealth
         case splits, laps, liveMarkers, pauseSpans, activeSeconds
-        case samples, healthKitHROffsets, sensorTrace, effortTags
-        case hrrSamples, decouplingPercent, efficiencyFactor, luciaTRIMP, hrTSS, activeKilocalories
+        case samples, healthKitHROffsets, pedometerOffsets, sensorTrace, effortTags
+        case hrrSamples, decouplingPercent, efficiencyFactor, luciaTRIMP, hrTSS, metLoad, activeKilocalories
+        case maxHeartRateFromAppleHealth, bodyWeightFromAppleHealth
         case averagePowerWatts, normalizedPowerWatts, peakPowerWatts
         case powerTSS, intensityFactor, variabilityIndex, ftpAtTimeOfSession
         case strokeCount, averageSplitSecPer500m, dragFactor
         case workoutFeeling, workoutFeelingNote
         case analysisSnapshot
         case partialDataReason, recoveredAt
-        case extrapolatedTRIMP, extrapolationConfidence, extrapolationRouteName
-        case recognizedRouteName
+        case extrapolatedTRIMP, extrapolationConfidence, extrapolationRouteName, extrapolationRouteFromAppleHealth
+        case recognizedRouteName, recognizedRouteFromAppleHealth
         case weatherSnapshot
     }
 
@@ -792,6 +381,9 @@ struct WorkoutMetadata: Codable, Equatable {
         gpsFixTimes = try c.decodeIfPresent(Data.self, forKey: .gpsFixTimes)
         gpsSegmentStarts = c.optionalValue([Int].self, .gpsSegmentStarts)
         distanceMeters = try c.decodeIfPresent(Double.self, forKey: .distanceMeters)
+        distanceSource = c.optionalValue(WorkoutDistanceSource.self, .distanceSource)
+        routeFromAppleHealth = c.optionalValue(Bool.self, .routeFromAppleHealth)
+        elevationFromAppleHealth = c.optionalValue(Bool.self, .elevationFromAppleHealth)
         elevationGainMeters = try c.decodeIfPresent(Double.self, forKey: .elevationGainMeters)
         elevationLossMeters = try c.decodeIfPresent(Double.self, forKey: .elevationLossMeters)
         splits = try c.decodeIfPresent([Split].self, forKey: .splits)
@@ -801,6 +393,7 @@ struct WorkoutMetadata: Codable, Equatable {
         activeSeconds = try c.decodeIfPresent(Double.self, forKey: .activeSeconds)
         samples = try c.decodeIfPresent([WorkoutSample].self, forKey: .samples)
         healthKitHROffsets = try c.decodeIfPresent([Int].self, forKey: .healthKitHROffsets)
+        pedometerOffsets = c.optionalValue([Int].self, .pedometerOffsets)
         sensorTrace = c.optionalValue(WorkoutSensorTrace.self, .sensorTrace)
         effortTags = c.optionalValue(WorkoutEffortTags.self, .effortTags)
         hrrSamples = c.optionalValue([HRRSample].self, .hrrSamples)
@@ -808,7 +401,10 @@ struct WorkoutMetadata: Codable, Equatable {
         efficiencyFactor = try c.decodeIfPresent(Double.self, forKey: .efficiencyFactor)
         luciaTRIMP = try c.decodeIfPresent(Double.self, forKey: .luciaTRIMP)
         hrTSS = try c.decodeIfPresent(Double.self, forKey: .hrTSS)
+        metLoad = c.optionalValue(Double.self, .metLoad)
         activeKilocalories = try c.decodeIfPresent(Double.self, forKey: .activeKilocalories)
+        maxHeartRateFromAppleHealth = c.optionalValue(Bool.self, .maxHeartRateFromAppleHealth)
+        bodyWeightFromAppleHealth = c.optionalValue(Bool.self, .bodyWeightFromAppleHealth)
         averagePowerWatts = try c.decodeIfPresent(Double.self, forKey: .averagePowerWatts)
         normalizedPowerWatts = try c.decodeIfPresent(Double.self, forKey: .normalizedPowerWatts)
         peakPowerWatts = try c.decodeIfPresent(Int.self, forKey: .peakPowerWatts)
@@ -827,7 +423,9 @@ struct WorkoutMetadata: Codable, Equatable {
         extrapolatedTRIMP = try c.decodeIfPresent(Double.self, forKey: .extrapolatedTRIMP)
         extrapolationConfidence = try c.decodeIfPresent(Double.self, forKey: .extrapolationConfidence)
         extrapolationRouteName = try c.decodeIfPresent(String.self, forKey: .extrapolationRouteName)
+        extrapolationRouteFromAppleHealth = c.optionalValue(Bool.self, .extrapolationRouteFromAppleHealth)
         recognizedRouteName = try c.decodeIfPresent(String.self, forKey: .recognizedRouteName)
+        recognizedRouteFromAppleHealth = c.optionalValue(Bool.self, .recognizedRouteFromAppleHealth)
         weatherSnapshot = try c.decodeIfPresent(WorkoutWeatherSnapshot.self, forKey: .weatherSnapshot)
     }
 
@@ -866,6 +464,9 @@ struct WorkoutMetadata: Codable, Equatable {
         try c.encodeIfPresent(gpsFixTimes, forKey: .gpsFixTimes)
         try c.encodeIfPresent(gpsSegmentStarts, forKey: .gpsSegmentStarts)
         try c.encodeIfPresent(distanceMeters, forKey: .distanceMeters)
+        try c.encodeIfPresent(distanceSource, forKey: .distanceSource)
+        try c.encodeIfPresent(routeFromAppleHealth, forKey: .routeFromAppleHealth)
+        try c.encodeIfPresent(elevationFromAppleHealth, forKey: .elevationFromAppleHealth)
         try c.encodeIfPresent(elevationGainMeters, forKey: .elevationGainMeters)
         try c.encodeIfPresent(elevationLossMeters, forKey: .elevationLossMeters)
         try c.encodeIfPresent(splits, forKey: .splits)
@@ -875,6 +476,7 @@ struct WorkoutMetadata: Codable, Equatable {
         try c.encodeIfPresent(activeSeconds, forKey: .activeSeconds)
         try c.encodeIfPresent(samples, forKey: .samples)
         try c.encodeIfPresent(healthKitHROffsets, forKey: .healthKitHROffsets)
+        try c.encodeIfPresent(pedometerOffsets, forKey: .pedometerOffsets)
         try c.encodeIfPresent(sensorTrace, forKey: .sensorTrace)
     }
 
@@ -885,11 +487,14 @@ struct WorkoutMetadata: Codable, Equatable {
         try c.encodeIfPresent(efficiencyFactor, forKey: .efficiencyFactor)
         try c.encodeIfPresent(luciaTRIMP, forKey: .luciaTRIMP)
         try c.encodeIfPresent(activeKilocalories, forKey: .activeKilocalories)
+        try c.encodeIfPresent(maxHeartRateFromAppleHealth, forKey: .maxHeartRateFromAppleHealth)
+        try c.encodeIfPresent(bodyWeightFromAppleHealth, forKey: .bodyWeightFromAppleHealth)
     }
 
     /// Power-meter derived metrics, plus the rowing-specific set.
     private func encodePowerMetrics(into c: inout KeyedEncodingContainer<CodingKeys>) throws {
         try c.encodeIfPresent(hrTSS, forKey: .hrTSS)
+        try c.encodeIfPresent(metLoad, forKey: .metLoad)
         try c.encodeIfPresent(averagePowerWatts, forKey: .averagePowerWatts)
         try c.encodeIfPresent(normalizedPowerWatts, forKey: .normalizedPowerWatts)
         try c.encodeIfPresent(peakPowerWatts, forKey: .peakPowerWatts)
@@ -914,74 +519,11 @@ struct WorkoutMetadata: Codable, Equatable {
         try c.encodeIfPresent(extrapolatedTRIMP, forKey: .extrapolatedTRIMP)
         try c.encodeIfPresent(extrapolationConfidence, forKey: .extrapolationConfidence)
         try c.encodeIfPresent(extrapolationRouteName, forKey: .extrapolationRouteName)
+        try c.encodeIfPresent(extrapolationRouteFromAppleHealth, forKey: .extrapolationRouteFromAppleHealth)
         try c.encodeIfPresent(recognizedRouteName, forKey: .recognizedRouteName)
+        try c.encodeIfPresent(recognizedRouteFromAppleHealth, forKey: .recognizedRouteFromAppleHealth)
         // Written so the weather captured at finalize survives archiving:
         // heat tracking reads only this.
         try c.encodeIfPresent(weatherSnapshot, forKey: .weatherSnapshot)
-    }
-}
-
-/// Persisted weather at a workout, for the heat-acclimatization model.
-/// A slim Codable mirror of the live `WorkoutAIContext.WeatherSnapshot`
-/// (which is transient/Equatable-only). All temperatures in °C.
-struct WorkoutWeatherSnapshot: Codable, Equatable, Sendable {
-    let temperatureC: Double
-    let apparentTemperatureC: Double?
-    let relativeHumidityPercent: Double
-    let windKMH: Double?
-    let conditions: String?
-    /// When the weather was observed: the fetch time for a live capture, the
-    /// workout start for weather read from Apple Health.
-    let observedAt: Date
-    /// True on a stored snapshot filled in later from a weather archive;
-    /// decoded so those records load. A snapshot taken now is `false`.
-    let backfilled: Bool
-}
-
-extension WorkoutWeatherSnapshot {
-    /// The weather Apple Watch saves with an outdoor workout (HealthKit's
-    /// temperature and humidity metadata). Nil unless both are present.
-    init?(healthKitMetadata metadata: [String: Any]?, observedAt: Date) {
-        guard let temperature = metadata?[HKMetadataKeyWeatherTemperature] as? HKQuantity,
-              let humidity = metadata?[HKMetadataKeyWeatherHumidity] as? HKQuantity,
-              temperature.is(compatibleWith: .degreeCelsius()),
-              humidity.is(compatibleWith: .percent()) else { return nil }
-        self.init(
-            temperatureC: temperature.doubleValue(for: .degreeCelsius()),
-            apparentTemperatureC: nil,
-            relativeHumidityPercent: humidity.doubleValue(for: .percent()) * 100,
-            windKMH: nil,
-            conditions: nil,
-            observedAt: observedAt,
-            backfilled: false
-        )
-    }
-}
-
-// MARK: - PartialDataReason
-
-/// Why a workout's data is incomplete. Set by the recovery path when
-/// reconstructing a session whose normal `Stop` finalize never ran.
-enum PartialDataReason: String, Codable, Equatable {
-    /// App crashed or was force-quit mid-recording. Detected at launch
-    /// via `PersistedRecordingState` + on-disk RR/track backups.
-    case appCrashed
-    /// Strap battery died or fell out of range; the recording phase
-    /// continued without HR data, so HR-based metrics cover only the
-    /// first portion of the session.
-    case strapDisconnected
-    /// User-driven: tapped Save-as-Complete on the launch interruption
-    /// alert without resuming, accepting the partial record as final.
-    case userInterrupted
-
-    /// Short user-facing label rendered in the summary "Estimated"
-    /// chip, alongside the metric values.
-    var displayLabel: String {
-        let b = LanguageManager.appBundle
-        return switch self {
-        case .appCrashed: String(localized: "Estimated — partial HR data", bundle: b)
-        case .strapDisconnected: String(localized: "Estimated — strap dropout", bundle: b)
-        case .userInterrupted: String(localized: "Saved as partial — interrupted", bundle: b)
-        }
     }
 }

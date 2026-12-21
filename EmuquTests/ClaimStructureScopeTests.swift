@@ -142,7 +142,7 @@ final class ClaimStructureScopeTests: XCTestCase {
     }
 
     private func state(heartRate: Int) -> MetricsVerifier.AppState {
-        var state = ChatServices(.current).verifiedAppState
+        var state = ChatServices(.current).verifiedAppState(sharing: .allData)
         state.liveWorkout = live(heartRate: heartRate)
         return state
     }
@@ -186,7 +186,7 @@ final class ClaimStructureScopeTests: XCTestCase {
         buffer.commitCorrections()
         buffer.releaseHeldText()
         XCTAssertEqual(model.turns.first { $0.id == turn.id }?.text, "Yesterday's run:\n- Your HR is 150 bpm.\n- Your HR is 150 bpm.")
-        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(), "A true past value was reported as a fabrication")
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(for: .anthropic), "A true past value was reported as a fabrication")
     }
 
     func testTheSpokenReplyStartsAfreshOnReset() {

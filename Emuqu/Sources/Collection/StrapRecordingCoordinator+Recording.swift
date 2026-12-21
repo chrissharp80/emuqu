@@ -62,9 +62,10 @@ extension StrapRecordingCoordinator {
     /// sequence's rescue reads every stored recording the app lacks, this one
     /// included; downloading it here as well filed the same night twice.
     private func setAsideRunningRecording() async throws {
-        beginTransfer()
+        let transfer = beginTransfer()
+        defer { endTransfer(transfer) }
         guard linkState.connectedDeviceType == .veritySense else {
-            let stale = try await fetchRecording(recordedSince: nil, budget: .attended)
+            let stale = try await fetchRecording(recordedSince: nil, budget: .attended, transfer: transfer)
             guard stale.points.isEmpty || device.rescueToBackup(stale) else {
                 debugLogExternal("Couldn't save the recording the strap was running. Its new recording was not started, which would have deleted it.", cause: .strap)
                 throw PolarManager.PolarError.strapHoldsUndownloadedRecording
@@ -72,9 +73,10 @@ extension StrapRecordingCoordinator {
             return
         }
         guard let api = strapAPI, let deviceId = linkState.connectedDeviceId else { throw PolarManager.PolarError.notConnected }
+        let listedBefore = await verityListedKeys(api: api, deviceId: deviceId)
         try await stopWithinBudget(api: api, deviceId: deviceId)
         // The sensor lists a recording only once it is complete.
-        await sleepQuietly(500_000_000, context: "Verity Sense stop before the rescue lists it")
+        await awaitVerityListing(api: api, deviceId: deviceId, before: listedBefore, transfer: transfer)
     }
 
     /// Ends the download of held recordings nobody asked for and waits for it
@@ -228,9 +230,11 @@ extension StrapRecordingCoordinator {
         /// the night's own recording starts over it instead of waiting on it.
         private func rescueUndownloadedH10Recordings() async throws {
             guard let api = strapAPI, let deviceId = linkState.connectedDeviceId else { throw PolarManager.PolarError.notConnected }
+            let transfer = beginTransfer()
+            defer { endTransfer(transfer) }
             for entryId in try await unsavedExerciseIds(api: api, deviceId: deviceId) {
                 debugLog("[PolarManager] Stored exercise \(entryId) was never downloaded — rescuing it before the clear")
-                guard let rescued = try await rescueFetch(entryId) else { continue }
+                guard let rescued = try await rescueFetch(entryId, transfer: transfer) else { continue }
                 guard device.rescueToBackup(rescued) else {
                     debugLogExternal("Couldn't save a recording the strap holds. It stays on the strap, and no new recording starts over it.", cause: .strap)
                     throw PolarManager.PolarError.strapHoldsUndownloadedRecording
@@ -240,11 +244,11 @@ extension StrapRecordingCoordinator {
 
         /// The download of one stored exercise before the clear; nil when the
         /// strap will not hand it over, which is noted so the unasked download
-        /// stops asking for it too.
-        private func rescueFetch(_ entryId: String) async throws -> StrapRecording? {
-            beginTransfer()
+        /// stops asking for it too. `transfer` is the rescue's, begun once for
+        /// every recording it takes, so a Cancel during one ends the rest.
+        private func rescueFetch(_ entryId: String, transfer: StrapTransfer) async throws -> StrapRecording? {
             do {
-                return try await fetchRecording(exerciseId: entryId, budget: .attended)
+                return try await fetchRecording(exerciseId: entryId, budget: .attended, transfer: transfer)
             } catch where Self.strapWillNotHandOver(error) {
                 device.refusedExerciseIds.insert(entryId)
                 debugLogExternal("The strap would not hand over its stored recording \(entryId) — \(error). No attempt can read it, so the new recording starts over it.", cause: .strap)
@@ -275,11 +279,12 @@ extension StrapRecordingCoordinator {
             try link.requireUsable(.h10Recording)
             device.transfersInFlight += 1
             defer { device.transfersInFlight -= 1 }
-            let strapRecording = await deviceIsRecording()
-            guard !strapRecording else { return 0 }
+            guard await !deviceIsRecording() else { return 0 }
+            let transfer = beginTransfer()
+            defer { endTransfer(transfer) }
             var saved = 0
             for entryId in try await heldNightExerciseIds(api: api, deviceId: deviceId, belongsToKeptNight: belongsToKeptNight) {
-                guard let rescued = try await heldFetch(entryId) else { continue }
+                guard let rescued = try await heldFetch(entryId, transfer: transfer) else { continue }
                 guard device.rescueToBackup(rescued) else { throw PolarManager.PolarError.strapHoldsUndownloadedRecording }
                 saved += 1
             }
@@ -291,10 +296,11 @@ extension StrapRecordingCoordinator {
 
         /// One held recording's download; nil, noted and left on the strap
         /// when the strap will not hand it over, so the next ones still come.
-        private func heldFetch(_ entryId: String) async throws -> StrapRecording? {
-            beginTransfer()
+        /// `transfer` is begun once for every held recording, so a Cancel
+        /// during one ends the rest.
+        private func heldFetch(_ entryId: String, transfer: StrapTransfer) async throws -> StrapRecording? {
             do {
-                return try await fetchRecording(exerciseId: entryId, budget: .attended)
+                return try await fetchRecording(exerciseId: entryId, budget: .attended, transfer: transfer)
             } catch where Self.strapWillNotHandOver(error) {
                 device.refusedExerciseIds.insert(entryId)
                 debugLogExternal("The strap would not hand over its stored recording \(entryId) — \(error). It is not asked for again this run.", cause: .strap)
@@ -741,7 +747,7 @@ extension StrapRecordingCoordinator {
             try await stopOfflinePpiRecording()
         } else {
             _ = try await stopH10Recording(
-                api: api, deviceId: deviceId, awaitFinalize: true, showsProgress: false, cancellable: false,
+                api: api, deviceId: deviceId, awaitFinalize: true, showsProgress: false, transfer: nil,
                 streamHoldsIt: false
             )
         }

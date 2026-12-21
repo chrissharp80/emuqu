@@ -740,12 +740,23 @@ extension WorkoutRecorder {
     /// the workout.most_recent + session.* tools" wording leaves
     /// the model with no way to see the value, so it announces "no
     /// data" even when Tier-1 capture succeeded. Pass the figures inline;
-    /// no lookup.
+    /// no lookup. The prompt is worded per provider
+    /// (`hrrInterjectionPrompt(shown:sharing:)`).
     @MainActor
     private func speakHRRInterjection(samples: [HRRSample]) {
         let shown = samples.shown(from: settingsProvider().hrrBaseline)
-        guard let one = shown.bestAtOneMinute else { return }
-        conversation.speakAIResponse(toPrompt: Self.hrrInterjectionPrompt(samples: shown, one: one))
+        guard shown.bestAtOneMinute != nil else { return }
+        conversation.speakAIResponse(to: CoachPrompt(wordedFor: { Self.hrrInterjectionPrompt(shown: shown, sharing: $0) }))
+    }
+
+    /// The spoken HRR prompt for a provider with `sharing`. A provider that
+    /// may train on what it receives (`HealthDataSharing`) hears only the
+    /// samples the strap measured: Apple Watch and HealthKit-computed ones
+    /// come from Apple Health. Nil with no one-minute sample left, when the
+    /// scripted fallback is said instead.
+    nonisolated static func hrrInterjectionPrompt(shown: [HRRSample], sharing: HealthDataSharing) -> String? {
+        let quoted = sharing.withholdsAppleHealth ? shown.filter { $0.provenance == .strap } : shown
+        return quoted.bestAtOneMinute.map { hrrInterjectionPrompt(samples: quoted, one: $0) }
     }
 
     /// The prompt for the spoken HRR line. Apple's own one-minute value
@@ -753,7 +764,7 @@ extension WorkoutRecorder {
     /// drop shown from the workout's peak is said as a drop from the peak and
     /// never graded: no band was set on it (register `hrr-from-session-peak`).
     nonisolated static func hrrInterjectionPrompt(samples: [HRRSample], one: HRRSample) -> String {
-        let twoClause = samples.bestAtTwoMinutes.map { " The 2-minute drop was \($0.shownDrop) bpm." } ?? ""
+        let twoClause = samples.bestAtTwoMinutes.map { " By 2 minutes it had \(heartRateChange($0.shownDrop))." } ?? ""
         let fromPeak = one.measuredFrom == .peak
         let reference = fromPeak
             ? "from \(one.referenceHR) bpm, the highest heart rate of the workout, as the user chose in Settings"
@@ -765,7 +776,13 @@ extension WorkoutRecorder {
         let peakAsk = "\(peakSay) \(peakLimit)"
         let stopAsk = "Speak ONE short, natural coaching sentence about the 1-minute drop and what it suggests about today's autonomic recovery — a bigger drop means better recovery. Only compare to the user's typical HRR if you already know it; never invent a baseline."
         let ask: String = fromPeak ? peakAsk : stopAsk
-        let opening = "The post-workout heart-rate recovery window just finished. The 1-minute HRR dropped \(one.shownDrop) bpm \(measured).\(twoClause)"
+        let opening = "The post-workout heart-rate recovery window just finished. In the first minute the heart rate \(heartRateChange(one.shownDrop)) \(measured).\(twoClause)"
         return "\(opening) \(ask) Don't recite the raw numbers like a robot."
+    }
+
+    /// A recovery drop in words: a heart rate above its reference rose, so
+    /// a negative drop is never said as one.
+    nonisolated static func heartRateChange(_ drop: Int) -> String {
+        drop >= 0 ? "dropped \(drop) bpm" : "rose \(-drop) bpm"
     }
 }

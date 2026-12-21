@@ -4,9 +4,6 @@ import Foundation
 // Health when it lacks a field Health could supply.
 
 extension VitalsNamespace {
-    /// The ceiling on the live vitals read, in seconds.
-    static let liveVitalsTimeoutSec: Double = 5
-
     /// An empty and a partial snapshot are read alike: the fields the
     /// snapshot lacks are filled from `fetchLive` (called with the night's
     /// end) by the rule the vitals backfill stores by
@@ -16,13 +13,13 @@ extension VitalsNamespace {
     /// live read that does not finish within `timeout` is unanswered
     /// (`.notYetComputed`), not "no vitals".
     static func completedVitalsRecord(
-        for session: HRVSession?, timeout: Double = liveVitalsTimeoutSec,
+        for session: HRVSession?, timeout: AssistantTimeout = .healthKitHistory,
         fetchLive: @escaping @Sendable (Date) async -> RecoveryVitals
     ) async -> FactValue {
         guard let session else { return .missing(reason: .notRecorded, detail: "no overnight session matched") }
         guard RecoveryVitalsBackfill.lacksFillableField(session) else { return vitalsRecord(for: session) }
         let ref = session.endDate ?? session.startDate
-        let live: LiveVitalsRead? = await FactResolveTimeout.withTimeout(seconds: timeout) {
+        let live: LiveVitalsRead? = await FactResolveTimeout.withTimeout(timeout) {
             LiveVitalsRead(completed: RecoveryVitalsBackfill.completed(session, fresh: await fetchLive(ref)))
         }
         let stored = session.vitalsSnapshot.flatMap { $0.isEmpty ? nil : $0 }

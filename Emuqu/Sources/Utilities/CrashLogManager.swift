@@ -10,6 +10,7 @@ final class CrashLogManager: Sendable {
     private let crashLogFileName = "crash_log.txt"
     private let exceptionLogFileName = "exception_log.txt"
     private let previousCrashFileName = "previous_crash.txt"
+    private let pendingTerminationFileName = "termination_log.txt"
 
     private var crashLogURL: URL {
         storageDirectory.appendingPathComponent(crashLogFileName)
@@ -26,18 +27,58 @@ final class CrashLogManager: Sendable {
         storageDirectory.appendingPathComponent(previousCrashFileName)
     }
 
-    private var storageDirectory: URL {
-        AppConfig.sharedContainerURL()
+    /// A termination report that could not join the previous report (that
+    /// one was there but unreadable). The next launch's promotion puts it in
+    /// the previous report, as it does last run's crash files.
+    private var pendingTerminationURL: URL {
+        storageDirectory.appendingPathComponent(pendingTerminationFileName)
     }
+
+    /// Where the crash reports live: the shared App Group container, or a
+    /// test's directory.
+    private let storageDirectory: URL
 
     /// Returns true if there's a crash log from a previous session
     var hasPreviousCrash: Bool {
         FileManager.default.fileExists(atPath: previousCrashURL.path)
     }
 
-    /// Returns the previous crash log content, if any
+    /// The previous crash report; nil when there is none. Throws when the
+    /// file is there but cannot be read, which is not the same as no report:
+    /// a caller that would write the report must not write over it then.
+    /// Bytes that are not UTF-8 (a report cut mid-character) are decoded with
+    /// replacement characters rather than refused.
+    func readPreviousCrashLog() throws -> String? {
+        do {
+            return Self.lossyUTF8(try Data(contentsOf: previousCrashURL))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    /// `data` as UTF-8, each byte that is not UTF-8 read as a replacement
+    /// character, so a report cut mid-character still reads.
+    private static func lossyUTF8(_ data: Data) -> String {
+        if let text = String(bytes: data, encoding: .utf8) { return text }
+        var (text, bytes, decoder) = ("", data.makeIterator(), UTF8())
+        while true {
+            switch decoder.decode(&bytes) {
+            case .scalarValue(let scalar): text.unicodeScalars.append(scalar)
+            case .error: text.unicodeScalars.append("\u{FFFD}")
+            case .emptyInput: return text
+            }
+        }
+    }
+
+    /// The previous crash report for display and export; nil (logged) when
+    /// there is none or it cannot be read.
     var previousCrashLog: String? {
-        try? String(contentsOf: previousCrashURL, encoding: .utf8)
+        do {
+            return try readPreviousCrashLog()
+        } catch {
+            debugLog("[CrashLogManager] Previous crash report unreadable: \(error)", level: .warning)
+            return nil
+        }
     }
 
     /// When this process started, as far as crash reporting is concerned: the
@@ -55,8 +96,9 @@ final class CrashLogManager: Sendable {
     /// The memory and thermal trace a termination report quotes.
     private let systemDiagnostics: SystemDiagnosticsManager
 
-    init(systemDiagnostics: SystemDiagnosticsManager) {
+    init(systemDiagnostics: SystemDiagnosticsManager, storageDirectory: URL = AppConfig.sharedContainerURL()) {
         self.systemDiagnostics = systemDiagnostics
+        self.storageDirectory = storageDirectory
     }
 
     /// Call this once at app startup to install crash handlers
@@ -99,7 +141,7 @@ final class CrashLogManager: Sendable {
     func clearAll() throws {
         var collected: [Error] = []
         let fm = FileManager.default
-        for url in [crashLogURL, exceptionLogURL, previousCrashURL] {
+        for url in [crashLogURL, exceptionLogURL, previousCrashURL, pendingTerminationURL] {
             do { try fm.removeItem(at: url) } catch let nsError as NSError where nsError.domain == NSCocoaErrorDomain &&
                 nsError.code == NSFileNoSuchFileError {
                 // swallow-ok: the file is already gone
@@ -115,20 +157,43 @@ final class CrashLogManager: Sendable {
     /// A crash report written after the session started already explains the
     /// termination, so it is kept as is. An older report the user never
     /// cleared is kept too, with this report added after it, so one stale
-    /// crash cannot block every later termination report.
+    /// crash cannot block every later termination report. An older report
+    /// that is there but cannot be read is kept as it is, and this report
+    /// waits beside it (`pendingTerminationURL`) for the next launch's
+    /// promotion rather than being lost.
     func recordTermination(sessionId: UUID, sessionStart: Date, sessionType: String) {
-        let existing = previousCrashLog
+        let report = { self.terminationReport(sessionId: sessionId, sessionStart: sessionStart, sessionType: sessionType) }
+        let existing: String?
+        do {
+            existing = try readPreviousCrashLog()
+        } catch {
+            debugLog("[CrashLogManager] Previous report there but unreadable (\(error)); it is kept, and this termination report waits for the next launch", level: .warning)
+            let waiting = readablePendingTermination()
+            return writeTerminationReport([waiting, report()].compactMap { $0 }.joined(separator: "\n\n"), to: pendingTerminationURL)
+        }
         if existing != nil, !previousCrashPredates(sessionStart) {
             debugLog("[CrashLogManager] Skipping termination report — this session's crash log already exists")
             return
         }
-        let report = [
+        writeTerminationReport([existing, report()].compactMap { $0 }.joined(separator: "\n\n"), to: previousCrashURL)
+    }
+
+    /// A termination report already waiting for promotion; nil when there is
+    /// none or it cannot be read.
+    private func readablePendingTermination() -> String? {
+        guard FileManager.default.fileExists(atPath: pendingTerminationURL.path) else { return nil }
+        let url = pendingTerminationURL
+        return attempt("CrashLogManager.readPendingTermination") { Self.lossyUTF8(try Data(contentsOf: url)) }
+    }
+
+    /// The session, why it ended, its backup forensics and the device's state.
+    private func terminationReport(sessionId: UUID, sessionStart: Date, sessionType: String) -> String {
+        [
             sessionInfoBlock(sessionId: sessionId, sessionStart: sessionStart, sessionType: sessionType),
             Self.terminationCauseBlock(stopRequestedAt: Self.stopRequestedAt(for: sessionId)),
             forensicsBlock(sessionId: sessionId, sessionStart: sessionStart),
             diagnosticContextBlock()
         ].joined(separator: "\n\n")
-        writeTerminationReport([existing, report].compactMap { $0 }.joined(separator: "\n\n"))
     }
 
     /// Whether the saved previous-crash report was written before `date`.
@@ -146,14 +211,15 @@ final class CrashLogManager: Sendable {
 
     /// Scrub PHI at write time (see writeCrashLog) — the report is stored in
     /// the shared App Group container before the user ever exports it. Written
-    /// as the "previous" crash, since this is detected on the NEXT launch.
-    private func writeTerminationReport(_ content: String) {
+    /// as the "previous" crash, since this is detected on the NEXT launch,
+    /// or beside it to wait for the next promotion.
+    private func writeTerminationReport(_ content: String, to url: URL) {
         let scrubbed = content
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map { DebugLogger.scrubPHI(String($0)) }
             .joined(separator: "\n")
         do {
-            try scrubbed.write(to: previousCrashURL, atomically: true, encoding: .utf8)
+            try scrubbed.write(to: url, atomically: true, encoding: .utf8)
         } catch {
             debugLog("[CrashLogManager] Failed to write termination report: \(error)")
         }
@@ -363,9 +429,18 @@ final class CrashLogManager: Sendable {
     /// kill (overnight recordings stretch ~9 h). This block makes
     /// the *real* termination time visible.
     private static func formatRecordingForensics(sessionId: UUID, sessionStart: Date) -> String {
-        guard let summary = RawRRBackup.terminationForensicsSummary(for: sessionId) else {
-            return noBackupIndexExplanation
+        let summary: RawRRBackup.TerminationForensicsSummary?
+        do {
+            summary = try RawRRBackup.terminationForensicsSummary(for: sessionId)
+        } catch {
+            return unreadableBackupIndexExplanation(error)
         }
+        guard let summary else { return noBackupIndexExplanation }
+        return forensicsLines(summary, sessionStart: sessionStart)
+    }
+
+    /// The backup row as report lines.
+    private static func forensicsLines(_ summary: RawRRBackup.TerminationForensicsSummary, sessionStart: Date) -> String {
         let isoFormatter = reportDateFormatter("yyyy-MM-dd HH:mm:ss Z")
         let lastBackupStr = summary.lastBackupTime.map { isoFormatter.string(from: $0) } ?? "(never — no incremental write completed)"
         let archiveStatus = summary.isArchived
@@ -380,6 +455,11 @@ final class CrashLogManager: Sendable {
         Backup file size on disk:       \(byteDescription(summary.pointsFileSize))
         Archive status:                 \(archiveStatus)
         """
+    }
+
+    /// Shown when the backup index is there but could not be read.
+    private static func unreadableBackupIndexExplanation(_ error: any Error) -> String {
+        "The raw-RR backup index could not be read (\(error.localizedDescription)); this says nothing about whether a backup exists."
     }
 
     /// Shown when the session never made it into the backup index at all.
@@ -431,18 +511,21 @@ final class CrashLogManager: Sendable {
         """
     }
 
-    /// Turn last run's crash files into the "previous" report: the readable
-    /// exception report first, then the signal handler's addresses. An
-    /// uncaught exception produces both, one per file, so neither is lost.
+    /// Turn last run's crash files into the "previous" report: a termination
+    /// report that waited for this (`pendingTerminationURL`), the readable
+    /// exception report, then the signal handler's addresses. An uncaught
+    /// exception produces both, one per file, so neither is lost.
     /// A previous report the user has not cleared yet (a crash or a
     /// termination report) is kept ahead of them, as `recordTermination` does.
+    /// When any of them cannot be read nothing is written or removed, and the
+    /// promotion runs again at the next launch.
     private func promoteCurrentCrashLog() {
         let fm = FileManager.default
-        let sources = [exceptionLogURL, crashLogURL].filter { fm.fileExists(atPath: $0.path) }
+        let sources = [pendingTerminationURL, exceptionLogURL, crashLogURL].filter { fm.fileExists(atPath: $0.path) }
         guard !sources.isEmpty else { return }
         do {
-            let reports = try sources.map { String(bytes: try Data(contentsOf: $0), encoding: .utf8) ?? "" }
-            let combined = ([previousCrashLog].compactMap { $0 } + reports).joined(separator: "\n\n")
+            let reports = try sources.map { Self.lossyUTF8(try Data(contentsOf: $0)) }
+            let combined = ([try readPreviousCrashLog()].compactMap { $0 } + reports).joined(separator: "\n\n")
             try combined.write(to: previousCrashURL, atomically: true, encoding: .utf8)
             for url in sources { try fm.removeItem(at: url) }
         } catch {

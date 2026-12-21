@@ -1,5 +1,7 @@
 import CoreLocation
+import MapKit
 import SwiftUI
+import UIKit
 
 /// The post-workout summary cards and share surfaces: exports, the recap
 /// image, route saving, reanalysis, elevation re-smoothing, and the way into
@@ -74,5 +76,44 @@ struct FitnessSummaryCards {
         /// taps cannot stage several email drafts; once the draft is staged
         /// the button works again and says how it went.
         var coachReport = CoachReportProgress.idle
+    }
+}
+
+// Pieces the cards share, and that the summary's map and elevation chart read.
+extension FitnessSummaryCards {
+    func headlineRow(_ label: String, value: String, caption: String? = nil) -> some View {
+        HStack {
+            Text(label)
+                .foregroundStyle(AppTheme.textSecondary)
+            Spacer()
+            trailingValue(value, caption: caption)
+        }
+        .padding(.vertical, 4)
+    }
+
+    func regionForTrack(_ coords: [CLLocationCoordinate2D]) -> MKCoordinateRegion {
+        MapBoundsHelper.region(for: coords)
+    }
+
+    struct ElevationPoint {
+        let distance: Double  // km from start
+        let altitude: Double  // meters
+        /// The recorded segment of the track the point is on; the chart
+        /// draws no line from one segment into the next (`TrackSegments`).
+        var segment = 0
+    }
+
+    /// The right-hand column of a metric row: the value, optionally captioned.
+    @ViewBuilder
+    func trailingValue(_ value: String, caption: String?) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(value)
+                .font(.headline)
+            if let caption {
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.textTertiary)
+            }
+        }
     }
 }

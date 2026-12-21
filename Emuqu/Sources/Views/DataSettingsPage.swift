@@ -187,8 +187,7 @@ struct DataSettingsPage: View {
         }
         .zenFormBackground()
         .navigationTitle(String(localized: "iCloud & Data", bundle: LanguageManager.appBundle))
-        .onAppear { refreshDeletedCount() }
-        .onChange(of: archiveSignal.version) { _, _ in refreshDeletedCount() }
+        .task(id: archiveSignal.version) { await refreshDeletedCount() }
         .alert(Text("RR Data Recovery", bundle: LanguageManager.appBundle), isPresented: $showingRecoveryAlert) {
             Button(String(localized: "OK", bundle: LanguageManager.appBundle)) {}
         } message: {
@@ -204,7 +203,7 @@ struct DataSettingsPage: View {
 
             iCloudSyncDetail
         } footer: {
-            Text("Optional. Syncs your sessions between your own devices through your private iCloud account. Everything is encrypted on your iPhone before upload. Readings from Apple Health are never uploaded; scores Emuqu computes from them are. Each device reads Apple Health itself. Another device can open your synced data only if both have iCloud Keychain turned on.", bundle: LanguageManager.appBundle)
+            Text("Optional. Syncs your sessions between your own devices through your private iCloud account. Everything is encrypted on your iPhone before upload. Apple doesn't let apps keep health information in iCloud, so readings from Apple Health or your iPhone's motion sensor are never uploaded; scores Emuqu computes from them are. Each device reads Apple Health itself and works out zones and calories again from it. Another device can open your synced data only if both have iCloud Keychain turned on.", bundle: LanguageManager.appBundle)
         }
     }
 
@@ -254,7 +253,7 @@ struct DataSettingsPage: View {
 
     private var importDataLink: some View {
         NavigationLink {
-            ImportDataView()
+            ImportDataView(services: ImportServices(collector: collector))
         } label: {
             importDataLabel
         }
@@ -635,12 +634,13 @@ struct DataSettingsPage: View {
         showingSettingsBackupAlert = true
     }
 
-    /// The scan runs on the main actor, where `RRCollector` lives; a detached
-    /// task would only hop straight back to it.
-    func refreshDeletedCount() {
-        Task {
-            deletedSessionCount = collector.recovery.recoveryService.checkForDeletedSessions().count
-        }
+    /// The Trash count, read off the main actor
+    /// (`SessionRecoveryService.deletedSessions`); a read cancelled by a
+    /// newer archive change, or by leaving the page, leaves the count for
+    /// the next one.
+    func refreshDeletedCount() async {
+        guard let rows = await collector.recovery.recoveryService.deletedSessions() else { return }
+        deletedSessionCount = rows.count
     }
 
     func recoverRRData() {

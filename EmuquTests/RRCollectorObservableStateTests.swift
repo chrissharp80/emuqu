@@ -19,10 +19,9 @@ final class RRCollectorObservableStateTests: XCTestCase {
     /// original ordering.
     ///
     /// Wired like the app's own collector, except that the archive, the raw
-    /// backups and the baseline tracker live in this test's temporary
-    /// directory instead of the host app's App Group container. The settings manager is still the
-    /// host's: `SettingsManager` cannot be made a second time, so the ANS tests
-    /// restore what they change.
+    /// backups, the baseline tracker and the settings live in this test's
+    /// temporary directory instead of the host app's, so the ANS tests change
+    /// settings no other code reads.
     private let ownedCollector = TestOwned<RRCollector>()
     var collector: RRCollector {
         ownedCollector {
@@ -32,7 +31,7 @@ final class RRCollectorObservableStateTests: XCTestCase {
                 archive: SessionArchive(directory: storageDirectory),
                 rawBackup: RawRRBackup(directory: storageDirectory.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true)),
                 baselineTracker: BaselineTracker(baselineFile: storageDirectory.appendingPathComponent("HRVBaseline.json")),
-                settingsManager: AppDependencies.current.app.settingsManager,
+                settingsManager: SettingsManager(settingsURL: storageDirectory.appendingPathComponent("user_settings.json")),
                 services: CollectorServices(.current)
             )
         }
@@ -41,6 +40,11 @@ final class RRCollectorObservableStateTests: XCTestCase {
 
     nonisolated private let storageDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("RRCollectorObservableState-\(UUID().uuidString)", isDirectory: true)
+    /// The archive, raw backups and baseline of a collector a test builds
+    /// beside `collector`, in a folder of its own inside `storageDirectory`.
+    private var injectedDirectory: URL {
+        storageDirectory.appendingPathComponent("Injected", isDirectory: true)
+    }
 
     /// The host's persisted recording state, set aside for the test and put
     /// back in `tearDown`, so a recording the host was interrupted in keeps
@@ -61,6 +65,7 @@ final class RRCollectorObservableStateTests: XCTestCase {
             _ = try? collector.archive.delete(session.id)
         }
         hostRecordingState?.restore()
+        _ = collector.settingsManager.flushPendingWritesSynchronously()
         try FileManager.default.removeItem(at: storageDirectory)
         try await super.tearDown()
     }
@@ -162,8 +167,10 @@ final class RRCollectorObservableStateTests: XCTestCase {
         RRCollector(
             polarManager: PolarManager(),
             healthKit: HealthKitManager.forTests(),
-            archive: AppDependencies.current.storage.sessionArchive,
-            settingsManager: AppDependencies.current.app.settingsManager,
+            archive: SessionArchive(directory: injectedDirectory),
+            rawBackup: TestCollectorStores.rawBackup(in: injectedDirectory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: injectedDirectory),
+            settingsManager: SettingsManager(settingsURL: injectedDirectory.appendingPathComponent("user_settings.json")),
             archiveSignal: ArchiveSignal(center: NotificationCenter()),
             services: CollectorServices(.current)
         )
@@ -199,8 +206,10 @@ final class RRCollectorObservableStateTests: XCTestCase {
         let injected = RRCollector(
             polarManager: PolarManager(),
             healthKit: HealthKitManager.forTests(),
-            archive: AppDependencies.current.storage.sessionArchive,
-            settingsManager: AppDependencies.current.app.settingsManager,
+            archive: SessionArchive(directory: injectedDirectory),
+            rawBackup: TestCollectorStores.rawBackup(in: injectedDirectory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: injectedDirectory),
+            settingsManager: SettingsManager(settingsURL: injectedDirectory.appendingPathComponent("user_settings.json")),
             archiveSignal: customSignal,
             services: CollectorServices(.current)
         )
@@ -243,8 +252,10 @@ final class RRCollectorObservableStateTests: XCTestCase {
         let injected = RRCollector(
             polarManager: PolarManager(),
             healthKit: HealthKitManager.forTests(),
-            archive: AppDependencies.current.storage.sessionArchive,
-            settingsManager: AppDependencies.current.app.settingsManager,
+            archive: SessionArchive(directory: injectedDirectory),
+            rawBackup: TestCollectorStores.rawBackup(in: injectedDirectory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: injectedDirectory),
+            settingsManager: SettingsManager(settingsURL: injectedDirectory.appendingPathComponent("user_settings.json")),
             deviceStatus: customStatus,
             services: CollectorServices(.current)
         )
@@ -334,8 +345,10 @@ final class RRCollectorObservableStateTests: XCTestCase {
         let injected = RRCollector(
             polarManager: PolarManager(),
             healthKit: HealthKitManager.forTests(),
-            archive: AppDependencies.current.storage.sessionArchive,
-            settingsManager: AppDependencies.current.app.settingsManager,
+            archive: SessionArchive(directory: injectedDirectory),
+            rawBackup: TestCollectorStores.rawBackup(in: injectedDirectory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: injectedDirectory),
+            settingsManager: SettingsManager(settingsURL: injectedDirectory.appendingPathComponent("user_settings.json")),
             streamingLifecycle: custom,
             services: CollectorServices(.current)
         )
@@ -365,8 +378,10 @@ final class RRCollectorObservableStateTests: XCTestCase {
         let injected = RRCollector(
             polarManager: PolarManager(),
             healthKit: HealthKitManager.forTests(),
-            archive: AppDependencies.current.storage.sessionArchive,
-            settingsManager: AppDependencies.current.app.settingsManager,
+            archive: SessionArchive(directory: injectedDirectory),
+            rawBackup: TestCollectorStores.rawBackup(in: injectedDirectory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: injectedDirectory),
+            settingsManager: SettingsManager(settingsURL: injectedDirectory.appendingPathComponent("user_settings.json")),
             morningCoordination: custom,
             services: CollectorServices(.current)
         )
@@ -415,8 +430,10 @@ final class RRCollectorObservableStateTests: XCTestCase {
         let injected = RRCollector(
             polarManager: PolarManager(),
             healthKit: HealthKitManager.forTests(),
-            archive: AppDependencies.current.storage.sessionArchive,
-            settingsManager: AppDependencies.current.app.settingsManager,
+            archive: SessionArchive(directory: injectedDirectory),
+            rawBackup: TestCollectorStores.rawBackup(in: injectedDirectory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: injectedDirectory),
+            settingsManager: SettingsManager(settingsURL: injectedDirectory.appendingPathComponent("user_settings.json")),
             sessionState: custom,
             services: CollectorServices(.current)
         )
@@ -490,13 +507,6 @@ final class RRCollectorObservableStateTests: XCTestCase {
     // MARK: - ANS configuration
 
     func testCurrentANSConfigUsesOverrideVO2MaxWhenPresent() {
-        let originalOverride = collector.settingsManager.settings.vo2MaxOverride
-        let originalUseHK = collector.settingsManager.settings.useHealthKitVO2Max
-        defer {
-            collector.settingsManager.settings.vo2MaxOverride = originalOverride
-            collector.settingsManager.settings.useHealthKitVO2Max = originalUseHK
-        }
-
         collector.settingsManager.settings.vo2MaxOverride = 52.0
         collector.settingsManager.settings.useHealthKitVO2Max = true  // override must still win
 
@@ -505,13 +515,6 @@ final class RRCollectorObservableStateTests: XCTestCase {
     }
 
     func testCurrentANSConfigReturnsNilVO2MaxWhenNoOverrideAndHealthKitDisabled() {
-        let originalOverride = collector.settingsManager.settings.vo2MaxOverride
-        let originalUseHK = collector.settingsManager.settings.useHealthKitVO2Max
-        defer {
-            collector.settingsManager.settings.vo2MaxOverride = originalOverride
-            collector.settingsManager.settings.useHealthKitVO2Max = originalUseHK
-        }
-
         collector.settingsManager.settings.vo2MaxOverride = nil
         collector.settingsManager.settings.useHealthKitVO2Max = false
         collector.scoring.cachedTrainingLoad = nil
@@ -521,9 +524,6 @@ final class RRCollectorObservableStateTests: XCTestCase {
     }
 
     func testCurrentANSConfigZeroAdjustmentWhenTrainingLoadDisabled() {
-        let originalFlag = collector.settingsManager.settings.enableTrainingLoadIntegration
-        defer { collector.settingsManager.settings.enableTrainingLoadIntegration = originalFlag }
-
         collector.settingsManager.settings.enableTrainingLoadIntegration = false
 
         let config = collector.scoring.currentANSConfig

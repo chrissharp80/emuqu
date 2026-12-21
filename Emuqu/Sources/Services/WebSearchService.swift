@@ -2,8 +2,16 @@ import Foundation
 
 // MARK: - WebSearchService
 //
-// Thin client for Tavily's search API (https://tavily.com), exposed to
-// the AI as the `web.search` action in the fact catalog.
+// Runs the `web.search` action in the fact catalog through one of two
+// routes, chosen fresh for every search (`Route`):
+//
+//   • Tavily (https://tavily.com), with the user's own Tavily key. First
+//     whenever a key is saved, whichever assistant asked.
+//   • Claude, with the user's own Claude key, when no Tavily key is saved,
+//     a Claude key is, and Claude may receive a request now (Flo on, its
+//     data-sharing notice accepted, not switched off). The screened query is
+//     sent alone in a request of its own to Anthropic, whose server-side
+//     web search runs it (`ClaudeWebSearchRelay`).
 //
 // Why Tavily over Brave / Perplexity / Exa / Serper for THIS app:
 //   • Native `include_domains` / `exclude_domains` parameters — critical
@@ -16,30 +24,87 @@ import Foundation
 //   • Free tier: 1000 searches/month covers a typical user; ~$0.008/search
 //     after.
 //
-// Off by default. The user must explicitly enable web search in
-// Settings → Flo AND supply a Tavily API key. The system-prompt
-// overlay enforces "no medical-protocol synthesis from search results;
-// always cite source URLs in the response."
+// Off by default. The user must switch on web search in Settings → Flo, and
+// the switch turns on only while a route exists. The system-prompt overlay
+// enforces "no medical-protocol synthesis from search results; always cite
+// source URLs in the response."
+//
+// Every query passes `WebSearchQueryScreen` before it is sent, on either
+// route: a query carrying a figure, an age band or a sex is refused, so no
+// value of the user's reaches Tavily or Anthropic's search. Every cloud
+// model searches through here. Anthropic's server-side tool is never
+// declared on a chat turn, where it would run a query the model wrote before
+// the app could screen it.
 //
 // **Concurrency note**: this type is intentionally NOT @MainActor. The
 // fact resolver that calls `web.search` runs on the main actor and awaits
 // the search inside a 15 s timeout race (`racedSearch`). Being nonisolated
 // keeps the request and the response decoding off the main actor while the
 // resolver is suspended. The class has no UI state, so main-actor isolation
-// would buy nothing.
+// would buy nothing. Only the route is read on the main actor, where
+// consent lives.
 final class WebSearchService: Sendable {
-    /// Sends the Tavily request: `HTTPTransport.live` in the app, a stub in
+    /// Sends the search request: `HTTPTransport.live` in the app, a stub in
     /// tests.
     private let transport: HTTPTransport
     /// The settings whose web-search switch gates every search.
     private let settingsManager: SettingsManager
-    /// The keychain the Tavily key is read from.
+    /// The keychain the Tavily and Claude keys are read from.
     private let apiKeyStore: APIKeyStore
+    /// Whether a request may go to Anthropic now: Flo on, Claude's
+    /// data-sharing notice accepted and Claude not switched off
+    /// (`AIProviderServices.maySend(to:)` in the app).
+    private let claudeMayReceive: @MainActor @Sendable () -> Bool
 
-    init(settingsManager: SettingsManager, apiKeyStore: APIKeyStore, transport: HTTPTransport = .live) {
+    init(
+        settingsManager: SettingsManager,
+        apiKeyStore: APIKeyStore,
+        claudeMayReceive: @escaping @MainActor @Sendable () -> Bool,
+        transport: HTTPTransport = .live
+    ) {
         self.settingsManager = settingsManager
         self.apiKeyStore = apiKeyStore
+        self.claudeMayReceive = claudeMayReceive
         self.transport = transport
+    }
+
+    /// Where a search goes, with the key it is sent with.
+    enum Route: Equatable, Sendable {
+        /// Tavily, with the user's Tavily key.
+        case tavily(apiKey: String)
+        /// Anthropic's server-side search, with the user's Claude key
+        /// (`ClaudeWebSearchRelay`).
+        case claude(apiKey: String)
+    }
+
+    /// Tavily whenever its key is saved; else Claude, when its key is saved
+    /// and Claude may receive a request; else none. An empty key counts as
+    /// none.
+    static func route(tavilyKey: String?, claudeKey: String?, claudeMayReceive: Bool) -> Route? {
+        if let tavilyKey, !tavilyKey.isEmpty { return .tavily(apiKey: tavilyKey) }
+        guard claudeMayReceive, let claudeKey, !claudeKey.isEmpty else { return nil }
+        return .claude(apiKey: claudeKey)
+    }
+
+    /// The route a search would take now.
+    @MainActor
+    var currentRoute: Route? {
+        Self.route(
+            tavilyKey: apiKeyStore.serviceKey(for: .tavilyWebSearch),
+            claudeKey: apiKeyStore.key(for: .anthropic),
+            claudeMayReceive: claudeMayReceive()
+        )
+    }
+
+    /// Whether any search could run now, the setting aside.
+    @MainActor
+    var hasRoute: Bool { currentRoute != nil }
+
+    /// Whether web search is on, as Settings → Flo shows it and Flo reads
+    /// it: the user's setting, and a route to search through. With no route
+    /// nothing searches whatever the setting says.
+    static func isOn(setting: Bool, hasSearchRoute: Bool) -> Bool {
+        setting && hasSearchRoute
     }
 
     /// Curated authority-domain whitelist for "research" intent searches.
@@ -98,7 +163,10 @@ final class WebSearchService: Sendable {
 
     /// Always-excluded domains. Supplement spam, low-effort content farms,
     /// platforms where health misinformation propagates without filter.
-    /// Apply to ALL searches regardless of intent.
+    /// Apply to ALL searches regardless of intent. Anthropic's search takes
+    /// an allowed list or a blocked list, not both, so on the Claude route
+    /// only a general search sends this list; an authority list holds none
+    /// of these domains.
     static let excludeDomains: [String] = [
         "pinterest.com",
         "quora.com",
@@ -129,40 +197,69 @@ final class WebSearchService: Sendable {
 
     enum SearchError: Error, LocalizedError, Sendable {
         case notEnabled
-        case missingKey
+        /// No Tavily key, and no Claude key that may be used to search.
+        case noRoute
         case network(String)
         case decode(String)
         case rateLimited
+        /// Anthropic refused the request made with the user's Claude key
+        /// (HTTP 400, 401 or 403), with the reason its error body gives
+        /// (`ClaudeWebSearchRelay.refusalMessage`): a bad key, an account
+        /// out of credit, an organization that does not allow web search, or
+        /// a request it would not take.
+        case claudeRefused(status: Int, message: String?)
+        /// The query would carry a value of the user's to the search
+        /// service (`WebSearchQueryScreen`); nothing was sent.
+        case queryRefused(WebSearchQueryScreen.Refusal)
 
         var errorDescription: String? {
             switch self {
             case .notEnabled: return "Web search is disabled in Settings"
-            case .missingKey: return "No Tavily API key set"
+            case .noRoute: return "No Tavily API key, and no Claude key that may search"
             case .network(let s): return "Network error: \(s)"
             case .decode(let s): return "Decode error: \(s)"
-            case .rateLimited: return "Tavily rate limit hit"
+            case .rateLimited: return "Web search rate limit hit"
+            case let .claudeRefused(status, message): return "Anthropic refused the search with the Claude key (HTTP \(status)): \(message ?? "no reason given")"
+            case .queryRefused(let refusal): return "Search query refused: it holds \(refusal.logLabel)"
             }
         }
     }
 
+    /// Searches for `query`, screened before anything is sent
+    /// (`WebSearchQueryScreen`), through the route read now. A missing
+    /// route is reported before the switch: without one nothing can search,
+    /// and Settings turns the switch on only while one exists.
     func search(
         query: String,
         intent: Intent = .research,
         maxResults: Int = 5
     ) async throws -> [Result] {
+        guard let route = await currentRoute else {
+            throw SearchError.noRoute
+        }
         guard settingsManager.settingsSnapshot.enableWebSearch else {
             throw SearchError.notEnabled
         }
-        guard let apiKey = apiKeyStore.serviceKey(for: .tavilyWebSearch), !apiKey.isEmpty else {
-            throw SearchError.missingKey
+        let screened: ScreenedWebQuery
+        do throws(WebSearchQueryScreen.Refusal) {
+            screened = try WebSearchQueryScreen.screened(query)
+        } catch {
+            throw SearchError.queryRefused(error)
         }
-        return try await send(query: query, intent: intent, maxResults: maxResults, apiKey: apiKey)
+        switch route {
+        case let .tavily(apiKey):
+            return try await send(query: screened, intent: intent, maxResults: maxResults, apiKey: apiKey)
+        case let .claude(apiKey):
+            return try await sendThroughClaude(query: screened, intent: intent, maxResults: maxResults, apiKey: apiKey)
+        }
     }
 
-    /// One Tavily search with `apiKey`, past the settings and key checks:
-    /// builds the request, sends it through `transport`, maps the HTTP
-    /// status and parses the results. A transport error is thrown unchanged.
-    func send(query: String, intent: Intent, maxResults: Int, apiKey: String) async throws -> [Result] {
+    /// One Tavily search with `apiKey`, past the settings, key and query
+    /// checks: builds the request, sends it through `transport`, maps the
+    /// HTTP status and parses the results. A transport error is thrown
+    /// unchanged. It takes only a screened query, so nothing reaches Tavily
+    /// without `WebSearchQueryScreen`.
+    func send(query: ScreenedWebQuery, intent: Intent, maxResults: Int, apiKey: String) async throws -> [Result] {
         let request = try Self.tavilyRequest(
             query: query, intent: intent, maxResults: maxResults, apiKey: apiKey
         )
@@ -171,11 +268,24 @@ final class WebSearchService: Sendable {
         return try Self.parse(data: data)
     }
 
+    /// One search run by Anthropic with the user's Claude key, past the
+    /// settings, route and query checks: the screened query alone, in a
+    /// request of its own (`ClaudeWebSearchRelay.request`). A transport
+    /// error is thrown unchanged.
+    func sendThroughClaude(query: ScreenedWebQuery, intent: Intent, maxResults: Int, apiKey: String) async throws -> [Result] {
+        let request = try ClaudeWebSearchRelay.request(
+            query: query, allowedDomains: Self.authorityDomains(for: intent), blockedDomains: Self.excludeDomains, apiKey: apiKey
+        )
+        let (data, response) = try await transport.send(request)
+        try Self.checkClaudeStatus(response, body: data)
+        return try ClaudeWebSearchRelay.results(from: data, maxResults: min(max(maxResults, 1), 10))
+    }
+
     private static func tavilyRequest(
-        query: String, intent: Intent, maxResults: Int, apiKey: String
+        query: ScreenedWebQuery, intent: Intent, maxResults: Int, apiKey: String
     ) throws -> URLRequest {
         var body: [String: Any] = [
-            "query": query,
+            "query": query.text,
             "search_depth": "basic",
             "max_results": min(max(maxResults, 1), 10),
             "exclude_domains": Self.excludeDomains,
@@ -198,7 +308,7 @@ final class WebSearchService: Sendable {
 
     /// Research and manufacturer intents restrict the search to their own
     /// authority lists; a general query searches the open web.
-    private static func authorityDomains(for intent: Intent) -> [String] {
+    static func authorityDomains(for intent: Intent) -> [String] {
         switch intent {
         case .research: researchAuthorityDomains
         case .manufacturer: manufacturerAuthorityDomains
@@ -206,7 +316,9 @@ final class WebSearchService: Sendable {
         }
     }
 
-    private static func checkStatus(_ response: URLResponse) throws {
+    /// 429 is `rateLimited`, any other status outside 2xx a `network`
+    /// error carrying it, on either route.
+    static func checkStatus(_ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else {
             throw SearchError.network("non-HTTP response")
         }
@@ -217,6 +329,19 @@ final class WebSearchService: Sendable {
             debugLog("[WebSearchService] search HTTP failure: \(http.statusCode)", level: .warning)
             throw SearchError.network("HTTP \(http.statusCode)")
         }
+    }
+
+    /// `checkStatus`, with Anthropic's refusals of the request itself (400
+    /// invalid request or credit, 401 key, 403 permission) as
+    /// `claudeRefused`, carrying the reason Anthropic gives, so the user is
+    /// told what Anthropic said and that searching works with a Tavily key.
+    static func checkClaudeStatus(_ response: URLResponse, body: Data) throws {
+        if let status = (response as? HTTPURLResponse)?.statusCode, [400, 401, 403].contains(status) {
+            let message = ClaudeWebSearchRelay.refusalMessage(from: body)
+            debugLog("[WebSearchService] Anthropic refused the search: HTTP \(status) \(message ?? "")", level: .warning)
+            throw SearchError.claudeRefused(status: status, message: message)
+        }
+        try checkStatus(response)
     }
 
     /// The Tavily response shape. Field names mirror the wire format.

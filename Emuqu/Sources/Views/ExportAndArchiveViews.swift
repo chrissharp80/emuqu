@@ -27,7 +27,7 @@ struct ExportDataView: View {
     @ViewBuilder
     var body: some View {
         List {
-            exportRrIntervalsCsvSection
+            exportOptionsSection
 
             exportedFileSection
 
@@ -111,9 +111,9 @@ struct ExportDataView: View {
         }
     }
 
-    private var exportRrIntervalsCsvSection: some View {
+    private var exportOptionsSection: some View {
         Section {
-            exportRrIntervalsCsvSection2
+            exportRrIntervalsCsvButton
                 .disabled(isExporting)
 
             exportSummaryCsvSection
@@ -128,7 +128,7 @@ struct ExportDataView: View {
         }
     }
 
-    private var exportRrIntervalsCsvSection2: some View {
+    private var exportRrIntervalsCsvButton: some View {
         Button {
             exportRRData()
         } label: {
@@ -473,7 +473,7 @@ struct ExportDataView: View {
     nonisolated private static func streamExport(to tempURL: URL, archive: SessionArchive, entries: [SessionArchiveEntry], userFacts: [UserFactsStore.Fact]) throws -> Int {
         FileManager.default.createFile(atPath: tempURL.path, contents: nil)
         let handle = try FileHandle(forWritingTo: tempURL)
-        defer { try? handle.close() }
+        defer { attempt("export.closeHandle") { try handle.close() } }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         // No pretty-print — halves output size, halves peak memory while
@@ -485,6 +485,9 @@ struct ExportDataView: View {
         let written = entries.count - skipped.count
         let trailer = "],\"sessionsWritten\":\(written),\"skippedSessionIds\":[" + skipped.map { "\"\($0.uuidString)\"" }.joined(separator: ",") + "]}"
         try handle.write(contentsOf: Data(trailer.utf8))
+        // A write the disk could not take surfaces here, as an export error,
+        // rather than as a short file reported as done.
+        try handle.synchronize()
         debugLog("[Export] Streamed \(written)/\(entries.count) sessions (lightweight; raw RR omitted — use \"Export RR Intervals\" for beats) to \(tempURL.lastPathComponent)")
         return written
     }

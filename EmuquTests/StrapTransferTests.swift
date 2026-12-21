@@ -18,11 +18,10 @@ final class StrapTransferTests: XCTestCase {
     /// default one is the host app's standard defaults, and the stop and
     /// download paths write to it while `startFreshRecording` reads it back.
     private func linkedManager(_ radio: FakeStrapRadio, type: PolarDeviceType = .h10) -> PolarManager {
-        let manager = PolarManager()
+        let manager = PolarManager(radio: radio)
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(defaults: isolatedDefaults())
         manager.deviceRecording.verityLedger = VerityRecordingLedger(defaults: isolatedDefaults())
-        manager.radio.radioForTesting = radio
-        manager.setConnectedDeviceForTesting(id: deviceId, type: type)
+        manager.connectForTest(id: deviceId, type: type)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.settleWithoutSummary()
         return manager
@@ -101,7 +100,7 @@ final class StrapTransferTests: XCTestCase {
         let manager = armedStrap(radio, start: start, beats: 3_000)
         radio.refuse("fetchExercise", times: 50, with: PolarErrors.deviceError(description: "transfer failed"))
 
-        let recording = await manager.recording.fetchRecordingIfAvailable(recordedSince: start.addingTimeInterval(-60))
+        let recording = await manager.recording.fetchRecordingIfAvailable(recordedSince: start.addingTimeInterval(-60), transfer: manager.recording.beginTransfer())
 
         XCTAssertNil(recording)
         XCTAssertEqual(manager.recordingState, .idle)
@@ -134,7 +133,7 @@ final class StrapTransferTests: XCTestCase {
         let manager = linkedManager(radio)
 
         do {
-            _ = try await manager.recording.fetchRecording(recordedSince: Date().addingTimeInterval(-8 * 3600), budget: .attended)
+            _ = try await manager.recording.fetchRecording(recordedSince: Date().addingTimeInterval(-8 * 3600), budget: .attended, transfer: manager.recording.beginTransfer())
             XCTFail("last night's file was returned as tonight's")
         } catch {
             XCTAssertEqual(StrapRecordingCoordinator.classify(error), .deterministic)
@@ -150,7 +149,7 @@ final class StrapTransferTests: XCTestCase {
         radio.addExercise(entryId: exerciseId(start), date: Date(), rrMs: Array(repeating: 1_000, count: 600))
         let manager = linkedManager(radio)
 
-        let recording = try await manager.recording.fetchRecording(recordedSince: nil, budget: .attended)
+        let recording = try await manager.recording.fetchRecording(recordedSince: nil, budget: .attended, transfer: manager.recording.beginTransfer())
 
         XCTAssertEqual(recording.startedAt, start)
         XCTAssertEqual(recording.endedAt, start.addingTimeInterval(600))
@@ -165,7 +164,7 @@ final class StrapTransferTests: XCTestCase {
         let start = Date().addingTimeInterval(-5 * 3600)
         let manager = armedStrap(radio, start: start, beats: 1_000)
 
-        let recording = try await manager.recording.fetchRecording(recordedSince: nil, budget: .attended)
+        let recording = try await manager.recording.fetchRecording(recordedSince: nil, budget: .attended, transfer: manager.recording.beginTransfer())
 
         XCTAssertEqual(recording.points.count, 1_000)
         let order = radio.calls.compactMap { call -> String? in
@@ -187,11 +186,11 @@ final class StrapTransferTests: XCTestCase {
         radio.addExercise(entryId: exerciseId(start), date: start, rrMs: Array(repeating: 800, count: 500))
         radio.hang("fetchExercise")
         let manager = linkedManager(radio)
-        let transfer = Task { try await manager.recording.fetchRecording(recordedSince: nil, budget: .attended) }
+        let transfer = Task { try await manager.recording.fetchRecording(recordedSince: nil, budget: .attended, transfer: manager.recording.beginTransfer()) }
         try await waitUntil { radio.calls.contains(.fetchExercise(entryId: self.exerciseId(start))) }
 
         let cancelledAt = Date()
-        manager.recording.cancelActiveTransfer()
+        manager.recording.cancelShownTransfer()
         let result = await transfer.result
 
         XCTAssertLessThan(
@@ -219,20 +218,72 @@ final class StrapTransferTests: XCTestCase {
 
     // MARK: - A Skip tapped before the download began
 
-    /// The fetch keeps a cancel flag set before it starts, so a Skip tapped
-    /// during the reconnect that precedes it is not erased.
+    /// The fetch keeps a Cancel made on its flow's transfer before it
+    /// starts, so a Skip tapped during the reconnect that precedes it is not
+    /// erased.
     func testACancelBeforeTheDownloadIsNotErasedByIt() async {
         let radio = FakeStrapRadio()
         let start = Date().addingTimeInterval(-3600)
         radio.addExercise(entryId: exerciseId(start), date: start, rrMs: Array(repeating: 800, count: 500))
         let manager = linkedManager(radio)
-        manager.recording.beginTransfer()
-        manager.recording.cancelActiveTransfer()
+        let transfer = manager.recording.beginTransfer()
+        manager.recording.cancel(transfer)
 
-        let recording = await manager.recording.fetchRecordingIfAvailable(recordedSince: start.addingTimeInterval(-60))
+        let recording = await manager.recording.fetchRecordingIfAvailable(recordedSince: start.addingTimeInterval(-60), transfer: transfer)
 
         XCTAssertNil(recording)
         XCTAssertFalse(radio.calls.contains(.fetchExercise(entryId: exerciseId(start))))
+    }
+
+    /// A Cancel tapped during one flow is not cleared by another flow (an
+    /// unattended morning fetch, a launch recovery) beginning its transfer.
+    func testACancelIsNotClearedWhenAnotherTransferBegins() async {
+        let radio = FakeStrapRadio()
+        let start = Date().addingTimeInterval(-3600)
+        radio.addExercise(entryId: exerciseId(start), date: start, rrMs: Array(repeating: 800, count: 500))
+        let manager = linkedManager(radio)
+        let usersTransfer = manager.recording.beginTransfer()
+        manager.recording.cancel(usersTransfer)
+        let othersTransfer = manager.recording.beginTransfer()
+        defer { manager.recording.endTransfer(othersTransfer) }
+
+        let recording = await manager.recording.fetchRecordingIfAvailable(recordedSince: start.addingTimeInterval(-60), transfer: usersTransfer)
+
+        XCTAssertNil(recording)
+        XCTAssertFalse(radio.calls.contains(.fetchExercise(entryId: exerciseId(start))))
+        XCTAssertFalse(othersTransfer.isCancelled, "a transfer begun after the Cancel is not marked by it")
+    }
+
+    /// The Cancel on the download progress cancels the download it shows,
+    /// and leaves another flow's (an unattended morning download) running.
+    /// Once that flow ends, its transfer is no longer the one shown.
+    func testTheProgressCancelLeavesAnotherFlowsTransfer() {
+        let manager = linkedManager(FakeStrapRadio())
+        let unattended = manager.recording.beginTransfer()
+        let shown = manager.recording.beginTransfer()
+        manager.deviceRecording.shownTransfer = shown
+
+        manager.recording.cancelShownTransfer()
+
+        XCTAssertTrue(shown.isCancelled)
+        XCTAssertFalse(unattended.isCancelled, "a Cancel on one download stopped another flow's")
+        manager.recording.endTransfer(shown)
+        XCTAssertNil(manager.deviceRecording.shownTransfer)
+    }
+
+    /// The morning Skip ends the morning download alone.
+    func testTheMorningSkipCancelsOnlyTheMorningDownload() {
+        let run = OvernightRunState()
+        let manager = linkedManager(FakeStrapRadio())
+        let morning = manager.recording.beginTransfer()
+        let other = manager.recording.beginTransfer()
+        run.nightFetchTransfer = morning
+
+        run.skipNightFetch()
+
+        XCTAssertEqual(run.deviceFetchPolicy, .skipByUser)
+        XCTAssertTrue(morning.isCancelled)
+        XCTAssertFalse(other.isCancelled)
     }
 
     // MARK: - The same night is not offered on every connect
@@ -245,7 +296,7 @@ final class StrapTransferTests: XCTestCase {
         radio.addExercise(entryId: exerciseId(start), date: start, rrMs: Array(repeating: 800, count: 500))
         let manager = linkedManager(radio)
 
-        _ = try await manager.recording.fetchRecording(recordedSince: nil, budget: .unattended)
+        _ = try await manager.recording.fetchRecording(recordedSince: nil, budget: .unattended, transfer: manager.recording.beginTransfer())
 
         XCTAssertTrue(manager.hasStoredExercise, "the strap keeps its copy")
         XCTAssertTrue(manager.deviceRecording.downloadLedger.wasDownloaded(recordingStartedAt: start))

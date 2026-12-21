@@ -275,3 +275,33 @@ struct ProviderRegistryServices: Sendable {
     /// What the registry builds each provider with.
     var providers: AIProviderServices { AIProviderServices(container) }
 }
+
+/// The services an AI provider reads, and nothing else. The registry builds
+/// every provider with one; each accessor resolves on use, as the
+/// container's do.
+struct AIProviderServices: Sendable {
+    private let container: AppDependencies
+
+    init(_ container: AppDependencies) { self.container = container }
+
+    var apiKeyStore: APIKeyStore { container.providers.apiKeyStore }
+    var appleIntelligenceStatus: AppleIntelligenceStatus { container.providers.appleIntelligenceStatus }
+    @MainActor
+    var appleToolDispatcher: AppleToolDispatcher { container.providers.appleToolDispatcher }
+    var keyboardPerfSignpost: KeyboardPerfSignpost { container.app.keyboardPerfSignpost }
+    var liveWorkoutBroker: LiveWorkoutBroker { container.assistant.liveWorkoutBroker }
+    var settingsManager: SettingsManager { container.app.settingsManager }
+    @MainActor
+    var providerConsentTracker: ProviderConsentTracker { container.providers.providerConsentTracker }
+    @MainActor
+    var providerRegistry: ProviderRegistry { container.providers.providerRegistry }
+
+    /// Whether `provider` may receive a request now: the AI Assistant is on,
+    /// and the provider has data-sharing consent and is not switched off in
+    /// Settings → Flo.
+    @MainActor
+    func maySend(to provider: ProviderID) -> Bool {
+        settingsManager.settings.enableAIAssistant
+            && !providerConsentTracker.requiresConsent(provider) && providerRegistry.isEnabled(provider)
+    }
+}

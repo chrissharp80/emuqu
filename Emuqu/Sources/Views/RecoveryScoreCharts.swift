@@ -90,3 +90,57 @@ extension RecoveryScoreDetailView {
 
     var heartRateOvernightChart: some View { charts.heartRateOvernightChart }
 }
+
+extension RecoveryScoreCharts {
+    /// Find the chart point closest to a hover Date, for either chart's
+    /// point type. Returns nil when hover hasn't started yet or the series
+    /// is empty.
+    func nearestPoint<Point>(to date: Date?, in series: [Point], at time: KeyPath<Point, Date>) -> Point? {
+        guard let date, !series.isEmpty else { return nil }
+        return series.min(by: { abs($0[keyPath: time].timeIntervalSince(date)) < abs($1[keyPath: time].timeIntervalSince(date)) })
+    }
+
+    // Read on every chartOverlay render, so it comes from the shared cache
+    // (one formatter per app language) rather than a fresh DateFormatter.
+    var shortTimeFormatter: DateFormatter { LocalizedDateFormat.formatter(template: "jmm") }
+
+    /// Floating value pill anchored above a selected x-position. Rendered
+    /// in a chartOverlay so it positions correctly on top of the chart
+    /// area — the proxy maps the Date to plot-area coordinates.
+    @ViewBuilder
+    func valuePill(text: String, sub: String, proxy: ChartProxy, date: Date) -> some View {
+        if let xPos = proxy.position(forX: date) {
+            VStack(spacing: 2) {
+                Text(verbatim: text)
+                    .scaledFont(size: 13, weight: .semibold, monospacedDigit: true)
+                    .foregroundStyle(AppTheme.textPrimary)
+                Text(verbatim: sub)
+                    .scaledFont(size: 10)
+                    .foregroundStyle(AppTheme.textTertiary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(AppTheme.cardBackground)
+                    .shadow(color: .black.opacity(0.15), radius: 3)
+            )
+            .position(x: max(40, min(xPos, proxy.plotSize.width - 40)), y: 14)
+        }
+    }
+
+    /// Shared X-axis domain for the HRV and HR overnight
+    /// charts. Returns the full session window (startDate..endDate) so
+    /// both charts visually align even when one of them (HRV) has a
+    /// data series that ends earlier — typically because the rolling-
+    /// RMSSD artifact gate rejects late-night windows when the user
+    /// starts moving around 3-4 AM. Without this, the HRV chart would
+    /// auto-scale to end where its data ends, making it look like the
+    /// recording stopped early.
+    func sessionXScaleDomain() -> ClosedRange<Date> {
+        let start = session.startDate
+        let end = session.endDate ?? Date()
+        guard end > start else { return start...start.addingTimeInterval(60) }
+        return start...end
+    }
+}

@@ -71,28 +71,28 @@ struct WorkoutAnalysisSnapshot: Codable, Equatable {
 
     /// Time in each of Z1..Z5 in seconds. Zones derived from
     /// user-max-HR at finalize time (not session peak).
-    let hrZoneSeconds: [Int]?
-    let dominantHRZone: Int?   // 1-5
-    let dominantHRZonePercent: Int?  // 0-100
+    private(set) var hrZoneSeconds: [Int]?
+    private(set) var dominantHRZone: Int?   // 1-5
+    private(set) var dominantHRZonePercent: Int?  // 0-100
 
     // MARK: Splits
 
     /// Index of the fastest split (1-based). Nil for indoor / no-track.
-    let fastestSplitIndex: Int?
-    let fastestSplitPaceSecPerKm: Double?
-    let slowestSplitIndex: Int?
-    let slowestSplitPaceSecPerKm: Double?
+    private(set) var fastestSplitIndex: Int?
+    private(set) var fastestSplitPaceSecPerKm: Double?
+    private(set) var slowestSplitIndex: Int?
+    private(set) var slowestSplitPaceSecPerKm: Double?
 
     // MARK: Derived energy / economy
 
     let movingTimeSec: Int?
     let movingTimePercent: Int?
-    let vamMetersPerHour: Double?           // vertical ascent rate
+    private(set) var vamMetersPerHour: Double?           // vertical ascent rate
     private(set) var calorieRatePerHour: Double?         // kcal/hr
     private(set) var estimatedTotalCalories: Double?
-    let strideLengthMeters: Double?
+    private(set) var strideLengthMeters: Double?
     let powerHRRatio: Double?               // W/bpm (running economy proxy)
-    let gradeAdjustedPaceSecPerKm: Double?
+    private(set) var gradeAdjustedPaceSecPerKm: Double?
 
     // MARK: Relative effort / context
 
@@ -105,7 +105,7 @@ struct WorkoutAnalysisSnapshot: Codable, Equatable {
     /// The "how you did" coach-style narrative string, pre-generated so
     /// the in-app card and the assistant's session facts quote the same
     /// text. Nil rather than empty when there was nothing to say.
-    let howYouDidNarrative: String?
+    private(set) var howYouDidNarrative: String?
     /// Hero plain-English α1 summary ("Solid aerobic-base effort…").
     var heroNarrative: String?
     /// Locale identifier of the language the narratives were written in.
@@ -199,5 +199,112 @@ struct WorkoutAnalysisSnapshot: Codable, Equatable {
         copy.estimatedTotalCalories = kilocalories
         copy.calorieRatePerHour = calorieRatePerHour.map { $0 * kilocalories / total }
         return copy
+    }
+
+    /// This snapshot with `kilocalories` as its calories and the calorie
+    /// rate over the active `durationSec`, as the builder sets them
+    /// (`WorkoutProfileFiguresRestore`, on a copy that has none).
+    func withCalories(_ kilocalories: Double, durationSec: TimeInterval) -> WorkoutAnalysisSnapshot {
+        var copy = self
+        copy.estimatedTotalCalories = kilocalories
+        copy.calorieRatePerHour = durationSec > 0 ? kilocalories / (durationSec / 3_600.0) : nil
+        return copy
+    }
+
+    /// The time in each heart-rate zone with the zone that took the most and
+    /// its share, as the snapshot stores them.
+    struct HeartRateZones: Equatable, Sendable {
+        let seconds: [Int]?
+        let dominantZone: Int?
+        let dominantPercent: Int?
+
+        /// No zone figures.
+        static let withheld = HeartRateZones(seconds: nil, dominantZone: nil, dominantPercent: nil)
+    }
+
+    /// This snapshot with its zone figures replaced by `zones`
+    /// (`HealthDataShaping.withProfileFigures`).
+    func withHeartRateZones(_ zones: HeartRateZones) -> WorkoutAnalysisSnapshot {
+        var copy = self
+        (copy.hrZoneSeconds, copy.dominantHRZone, copy.dominantHRZonePercent) = (zones.seconds, zones.dominantZone, zones.dominantPercent)
+        return copy
+    }
+
+    /// This snapshot without its calories and calorie rate, worked out at a
+    /// body weight (`HealthDataShaping.withProfileFigures`).
+    func withoutCalories() -> WorkoutAnalysisSnapshot {
+        var copy = self
+        copy.estimatedTotalCalories = nil
+        copy.calorieRatePerHour = nil
+        return copy
+    }
+
+    /// This snapshot without the figures measured from the workout's
+    /// distance alone: the grade-adjusted pace and the stride length
+    /// (`HealthDataShaping`, when the pedometer measured that distance).
+    func withoutDistancePace() -> WorkoutAnalysisSnapshot {
+        var copy = self
+        copy.strideLengthMeters = nil
+        copy.gradeAdjustedPaceSecPerKm = nil
+        return copy
+    }
+
+    /// This snapshot without what was measured along a route read from Apple
+    /// Health (`WorkoutMetadata.routeFromAppleHealth`): the fastest and
+    /// slowest split paces and the figures measured from the distance; and,
+    /// when the elevation was measured along it (`elevation`), the vertical
+    /// ascent rate and the how-you-did narrative, which quotes the climb. The
+    /// narrative is marked for a rebuild (`needsRebuild`), so each device
+    /// writes it again from what it holds.
+    func withoutAppleHealthRoute(elevation: Bool) -> WorkoutAnalysisSnapshot {
+        var copy = withoutDistancePace()
+        (copy.fastestSplitIndex, copy.fastestSplitPaceSecPerKm) = (nil, nil)
+        (copy.slowestSplitIndex, copy.slowestSplitPaceSecPerKm) = (nil, nil)
+        guard elevation else { return copy }
+        copy.vamMetersPerHour = nil
+        copy.howYouDidNarrative = nil
+        copy.narrativeLanguage = nil
+        return copy
+    }
+
+    /// This snapshot with `local`'s zone figures where it has none, and
+    /// `local`'s calories and calorie rate where it has neither: an upload
+    /// left them out because they rest on a profile value Apple Health
+    /// filled in (`CloudSessionPayload.withoutProfileFigures`). Only when
+    /// both describe the same workout span (`movingTimeSec`).
+    func restoringProfileFigures(from local: WorkoutAnalysisSnapshot) -> WorkoutAnalysisSnapshot {
+        guard movingTimeSec == local.movingTimeSec else { return self }
+        var merged = self
+        if hrZoneSeconds == nil, dominantHRZone == nil, dominantHRZonePercent == nil {
+            merged = merged.withHeartRateZones(HeartRateZones(
+                seconds: local.hrZoneSeconds, dominantZone: local.dominantHRZone, dominantPercent: local.dominantHRZonePercent
+            ))
+        }
+        if estimatedTotalCalories == nil, calorieRatePerHour == nil {
+            merged.estimatedTotalCalories = local.estimatedTotalCalories
+            merged.calorieRatePerHour = local.calorieRatePerHour
+        }
+        return merged
+    }
+
+    /// This snapshot with `local`'s figures put back where an upload left
+    /// them out (`withoutDistancePace`, `withoutAppleHealthRoute`), when both
+    /// describe the same workout span (`movingTimeSec`). The narrative comes
+    /// back only beside a hero narrative in the same language.
+    func restoringAppleHealthFigures(from local: WorkoutAnalysisSnapshot) -> WorkoutAnalysisSnapshot {
+        guard movingTimeSec == local.movingTimeSec else { return self }
+        var merged = self
+        merged.strideLengthMeters = strideLengthMeters ?? local.strideLengthMeters
+        merged.gradeAdjustedPaceSecPerKm = gradeAdjustedPaceSecPerKm ?? local.gradeAdjustedPaceSecPerKm
+        if fastestSplitIndex == nil, slowestSplitIndex == nil {
+            (merged.fastestSplitIndex, merged.fastestSplitPaceSecPerKm) = (local.fastestSplitIndex, local.fastestSplitPaceSecPerKm)
+            (merged.slowestSplitIndex, merged.slowestSplitPaceSecPerKm) = (local.slowestSplitIndex, local.slowestSplitPaceSecPerKm)
+        }
+        merged.vamMetersPerHour = vamMetersPerHour ?? local.vamMetersPerHour
+        if howYouDidNarrative == nil, heroNarrative != nil, heroNarrative == local.heroNarrative {
+            merged.howYouDidNarrative = local.howYouDidNarrative
+            merged.narrativeLanguage = local.narrativeLanguage
+        }
+        return merged
     }
 }

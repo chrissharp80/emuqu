@@ -7,7 +7,8 @@ import Foundation
 
 // MARK: - What a session carries to iCloud
 
-/// Keeps every reading taken from Apple Health out of the session payloads
+/// Keeps every reading taken from Apple Health or the iPhone's motion sensor,
+/// and every figure that gives one back, out of the session payloads
 /// uploaded to iCloud.
 ///
 /// Guideline 5.1.3(ii): apps "may not store personal health information in
@@ -31,6 +32,10 @@ import Foundation
 ///     and the numbers it quotes (`facts`), and the SpO₂ penalty line and
 ///     flag, which say that SpO₂ was below 95% (the sub-scores and the
 ///     composite stay);
+///   • a workout's distance Apple Health supplied, and a route read from an
+///     Apple Watch workout in Apple Health with the splits and, without a
+///     barometer, the elevation measured along it (`withoutAppleHealthRoute`),
+///     and the figures the analysis snapshot measured from them;
 ///   • heart-rate-recovery samples computed from Apple Watch heart rate or
 ///     read from HealthKit, including a strap's recovery measured from a
 ///     reference heart rate (at Stop, or the workout's peak) that was the
@@ -43,14 +48,37 @@ import Foundation
 ///     rate of a lap that spans one, the AI snapshot's current and peak heart
 ///     rate unless a strap measured them (`contextWithoutWatchHeartRate`), and
 ///     for a workout recorded with Apple Watch heart rate every row's and
-///     split's heart rate.
-/// Load figures (ATL, CTL, TSB, TRIMP), zone times and the other scores
-/// computed from these readings travel.
+///     split's heart rate, and the time in each heart-rate zone and the
+///     dominant zone binned from rows that carried any of it;
+///   • the names of the saved routes a workout followed or was estimated
+///     along (`recognizedRouteName`, `extrapolationRouteName`) when the route
+///     may be one read from an Apple Watch workout in Apple Health
+///     (`WorkoutMetadata.recognizedRouteNameMayBeFromAppleHealth`);
+///   • what the iPhone's motion sensor read (`HealthDataShaping.withoutMotionReadings`):
+///     the step count and cadence in the AI snapshot, every row's cadence,
+///     the distance and pace of each row the pedometer may have measured
+///     (`WorkoutMetadata.pedometerRows`), the raw barometer trace, and a
+///     distance the pedometer may have measured with the figures measured
+///     from it;
+///   • the figures worked out from a profile value Apple Health filled in
+///     (`ProfileFromAppleHealth`), as the workout recorded it when they were
+///     worked out (`WorkoutMetadata.maxHeartRateFromAppleHealth`,
+///     `bodyWeightFromAppleHealth`), or all of them for a workout saved
+///     without that record: the AI snapshot's max heart rate and the time in
+///     each heart-rate zone when the max is set by formula from a birthday
+///     Apple Health filled, and the active energy and calories when Apple
+///     Health filled or supplied the body weight.
+/// Load figures (ATL, CTL, TSB, TRIMP, hrTSS), the elevation gain computed
+/// from the barometer and the other scores computed from these readings
+/// travel, and so do the marks of where each reading came from.
 /// A device that pulls the session re-derives the sleep and vitals snapshots
-/// from its own HealthKit store (`cloudKitSnapshotBackfillNeeded`) and shows
-/// the rest as unavailable. A device that already holds the session keeps its
-/// own copies of these fields when a newer iCloud copy replaces it
-/// (`restoringLocalOnlyFields`).
+/// from its own HealthKit store (`cloudKitSnapshotBackfillNeeded`), works out
+/// the zone times, max heart rate and energy again from its own settings and
+/// Apple Health (`WorkoutProfileFiguresRestore`), and shows the rest as
+/// unavailable. A device that already holds the session keeps its own copies
+/// of these fields when a newer iCloud copy replaces it
+/// (`restoringLocalOnlyFields`); any other field this device has no copy of
+/// stays empty.
 enum CloudSessionPayload {
     /// The device ids `ImportedWorkoutBuilder.Source.appleHealth` and
     /// `.appleHealthSamples` stamp on a session built from Apple Health data.
@@ -115,10 +143,93 @@ enum CloudSessionPayload {
         }
     }
 
-    /// The session as it may be uploaded: every HealthKit reading removed,
-    /// and the auto-window comparison, which only means something on the
-    /// device where the window was picked.
+    /// The session as it may be uploaded: every Apple Health and motion
+    /// reading removed (`withoutAppleHealthOrMotionReadings`), the figures
+    /// worked out from a profile value Apple Health filled in removed
+    /// (`withoutProfileFigures`, by what the workout recorded when it worked
+    /// them out, `ProfileFromAppleHealth(recordedOn:)`), and the auto-window
+    /// comparison, which only means something on the device where the window
+    /// was picked.
     static func uploadable(_ session: HRVSession) -> HRVSession {
+        let profile = ProfileFromAppleHealth(recordedOn: session.workoutMetadata)
+        var payload = withoutProfileFigures(withoutAppleHealthOrMotionReadings(session), profile: profile)
+        payload.autoWindowResult = nil
+        payload.autoWindowScore = nil
+        return payload
+    }
+
+    /// The session without what Apple Health supplied
+    /// (`withoutAppleHealthReadings`) or the iPhone's motion sensor read
+    /// (`HealthDataShaping.withoutMotionReadings`): the line iCloud and a
+    /// provider that may train on its input share.
+    static func withoutAppleHealthOrMotionReadings(_ session: HRVSession) -> HRVSession {
+        HealthDataShaping.withoutMotionReadings(withoutAppleHealthReadings(session))
+    }
+
+    /// Which figures Emuqu worked out from the user's profile rest on a
+    /// value Apple Health filled in, by the settings in effect: a figure does
+    /// when leaving out the profile values Apple Health filled
+    /// (`UserSettings.withoutHealthFilledProfile`) changes the value it was
+    /// worked out from. The AI snapshot's max heart rate and the zone times
+    /// rest on the max heart rate (208 − 0.7 × age from a birthday when the
+    /// user entered no max), and the active energy and calories on the body
+    /// weight. A workout records it as it works them out
+    /// (`WorkoutMetadata+AppleHealthMarks.swift`).
+    struct ProfileFromAppleHealth: Equatable, Sendable {
+        let maxHeartRate: Bool
+        let bodyWeight: Bool
+
+        /// Nothing known about the settings: both are treated as resting on
+        /// Apple Health.
+        static let assumed = ProfileFromAppleHealth(maxHeartRate: true, bodyWeight: true)
+
+        init(maxHeartRate: Bool, bodyWeight: Bool) {
+            self.maxHeartRate = maxHeartRate
+            self.bodyWeight = bodyWeight
+        }
+
+        init(_ settings: UserSettings) {
+            let own = settings.withoutHealthFilledProfile()
+            maxHeartRate = own.effectiveMaxHR != settings.effectiveMaxHR
+            bodyWeight = own.effectiveBodyWeightKg != settings.effectiveBodyWeightKg
+        }
+
+        /// As `metadata` recorded it when the figures were worked out; a
+        /// figure saved without the record, or a session that is not a
+        /// workout, is treated as resting on Apple Health.
+        init(recordedOn metadata: WorkoutMetadata?) {
+            maxHeartRate = metadata?.maxHeartRateFromAppleHealth != false
+            bodyWeight = metadata?.bodyWeightFromAppleHealth != false
+        }
+    }
+
+    /// The session without the figures `profile` says rest on Apple Health:
+    /// the AI snapshot's max heart rate and the analysis snapshot's zone
+    /// times, dominant zone and its share; the active energy and the
+    /// snapshot's calories and calorie rate, which also go when a row's METs
+    /// may be banded from the pedometer's pace (`pedometerRows`). Nothing is worked out again in
+    /// their place.
+    static func withoutProfileFigures(_ session: HRVSession, profile: ProfileFromAppleHealth) -> HRVSession {
+        var payload = session
+        if profile.maxHeartRate {
+            payload.aiContext?[HealthDataShaping.maxHeartRateContextKey] = nil
+        }
+        guard var metadata = payload.workoutMetadata else { return payload }
+        if profile.maxHeartRate {
+            metadata.analysisSnapshot = metadata.analysisSnapshot?.withHeartRateZones(.withheld)
+        }
+        if profile.bodyWeight || !metadata.pedometerRows.isEmpty {
+            metadata.activeKilocalories = nil
+            metadata.analysisSnapshot = metadata.analysisSnapshot?.withoutCalories()
+        }
+        payload.workoutMetadata = metadata
+        return payload
+    }
+
+    /// The session with every reading Apple Health supplied removed: what
+    /// leaves for iCloud (`uploadable`) and what a provider that may train
+    /// on its input is given (`HealthDataShaping`).
+    static func withoutAppleHealthReadings(_ session: HRVSession) -> HRVSession {
         let watchHR = hasAppleWatchHeartRate(session)
         let healthOffsets = appleHealthHROffsets(session)
         var payload = session
@@ -135,8 +246,6 @@ enum CloudSessionPayload {
             workoutWithoutHealthKitReadings($0, healthOffsets: healthOffsets, watchHR: watchHR)
         }
         payload.aiContext = contextWithoutWatchHeartRate(session.aiContext)
-        payload.autoWindowResult = nil
-        payload.autoWindowScore = nil
         return payload
     }
 
@@ -160,9 +269,9 @@ enum CloudSessionPayload {
         merged.trainingSnapshot = restoring(merged.trainingSnapshot, from: local.trainingSnapshot)
         merged.analysisResult = merged.analysisResult.map { restoring($0, from: local.analysisResult) }
         merged.scoreBreakdown = restoring(merged.scoreBreakdown, from: local.scoreBreakdown)
-        merged.aiContext = restoringHeartRateContext(merged.aiContext, from: local.aiContext)
+        merged.aiContext = restoringLocalContext(merged.aiContext, from: local.aiContext)
         if let metadata = merged.workoutMetadata {
-            merged.workoutMetadata = restoring(metadata, from: local.workoutMetadata)
+            merged.workoutMetadata = restoring(metadata, from: local.workoutMetadata, sameSpan: merged.spansSameTime(as: local))
         }
     }
 
@@ -193,8 +302,18 @@ enum CloudSessionPayload {
         return RecoveryScoreCalculator.ScoreBreakdown(
             compositeScore: breakdown.compositeScore, tier: breakdown.tier, factors: factors,
             penalties: penaltiesWithoutSpO2(breakdown), spo2PenaltyApplied: false,
-            scoringVersion: breakdown.scoringVersion
+            scoringVersion: breakdown.scoringVersion, scoredWith: comebackOnly(breakdown.scoredWith)
         )
+    }
+
+    /// The night's Comeback status, which only the user's own switch sets,
+    /// without the age: a birthday may come from Apple Health, and a device
+    /// that restores the night reads the age from the birthday as of the
+    /// night (`ScoringConfiguration.frozen`).
+    private static func comebackOnly(
+        _ settings: RecoveryScoreCalculator.NightScoringSettings?
+    ) -> RecoveryScoreCalculator.NightScoringSettings? {
+        settings.map { .init(isComebackModeActive: $0.isComebackModeActive, userAge: nil) }
     }
 
     /// The penalty lines without the SpO₂ one. Scoring lists it first
@@ -215,16 +334,63 @@ enum CloudSessionPayload {
     private static func workoutWithoutHealthKitReadings(
         _ metadata: WorkoutMetadata, healthOffsets: Set<Int>, watchHR: Bool
     ) -> WorkoutMetadata {
-        var stripped = metadata
+        var stripped = withoutAppleHealthRouteNames(withoutAppleHealthRoute(metadata))
         stripped.hrrSamples = strapMeasured(metadata.hrrSamples)
+        if metadata.distanceSource == .appleHealth { stripped.distanceMeters = nil }
         stripped.healthKitHROffsets = healthOffsets.isEmpty ? nil : healthOffsets.sorted()
         stripped.samples = metadata.samples.map { withoutHR(on: healthOffsets, in: $0) }
-        stripped.analysisSnapshot = metadata.analysisSnapshot.map { withoutHealthCrossingHR($0, healthOffsets: healthOffsets) }
+        stripped.analysisSnapshot = metadata.analysisSnapshot.map {
+            let snapshot = withoutAppleHealthFigures(withoutHealthCrossingHR($0, healthOffsets: healthOffsets), of: metadata)
+            return healthOffsets.isEmpty ? snapshot : snapshot.withHeartRateZones(.withheld)
+        }
         stripped.laps = metadata.laps?.map { lap in
             watchHR || lap.spans(healthOffsets) ? lap.withHeartRate(average: nil, max: nil) : lap
         }
         guard watchHR else { return stripped }
-        stripped.splits = metadata.splits?.map { $0.withAverageHR(nil) }
+        stripped.splits = stripped.splits?.map { $0.withAverageHR(nil) }
+        return stripped
+    }
+
+    /// The analysis snapshot without what it measured from a distance or
+    /// along a route Apple Health supplied (`WorkoutMetadata.distanceSource`,
+    /// `routeFromAppleHealth`, `elevationFromAppleHealth`).
+    private static func withoutAppleHealthFigures(
+        _ snapshot: WorkoutAnalysisSnapshot, of metadata: WorkoutMetadata
+    ) -> WorkoutAnalysisSnapshot {
+        let (route, elevation) = (metadata.routeMayBeFromAppleHealth, metadata.elevationMayBeFromAppleHealth)
+        if route || elevation { return snapshot.withoutAppleHealthRoute(elevation: elevation) }
+        return metadata.distanceSource == .appleHealth ? snapshot.withoutDistancePace() : snapshot
+    }
+
+    /// The workout without a route read from an Apple Watch workout in Apple
+    /// Health (`WorkoutMetadata.routeFromAppleHealth`): its polyline, fix
+    /// times and segment starts, the splits measured along it, and the
+    /// elevation measured along it when no barometer did
+    /// (`elevationFromAppleHealth`). The marks themselves travel: they are
+    /// Emuqu's own record of where the data came from.
+    private static func withoutAppleHealthRoute(_ metadata: WorkoutMetadata) -> WorkoutMetadata {
+        var stripped = metadata
+        if metadata.routeMayBeFromAppleHealth {
+            stripped.gpsPolyline = nil
+            stripped.gpsFixTimes = nil
+            stripped.gpsSegmentStarts = nil
+            stripped.splits = nil
+        }
+        if metadata.elevationMayBeFromAppleHealth {
+            stripped.elevationGainMeters = nil
+            stripped.elevationLossMeters = nil
+        }
+        return stripped
+    }
+
+    /// The workout without the names of the saved routes it followed or was
+    /// estimated along when the route may be Apple Health's
+    /// (`recognizedRouteNameMayBeFromAppleHealth`,
+    /// `extrapolationNameMayBeFromAppleHealth`). The marks travel.
+    private static func withoutAppleHealthRouteNames(_ metadata: WorkoutMetadata) -> WorkoutMetadata {
+        var stripped = metadata
+        if metadata.recognizedRouteNameMayBeFromAppleHealth { stripped.recognizedRouteName = nil }
+        if metadata.extrapolationNameMayBeFromAppleHealth { stripped.extrapolationRouteName = nil }
         return stripped
     }
 
@@ -301,7 +467,8 @@ enum CloudSessionPayload {
     /// The local text of each row the upload emptied, with the numbers it
     /// quotes, when the row's sub-score is the one that text explains, and the
     /// local SpO₂ penalty line and flag when the composite is the one they
-    /// explain.
+    /// explain, and the local night settings the score was computed with
+    /// when the composite is the same score.
     private static func restoring(
         _ remote: RecoveryScoreCalculator.ScoreBreakdown?, from local: RecoveryScoreCalculator.ScoreBreakdown?
     ) -> RecoveryScoreCalculator.ScoreBreakdown? {
@@ -317,34 +484,191 @@ enum CloudSessionPayload {
             compositeScore: remote.compositeScore, tier: remote.tier, factors: factors,
             penalties: heldSpO2 ? local.penalties : remote.penalties,
             spo2PenaltyApplied: heldSpO2 || remote.spo2PenaltyApplied,
-            scoringVersion: remote.scoringVersion
+            scoringVersion: remote.scoringVersion,
+            scoredWith: local.compositeScore == remote.compositeScore ? local.scoredWith : remote.scoredWith
         )
     }
 
-    /// The local heart-rate entries of the AI snapshot the iCloud copy lacks.
-    private static func restoringHeartRateContext(_ remote: [String: String]?, from local: [String: String]?) -> [String: String]? {
+    /// Keys of the AI snapshot the upload can leave out: the heart rate
+    /// Apple Health supplied, the motion readings with the distance and
+    /// paces the pedometer may have measured, the max heart rate set from
+    /// an age Apple Health filled, and the trends worked out from rows that
+    /// may carry either (`HealthDataShaping.trendContextKeys`).
+    static let locallyKeptContextKeys: Set<String> = heartRateContextKeys
+        .union(HealthDataShaping.motionContextKeys)
+        .union(HealthDataShaping.distanceAndPaceContextKeys)
+        .union([HealthDataShaping.maxHeartRateContextKey])
+        .union(HealthDataShaping.trendContextKeys)
+
+    /// The local entries of the AI snapshot the iCloud copy lacks, of the
+    /// keys the upload can leave out. The snapshot is the one taken at Stop,
+    /// which a trim does not change.
+    private static func restoringLocalContext(_ remote: [String: String]?, from local: [String: String]?) -> [String: String]? {
         guard var remote, let local else { return remote }
-        for key in heartRateContextKeys where remote[key] == nil {
+        for key in locallyKeptContextKeys where remote[key] == nil {
             remote[key] = local[key]
         }
         return remote
     }
 
-    private static func restoring(_ remote: WorkoutMetadata, from local: WorkoutMetadata?) -> WorkoutMetadata {
+    /// `sameSpan` when both copies start and end at the same time: only then
+    /// does this device's distance, route, motion readings and figures
+    /// measured over the workout describe the iCloud copy's workout. A trim
+    /// made on another device moves the start or end, and the copy it
+    /// uploaded carries none of them, so the untrimmed ones here are not put
+    /// back on it and those fields stay empty.
+    private static func restoring(_ remote: WorkoutMetadata, from local: WorkoutMetadata?, sameSpan: Bool) -> WorkoutMetadata {
         var metadata = remote
         metadata.hrrSamples = restoring(remote.hrrSamples, from: local?.hrrSamples)
-        // A copy written before these rows were marked carries no list:
-        // this device's list keeps the next upload from sending them.
-        metadata.healthKitHROffsets = remote.healthKitHROffsets ?? local?.healthKitHROffsets
+        metadata.distanceMeters = remote.distanceMeters ?? (sameSpan ? local?.distanceMeters : nil)
+        metadata.distanceSource = restoringDistanceSource(remote, from: local, sameSpan: sameSpan)
+        restoreRowMarks(into: &metadata, from: local)
+        restoreAppleHealthRouteNames(into: &metadata, from: local)
         metadata.samples = restoringHealthKitHR(metadata, from: local)
         metadata.splits = restoringHR(remote.splits, from: local?.splits)
         metadata.laps = restoringHR(remote.laps, from: local?.laps)
-        metadata.analysisSnapshot = remote.analysisSnapshot.map { restoringCrossingHR($0, from: local?.analysisSnapshot) }
-        // Uploaded like the route, but a build that does not know them drops
-        // them when it saves the session again: this device's copies stay.
-        metadata.sensorTrace = remote.sensorTrace ?? local?.sensorTrace
+        if sameSpan {
+            restoreAppleHealthRoute(into: &metadata, from: local)
+            restoreMotionReadings(into: &metadata, from: local)
+            restoreFiguresOfTheRows(into: &metadata, from: local)
+        }
+        metadata.analysisSnapshot = remote.analysisSnapshot.map { restoring($0, from: local, sameSpan: sameSpan) }
+        metadata.sensorTrace = restoringSensorTrace(remote.sensorTrace, from: local?.sensorTrace, sameSpan: sameSpan)
+        // Uploaded, but a build that does not know them drops them when it
+        // saves the session again: this device's copies stay.
         metadata.effortTags = remote.effortTags ?? local?.effortTags
         return metadata
+    }
+
+    /// The iCloud copy's analysis snapshot with this device's α1 crossing
+    /// heart rate, its figures measured from a distance or route the upload
+    /// left out, and, when both copies span the same time, its zone times
+    /// and calories (`WorkoutAnalysisSnapshot.restoringProfileFigures`).
+    private static func restoring(
+        _ remote: WorkoutAnalysisSnapshot, from local: WorkoutMetadata?, sameSpan: Bool
+    ) -> WorkoutAnalysisSnapshot {
+        let snapshot = restoringAppleHealthFigures(restoringCrossingHR(remote, from: local?.analysisSnapshot), from: local)
+        guard sameSpan, let held = local?.analysisSnapshot else { return snapshot }
+        return snapshot.restoringProfileFigures(from: held)
+    }
+
+    /// This device's active energy and METs load where the iCloud copy has
+    /// none: the upload leaves the energy out when it rests on Apple Health
+    /// or a pedometer row's METs, and a build that does not know the stored
+    /// load drops it. Run only when both copies span the same time.
+    private static func restoreFiguresOfTheRows(into metadata: inout WorkoutMetadata, from local: WorkoutMetadata?) {
+        metadata.activeKilocalories = metadata.activeKilocalories ?? local?.activeKilocalories
+        metadata.metLoad = metadata.metLoad ?? local?.metLoad
+    }
+
+    /// This device's cadence on every row, and its distance and pace on each
+    /// row the pedometer may have measured (`pedometerRows`), where the
+    /// iCloud copy's row has none: the upload left them out
+    /// (`HealthDataShaping.withoutMotionReadings`). Run only when both copies
+    /// span the same time, so a row's offset names the same second.
+    private static func restoreMotionReadings(into metadata: inout WorkoutMetadata, from local: WorkoutMetadata?) {
+        guard let samples = metadata.samples, let localSamples = local?.samples else { return }
+        let held = Dictionary(localSamples.map { ($0.offsetSec, $0) }, uniquingKeysWith: { first, _ in first })
+        let pedometerRows = metadata.pedometerRows
+        metadata.samples = samples.map { row in
+            guard let localRow = held[row.offsetSec] else { return row }
+            return row.restoringMotionReadings(from: localRow, distanceAndPace: pedometerRows.contains(row.offsetSec))
+        }
+    }
+
+    /// The iCloud copy's sensor trace with this device's barometer readings
+    /// when the upload left them out and both copies span the same time; with
+    /// no trace (the upload held only barometer readings, or a build that
+    /// does not know traces saved it), this device's when both copies span
+    /// the same time, else none.
+    private static func restoringSensorTrace(
+        _ remote: WorkoutSensorTrace?, from local: WorkoutSensorTrace?, sameSpan: Bool
+    ) -> WorkoutSensorTrace? {
+        guard sameSpan, let local else { return remote }
+        guard var merged = remote else { return local }
+        if merged.barometer.isEmpty { merged.barometer = local.barometer }
+        return merged
+    }
+
+    /// This device's marks of the rows whose heart rate came from Apple
+    /// Health, and of those the pedometer measured, where the iCloud copy
+    /// has none: a copy written before the rows were marked, or by a build
+    /// that does not keep them. This device's lists keep the next upload from
+    /// sending that heart rate, and a provider that may train on its input
+    /// from being given those rows.
+    private static func restoreRowMarks(into metadata: inout WorkoutMetadata, from local: WorkoutMetadata?) {
+        metadata.healthKitHROffsets = metadata.healthKitHROffsets ?? local?.healthKitHROffsets
+        metadata.pedometerOffsets = metadata.pedometerOffsets ?? local?.pedometerOffsets
+    }
+
+    /// This device's names of the saved routes the workout followed or was
+    /// estimated along, where the iCloud copy has none because the route may
+    /// be Apple Health's (`withoutAppleHealthRouteNames`), each with its
+    /// mark, so the next upload leaves it out again. The route a workout
+    /// followed does not depend on its span, so a trimmed copy takes that
+    /// name too; the estimate's name comes back only beside the same
+    /// estimate.
+    private static func restoreAppleHealthRouteNames(into metadata: inout WorkoutMetadata, from local: WorkoutMetadata?) {
+        guard let local else { return }
+        if metadata.recognizedRouteName == nil, local.recognizedRouteNameMayBeFromAppleHealth {
+            metadata.recognizedRouteName = local.recognizedRouteName
+            metadata.recognizedRouteFromAppleHealth = local.recognizedRouteFromAppleHealth
+        }
+        if metadata.extrapolationRouteName == nil, local.extrapolationNameMayBeFromAppleHealth,
+           metadata.extrapolatedTRIMP == local.extrapolatedTRIMP {
+            metadata.extrapolationRouteName = local.extrapolationRouteName
+            metadata.extrapolationRouteFromAppleHealth = local.extrapolationRouteFromAppleHealth
+        }
+    }
+
+    /// This device's route read from Apple Health, with the splits measured
+    /// along it, and the elevation measured along it, each where the iCloud
+    /// copy has none: the upload left them out (`withoutAppleHealthRoute`).
+    /// Each comes back with its mark, so the next upload leaves it out again.
+    /// Run only when both copies span the same time: a copy trimmed on
+    /// another device keeps the mark and no route here, and "Recover route
+    /// from Watch" reads the trimmed span's route from Apple Health again.
+    private static func restoreAppleHealthRoute(into metadata: inout WorkoutMetadata, from local: WorkoutMetadata?) {
+        guard let local else { return }
+        if local.routeMayBeFromAppleHealth, metadata.gpsPolyline == nil {
+            metadata.gpsPolyline = local.gpsPolyline
+            metadata.gpsFixTimes = local.gpsFixTimes
+            metadata.gpsSegmentStarts = local.gpsSegmentStarts
+            metadata.splits = metadata.splits ?? local.splits
+            metadata.routeFromAppleHealth = true
+        }
+        if local.elevationMayBeFromAppleHealth, metadata.elevationGainMeters == nil {
+            metadata.elevationGainMeters = local.elevationGainMeters
+            metadata.elevationLossMeters = local.elevationLossMeters
+            metadata.elevationFromAppleHealth = true
+        }
+    }
+
+    /// The iCloud copy's analysis snapshot with this device's figures measured
+    /// from a distance Apple Health supplied or the pedometer may have
+    /// measured, or along a route Apple Health supplied, which the upload left
+    /// out (`withoutAppleHealthFigures`, `HealthDataShaping.withoutMotionReadings`).
+    private static func restoringAppleHealthFigures(
+        _ remote: WorkoutAnalysisSnapshot, from local: WorkoutMetadata?
+    ) -> WorkoutAnalysisSnapshot {
+        guard let local, let held = local.analysisSnapshot,
+              local.routeMayBeFromAppleHealth || local.elevationMayBeFromAppleHealth || local.distanceSource == .appleHealth
+                  || local.distanceMayBeFromPedometer
+        else { return remote }
+        return remote.restoringAppleHealthFigures(from: held)
+    }
+
+    /// The iCloud copy's distance source; with none (a copy saved by a build
+    /// that does not know it), this device's, provided the merged copy keeps
+    /// the distance that source measured: the copy carries the same
+    /// distance, or carries none and both copies span the same time, so this
+    /// device's distance is put back (`restoring(_:from:sameSpan:)`).
+    private static func restoringDistanceSource(
+        _ remote: WorkoutMetadata, from local: WorkoutMetadata?, sameSpan: Bool
+    ) -> WorkoutDistanceSource? {
+        guard remote.distanceSource == nil, let local else { return remote.distanceSource }
+        let keepsLocalDistance = remote.distanceMeters == nil ? sameSpan : remote.distanceMeters == local.distanceMeters
+        return keepsLocalDistance ? local.distanceSource : nil
     }
 
     /// The iCloud copy's analysis snapshot with this device's α1 crossing
@@ -414,6 +738,17 @@ enum CloudSessionPayload {
 
 // MARK: - Copies with one reading replaced
 
+extension HRVSession {
+    /// Whether `other` starts and ends where this session does, to the
+    /// second, so figures measured over one span still describe the other. A
+    /// trim moves the start or end.
+    func spansSameTime(as other: HRVSession) -> Bool {
+        guard abs(startDate.timeIntervalSince(other.startDate)) < 1 else { return false }
+        guard let end = endDate, let otherEnd = other.endDate else { return endDate == other.endDate }
+        return abs(end.timeIntervalSince(otherEnd)) < 1
+    }
+}
+
 extension HRVAnalysisResult {
     /// This result with `ansMetrics` replaced and every other field kept.
     func withANSMetrics(_ metrics: ANSMetrics?) -> HRVAnalysisResult {
@@ -454,6 +789,22 @@ extension Split {
         Split(
             index: index, distanceMeters: distanceMeters, durationSeconds: durationSeconds, averageHR: heartRate,
             averagePaceSecPerKm: averagePaceSecPerKm, elevationGainMeters: elevationGainMeters, averageAlpha1: averageAlpha1
+        )
+    }
+}
+
+extension WorkoutSample {
+    /// This row with `local`'s cadence where it has none, and, when
+    /// `distanceAndPace`, `local`'s distance, pace and METs where it has
+    /// neither distance nor pace; every other field kept.
+    func restoringMotionReadings(from local: WorkoutSample, distanceAndPace: Bool) -> WorkoutSample {
+        let restoresDistance = distanceAndPace && distanceMeters == nil && paceSecPerKm == nil
+        return WorkoutSample(
+            offsetSec: offsetSec, heartRate: heartRate,
+            distanceMeters: restoresDistance ? local.distanceMeters : distanceMeters,
+            paceSecPerKm: restoresDistance ? local.paceSecPerKm : paceSecPerKm,
+            cadenceStepsPerMin: cadenceStepsPerMin ?? local.cadenceStepsPerMin, altitudeMeters: altitudeMeters,
+            alpha1: alpha1, mets: restoresDistance ? local.mets : mets, powerWatts: powerWatts
         )
     }
 }

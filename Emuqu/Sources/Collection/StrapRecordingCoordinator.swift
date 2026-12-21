@@ -51,9 +51,16 @@ final class StrapRecordingState {
     var storedExerciseDate: Date? // Date of stored exercise on H10 (for archive comparison)
     var fetchProgress: PolarManager.FetchProgress? // Non-nil during fetch operations
 
-    // Fetch cancellation
-    var fetchCancelled = false
-    /// The strap transfer phase running now, so Cancel can end it.
+    /// The transfer whose download progress the Record screen shows (the
+    /// last attended download to start), until its flow ends it. The Cancel
+    /// on that progress cancels this one (`cancelShownTransfer`).
+    @ObservationIgnored var shownTransfer: StrapTransfer?
+    /// Bumped on every progress update, so a clear scheduled after a
+    /// finished download never clears a later transfer's progress.
+    @ObservationIgnored private var progressGeneration = 0
+    /// The strap transfer phase running now, of any flow; arming waits
+    /// while one runs. A Cancel ends its own transfer's phase
+    /// (`StrapTransfer.cancel`).
     @ObservationIgnored var activeTransfer: StrapTransferHandle?
     /// Downloads and reconnects running now. Arming never starts while one
     /// is: it would stop, clear or start the strap under the transfer.
@@ -135,6 +142,7 @@ final class StrapRecordingState {
         attempt: Int = 1, maxAttempts: Int = 5, message: String = ""
     ) async {
         await MainActor.run {
+            progressGeneration += 1
             fetchProgress = PolarManager.FetchProgress(
                 stage: stage,
                 progress: progress,
@@ -142,6 +150,23 @@ final class StrapRecordingState {
                 maxAttempts: maxAttempts,
                 statusMessage: message
             )
+        }
+    }
+
+    /// How long a finished download's progress stays on screen. A display
+    /// choice, not a data dependency.
+    static let completeProgressHoldNanoseconds: UInt64 = 500_000_000
+
+    /// Shows the finished download, then clears the progress after
+    /// `completeProgressHoldNanoseconds` unless a later update replaced it.
+    /// Returns at once: the transfer does not wait on the display.
+    func showDownloadCompleteBriefly(message: String) async {
+        await updateProgress(.complete, progress: 1.0, message: message)
+        let generation = progressGeneration
+        Task { [weak self] in
+            await sleepQuietly(Self.completeProgressHoldNanoseconds, context: "StrapRecordingState.completeProgress")
+            guard let self, self.progressGeneration == generation else { return }
+            self.fetchProgress = nil
         }
     }
 }

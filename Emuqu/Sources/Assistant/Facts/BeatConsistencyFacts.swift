@@ -6,7 +6,7 @@ import Foundation
 // the user's own range only; the reply carries the screen's own caveat.
 struct BeatConsistencyNamespace: FactNamespaceResolver {
     let namespace = "hrv"
-    let archive: SessionArchive
+    let archive: FactArchive
     let services: FactServices
 
     var entries: [FactEntry] {
@@ -36,7 +36,8 @@ struct BeatConsistencyNamespace: FactNamespaceResolver {
             return .missing(reason: .notRecorded, detail: "beat consistency needs the raw beat stream from an overnight session")
         }
         let cache = services.beatConsistencyPriorsCache
-        let priors = await cache.priors(for: BeatConsistencyPriorsCache.priorNightIds(excluding: night.id, in: archive), archive: archive)
+        let beats = archive.beatStreamArchive
+        let priors = await cache.priors(for: BeatConsistencyPriorsCache.priorNightIds(excluding: night.id, in: beats), archive: beats)
         let sleep = BeatConsistency.sleepWindowOnBeatClock(sleepStartMs: full.sleepStartMs, sleepEndMs: full.sleepEndMs, series: series, sessionStart: full.startDate)
         let flags = full.artifactFlags ?? []
         let result = await Task.detached(priority: .userInitiated) {

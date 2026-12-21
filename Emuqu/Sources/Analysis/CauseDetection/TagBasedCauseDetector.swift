@@ -46,7 +46,7 @@ final class TagBasedCauseDetector: CauseDetectionStrategy {
         var causes: [DetectedCause] = []
 
         if tags.containsSystemTag(ReadingTag.poorSleep) {
-            let hasFatigueSignal = context.dfaAlpha1 > HRVThresholds.dfaAlpha1HighVariability
+            let hasFatigueSignal = context.dfaAlpha1.map { $0 > HRVThresholds.dfaAlpha1HighVariability } ?? false
             let confidence: DetectedCause.CauseConfidence = hasFatigueSignal ? .veryHigh : .high
             let weight = hasFatigueSignal ? 0.92 : 0.82
 
@@ -126,7 +126,7 @@ final class TagBasedCauseDetector: CauseDetectionStrategy {
     private func stressedTagCause(tags: Set<ReadingTag>, context: CauseDetectionContext) -> [DetectedCause] {
         var causes: [DetectedCause] = []
         if tags.containsSystemTag(ReadingTag.stressed) {
-            let hasRaisedLFHF = context.lfHfRatio > HRVThresholds.lfHfModerateSympatheticUpper
+            let hasRaisedLFHF = context.lfHfRatio.map { $0 > HRVThresholds.lfHfModerateSympatheticUpper } ?? false
             let confidence: DetectedCause.CauseConfidence = hasRaisedLFHF ? .veryHigh : .high
             let weight = hasRaisedLFHF ? 0.9 : 0.8
             let explanation = hasRaisedLFHF

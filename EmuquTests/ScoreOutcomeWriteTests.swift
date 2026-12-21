@@ -45,4 +45,14 @@ final class ScoreOutcomeWriteTests: XCTestCase {
         XCTAssertNil(Self.unscored.breakdown)
         XCTAssertNil(ScoreVerdict.shownValue(Self.unscored.displayBreakdown.compositeScore))
     }
+
+    /// The settings the pass scored with stay on the breakdown a screen
+    /// shows for an unscored night, as on a scored one.
+    func testAnUnscoredPassShowsTheSettingsItScoredWith() {
+        let settings = RecoveryScoreCalculator.NightScoringSettings(isComebackModeActive: true, userAge: 52)
+        let outcome = RecoveryScoreCalculator.ScoreOutcome.notScored(
+            RecoveryScoreCalculator.NotScored(tier: 3, factors: [], penalties: [], spo2PenaltyApplied: false, scoredWith: settings)
+        )
+        XCTAssertEqual(outcome.displayBreakdown.scoredWith, settings)
+    }
 }

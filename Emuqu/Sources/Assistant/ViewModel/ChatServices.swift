@@ -13,8 +13,13 @@ struct ChatServices: Sendable {
     /// The moment a tool result the view model returns is stamped with.
     var now: Date { container.app.now }
 
-    /// The services the fact registry this view model builds is handed.
-    var facts: FactServices { FactServices(container) }
+    /// The services a fact registry this view model builds is handed, for a
+    /// provider with `sharing`.
+    func facts(sharing: HealthDataSharing) -> FactServices { FactServices(container, sharing: sharing) }
+
+    /// The fact services for what the app does on the device without a
+    /// provider: spoken requests and the turn's email ledger.
+    var onDeviceFacts: FactServices { facts(sharing: .allData) }
 
     /// The services the system prompt this view model sends is composed from.
     var prompt: PromptServices { PromptServices(container) }
@@ -43,13 +48,16 @@ struct ChatServices: Sendable {
     @MainActor
     var trainingMetricsCache: TrainingMetricsCache { container.analysis.trainingMetricsCache }
     var userFactsStore: UserFactsStore { container.assistant.userFactsStore }
-    /// The values the metrics verifier checks a reply against: the live
-    /// workout broker and the app state, the same ones voice checks.
     @MainActor
-    var verifiedAppState: MetricsVerifier.AppState {
+    var webSearchService: WebSearchService { container.providers.webSearchService }
+    /// The values the metrics verifier checks a reply against: the live
+    /// workout broker and the app state, the same ones voice checks, as a
+    /// provider with `sharing` may see them.
+    @MainActor
+    func verifiedAppState(sharing: HealthDataSharing) -> MetricsVerifier.AppState {
         MetricsVerifier.AppState(
             settings: settingsManager.settings, trainingMetricsCache: trainingMetricsCache, archive: sessionArchive,
-            now: container.app.now, liveWorkout: liveWorkoutBroker.currentSnapshot()
+            now: container.app.now, sharing: sharing, liveWorkout: LiveWorkoutFeed(container, sharing: sharing).snapshot()
         )
     }
     @MainActor

@@ -2,9 +2,10 @@ import CloudKit
 import CryptoKit
 import Foundation
 
-// The push half of CloudKit sync. The manager's state, configuration and the
-// full-sync orchestration that drives both halves live in
-// `CloudKitSyncManager.swift`.
+// The batch push: which pending sessions go up this cycle, their retry backoff,
+// and what a failed save or a failed preparation does. The record a session goes
+// up as is built in +RecordPayload, a lost revision race is settled in
+// +Conflicts, and the full sync that runs the push is in +FullSync.
 
 /// Failures specific to preparing a record for upload.
 enum CloudSyncError: LocalizedError {
@@ -124,6 +125,7 @@ extension CloudKitSyncManager {
     /// push must stop.
     private func pushBatch(_ batch: [UUID]) async -> Bool {
         var stopped = false
+        var heldBackInARow = 0
         for sessionId in batch {
             // Sync switched off mid-batch: nothing more goes up.
             if schemaUnavailable || Task.isCancelled || !isAccountConfirmed || !cloudUploadsAllowed {
@@ -131,8 +133,7 @@ extension CloudKitSyncManager {
                 break
             }
             defer { noteSyncProgress() }
-            guard let prepared = await prepareUpload(sessionId) else { continue }
-            if await pushOne(prepared, sessionId: sessionId) {
+            if await pushTurn(sessionId, heldBackInARow: &heldBackInARow) {
                 stopped = true
                 break
             }
@@ -140,6 +141,26 @@ extension CloudKitSyncManager {
         await state.saveSyncStateAsync()
         await state.savePendingQueueAsync()
         return stopped
+    }
+
+    /// Records iCloud refuses in a row (`CloudErrorKind.heldBack`) before the
+    /// push stops for this sync. No Apple figure: a refusal of several
+    /// different records in a row points at the container (a record type
+    /// missing from production) more than at each record, and the pull's
+    /// query that follows settles which (`CloudSchemaFault.containerSchema`
+    /// pauses sync until the next launch). The rest stay queued.
+    static let heldBackInARowThatStopsThePush = 3
+
+    /// One session's turn. True when the push must stop: `pushOne` says so,
+    /// or the server refused `heldBackInARowThatStopsThePush` records in a
+    /// row.
+    private func pushTurn(_ sessionId: UUID, heldBackInARow: inout Int) async -> Bool {
+        guard let prepared = await prepareUpload(sessionId) else { return false }
+        if await pushOne(prepared, sessionId: sessionId) { return true }
+        heldBackInARow = heldBackByServer[sessionId] == nil ? 0 : heldBackInARow + 1
+        guard heldBackInARow >= Self.heldBackInARowThatStopsThePush else { return false }
+        debugLog("[CloudKit] Push: iCloud refused \(heldBackInARow) records in a row — the rest wait for this sync's schema check", level: .warning)
+        return true
     }
 
     /// Heavyweight prep (retrieve + decrypt + encode + compress + temp
@@ -211,10 +232,11 @@ extension CloudKitSyncManager {
 
     /// What a failed session save does, for the batch push and the direct
     /// upload alike (a conflict is resolved by each caller first). The zone
-    /// gone stops sync (`handleZoneGone`); a schema the container does not
-    /// have stops CloudKit for this launch; anything else goes by its kind
+    /// gone stops sync (`handleZoneGone`); anything else goes by its kind
     /// (`CloudErrorKind`): a retry, a stop on every upload, a session held
-    /// back, or nothing. Returns true when the push cycle must stop.
+    /// back, or nothing. A refusal that was the schema's lack of an optional
+    /// field never reaches here: `saveUpload` sent the record again without
+    /// it. Returns true when the push cycle must stop.
     func handleSaveFailure(_ error: Error, sessionId: UUID) async -> Bool {
         // A save the stall watchdog abandoned fails into a sync that already
         // owns the state: nothing is marked, and the cycle ends.
@@ -222,11 +244,7 @@ extension CloudKitSyncManager {
         if let ckError = error as? CKError, Self.isZoneGone(ckError) {
             return await handleZoneGone(ckError, sessionId: sessionId)
         }
-        CloudKitSessionFreshness.noteSaveFailure(error, uploading: sessionId)
-        if Self.isPermanentSchemaError(error) {
-            flagSchemaUnavailable(reason: error.localizedDescription)
-            return true
-        }
+        debugLog("[CloudKit] Upload failed for \(sessionId.uuidString.prefix(8)): \(error.localizedDescription)")
         return apply(CloudErrorKind.of(error), of: error, sessionId: sessionId)
     }
 
@@ -313,101 +331,6 @@ extension CloudKitSyncManager {
         return (cycle + bucket % period) % period != 0
     }
 
-    /// Re-save a record that lost a revision race.
-    ///
-    /// `.serverRecordChanged` must not simply call
-    /// `markUploaded`. That is wrong in the direction that loses data
-    /// silently — CloudKit reports the conflict because the save did NOT
-    /// happen, so the local state would say "uploaded" while the server kept the
-    /// older contents. It mattered most where re-upload is the whole point:
-    /// `forceReuploadSession` after a reanalysis, and the sanitation queue,
-    /// both of which clear the uploaded marker precisely to overwrite an
-    /// existing record.
-    ///
-    /// The error carries the server's record. Re-applying this device's fields
-    /// onto it preserves the change tag, which is what lets the save succeed.
-    /// Last writer wins, by edit time (`CloudKitSessionFreshness`): a server
-    /// copy edited more recently on another device is not overwritten — the
-    /// session counts as uploaded, and the pull imports the newer copy.
-    ///
-    /// The one exception is a deletion. A server record flagged deleted means
-    /// the user removed the session on another device; copying this device's
-    /// `isDeleted = 0` over it would bring the session back everywhere. The
-    /// deletion wins and is applied here, the same way a pull applies it. A
-    /// record marked kept on another device (`keptOnDeviceMarker`) is not
-    /// overwritten either: the session counts as uploaded and the record stays
-    /// a marker, as the pull leaves it.
-    ///
-    /// Shared by the batch push and the direct upload
-    /// (`CloudKitSyncManager.resolveDirectConflict`), which persists the state
-    /// afterwards. Always returns false: a conflict never stops the cycle. A
-    /// re-save that returns after the stall watchdog fired marks nothing, as
-    /// in `pushOne`. The server copy's edit stamp counts as seen
-    /// (`CloudKitSessionFreshness.noteSeen`).
-    func resolveConflict(
-        _ error: CKError, prepared: PreparedUpload, sessionId: UUID
-    ) async -> Bool {
-        guard let serverRecord = error.serverRecord else {
-            noteConflictUnresolved(sessionId, reason: "no server record in the error")
-            return false
-        }
-        CloudKitSessionFreshness.noteSeen(CloudKitSessionFreshness.modifiedAt(of: serverRecord))
-        let serverFlag = serverRecord["isDeleted"] as? Int64 ?? 0
-        if serverFlag == 1, !trashRestore.isRestored(sessionId) {
-            pull.applyDeletionMetDuringUpload(sessionId, deletedAt: serverRecord.modificationDate)
-            return false
-        }
-        guard overwrites(serverRecord, with: prepared, sessionId: sessionId) else { return false }
-        trashRestore.markIfReplacingTombstone(serverRecord, sessionId: sessionId)
-        await saveResolved(serverRecord, sessionId: sessionId)
-        return false
-    }
-
-    /// Whether this device's copy goes over `serverRecord`. Kept on another
-    /// device, or yielding to a newer copy, ends the upload as done, so a
-    /// Trash restore's flag goes with it: left set, this device would ignore
-    /// every later deletion of the session.
-    private func overwrites(_ serverRecord: CKRecord, with prepared: PreparedUpload, sessionId: UUID) -> Bool {
-        let keptOnDevice = (serverRecord["isDeleted"] as? Int64) == Self.keptOnDeviceMarker
-        if keptOnDevice { state.markUploaded(sessionId) }
-        guard !keptOnDevice, CloudKitSessionFreshness.overwrite(
-            serverRecord, with: prepared.record, restoring: trashRestore.isRestored(sessionId), yieldingIn: &state
-        ) else {
-            trashRestore.clear(sessionId)
-            return false
-        }
-        return true
-    }
-
-    /// Save the server record with this device's fields on it. One that
-    /// returns after the stall watchdog fired, or once the account is no
-    /// longer confirmed, marks nothing.
-    private func saveResolved(_ serverRecord: CKRecord, sessionId: UUID) async {
-        do {
-            let saved = try await saveUpload(serverRecord)
-            guard !Task.isCancelled, isAccountConfirmed else { return }
-            state.markUploaded(sessionId)
-            state.noteRecordVersion(saved.recordChangeTag, of: sessionId)
-            trashRestore.clear(sessionId)
-        } catch is CloudUploadStopped {
-            return
-        } catch {
-            noteConflictUnresolved(sessionId, reason: "\(error)", error: error)
-        }
-    }
-
-    /// Leave the session pending after a conflict we could not resolve.
-    ///
-    /// Marked failed, never uploaded — the whole point of F2 is that a conflict
-    /// is not a successful save. The backoff spaces the next attempt out rather
-    /// than spinning against a device that is writing concurrently.
-    private func noteConflictUnresolved(_ sessionId: UUID, reason: String, error: Error? = nil) {
-        if let error { CloudKitSessionFreshness.noteSaveFailure(error) }
-        state.markFailed(sessionId)
-        debugLog("[CloudKit] Conflict unresolved for \(sessionId.uuidString.prefix(8)): \(reason)",
-                 level: .error)
-    }
-
     /// A held session no key on this device opens: every key was tried and
     /// none authenticated it. Retrying cannot change that, so it is
     /// quarantined, and the pull tries its iCloud copy
@@ -490,9 +413,11 @@ extension CloudKitSyncManager {
     /// (`markKeptOnDevice`), not tombstoned, because a tombstone would delete
     /// the session on the user's other devices. The session is marked
     /// local-only once iCloud holds no payload of it; a failed write leaves it
-    /// queued, and a later cycle tries again.
+    /// queued, and a later cycle tries again. While the uploaded set is
+    /// unknown (`CloudKitSyncState.uploadedSetUnknown`) every such session
+    /// may be in iCloud.
     private func keepOnDevice(_ sessionId: UUID) async {
-        let mayBeInCloud = state.uploadedSessionIds.contains(sessionId) || state.pendingUploadIds.contains(sessionId)
+        let mayBeInCloud = state.uploadedSetUnknown || state.uploadedSessionIds.contains(sessionId) || state.pendingUploadIds.contains(sessionId)
         if mayBeInCloud {
             do {
                 try await markKeptOnDevice(CKRecord.ID(recordName: sessionId.uuidString, zoneID: zoneID))
@@ -562,275 +487,5 @@ extension CloudKitSyncManager {
     nonisolated static func stableRetryBucket(for id: UUID) -> Int {
         let b = id.uuid
         return Int(b.0) | (Int(b.1) << 8) | (Int(b.2) << 16)
-    }
-
-    /// Bundle of everything needed to call `privateDB.save(record)`.
-    struct PreparedUpload: Sendable {
-        let record: CKRecord
-    }
-
-    /// Move the expensive part of upload prep off the main actor.
-    /// Returns nil only when the session cannot be retrieved (e.g., deleted
-    /// between scheduling and execution). Throws on encode/encrypt errors.
-    func prepareUploadOffMain(sessionId: UUID) async throws -> PreparedUpload? {
-        let archive = self.archive
-        let zoneID = self.zoneID
-        let recordTypeName = self.recordType
-        return try await Task.detached(priority: .utility) { () -> PreparedUpload? in
-            guard let session = try archive.retrieve(sessionId) else { return nil }
-            let record = try Self.buildSessionRecord(from: session, zoneID: zoneID, recordTypeName: recordTypeName)
-            return PreparedUpload(record: record)
-        }.value
-    }
-
-    /// Off-main version of `createRecord(from:)`. Pure compute + temp file
-    /// write, no actor-isolated state read. Marked `nonisolated` so it
-    /// can run from a detached task without main-actor hops.
-    ///
-    /// Throws `CloudUploadExclusion` for a session read out of Apple Health
-    /// whole, or a sample night: this is the one builder every upload goes
-    /// through, so the refusal here covers every path.
-    nonisolated static func buildSessionRecord(from session: HRVSession, zoneID: CKRecordZone.ID, recordTypeName: String) throws -> CKRecord {
-        guard !CloudSessionPayload.isHealthKitSourced(session) else { throw CloudUploadExclusion.healthKitSourced }
-        guard !DemoSessionSeeder.isSampleData(session.tags) else { throw CloudUploadExclusion.sampleData }
-        let recordID = CKRecord.ID(recordName: session.id.uuidString, zoneID: zoneID)
-        let record = CKRecord(recordType: recordTypeName, recordID: recordID)
-        record["sessionId"] = session.id.uuidString as CKRecordValue
-        record["startDate"] = session.startDate as CKRecordValue
-        record["isDeleted"] = 0 as CKRecordValue
-        CloudKitSessionFreshness.stampRecord(record, from: session)
-        // `recoveryScore`, `meanRMSSD` and `sessionType` are deliberately NOT
-        // written as plaintext CKRecord fields. Nothing reads them back — the
-        // pull path re-derives them from the payload — so they would be health information
-        // published to iCloud for no functional gain.
-        record["sessionData"] = try sessionAsset(for: session)
-        return record
-    }
-
-    /// The session's payload as a record carries it: without its HealthKit
-    /// readings, compressed and encrypted, in a protected temp file that
-    /// `cleanupTempAsset` removes after the save.
-    nonisolated static func sessionAsset(for session: HRVSession) throws -> CKAsset {
-        CKAsset(fileURL: try writeAssetFile(try compressedPayload(for: session), sessionId: session.id))
-    }
-
-    /// What the (encrypted) session payload contains: the session without
-    /// anything read from HealthKit and without the auto-window comparison
-    /// (`CloudSessionPayload.uploadable` lists what stays behind).
-    ///
-    /// What does go up is still health data — the strap's `rrSeries`, the
-    /// app's analysis and scores (`analysisResult`, `recoveryScore`,
-    /// `frozenReadiness`, `hrvDataQuality`, the score breakdown's sub-scores),
-    /// the app's training-load figures, a workout's GPS track and per-second
-    /// samples, `tags`, `notes` and the morning feeling. What keeps it out of
-    /// reach is the encryption in `CloudPayloadCodec.sealForUpload`, not this
-    /// function.
-    nonisolated private static func compressedPayload(for session: HRVSession) throws -> Data {
-        let sanitized = CloudSessionPayload.uploadable(session)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = .sortedKeys
-        let compressed = try DataCompression.compress(try encoder.encode(sanitized))
-        return try CloudPayloadCodec.sealForUpload(compressed)
-    }
-
-    /// The CKAsset temp file, deleted right after the save
-    /// (`cleanupTempAsset`). Its bytes are already sealed
-    /// (`compressedPayload`). The class is until-first-unlock, not complete:
-    /// a sync running in the background while the device is locked must
-    /// still be able to read the file to upload it.
-    nonisolated private static func writeAssetFile(_ compressedData: Data, sessionId: UUID) throws -> URL {
-        let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ck_\(sessionId.uuidString)_\(UUID().uuidString.prefix(8))")
-            .appendingPathExtension("gz")
-        try compressedData.write(to: tempURL, options: [.completeFileProtectionUntilFirstUserAuthentication])
-        return tempURL
-    }
-
-    // MARK: - Zone Management
-
-    /// Create the session zone unless this device already has. Only for the
-    /// confirmed account (`CloudAccountIdentity.isConfirmed`): a zone is never
-    /// created in another Apple ID's iCloud. Only while uploads are allowed
-    /// (`cloudUploadsAllowed`), read here: a sync turned off while its caller
-    /// waited on the network creates nothing. Otherwise it throws
-    /// `CloudAccountGuard.Halt.stopped`.
-    func ensureZoneExists() async throws {
-        guard !zoneCreated else { return }
-        guard isAccountConfirmed, cloudUploadsAllowed else { throw CloudAccountGuard.Halt.stopped }
-
-        let zone = CKRecordZone(zoneID: zoneID)
-        do {
-            _ = try await privateDB.save(zone)
-            noteZoneCreated()
-        } catch let error as CKError where error.code == .serverRejectedRequest {
-            // Usually the zone already exists. Confirmed by fetching it before
-            // it counts as created; a fetch that fails throws, so a refused
-            // zone is not reported as recreated.
-            _ = try await privateDB.recordZone(for: zoneID)
-            debugLog("[CloudKit] Zone save rejected (\(error.code.rawValue)) but the zone exists")
-            noteZoneCreated()
-        }
-    }
-
-    // MARK: - Record Creation
-
-    // `buildSessionRecord` is the single source of truth for the CK payload.
-    // A second builder is how records ship without the Guideline 5.1.3
-    // HealthKit strip (`CloudSessionPayload`); don't add one.
-
-    /// Remove the temp file backing a CKAsset after the record has been saved.
-    func cleanupTempAsset(for record: CKRecord) {
-        guard let asset = record["sessionData"] as? CKAsset,
-              let url = asset.fileURL else { return }
-        removeTempFileIfNeeded(at: url, context: "session asset cleanup")
-    }
-
-    // MARK: - Live Backup (Delegated)
-
-    func uploadLiveBackup(sessionId: UUID, points: [RRPoint], recordingStart: Date, deviceId: String?, force: Bool = false) async {
-        await liveBackup.upload(sessionId: sessionId, points: points, recordingStart: recordingStart, deviceId: deviceId, force: force)
-    }
-
-    func deleteLiveBackup(sessionId: UUID) async {
-        await liveBackup.delete(sessionId: sessionId)
-    }
-
-    /// Sessions whose live backup in iCloud this device uploaded
-    /// (`CloudKitLiveBackupManager.uploadedHereIds`).
-    var liveBackupsUploadedHere: Set<UUID> {
-        liveBackup.uploadedHereIds
-    }
-
-    /// iCloud's live backups; nil when sync is off, throws when iCloud
-    /// could not be read (`CloudKitLiveBackupManager.fetchAll`).
-    func fetchLiveBackups() async throws -> [LiveBackupSummary]? {
-        try await liveBackup.fetchAll()
-    }
-
-    // MARK: - Helpers
-
-    func removeTempFileIfNeeded(at url: URL, context: String) {
-        do {
-            try FileManager.default.removeItem(at: url)
-        } catch let nsError as NSError where nsError.domain == NSCocoaErrorDomain &&
-                                            nsError.code == NSFileNoSuchFileError {
-            // swallow-ok: the file is already gone
-        } catch {
-            debugLog("[CloudKit] Failed \(context): \(error)")
-        }
-    }
-
-    // MARK: - Error Helpers
-
-    func cloudKitErrorMessage(_ error: Error) -> String {
-        guard let ckError = error as? CKError else { return error.localizedDescription }
-        switch ckError.code {
-        case .networkFailure, .networkUnavailable: return CloudSyncMessages.noInternet
-        case .quotaExceeded: return CloudSyncMessages.storageFull
-        case .notAuthenticated: return CloudSyncMessages.notSignedIn
-        case .requestRateLimited:
-            return CloudSyncMessages.rateLimited(retryAfter: ckError.userInfo[CKErrorRetryAfterKey] as? Double)
-        default:
-            return ckError.localizedDescription
-        }
-    }
-
-    /// Race an async operation against a timeout. Returns
-    /// `.success(value)` if the operation finished first, `.failure(error)`
-    /// if the operation threw, `.failure(SyncTimeoutError.timedOut)` if
-    /// the deadline passed first, and `.failure(CancellationError())` at once
-    /// if the caller was cancelled. Used to cap the remote delete
-    /// (`CloudDeletionCoordinator.performDeleteAllRemoteData`) so a wedged
-    /// CloudKit call can't hold it; the full sync uses the no-progress
-    /// `withProgressWatchdog` instead. `Deadline.race` returns without
-    /// awaiting the loser, so a call that ignores cancellation cannot hold
-    /// it past the deadline.
-    func withTimeoutResult<T: Sendable>(
-        seconds: TimeInterval,
-        operation: @Sendable @escaping () async throws -> T
-    ) async -> Result<T, Error> {
-        do {
-            return .success(try await Deadline.race(seconds: seconds, timeout: SyncTimeoutError.timedOut, operation: operation))
-        } catch {
-            return .failure(error)
-        }
-    }
-
-    /// Race `operation` against a NO-PROGRESS watchdog. Fails ONLY if no progress
-    /// has been reported via `noteSyncProgress()` for `stuckAfter` seconds — a
-    /// genuinely wedged CloudKit call — never a slow-but-progressing sync. Unlike
-    /// a fixed wall-clock deadline on the whole body, the
-    /// watchdog resets every time a record is pushed / a page is pulled / a remote
-    /// record is processed, so a sync that legitimately takes minutes on a slow
-    /// network runs to completion.
-    ///
-    /// Not a task group: a group waits for every child before returning, so a
-    /// wedged call that ignores cancellation would hold the sync even after the
-    /// watchdog fired. The first result resumes the caller; the operation is
-    /// then cancelled and left to finish on its own.
-    func withProgressWatchdog<T: Sendable>(
-        stuckAfter: TimeInterval,
-        operation: @Sendable @escaping () async throws -> T
-    ) async -> Result<T, Error> {
-        lastSyncProgressAt = Date() // on the MainActor here
-        let raced: Result<T, Error>? = await withCheckedContinuation { continuation in
-            let gate = FirstResultGate(continuation)
-            let work = Task { gate.resume(await Self.captured(operation)) }
-            Task { [weak self] in
-                await self?.awaitProgressStall(stuckAfter: stuckAfter, unlessResolved: gate)
-                gate.resume(.failure(SyncTimeoutError.stalled))
-                work.cancel()
-            }
-        }
-        return raced ?? .failure(SyncTimeoutError.stalled)
-    }
-
-    /// Run the operation, folding a throw into the Result rather than
-    /// propagating it out of the task group.
-    private static func captured<T: Sendable>(
-        _ operation: @Sendable @escaping () async throws -> T
-    ) async -> Result<T, Error> {
-        do { return try .success(await operation()) } catch { return .failure(error) }
-    }
-
-    /// Sleeps until `stuckAfter` past the last progress, and returns once
-    /// progress has been silent that long, or once `gate` holds a result (the
-    /// operation finished). Progress noted while asleep moves the deadline,
-    /// and the next sleep runs to it.
-    private func awaitProgressStall<T: Sendable>(stuckAfter: TimeInterval, unlessResolved gate: FirstResultGate<T>) async {
-        while !Task.isCancelled, !gate.isResolved {
-            guard let wait = Self.secondsUntilStall(now: Date(), lastProgress: lastSyncProgressAt, stuckAfter: stuckAfter) else { return }
-            await sleepQuietly(UInt64(wait * 1_000_000_000), context: "awaitProgressStall")
-        }
-    }
-
-    /// The seconds left before progress last noted at `lastProgress` has been
-    /// silent for `stuckAfter`, or nil once it has.
-    nonisolated static func secondsUntilStall(now: Date, lastProgress: Date, stuckAfter: TimeInterval) -> TimeInterval? {
-        let left = stuckAfter - now.timeIntervalSince(lastProgress)
-        return left > 0 ? left : nil
-    }
-}
-
-extension CloudKitSyncManager {
-    /// Run full sync only when enough time has passed since the last successful sync.
-    /// Helps avoid expensive full-history pull churn on every app activation.
-    func performFullSyncIfNeeded(minInterval: TimeInterval) async {
-        guard settingsManager.settings.iCloudSyncEnabled else {
-            debugLog("[CloudKit] performFullSyncIfNeeded skipped — iCloud Sync setting OFF")
-            await scrubHealthReadingsWhileSyncOff()
-            return
-        }
-        guard syncState != .syncing else {
-            debugLog("[CloudKit] performFullSyncIfNeeded skipped — already syncing")
-            return
-        }
-        if let last = lastSyncDate, Date().timeIntervalSince(last) < minInterval {
-            debugLog("[CloudKit] performFullSyncIfNeeded skipped — last sync \(Int(Date().timeIntervalSince(last)))s ago < minInterval \(Int(minInterval))s")
-            return
-        }
-        debugLog("[CloudKit] performFullSyncIfNeeded triggering full sync (lastSyncDate=\(lastSyncDate.map { "\(Int(Date().timeIntervalSince($0)))s ago" } ?? "never"))")
-        await performFullSync()
     }
 }

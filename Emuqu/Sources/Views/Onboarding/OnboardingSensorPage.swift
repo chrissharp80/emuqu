@@ -159,13 +159,13 @@ struct OnboardingSensorPage: View {
     private func startPairingScan() {
         polar.lastError = nil
         pairingAttempted = true
-        polar.discovery.startScanning()
+        polar.sensorActions.findStraps()
     }
 
     private func startConnect(_ deviceId: String) {
         polar.lastError = nil
         pairingAttempted = true
-        polar.discovery.connect(deviceId: deviceId)
+        polar.sensorActions.pair(deviceId: deviceId)
     }
 
     @ViewBuilder
@@ -285,7 +285,7 @@ struct OnboardingSensorPage: View {
                 .font(.subheadline)
                 .foregroundColor(AppTheme.textSecondary)
             Button(String(localized: "Cancel", bundle: LanguageManager.appBundle)) {
-                polar.discovery.cancelConnection()
+                polar.sensorActions.abandonConnect()
             }
             .buttonStyle(.zenSecondary)
         }
@@ -381,7 +381,7 @@ struct OnboardingSensorPage: View {
 
     private func stopScanningOnLeave() {
         if polar.connectionState == .scanning {
-            polar.discovery.stopScanning()
+            polar.sensorActions.stopFinding()
         }
     }
 
@@ -403,7 +403,7 @@ struct OnboardingSensorPage: View {
 
     private var stopScanningButton: some View {
         Button(String(localized: "Stop Scanning", bundle: LanguageManager.appBundle)) {
-            polar.discovery.stopScanning()
+            polar.sensorActions.stopFinding()
         }
         .buttonStyle(.zenSecondary)
     }

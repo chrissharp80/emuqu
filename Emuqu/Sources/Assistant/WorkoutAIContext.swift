@@ -31,18 +31,18 @@ struct WorkoutAIContext: Equatable {
 
     // MARK: Heart-rate state
 
-    let heartRate: Int?
+    var heartRate: Int?
     /// Session-observed peak HR (max the user reached during THIS workout).
     /// Do NOT use as the denominator for zone classification — use
     /// `userMaxHR` instead. Kept here for drift math and "new session peak"
     /// commentary only.
-    let peakHR: Int
+    var peakHR: Int
     /// User's physiological max HR (from Settings → Fitness). This is the
     /// correct denominator for "what zone are you in?" — session peak only
     /// reflects what happened this workout, not the user's actual ceiling.
     /// Always populated (UserSettings.effectiveMaxHR falls back to the Tanaka estimate 208 − 0.7 × age,
     /// or 180 if age unknown).
-    let userMaxHR: Int
+    var userMaxHR: Int
     let hrDriftPercent: Double?
 
     // MARK: Physiology
@@ -57,13 +57,13 @@ struct WorkoutAIContext: Equatable {
 
     // MARK: Motion
 
-    let distanceMeters: Double
+    var distanceMeters: Double
     /// Current pace in seconds per kilometre, rolling ~30 s window.
-    let currentPaceSecPerKm: Double?
+    var currentPaceSecPerKm: Double?
     /// Instantaneous speed in m/s, if known (foot-pod or GPS-delta).
-    let currentSpeedMS: Double?
+    var currentSpeedMS: Double?
     /// Cadence in steps per minute.
-    let cadenceStepsPerMin: Double?
+    var cadenceStepsPerMin: Double?
     /// Running power in watts (foot pod only).
     let powerWatts: Int?
     /// True when a foot pod (Stryd / FTMS) is currently connected and
@@ -74,10 +74,10 @@ struct WorkoutAIContext: Equatable {
     /// this flag the prompt's `powerW` / `cadenceSpm` lines vanish on
     /// every BLE gap and the AI reports the data missing.
     let footPodActive: Bool
-    /// Current METs estimate.
-    let currentMETs: Double?
+    /// Current METs estimate, banded from the current pace (`METLookup`).
+    var currentMETs: Double?
     /// Paces of the most recent 1 km splits (index 0 = most recent).
-    let recentSplitPaces: [Double]
+    var recentSplitPaces: [Double]
 
     // MARK: Map & terrain
 
@@ -97,13 +97,13 @@ struct WorkoutAIContext: Equatable {
     let currentGradePercent: Double?
     /// Upcoming climb within the next ~200 m from route/elevation data.
     /// Nil when there isn't a route loaded (free-run).
-    let upcomingClimb: UpcomingClimb?
+    var upcomingClimb: UpcomingClimb?
 
     /// Full topography snapshot of the bound route — climbs queue,
     /// total ascent remaining, peak altitude, steepest grade ahead.
     /// Nil when no route is bound. Read by the trigger rules (the
     /// climb-ahead cue's "first of N"); `asFactSheet()` does not emit it.
-    let routeTopology: RouteTopology?
+    var routeTopology: RouteTopology?
 
     /// Current weather at the user's GPS coordinate. Refreshed every
     /// ~30 minutes during the workout (workout start + every 1800s tick).
@@ -164,7 +164,7 @@ struct WorkoutAIContext: Equatable {
     // and `peakHR` but no SESSION AVERAGE, and voice users asking "what's
     // my average heart rate" get nothing back. Computed live from the
     // running `workoutSamples` buffer in WorkoutRecorder.buildContext.
-    let sessionAverageHR: Double?
+    var sessionAverageHR: Double?
 
     // MARK: Live trend metrics
     //
@@ -178,13 +178,13 @@ struct WorkoutAIContext: Equatable {
     /// in reverse), positive = slowing down. Nil before half-time.
     /// Re-computed each tick so the AI can answer "am I still on
     /// pace?" with a real delta.
-    let reverseSplitDeltaSecPerKm: Double?
+    var reverseSplitDeltaSecPerKm: Double?
 
     /// Cardiac drift: current HR vs HR at same-pace samples in the
     /// first quartile. Expressed as a percentage of the baseline HR.
     /// >5 % suggests fatigue/dehydration creeping in. Nil before
     /// 10 min or when pace history is too noisy to match.
-    let liveHRDriftPercent: Double?
+    var liveHRDriftPercent: Double?
 
     /// Bpm change in the last ~90 seconds
     /// (current avg minus 60-90s-ago avg). Positive = HR rising right
@@ -194,31 +194,31 @@ struct WorkoutAIContext: Equatable {
     /// hears "your HR has drifted higher" while it is actively
     /// falling on a downhill. This per-tick slope is the live truth;
     /// `liveHRDriftPercent` is the long-window historical comparison.
-    let recentHRSlopeBpm: Double?
+    var recentHRSlopeBpm: Double?
 
     /// Aerobic decoupling Pa:Hr — first-half pace/HR ratio compared
     /// to second-half pace/HR ratio, expressed as a percentage drop.
     /// Same metric the post-summary uses, computed live mid-workout.
     /// Nil before half-time or when one half has no usable samples.
-    let aerobicDecouplingPercent: Double?
+    var aerobicDecouplingPercent: Double?
 
     /// Cadence delta: current cadence minus the average of the first
     /// quartile of the workout. Negative = stride breaking down with
     /// fatigue. Nil before ~5 min or when no cadence source.
-    let cadenceDriftSpm: Double?
+    var cadenceDriftSpm: Double?
 
     /// Pace adjusted for the current grade so the AI can say "your
     /// flat-equivalent pace right now is 5:10/km even though you're
     /// running 4:20/km downhill." Uses the Minetti et al. (2002) energy
     /// cost of running on a grade. Nil when no current pace or grade.
-    let gradeAdjustedPaceSecPerKm: Double?
+    var gradeAdjustedPaceSecPerKm: Double?
 
     /// Last up-to-3 1 km splits, each grade-adjusted by that split's
     /// average grade. Index 0 = most recent split. Empty when no
     /// completed splits yet. Use to answer "was that downhill split
     /// actually fast?" with a flat-equivalent number instead of a
     /// raw watch reading.
-    let recentSplitGradeAdjustedPaces: [Double]
+    var recentSplitGradeAdjustedPaces: [Double]
 
     /// Heuristic minutes-until-fade estimate based on the live HR
     /// drift trajectory. Linear extrapolation to 10 % drift (the
@@ -226,7 +226,7 @@ struct WorkoutAIContext: Equatable {
     /// when drift is flat / negative / not yet computable. Surface
     /// to the user as "rough" — physiology is non-linear, this is a
     /// directional indicator only.
-    let projectedMinutesUntilFade: Double?
+    var projectedMinutesUntilFade: Double?
 
     // MARK: Historical baselines (cross-workout)
     //
@@ -237,20 +237,20 @@ struct WorkoutAIContext: Equatable {
     /// Average pace across the user's last N (≤30) workouts of the
     /// same sport, weighted by distance. Sec/km. Nil when no prior
     /// matching workouts exist.
-    let historicalSportAvgPaceSecPerKm: Double?
+    var historicalSportAvgPaceSecPerKm: Double?
 
     /// Average HR across the same window. Bpm. Nil when no prior
     /// matching workouts exist.
-    let historicalSportAvgHR: Double?
+    var historicalSportAvgHR: Double?
 
     /// Average α1 (DFA-α1) across the same window. Nil when no prior
     /// matching workouts captured α1.
-    let historicalSportAvgAlpha1: Double?
+    var historicalSportAvgAlpha1: Double?
 
     /// Number of prior workouts that contributed to the averages
     /// above. Lets the AI say "based on your last 12 runs" rather
     /// than asserting a baseline from a sample of 1.
-    let historicalSportSampleCount: Int
+    var historicalSportSampleCount: Int
 
     // MARK: Readiness / training load (today's context)
     //
@@ -303,13 +303,13 @@ struct WorkoutAIContext: Equatable {
 
     // MARK: Live time-in-zone breakdown (this workout)
 
-    let zone1Sec: Int
-    let zone2Sec: Int
-    let zone3Sec: Int
-    let zone4Sec: Int
-    let zone5Sec: Int
+    var zone1Sec: Int
+    var zone2Sec: Int
+    var zone3Sec: Int
+    var zone4Sec: Int
+    var zone5Sec: Int
     /// Most-time-in zone (1–5). Nil before any HR samples accumulate.
-    let dominantZone: Int?
+    var dominantZone: Int?
 
     // MARK: Race-time predictions (Riegel)
     //
@@ -317,10 +317,10 @@ struct WorkoutAIContext: Equatable {
     // user's fastest sport-matched workout in their archive. Each
     // value is predicted total seconds. Nil when no comparable basis.
 
-    let predictedRaceTime5KSec: Double?
-    let predictedRaceTime10KSec: Double?
-    let predictedRaceTimeHalfSec: Double?
-    let predictedRaceTimeMarathonSec: Double?
+    var predictedRaceTime5KSec: Double?
+    var predictedRaceTime10KSec: Double?
+    var predictedRaceTimeHalfSec: Double?
+    var predictedRaceTimeMarathonSec: Double?
 
     // MARK: User preferences / profile
 
@@ -365,6 +365,21 @@ struct WorkoutAIContext: Equatable {
     /// the 0.88 × max estimate).
     var thresholdHeartRate: Int?
     var thresholdHeartRateIsUserSet = false
+    /// The distance or a pace the iPhone pedometer measured was left out for
+    /// a provider that may train on its input (`limited`), so the sheet says
+    /// it was not shared rather than not measured.
+    var pedometerReadingsWithheld = false
+    /// The cross-workout figures computed from the past workouts as a
+    /// provider that may train on its input sees them; they stand in for the
+    /// whole-data ones in its copy (`limited`). Nil when not computed, and
+    /// such a copy then has none of them.
+    var historyWithoutAppleHealth: LiveHistoryFigures?
+    /// Whether the bound route is one read from Apple Health
+    /// (`Route.fromAppleHealth`); nil with no route bound. A copy for a
+    /// provider that may train on its input leaves out the climb ahead and
+    /// topology worked out along such a route, or along one bound without
+    /// saying (`limited`).
+    var routeFromAppleHealth: Bool?
 
     struct UpcomingClimb: Equatable {
         let distanceMeters: Double
@@ -493,7 +508,7 @@ struct WorkoutAIContext: Equatable {
     private func heartRateLines() -> [String] {
         var out: [String] = []
         if let hr = heartRate { out.append("currentHR=\(hr)") }
-        out.append("sessionPeakHR=\(peakHR)")
+        if peakHR > 0 { out.append("sessionPeakHR=\(peakHR)") }
         if let avg = sessionAverageHR { out.append(String(format: "sessionAverageHR=%.0f", avg)) }
         out.append("userMaxHR=\(userMaxHR)")
         if let hr = heartRate, userMaxHR > 0 {
@@ -532,6 +547,7 @@ struct WorkoutAIContext: Equatable {
             }
         }
         if let speed = currentSpeedMS, speed > 0 { out.append(String(format: "speedMS=%.2f", speed)) }
+        if pedometerReadingsWithheld { out.append("pedometerDistanceAndPace=notSharedWithThisAssistant") }
         out += cadenceAndPowerLines()
         if let mets = currentMETs { out.append(String(format: "currentMETs=%.1f", mets)) }
         return out + splitPaceLines()

@@ -58,7 +58,16 @@ FORWARDER = re.compile(r"func (\w+)[^{]*\{\s*(?:return\s+)?(?:try\s+)?(?:await\s
 # would otherwise be exempt wherever it sits.
 ROOT_FILES = {
     "Utilities/AppDependencies.swift",
+    "Utilities/AppDependencies+Overrides.swift",
     "Utilities/AppDependencies+Reanalysis.swift",
+    "Utilities/UtilityServices.swift",
+    "Utilities/AnalysisServices.swift",
+    "Utilities/AssistantServices.swift",
+    "Utilities/CollectionServices.swift",
+    "Utilities/LocationServices.swift",
+    "Utilities/ProviderServices.swift",
+    "Utilities/AppServices.swift",
+    "Utilities/StorageServices.swift",
     "Utilities/AppDependenciesEnvironment.swift",
     "Utilities/SharedInstances.swift",
 }

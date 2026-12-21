@@ -141,9 +141,10 @@ enum CloudPayloadCodec {
 
     /// Wrap `payload` in the versioned, encrypted envelope. The codec's own
     /// round trip; nothing bound for iCloud uses it, every upload goes
-    /// through `sealForUpload`.
-    static func encode(_ payload: Data) throws -> Data {
-        try seal(payload, with: writingKey(mayCreate: true))
+    /// through `sealForUpload`. `store` lets the round trip run without the
+    /// iCloud Keychain.
+    static func encode(_ payload: Data, in store: KeyStore = .keychain) throws -> Data {
+        try seal(payload, with: writingKey(mayCreate: true, in: store))
     }
 
     private static func seal(_ payload: Data, with key: SymmetricKey) throws -> Data {
@@ -177,9 +178,12 @@ enum CloudPayloadCodec {
     /// reclassified as legacy: "this is old data" and "this failed to decrypt"
     /// are different answers, and conflating them turns a decryption failure
     /// into silent corruption.
-    static func decode(_ raw: Data, archiveKey: EncryptionManager) throws -> Data {
+    ///
+    /// `store` is left at its default by every reader; it lets an `EMQC`
+    /// payload be opened without the iCloud Keychain.
+    static func decode(_ raw: Data, archiveKey: EncryptionManager, in store: KeyStore = .keychain) throws -> Data {
         if raw.count > magic.count, raw.prefix(magic.count) == magic {
-            return try openCurrent(raw)
+            return try openCurrent(raw, in: store)
         }
         if raw.count > legacyEncryptedMagic.count,
            raw.prefix(legacyEncryptedMagic.count) == legacyEncryptedMagic {
@@ -191,11 +195,11 @@ enum CloudPayloadCodec {
         return raw
     }
 
-    private static func openCurrent(_ raw: Data) throws -> Data {
+    private static func openCurrent(_ raw: Data, in store: KeyStore) throws -> Data {
         let versionByte = raw[raw.index(raw.startIndex, offsetBy: magic.count)]
         guard versionByte == version else { throw CodecError.unsupportedVersion(versionByte) }
         let box = try AES.GCM.SealedBox(combined: raw.dropFirst(magic.count + 1))
-        return try open(box, withAnyOf: storedKeys().map(\.key))
+        return try open(box, withAnyOf: store.read().map(\.key))
     }
 
     /// Open with whichever key sealed the box.

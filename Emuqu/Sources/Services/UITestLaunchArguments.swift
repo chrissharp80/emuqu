@@ -104,7 +104,7 @@ enum UITestLaunchArguments {
                 _ = try collector.archive.archive(session)
                 NSLog("[App][launch] -UITests-SeedArchive — planted one scored overnight reading")
             } catch {
-                NSLog("[App][launch] -UITests-SeedArchive could not archive the seed: \(error.localizedDescription)")
+                NSLog("[App][launch] -UITests-SeedArchive could not archive the seed: %@", error.localizedDescription)
             }
         }
 
@@ -138,7 +138,7 @@ enum UITestLaunchArguments {
                 _ = try collector.archive.archive(seedRun(ending: Date()))
                 NSLog("[App][launch] -UITests-SeedWorkout — planted one run")
             } catch {
-                NSLog("[App][launch] -UITests-SeedWorkout could not archive the run: \(error.localizedDescription)")
+                NSLog("[App][launch] -UITests-SeedWorkout could not archive the run: %@", error.localizedDescription)
             }
         }
 

@@ -76,8 +76,7 @@ final class HRRCaptureService {
     /// resting heart rate has no exercise to recover from, and the 12 bpm
     /// judgement's source (Cole 1999) is symptom-limited exercise. No
     /// published floor; registered as `hrr-minimum-stop-rate`
-    /// (awaiting-validation). Negative drops are already left out by
-    /// `withoutRises`, so the floor guards no arithmetic.
+    /// (awaiting-validation).
     nonisolated static let minimumStopHRForRecovery = 60
 
     /// What the tiers of one capture read.
@@ -97,15 +96,14 @@ final class HRRCaptureService {
     /// Tiers 1 and 2, with Watch samples deduped against strap samples that
     /// already cover the same offset.
     private func captureStrapAndWatchSamples(stopDate: Date, stopHR: Int) async -> Capture {
-        // Tier 1 — strap window. Sample HR at +60s and +120s while the strap
-        // keeps streaming. If the strap drops mid-window, stop early and let
-        // Tier 2/3 fill in.
+        // Tier 1 — strap window. Sample HR at +60s and +120s; a target the
+        // strap gave nothing for is left to Tier 2/3.
         let strapSamples = await captureStrapSamples(stopDate: stopDate, stopHR: stopHR)
         debugLog("[HRRCaptureService] tier 1 done — \(strapSamples.count) strap sample(s)")
-        // Tier 2 — Watch HR samples from HealthKit. Tier 1 stops early when
-        // the strap drops (at +60 s, or right away with no strap), so wait
-        // out the rest of the query window first: a Watch sample near
-        // +120 s cannot exist before then.
+        // Tier 2 — Watch HR samples from HealthKit. Tier 1 can end before
+        // the query window does (cancelled, or a window shorter than it), so
+        // wait out the rest of it first: a Watch sample near +120 s cannot
+        // exist before then.
         await waitForWatchWindowEnd(stopDate: stopDate)
         guard let watchSamples = await captureWatchSamples(stopDate: stopDate, stopHR: stopHR) else {
             return Capture(samples: strapSamples, healthUnanswered: true)
@@ -163,7 +161,7 @@ final class HRRCaptureService {
         debugLog("[HRRCaptureService] tier 3 — recovered Apple's heartRateRecoveryOneMinute (drop=\(appleHRR.drop))")
     }
 
-    /// Orders by offset and drops physiologically impossible readings.
+    /// Every reading the tiers took, in offset order (`inOffsetOrder`).
     ///
     /// The all-tiers-empty log is deliberately not `.warning`. For a
     /// user without a Watch who dismisses the summary quickly (so Polar
@@ -172,102 +170,59 @@ final class HRRCaptureService {
     /// session. Surfacing it as a Problem makes the troubleshooting list look
     /// broken to the user every time they finish a walk.
     private func finalise(_ samples: [HRRSample]) -> [HRRSample] {
-        let final = Self.enforceMonotonicDrop(Self.withoutRises(samples).sorted { $0.offsetSec < $1.offsetSec })
+        let final = Self.inOffsetOrder(samples)
         if final.isEmpty {
             debugLog("[HRRCaptureService] all 3 tiers empty — see tier-by-tier logs above for cause")
         }
         return final
     }
 
-    /// Samples whose heart rate is above the rate at Stop: the user kept
-    /// moving or stood up, so the reading measures that, not recovery. Stored,
-    /// a negative "drop" reads as the worst possible recovery against the
-    /// 12 bpm cut-off. Logged and left out. Static and nonisolated, like
-    /// `enforceMonotonicDrop`, so tests reach it directly.
-    nonisolated static func withoutRises(_ samples: [HRRSample]) -> [HRRSample] {
-        samples.filter { sample in
-            guard sample.drop < 0 else { return true }
-            debugLog("[HRRCaptureService] dropping +\(sample.offsetSec)s sample (provenance=\(sample.provenance)) — HR rose \(-sample.drop) bpm above the rate at Stop; not a recovery reading.")
-            return false
-        }
-    }
-
-    /// Drop later samples whose `drop` from the stop rate is *smaller* than an
-    /// earlier sample's drop. Cumulative recovery is monotonic by
-    /// definition — the heart can't "un-recover". A later reading that
-    /// shows a smaller drop is a contamination signal: the user moved,
-    /// stood up, walked to gear, or the Watch's passive HR sampler
-    /// caught a noise spike between the strap dropping and the +120 s
-    /// mark.
-    ///
-    /// E.g. 1-min HRR 45 bpm, 2-min HRR 24 bpm — the inversion. The math at
-    /// capture time is correct (`stopHR - hrAtSample`), so the only
-    /// honest response is to drop the contaminated reading rather than
-    /// surface a number that contradicts the physiology.
-    ///
-    /// Static + nonisolated so tests can reach it without exercising
-    /// the async capture path. The function is pure — no instance or
-    /// global state — so MainActor isolation is unnecessary.
-    /// Does NOT discard ANY sample whose drop is
-    /// less than the prior max — a brief stretch / yawn / step that
-    /// nudges HR back up by 5-7 bpm would kill the +120s reading even
-    /// though the user actually wants to see it. The 1→2 min
-    /// inversion case (45 → 24, a 21-bpm reversal) is real
-    /// contamination; small regressions within sensor / micro-movement
-    /// noise are not. Allow a `regressionToleranceBpm` of 10 bpm —
-    /// only sample drops more than 10 bpm BELOW the running max are
-    /// suppressed. The 21-bpm inversion still gets dropped; a 6-bpm
-    /// dip survives so the user sees their actual 2-min recovery.
-    nonisolated static func enforceMonotonicDrop(_ samples: [HRRSample]) -> [HRRSample] {
-        var kept: [HRRSample] = []
-        var maxDropSoFar: Int?
-        for s in samples {
-            guard let prior = maxDropSoFar else {
-                kept.append(s)
-                maxDropSoFar = s.drop
-                continue
-            }
-            guard s.drop >= prior - regressionToleranceBpm else {
-                logContaminatedSample(s, priorMax: prior, regressionTolerance: regressionToleranceBpm)
-                continue
-            }
-            kept.append(s)
-            if s.drop > prior { maxDropSoFar = s.drop }
-        }
-        return kept
-    }
-
-    /// A sample this far below the running max (bpm) is contamination, not
-    /// recovery. No published source: it guards an inversion after Stop from
-    /// movement or a passive-sampler spike, set from one observed case
-    /// (45 → 24 bpm). Registered as `hrr-regression-tolerance`
-    /// (awaiting-validation).
-    nonisolated private static let regressionToleranceBpm = 10
-
-    /// Logged at `.info`, not `.warning`: a movement after Stop that undoes
-    /// part of the recovery is routine, not an app problem, and `.warning`
-    /// entries surface in Troubleshooting's "Recent Problems".
-    nonisolated private static func logContaminatedSample(_ s: HRRSample, priorMax: Int, regressionTolerance: Int) {
-        debugLog(
-            "[HRRCaptureService] dropping +\(s.offsetSec)s sample (drop=\(s.drop), provenance=\(s.provenance)) — \(priorMax - s.drop) bpm below prior max=\(priorMax) (tolerance=\(regressionTolerance)). Real contamination — yawn / sensor inversion."
-        )
+    /// The readings in offset order, none left out. Recovery is the fall
+    /// from the rate at Stop to the reading (Cole 1999), so a reading is
+    /// kept however it compares: a rise above the stop rate is a drop below
+    /// zero, and a later reading under an earlier one is what was measured.
+    /// A filter on how a reading looks would leave out only the poor ones.
+    nonisolated static func inOffsetOrder(_ samples: [HRRSample]) -> [HRRSample] {
+        samples.sorted { $0.offsetSec < $1.offsetSec }
     }
 
     // MARK: - Tier 1 — Strap
 
+    /// Reads the strap at each target in the window. A target the strap
+    /// gave no heart rate for is skipped and the next one is still read.
     private func captureStrapSamples(stopDate: Date, stopHR: Int) async -> [HRRSample] {
-        var samples: [HRRSample] = []
+        var reads: [StrapRead] = []
         for target in HRRSample.targetOffsetsSec where target <= captureWindowSec {
             let wait = await reachTarget(target, stopDate: stopDate)
             if wait == .cancelled { break }
             guard wait == .ready else { continue }
-            guard let hr = strapHR(at: target) else { break }
-            // Stored only when taken within the tolerance the summary reads it by.
-            let offset = Self.measuredOffsetSec(since: stopDate)
-            guard HRRSample.isReading(atOffset: offset, for: target) else { continue }
-            samples.append(HRRSample(offsetSec: offset, hr: hr, drop: stopHR - hr, peakHR: stopHR, provenance: .strap))
+            let hr = strapHR(at: target)
+            reads.append(StrapRead(target: target, offsetSec: Self.measuredOffsetSec(since: stopDate), hr: hr))
         }
-        return samples
+        return Self.strapSamples(from: reads, stopHR: stopHR)
+    }
+
+    /// What the strap gave at one target: the heart rate, or nil when it
+    /// supplied none, and when it was read.
+    struct StrapRead: Sendable {
+        let target: Int
+        let offsetSec: Int
+        let hr: Int?
+    }
+
+    /// One strap sample per target read with a heart rate within the
+    /// tolerance the summary reads it by. A target without one is skipped,
+    /// not the end of the capture: a strap value missing at +60 s does not
+    /// lose the +120 s reading.
+    nonisolated static func strapSamples(from reads: [StrapRead], stopHR: Int) -> [HRRSample] {
+        reads.compactMap { read in
+            guard let hr = read.hr else {
+                debugLog("[HRRCaptureService] tier 1 — no strap HR at +\(read.target)s; the next target is still read")
+                return nil
+            }
+            guard HRRSample.isReading(atOffset: read.offsetSec, for: read.target) else { return nil }
+            return HRRSample(offsetSec: read.offsetSec, hr: hr, drop: stopHR - hr, peakHR: stopHR, provenance: .strap)
+        }
     }
 
     private enum TargetWait { case ready, missed, cancelled }
@@ -300,8 +255,8 @@ final class HRRCaptureService {
         }
     }
 
-    /// The strap's current HR, or nil when it has stopped supplying one — in
-    /// which case the caller falls through to Tier 2/3.
+    /// The strap's current HR, or nil when it is not supplying one — that
+    /// target is left to Tier 2/3, and the next target is still read.
     ///
     /// Diagnostic logging. A silent failure (`0 samples` in the
     /// workout-stop log with no indication of which tier failed or why)
@@ -316,16 +271,16 @@ final class HRRCaptureService {
     /// data source isn't an app malfunction, so they log at `.info`.
     func strapHR(at target: Int) -> Int? {
         guard strapLink.connectionState == .connected else {
-            debugLog("[HRRCaptureService] tier 1 — strap not connected at +\(target)s (state=\(strapLink.connectionState)), breaking")
+            debugLog("[HRRCaptureService] tier 1 — strap not connected at +\(target)s (state=\(strapLink.connectionState))")
             return nil
         }
         guard strapStream.isBuffering(startedAt: ownStreamStart) else {
-            debugLog("[HRRCaptureService] tier 1: the workout's own strap stream is not running at +\(target)s, breaking")
+            debugLog("[HRRCaptureService] tier 1: the workout's own strap stream is not running at +\(target)s")
             return nil
         }
 
         guard let hr = currentHRFromBuffer() else {
-            debugLog("[HRRCaptureService] tier 1 — strap streaming but RR buffer empty/invalid at +\(target)s (buffer count=\(strapStream.streamedRRPoints.count)), breaking")
+            debugLog("[HRRCaptureService] tier 1 — strap streaming but RR buffer empty/invalid at +\(target)s (buffer count=\(strapStream.streamedRRPoints.count))")
             return nil
         }
         return hr
@@ -506,7 +461,7 @@ final class HRRCaptureService {
 /// The heart rates a workout's recovery is measured from, fixed at Stop.
 struct HRRReference: Sendable, Equatable {
     /// The heart rate at Stop (`WorkoutRecorder.heartRateAtStop`); the
-    /// capture filters every reading against it.
+    /// capture measures every drop from it.
     let stopHR: Int
     /// The workout's highest per-second heart rate, or the rate at Stop when
     /// that is higher.
@@ -519,9 +474,8 @@ struct HRRReference: Sendable, Equatable {
 extension [HRRSample] {
     /// The captured samples with the workout's `reference`: each keeps its
     /// drop from the rate at Stop and the workout's peak, so either can be
-    /// shown (`WorkoutMetadata.hrrReadings(shownFrom:)`). The capture's filters ran on the drop from
-    /// Stop (`withoutRises`, `enforceMonotonicDrop`), so a rise after Stop is
-    /// left out whichever reference is shown.
+    /// shown (`WorkoutMetadata.hrrReadings(shownFrom:)`). Every reading is
+    /// kept (`HRRCaptureService.inOffsetOrder`), a rise after Stop included.
     ///
     /// When a rate the readings keep is the Apple Watch's wrist HR
     /// (`reference.fromWatch`), every drop is measured from Apple Watch

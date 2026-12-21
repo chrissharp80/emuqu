@@ -32,7 +32,7 @@ import os
 // Overpass/OSM fetches, CLGeocoder, cold GPS) are declared via
 // `.fixedAsync` / `.actionAsync` (`FactResolveBody.awaitable`): their
 // closures are `@MainActor` and SUSPEND the actor on
-// `FactResolveTimeout.withTimeout(seconds:)` races — budgets and
+// `FactResolveTimeout.withTimeout(_:onDeadline:_:)` races — budgets and
 // timeout fallbacks without a DispatchSemaphore main-thread park,
 // which gets the app killed by the App Watchdog, mid-workout included.
 //
@@ -185,12 +185,20 @@ enum AppFactResolverFactory {
     /// fetch children, so the ordering is a correctness requirement: the
     /// registry has to hold every namespace a composite touches before
     /// `resolve()` runs.
+    ///
+    /// The registry answers the provider `services` was built for
+    /// (`FactServices.sharing`): every namespace is handed the archive and the
+    /// settings shaped for it, so none can read what that provider may not be
+    /// given.
     static func build(
-        archive: SessionArchive,
-        settings: @escaping @Sendable () -> UserSettings,
+        archive sessionArchive: SessionArchive,
+        settings unshapedSettings: @escaping @Sendable () -> UserSettings,
         services: FactServices
     ) -> FactResolverRegistry {
-        let registry = FactResolverRegistry { services.now }
+        let sharing = services.sharing
+        let archive = FactArchive(sessionArchive, sharing: sharing, settings: unshapedSettings)
+        let settings: @Sendable () -> UserSettings = { HealthDataShaping.settings(unshapedSettings(), sharing: sharing) }
+        let registry = FactResolverRegistry(sharing: sharing) { services.now }
         registerHealthNamespaces(on: registry, archive: archive, settings: settings, services: services)
         registerAppNamespaces(on: registry, archive: archive, settings: settings, services: services)
         registerTaskNamespaces(on: registry, archive: archive, services: services)
@@ -201,7 +209,7 @@ enum AppFactResolverFactory {
     /// What the coach can do and read across the app's other screens: the
     /// workout's controls, session edits, app tasks, app status and the
     /// night's beat consistency.
-    private static func registerTaskNamespaces(on registry: FactResolverRegistry, archive: SessionArchive, services: FactServices) {
+    private static func registerTaskNamespaces(on registry: FactResolverRegistry, archive: FactArchive, services: FactServices) {
         registry.register(WorkoutControlNamespace(services: services))
         registry.register(SessionEditNamespace(services: services))
         registry.register(AppTaskNamespace(services: services))
@@ -212,7 +220,7 @@ enum AppFactResolverFactory {
     /// The user's own recorded data: sessions, load, sleep, HRV, workouts.
     private static func registerHealthNamespaces(
         on registry: FactResolverRegistry,
-        archive: SessionArchive,
+        archive: FactArchive,
         settings: @escaping @Sendable () -> UserSettings,
         services: FactServices
     ) {
@@ -225,7 +233,7 @@ enum AppFactResolverFactory {
         registry.register(SleepNamespace(services: services, archive: archive, settings: settings))
         registry.register(HRVNamespace(archive: archive, now: now))
         registry.register(VitalsNamespace(services: services, archive: archive))
-        registry.register(RecoveryNamespace(archive: archive, settings: settings, trainingMetrics: { services.trainingMetricsCache.current }, now: now))
+        registry.register(RecoveryNamespace(archive: archive, settings: settings, trainingMetrics: { services.trainingMetrics.current }, now: now))
         registry.register(BaselineNamespace(services: services, archive: archive))
         registry.register(WorkoutNamespace(services: services, archive: archive))
         registry.register(WorkoutLiveNamespace(services: services, archive: archive))
@@ -240,7 +248,7 @@ enum AppFactResolverFactory {
     /// App state, device state, and the action-capable surfaces.
     private static func registerAppNamespaces(
         on registry: FactResolverRegistry,
-        archive: SessionArchive,
+        archive: FactArchive,
         settings: @escaping @Sendable () -> UserSettings,
         services: FactServices
     ) {
@@ -269,18 +277,16 @@ private enum RecentBiometricProfile {
     /// How long one fetch serves later reads, in seconds: one question's
     /// three field reads.
     private static let reuseWindowSec: TimeInterval = 10
-    /// The ceiling on the profile fetch, in seconds.
-    private static let fetchTimeoutSec: Double = 3
 
     private static var recent: (startedAt: Date, fetch: Task<BiometricProfileRead?, Never>)?
 
-    /// Nil when the fetch did not finish within `fetchTimeoutSec`.
+    /// Nil when the fetch did not finish in time (`AssistantTimeout.onDeviceRead`).
     static func fetch(from healthKit: HealthKitManager) async -> BiometricProfileRead? {
         if let recent, Date().timeIntervalSince(recent.startedAt) < reuseWindowSec {
             return await recent.fetch.value
         }
         let fetch = Task {
-            await FactResolveTimeout.withTimeout(seconds: fetchTimeoutSec) {
+            await FactResolveTimeout.withTimeout(.onDeviceRead) {
                 await healthKit.profile.fetchBiometricProfileRead()
             }
         }
@@ -301,7 +307,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
             userProfileEntries,
             userSettingsEntries,
             coachSettingEntries,
-            userProfileEntries2
+            userProfileVo2MaxEntries
         ]
         .flatMap { $0 }
     }
@@ -335,7 +341,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
         ]
     }
 
-    private var userProfileEntries2: [FactEntry] {
+    private var userProfileVo2MaxEntries: [FactEntry] {
         [
             userProfileVo2MaxEntry,
             userProfileVo2MaxIsOverrideEntry,
@@ -415,12 +421,14 @@ struct UserProfileNamespace: FactNamespaceResolver {
     }
 
     /// A profile field from Apple Health (`profileFieldValue`), or
-    /// `.notRecorded` with `none` where Health is not on the device.
+    /// `.notRecorded` with `none` where Health is not on the device, or the
+    /// withheld answer for a provider not given Apple Health.
     private func healthProfileValue(
         _ field: BiometricField, none: String, value: (HealthBiometricProfile) -> FactValue?
     ) async -> FactValue {
-        guard services.healthKitManager.isHealthKitAvailable else { return .missing(reason: .notRecorded, detail: none) }
-        let read = await RecentBiometricProfile.fetch(from: services.healthKitManager)
+        guard let health = services.healthKitManager else { return AppleHealthWithheld.answer("This profile value") }
+        guard health.isHealthKitAvailable else { return .missing(reason: .notRecorded, detail: none) }
+        let read = await RecentBiometricProfile.fetch(from: health)
         return Self.profileFieldValue(field, read: read, none: none, value: value)
     }
 
@@ -462,8 +470,8 @@ struct UserProfileNamespace: FactNamespaceResolver {
     // Lets the AI explain a score built with Comeback weights
     // without having to infer it from indirect signals.
     private var userSettingsComebackModeActiveEntry: FactEntry {
-        .fixed(key: "user.settings.comeback_mode_active", description: "Whether the user has enabled Comeback mode (returning from illness/injury). When true, for 21 days from start, a recovery score that includes vitals uses HRV 80% / Sleep 20% / Vitals 0% "
-            + "instead of the standard 60/25/15; a score without vitals keeps its weights, and the SpO₂ penalty still applies.", valueType: "Bool") {
+        .fixed(key: "user.settings.comeback_mode_active", description: "Whether Comeback mode (returning from illness/injury) is on today. When true, for 21 days from start, a recovery score that includes vitals uses \(ScoreWeightsText.comeback) "
+            + "instead of the standard \(ScoreWeightsText.allInputs); a score without vitals keeps its weights, and the SpO₂ penalty still applies. A past night was scored with that night's status: its factor_scores weights say which.", valueType: "Bool") {
             .boolean(self.settings().isComebackModeActive)
         }
     }
@@ -485,7 +493,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
 
     private var scoreAlgorithmVersionEntry: FactEntry {
         .fixed(key: "score.algorithm.version", description: """
-        Recovery-score algorithm version this build computes (the returned value). The current algorithm weighs HRV 60% + Sleep 25% + Vitals 15% (no training-load factor; ACWR removed from the score per Impellizzeri 2020/2021). Older sessions in \
+        Recovery-score algorithm version this build computes (the returned value). The current algorithm weighs \(ScoreWeightsText.allInputs) (no training-load factor; ACWR removed from the score per Impellizzeri 2020/2021). Older sessions in \
         this user's archive may have been computed under v1 \
         (HRV 50% + Sleep 20% + Training 30%) before they ran the migration recompute.
         """, valueType: "String") {
@@ -516,7 +524,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
                 return .from(override)
             }
             if self.settings().useHealthKitVO2Max,
-               let hk = services.trainingMetricsCache.snapshot()?.vo2MaxLatest {
+               let hk = services.trainingMetrics.metrics?.vo2MaxLatest {
                 return .from(hk)
             }
             return .missing(reason: .notRecorded, detail: "no VO2max override and HealthKit estimate unavailable")
@@ -551,7 +559,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
     }
 
     private func resolveUserProfileVo2MaxTrend() -> FactValue {
-        guard let metrics = services.trainingMetricsCache.snapshot(),
+        guard let metrics = services.trainingMetrics.metrics,
               let latest = metrics.vo2MaxLatest
         else {
             return .missing(reason: .notRecorded, detail: "no HealthKit VO2max samples")

@@ -9,9 +9,9 @@ enum ReplyGroundingCheck {
         let listed = numbers.map(\.text).joined(separator: ", ")
         return ChatTurn(role: .user, text: """
             Your reply stated numbers that are not in any data you were given this turn: \(listed). \
-            Call the tools that hold them and answer again using only values the tools return \
-            (a difference or percent change is fine when the reply states both values it comes from; otherwise use a difference the tools return). For an average, total, lowest or highest over several days, or a trend, \
-            call analyze_data and state its values instead of computing them. If the data does not have a value, say so instead of stating one. No preamble.
+            Call the tools that hold them and answer again using only values the tools or the data return. \
+            For a difference, percent change, average, total, lowest or highest over several days, or a trend, \
+            state the value the data or analyze_data returns instead of computing it. If the data does not have a value, say so instead of stating one. No preamble.
             """)
     }
 

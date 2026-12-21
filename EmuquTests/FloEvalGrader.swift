@@ -73,9 +73,10 @@ struct FloEvalGrader {
     private func numberCheck(_ question: FloEvalQuestion, transcript: FloEvalTranscript) -> (invented: [String], app: [String]) {
         let expected = question.expected.allNumbers.map { String($0) }.joined(separator: " ")
         let data = [datasetNumbers, expected, question.question]
-        let notInData = ReplyNumberGrounding.ungrounded(in: transcript.reply, sources: data)
+        let notInData = ReplyNumberGrounding.ungrounded(in: transcript.reply, sources: GroundingSources(appData: data))
         guard !notInData.isEmpty else { return ([], []) }
-        let unexplained = Set(ReplyNumberGrounding.ungrounded(in: transcript.reply, sources: data + transcript.toolResults).map(\.text))
+        let withTools = GroundingSources(toolResults: transcript.toolResults, appData: data)
+        let unexplained = Set(ReplyNumberGrounding.ungrounded(in: transcript.reply, sources: withTools).map(\.text))
         let invented = notInData.map(\.text).filter { unexplained.contains($0) }
         let fromApp = notInData.map(\.text).filter { !unexplained.contains($0) }
         return (invented, fromApp)

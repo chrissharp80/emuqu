@@ -9,6 +9,9 @@ extension RecoveryScoreCalculator {
         let factors: [ScoreFactor]
         let penalties: [String]
         let spo2PenaltyApplied: Bool
+        /// The night's age and Comeback status the pass scored with, shown
+        /// as on a scored night's breakdown.
+        var scoredWith: NightScoringSettings?
     }
 
     /// What one scoring pass produced: a composite with its breakdown, or no
@@ -40,7 +43,7 @@ extension RecoveryScoreCalculator {
             case let .notScored(parts):
                 return ScoreBreakdown(
                     compositeScore: .nan, tier: parts.tier, factors: parts.factors,
-                    penalties: parts.penalties, spo2PenaltyApplied: parts.spo2PenaltyApplied
+                    penalties: parts.penalties, spo2PenaltyApplied: parts.spo2PenaltyApplied, scoredWith: parts.scoredWith
                 )
             }
         }

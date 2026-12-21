@@ -6,7 +6,7 @@ import UIKit
 
 // Text-to-speech, permissions and the voice system prompt. The input side —
 // start cue, interruption recovery, and streaming observation — lives in
-// `VoiceAudioPipeline+Audio.swift`.
+// `VoiceAudioPipeline+TranscriptDispatch.swift`.
 
 extension VoiceConversationController {
     // MARK: - TTS
@@ -212,7 +212,9 @@ extension VoiceConversationController {
     /// Hallucination-guard pre-flight: the one reply check the chat
     /// pipeline also runs (`MetricsVerifier.verifyReply`), against the same
     /// values (`VoiceServices.verifiedAppState`: the live workout broker,
-    /// training load, the overnight and last night's sleep), so the user
+    /// training load, the overnight and last night's sleep, as the reply's
+    /// own provider may see them, since the corrected reply is history it is
+    /// sent again), so the user
     /// hears the verified value. Replaces each contradicting span and
     /// records the correction, so the next turn's system prompt tells the
     /// model it was corrected. The utterances already spoken in this reply
@@ -220,7 +222,8 @@ extension VoiceConversationController {
     /// placed by what was said before it, as in the chat, and the user's
     /// messages the reply answers are read as the chat reads them.
     func applyHallucinationGuard(to text: String) -> String {
-        let state = services.verifiedAppState.answering(replyAt: activeAssistantIndex, in: assistantViewModel.turns)
+        let sharing = HealthDataSharing.forProvider(respondingModel().0)
+        let state = services.verifiedAppState(sharing: sharing).answering(replyAt: activeAssistantIndex, in: assistantViewModel.turns)
         let result = MetricsVerifier.verifyReply(text, after: textChunker.verifiedReply, against: state)
         let guarded = result.correctedText ?? text
         textChunker.verifiedReply += guarded + "\n"

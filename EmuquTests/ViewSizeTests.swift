@@ -235,7 +235,22 @@ final class ViewSizeTests: XCTestCase {
         ("VO2WorkoutSummaryCard", MemoryLayout<VO2WorkoutSummaryCard>.size, MemoryLayout<VO2WorkoutSummaryCard.Body>.size),
         ("WorkoutEffortTagsCard", MemoryLayout<WorkoutEffortTagsCard>.size, MemoryLayout<WorkoutEffortTagsCard.Body>.size),
         ("WorkoutEffortTagsPicker", MemoryLayout<WorkoutEffortTagsPicker>.size, MemoryLayout<WorkoutEffortTagsPicker.Body>.size),
-        ("WorkoutEffortTagsRow", MemoryLayout<WorkoutEffortTagsRow>.size, MemoryLayout<WorkoutEffortTagsRow.Body>.size)
+        ("WorkoutEffortTagsRow", MemoryLayout<WorkoutEffortTagsRow>.size, MemoryLayout<WorkoutEffortTagsRow.Body>.size),
+        ("BoundRouteSummary", MemoryLayout<BoundRouteSummary>.size, MemoryLayout<BoundRouteSummary.Body>.size),
+        ("CardinalLabel", MemoryLayout<CardinalLabel>.size, MemoryLayout<CardinalLabel.Body>.size),
+        ("CoachReportButton", MemoryLayout<CoachReportButton>.size, MemoryLayout<CoachReportButton.Body>.size),
+        ("CompassArrow", MemoryLayout<CompassArrow>.size, MemoryLayout<CompassArrow.Body>.size),
+        ("IntervalsRow", MemoryLayout<IntervalsRow>.size, MemoryLayout<IntervalsRow.Body>.size),
+        ("MetricExplanationRow", MemoryLayout<MetricExplanationRow>.size, MemoryLayout<MetricExplanationRow.Body>.size),
+        ("RoutePicker", MemoryLayout<RoutePicker>.size, MemoryLayout<RoutePicker.Body>.size),
+        ("SavedRouteCarouselCard", MemoryLayout<SavedRouteCarouselCard>.size, MemoryLayout<SavedRouteCarouselCard.Body>.size),
+        ("SavedRouteRow", MemoryLayout<SavedRouteRow>.size, MemoryLayout<SavedRouteRow.Body>.size),
+        ("SportChip", MemoryLayout<SportChip>.size, MemoryLayout<SportChip.Body>.size),
+        ("StableMapCard", MemoryLayout<StableMapCard>.size, MemoryLayout<StableMapCard.Body>.size),
+        ("StrapStatusPill", MemoryLayout<StrapStatusPill>.size, MemoryLayout<StrapStatusPill.Body>.size),
+        ("TargetZoneRow", MemoryLayout<TargetZoneRow>.size, MemoryLayout<TargetZoneRow.Body>.size),
+        ("ThresholdsRow", MemoryLayout<ThresholdsRow>.size, MemoryLayout<ThresholdsRow.Body>.size),
+        ("TrailRow", MemoryLayout<TrailRow>.size, MemoryLayout<TrailRow.Body>.size)
     ]
 
     func testEveryViewAndItsBodyStaysUnderTheLimit() {

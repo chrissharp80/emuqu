@@ -19,12 +19,19 @@ final class BackgroundOperationsTests: XCTestCase {
     private let session = RecordingCueSession()
     private lazy var manager = BackgroundAudioManager(session: session, observesInterruptions: false)
 
+    /// One cue's token from `activateCue()`; fails the test when the claim
+    /// failed. `XCTUnwrap`'s autoclosure cannot await.
+    private func heldCue() async throws -> BackgroundAudioManager.CueToken {
+        let token = await manager.activateCue()
+        return try XCTUnwrap(token)
+    }
+
     // MARK: - One cue
 
-    func testCueHoldsTheSessionOnlyWhileSpeaking() throws {
+    func testCueHoldsTheSessionOnlyWhileSpeaking() async throws {
         XCTAssertFalse(manager.isRunning, "No cue is held initially")
 
-        let token = try XCTUnwrap(manager.beginCue())
+        let token = try await heldCue()
         XCTAssertTrue(manager.isRunning, "A cue holds the session while it speaks")
         XCTAssertEqual(session.events, [.claim, .activate], "The session is up before the utterance is queued")
 
@@ -34,9 +41,9 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertEqual(session.events, [.claim, .activate, .release, .deactivate])
     }
 
-    func testOverlappingCuesActivateOnceAndReleaseOnTheLastEnd() throws {
-        let first = try XCTUnwrap(manager.beginCue())
-        let second = try XCTUnwrap(manager.beginCue())
+    func testOverlappingCuesActivateOnceAndReleaseOnTheLastEnd() async throws {
+        let first = try await heldCue()
+        let second = try await heldCue()
         manager.endCue(first)
         manager.waitForPendingTransitions()
         XCTAssertTrue(manager.isRunning, "One cue is still speaking")
@@ -48,9 +55,9 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertEqual(session.events, [.claim, .activate, .release, .deactivate])
     }
 
-    func testRepeatedEndOfOneTokenCannotEndAnotherCue() throws {
-        let first = try XCTUnwrap(manager.beginCue())
-        let second = try XCTUnwrap(manager.beginCue())
+    func testRepeatedEndOfOneTokenCannotEndAnotherCue() async throws {
+        let first = try await heldCue()
+        let second = try await heldCue()
         manager.endCue(first)
         manager.endCue(first)
         manager.waitForPendingTransitions()
@@ -62,9 +69,9 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertFalse(manager.isRunning)
     }
 
-    func testAnotherClaimantKeepsTheSessionActive() throws {
+    func testAnotherClaimantKeepsTheSessionActive() async throws {
         session.setOtherClaimant(true)
-        let token = try XCTUnwrap(manager.beginCue())
+        let token = try await heldCue()
         manager.endCue(token)
         manager.waitForPendingTransitions()
         XCTAssertFalse(manager.isRunning)
@@ -76,14 +83,15 @@ final class BackgroundOperationsTests: XCTestCase {
 
     /// A cue whose playback claim fails is skipped: no token, no hold, no
     /// activation. The next cue claims afresh.
-    func testFailedClaimSkipsTheCue() throws {
+    func testFailedClaimSkipsTheCue() async throws {
         session.setFailsClaim(true)
-        XCTAssertNil(manager.beginCue(), "A cue without the playback category is not spoken")
+        let refused = await manager.activateCue()
+        XCTAssertNil(refused, "A cue without the playback category is not spoken")
         XCTAssertFalse(manager.isRunning, "The skipped cue holds nothing")
         XCTAssertEqual(session.events, [], "No activation without a claim")
 
         session.setFailsClaim(false)
-        let token = try XCTUnwrap(manager.beginCue())
+        let token = try await heldCue()
         XCTAssertEqual(session.events, [.claim, .activate], "The next cue is the first held one again")
         manager.endCue(token)
         manager.waitForPendingTransitions()
@@ -91,9 +99,9 @@ final class BackgroundOperationsTests: XCTestCase {
 
     // MARK: - Interruptions
 
-    func testInterruptionEndsEveryHoldAndIsRecorded() {
-        _ = manager.beginCue()
-        _ = manager.beginCue()
+    func testInterruptionEndsEveryHoldAndIsRecorded() async {
+        _ = await manager.activateCue()
+        _ = await manager.activateCue()
         manager.interruptionBegan()
         manager.waitForPendingTransitions()
         XCTAssertFalse(manager.isRunning, "An interruption ends every cue's hold")
@@ -101,10 +109,10 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertEqual(session.events, [.claim, .activate, .release, .deactivate], "The same release path as a finished cue")
     }
 
-    func testLateCancelAfterInterruptionDoesNotReleaseTheNextCue() throws {
-        let interrupted = try XCTUnwrap(manager.beginCue())
+    func testLateCancelAfterInterruptionDoesNotReleaseTheNextCue() async throws {
+        let interrupted = try await heldCue()
         manager.interruptionBegan()
-        let next = try XCTUnwrap(manager.beginCue())
+        let next = try await heldCue()
         XCTAssertFalse(manager.wasInterrupted, "A new cue clears the interrupted flag")
 
         manager.endCue(interrupted)
@@ -127,8 +135,8 @@ final class BackgroundOperationsTests: XCTestCase {
         XCTAssertFalse(manager.wasInterrupted)
     }
 
-    func testStopLeavesASpeakingCueToFinish() throws {
-        let token = try XCTUnwrap(manager.beginCue())
+    func testStopLeavesASpeakingCueToFinish() async throws {
+        let token = try await heldCue()
         manager.stopBackgroundAudio()
         manager.waitForPendingTransitions()
         XCTAssertTrue(manager.isRunning, "A cue mid-sentence isn't cut off")
@@ -149,17 +157,21 @@ final class BackgroundOperationsTests: XCTestCase {
 
     // MARK: - Concurrency
 
-    /// Cues begin and end on many threads at once. Every cue must find the
-    /// session active from its `beginCue()` until its own `endCue(_:)`, and
-    /// the session must be inactive once all have ended.
-    func testConcurrentCuesNeverRunOnADeactivatedSession() {
+    /// Cues begin and end on many tasks at once. Every cue must find the
+    /// session active from its `activateCue()` until its own `endCue(_:)`,
+    /// and the session must be inactive once all have ended.
+    func testConcurrentCuesNeverRunOnADeactivatedSession() async {
         let manager = manager
         let session = session
         let violations = OSAllocatedUnfairLock(initialState: 0)
-        DispatchQueue.concurrentPerform(iterations: 400) { @Sendable _ in
-            guard let token = manager.beginCue() else { return violations.withLock { $0 += 1 } }
-            if !session.isActive { violations.withLock { $0 += 1 } }
-            manager.endCue(token)
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0 ..< 400 {
+                group.addTask {
+                    guard let token = await manager.activateCue() else { return violations.withLock { $0 += 1 } }
+                    if !session.isActive { violations.withLock { $0 += 1 } }
+                    manager.endCue(token)
+                }
+            }
         }
         manager.waitForPendingTransitions()
         XCTAssertEqual(violations.withLock { $0 }, 0, "A held cue found the session deactivated")
@@ -170,11 +182,12 @@ final class BackgroundOperationsTests: XCTestCase {
 
     // MARK: - Releaser
 
-    func testReleaserEndsOnlyTheTrackedUtterancesCue() throws {
+    func testReleaserEndsOnlyTheTrackedUtterancesCue() async throws {
         let releaser = CueAudioSessionReleaser()
         let synthesizer = AVSpeechSynthesizer()
         let tracked = AVSpeechUtterance(string: "Run started")
-        try releaser.track(tracked, token: XCTUnwrap(manager.beginCue()), on: manager)
+        let token = try await heldCue()
+        releaser.track(tracked, token: token, on: manager)
 
         releaser.speechSynthesizer(synthesizer, didFinish: AVSpeechUtterance(string: "Other"))
         manager.waitForPendingTransitions()

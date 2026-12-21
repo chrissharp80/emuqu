@@ -66,4 +66,44 @@ final class HealthUnansweredReadTests: XCTestCase {
             XCTAssertNil(HealthWorkoutImporter.sum(nil, unit: .meter(), unlessFailed: error))
         }
     }
+
+    func testAnOverlappingWorkoutQueryThatFailedIsUnanswered() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for error in failed {
+            let read = TrainingHealthQueries.overlappingWorkoutRead(nil, unlessFailed: error, start: start, end: start.addingTimeInterval(3600))
+            guard case .unanswered = read else { return XCTFail("a failed overlapping-workout read must be unanswered, got \(read)") }
+        }
+    }
+
+    func testAnOverlappingWorkoutQueryRefusedForAuthorizationReadsAsNoWorkout() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for error in refused {
+            let read = TrainingHealthQueries.overlappingWorkoutRead(nil, unlessFailed: error, start: start, end: start.addingTimeInterval(3600))
+            guard case .noWorkout = read else { return XCTFail("a refused overlapping-workout read must be no workout, got \(read)") }
+        }
+    }
+
+    func testAHeatWorkoutReadThatFailedIsUnanswered() {
+        for error in failed {
+            XCTAssertNil(TrainingHealthQueries.heatInputs(from: nil, unlessFailed: error))
+        }
+    }
+
+    func testAHeatWorkoutReadRefusedForAuthorizationReadsAsNone() {
+        for error in refused {
+            XCTAssertEqual(TrainingHealthQueries.heatInputs(from: nil, unlessFailed: error), [])
+        }
+    }
+
+    func testAPassiveDistanceSumThatFailedIsUnanswered() {
+        for error in failed {
+            XCTAssertNil(VitalsHealthQueries.activitySum(nil, error: error, unit: .meter(), typeName: "passive distance"))
+        }
+    }
+
+    func testAnUnansweredRestingHeartRateGetsNoStandIn() {
+        XCTAssertEqual(VitalsHealthQueries.restingHeartRateStep(after: .failure(HKError(.errorDatabaseInaccessible))), .unanswered)
+        XCTAssertEqual(VitalsHealthQueries.restingHeartRateStep(after: .success(nil)), .readMinimum)
+        XCTAssertEqual(VitalsHealthQueries.restingHeartRateStep(after: .success(52)), .use(52))
+    }
 }

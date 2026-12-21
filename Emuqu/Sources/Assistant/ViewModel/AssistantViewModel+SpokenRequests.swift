@@ -25,7 +25,7 @@ extension AssistantViewModel {
 
     private func declineSpokenRequest(_ text: String) -> Bool {
         actionConfirmations.withdraw()
-        appendExchange(user: text, assistant: String(localized: "OK", bundle: LanguageManager.appBundle))
+        appendExchange(user: text, assistant: String(localized: "OK", bundle: LanguageManager.appBundle), sensitivity: nil)
         return true
     }
 
@@ -38,13 +38,23 @@ extension AssistantViewModel {
             turns.removeLast()
             return false
         }
-        turns.append(ChatTurn(role: .assistant, text: Self.spokenReply(to: outcome), subsystem: .coach))
+        var reply = ChatTurn(role: .assistant, text: Self.spokenReply(to: outcome), subsystem: .coach)
+        reply.sensitivity = Self.sensitivity(of: outcome)
+        turns.append(reply)
         if outcome == .awaitingSpokenYes, let question = actionConfirmations.pending?.question {
             actionConfirmations.showPending(in: &turns, spokenReply: fromVoice)
             heldSpokenRequest = (request, question)
         }
         store.save(turns)
         return true
+    }
+
+    /// A spoken answer reads the live workout or a list aloud, and the live
+    /// workout's heart rate can be the Apple Watch's, so it is marked as
+    /// holding Apple Health data; "OK" and "Done" hold nothing.
+    private static func sensitivity(of outcome: SpokenRequestOutcome) -> TurnSensitivity? {
+        guard case .spokenAnswer = outcome else { return nil }
+        return HealthDataSharing.allData.replyMark
     }
 
     private static func spokenReply(to outcome: SpokenRequestOutcome) -> String {
@@ -57,9 +67,9 @@ extension AssistantViewModel {
 
     private func performSpokenRequest(_ request: SpokenRequest) -> SpokenRequestOutcome? {
         let context = AssistantMemoryNamespace.DestructiveActionContext(confirmations: actionConfirmations, turns: turns, now: services.now)
-        let lists = SpokenListEditor(store: services.facts.assistantArtifactStore, context: context)
+        let lists = SpokenListEditor(store: services.onDeviceFacts.assistantArtifactStore, context: context)
         switch request {
-        case let .workoutAlert(words): return WorkoutControlNamespace(services: services.facts).addSpokenAlert(words, confirming: context)
+        case let .workoutAlert(words): return WorkoutControlNamespace(services: services.onDeviceFacts).addSpokenAlert(words, confirming: context)
         case let .listAdd(items, list, mayStart): return lists.spokenAdd(items, to: list, mayStart: mayStart)
         case let .listRemove(items, list): return lists.spokenRemove(items, from: list)
         case let .listRead(list): return lists.spokenRead(list)

@@ -17,7 +17,7 @@
 # Neither measures the remaining direction: code -> catalogue. That is the
 # direction this failure runs in.
 #
-# Edit the English literal in `DeepDiveReportRenderer+Pages.swift` after the
+# Edit the English literal in `DeepDiveReportRenderer+Interpretations.swift` after the
 # catalogue is translated — to add "overtraining" and a monitor-for-symptoms
 # instruction, say — and the lookup key changes with it: the catalogue entry
 # (translated into all 16 locales, every one of them marked `translated`) is

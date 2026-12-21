@@ -15,11 +15,19 @@ import Foundation
 /// All inputs except `userSettings` are optional. Missing data degrades
 /// gracefully — the resulting context simply omits the corresponding
 /// snapshot fields.
+///
+/// The context is for a provider with `sharing`: the caller hands in
+/// sessions, settings and training context already shaped for it
+/// (`AssistantContextSource`), the live workout is read through
+/// `LiveWorkoutFeed`, and the analysis summaries are cached under that
+/// sharing, so a summary written from Apple Health data is never handed to a
+/// build without it.
 enum ContextBuilder {
     /// The summaries are generated before the context is assembled, so the
     /// lite snapshots of those sessions carry the titles generated here.
     static func build(
         services: ContextServices,
+        sharing: HealthDataSharing,
         latestSession: HRVSession?,
         yesterdaySession: HRVSession? = nil,
         recentSessions: [HRVSession],
@@ -38,32 +46,49 @@ enum ContextBuilder {
         // via `MainActor.assumeIsolated` (which traps off-main).
         liveLoadSnapshot: TrainingLoadRegistry.TrainingLoad? = nil
     ) -> AssistantContext {
+        let (cache, live) = (SharedSummaryCache(cache: services.analysisSummaryCache, sharing: sharing), services.liveWorkoutFeed(sharing: sharing))
         let summary = computeOrFetchSummary(
-            cache: services.analysisSummaryCache, session: latestSession, recentSessions: recentSessions, sleepInput: sleepInput, sleepTrend: sleepTrend,
+            cache: cache, session: latestSession, recentSessions: recentSessions, sleepInput: sleepInput, sleepTrend: sleepTrend,
             trainingContext: trainingContext, userSettings: userSettings, liveLoadSnapshot: liveLoadSnapshot, baselineStats: baselineStats)
-        let diagnostic = yesterdayDiagnostic(cache: services.analysisSummaryCache, session: yesterdaySession, recentSessions: recentSessions, userSettings: userSettings, baselineStats: yesterdayBaselineStats)
+        let diagnostic = yesterdayDiagnostic(cache: cache, session: yesterdaySession, recentSessions: recentSessions, userSettings: userSettings, baselineStats: yesterdayBaselineStats)
         let titles = summaryTitles([(latestSession, summary), (yesterdaySession, diagnostic)])
         return AssistantContext(
             generatedAt: Date(),
-            userProfile: buildUserProfile(
-                settings: userSettings, customTagNames: customTagNames,
-                effectiveVO2Max: effectiveVO2Max(settings: userSettings, training: trainingContext)),
+            userProfile: buildUserProfile(settings: userSettings, customTagNames: customTagNames, effectiveVO2Max: effectiveVO2Max(settings: userSettings, training: trainingContext)),
             today: latestSession.flatMap { buildSessionSnapshot(session: $0, trainingFallback: trainingContext, liveLoad: liveLoadSnapshot, temperatureUnit: userSettings.temperatureUnit) },
             yesterday: yesterdaySession.flatMap { buildSessionSnapshot(session: $0, trainingFallback: nil, liveLoad: nil, temperatureUnit: userSettings.temperatureUnit) },
             yesterdayDiagnostic: diagnostic, recent: recentLiteSnapshots(recentSessions, liveLoad: liveLoadSnapshot, titles: titles),
             baselines: buildBaselineSnapshot(baseline: baseline, stats: baselineStats),
             trends7Day: trends7Day.map { buildTrendSnapshot(summary: $0, periodLabel: "7 Days") }, trends30Day: trends30Day.map { buildTrendSnapshot(summary: $0, periodLabel: "30 Days") },
             analysisSummary: summary,
-            recentWorkouts: buildWorkoutHistory(sessions: recentSessions, settings: services.settingsManager.settingsSnapshot),
-            liveWorkout: services.liveWorkoutBroker.currentSnapshot(), liveHRVSession: services.liveHRVBroker.currentSnapshot(),
-            ambientLocation: buildAmbientLocationSnapshot(services.ambientLocationService), liveWorkoutSamples: liveWorkoutSamples(services.liveWorkoutBroker)
+            recentWorkouts: buildWorkoutHistory(sessions: recentSessions, settings: HealthDataShaping.settings(services.settingsManager.settingsSnapshot, sharing: sharing)),
+            liveWorkout: live.snapshot(), liveHRVSession: services.liveHRVBroker.currentSnapshot(), ambientLocation: buildAmbientLocationSnapshot(services.ambientLocationService),
+            liveWorkoutSamples: liveWorkoutSamples(live)
         )
     }
 
     /// The live workout's samples, captured only while a workout snapshot is
     /// live so the context's HR history matches its `liveWorkout`.
-    private static func liveWorkoutSamples(_ broker: LiveWorkoutBroker) -> [WorkoutSample]? {
-        return broker.currentSnapshot() == nil ? nil : broker.currentSamples()
+    private static func liveWorkoutSamples(_ live: LiveWorkoutFeed) -> [WorkoutSample]? {
+        live.isRecording ? live.samples() : nil
+    }
+
+    /// The shared summary cache as one sharing reads and writes it: every
+    /// fingerprint is combined with the sharing, so a summary generated from
+    /// Apple Health data never answers a build without it.
+    private struct SharedSummaryCache {
+        let cache: AnalysisSummaryCache
+        let sharing: HealthDataSharing
+
+        /// The cache key: the session's, the summary's other inputs, the
+        /// age the night's findings are written with and the sharing.
+        func fingerprint(for session: HRVSession, inputs: Int, age: Int?) -> Int {
+            var hasher = Hasher()
+            hasher.combine(AnalysisSummaryCache.fingerprint(for: session, inputs: inputs))
+            hasher.combine(age)
+            hasher.combine(sharing)
+            return hasher.finalize()
+        }
     }
 
     /// The titles of the summaries generated in this build, by session id.
@@ -83,7 +108,7 @@ enum ContextBuilder {
     /// the generator reads the load frozen on yesterday's session instead.
     /// `baselineStats` is the baseline yesterday's night was scored against.
     private static func yesterdayDiagnostic(
-        cache: AnalysisSummaryCache,
+        cache: SharedSummaryCache,
         session: HRVSession?,
         recentSessions: [HRVSession],
         userSettings: UserSettings,
@@ -140,7 +165,7 @@ enum ContextBuilder {
     /// directly via `MainActor.assumeIsolated { ... }` would
     /// crash (EXC_BREAKPOINT) when the builder runs from a
     /// non-MainActor thread, which is most of the time when
-    /// `AssistantContextSource.currentContext()` is awaited from a
+    /// `AssistantContextSource.currentContext(sharing:)` is awaited from a
     /// background Task.
     ///
     /// 600 s on the address mirror — the same generous window as the raw fix.
@@ -200,7 +225,7 @@ enum ContextBuilder {
     /// `NarrativeLanguage.english`, so this entry never matches a summary
     /// Morning Results cached in the display language.
     private static func computeOrFetchSummary(
-        cache: AnalysisSummaryCache,
+        cache: SharedSummaryCache,
         session: HRVSession?,
         recentSessions: [HRVSession],
         sleepInput: AnalysisSleepInput,
@@ -212,21 +237,22 @@ enum ContextBuilder {
     ) -> AssistantContext.AnalysisSummarySnapshot? {
         guard let session, let result = session.analysisResult else { return nil }
         let training = Self.trainingContext(for: session, live: trainingContext)
+        let nightAge = cache.sharing.nightSettings(of: session, settings: userSettings).userAge
         return NarrativeLanguage.english { () -> AssistantContext.AnalysisSummarySnapshot? in
             let inputs = generatorInputsHash(recentSessions: recentSessions, sleep: sleepInput, sleepTrend: sleepTrend,
                                              training: training, liveLoad: liveLoadSnapshot, baselineStats: baselineStats)
-            let fingerprint = AnalysisSummaryCache.fingerprint(for: session, inputs: inputs)
-            if let cached = cache.get(forSessionId: session.id, matching: fingerprint) {
+            let fingerprint = cache.fingerprint(for: session, inputs: inputs, age: nightAge)
+            if let cached = cache.cache.get(forSessionId: session.id, matching: fingerprint) {
                 return mapSummary(cached)
             }
             let summary = AnalysisSummaryGenerator(
                 result: result, session: session, recentSessions: recentSessions,
                 selectedTags: Set(session.tags), sleep: sleepInput, sleepTrend: sleepTrend, trainingContext: training,
-                userAge: userSettings.age, biologicalSex: userSettings.biologicalSex, liveLoadSnapshot: liveLoadSnapshot,
+                userAge: nightAge, biologicalSex: userSettings.biologicalSex, liveLoadSnapshot: liveLoadSnapshot,
                 canonicalBaselineRMSSD: baselineStats.map { exp($0.lnRmssdMean) }, canonicalBaselineHR: baselineStats.map(\.meanHRBaseline),
                 canonicalBaselineLnSD: baselineStats.map(\.lnRmssdSD)
             ).generate()
-            cache.set(summary, forSessionId: session.id, fingerprint: fingerprint)
+            cache.cache.set(summary, forSessionId: session.id, fingerprint: fingerprint)
             return mapSummary(summary)
         }
     }

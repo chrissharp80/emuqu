@@ -28,6 +28,10 @@ import UIKit
 ///   • `<uuid>_workout_baro.jsonl` — one `PersistedBaro` per line.
 ///   • `<uuid>_workout_hkhr.jsonl` — one sample `offsetSec` per line, for
 ///     each row whose heart rate is Apple Watch wrist HR from Apple Health.
+///   • `<uuid>_workout_pedometer.jsonl` — one sample `offsetSec` per line,
+///     for each row whose distance or pace the iPhone pedometer measured.
+///     The header says the rows were marked (`Header.marksPedometerRows`),
+///     so a backup without the file marked none.
 ///   • `<uuid>_workout_sensorfix.jsonl` — one `PersistedFix` per line for
 ///     every fix Core Location delivered, before any filtering, and
 ///   • `<uuid>_workout_sensorbaro.jsonl` — one `PersistedBaro` per line for
@@ -65,7 +69,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     ///
     /// One lock for the whole append: taking and releasing `lock` several
     /// times across `appendIncremental`, with file I/O in between each pair,
-    /// leaves the read-modify-write non-atomic. `WorkoutTicker+Tick` drives it
+    /// leaves the read-modify-write non-atomic. `WorkoutTicker+CrashBackup` drives it
     /// from `Task.detached` on every 1 Hz tick, and detached tasks are
     /// unordered relative to each other, so two overlapping calls interleave.
     ///
@@ -82,6 +86,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     private var sampleCursor: [UUID: Int] = [:]
     private var baroCursor: [UUID: Int] = [:]
     private var healthKitHRCursor: [UUID: Int] = [:]
+    private var pedometerCursor: [UUID: Int] = [:]
     private var pauseCursor: [UUID: Int] = [:]
     private var sensorFixCursor: [UUID: Int] = [:]
     private var sensorBaroCursor: [UUID: Int] = [:]
@@ -91,6 +96,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     /// on disk; the key does.
     private var sampleLastKey: [UUID: Int] = [:]
     private var healthKitHRLastKey: [UUID: Int] = [:]
+    private var pedometerLastKey: [UUID: Int] = [:]
     /// Set of sessions whose header has been written this app launch.
     /// Header is written exactly once per session — additional calls are
     /// a fast set-membership check, no disk I/O.
@@ -178,9 +184,11 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             debugLog("[WorkoutTrackBackup] Failed to create directory: \(error)")
         }
     }
+}
 
-    // MARK: - File paths
+// MARK: - File paths
 
+extension WorkoutTrackBackup {
     private func headerURL(_ id: UUID) -> URL {
         directory.appendingPathComponent("\(id.uuidString)_workout_header.json")
     }
@@ -203,6 +211,10 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         directory.appendingPathComponent("\(id.uuidString)_workout_hkhr.jsonl")
     }
 
+    private func pedometerURL(_ id: UUID) -> URL {
+        directory.appendingPathComponent("\(id.uuidString)_workout_pedometer.jsonl")
+    }
+
     private func pausesURL(_ id: UUID) -> URL {
         directory.appendingPathComponent("\(id.uuidString)_workout_pauses.jsonl")
     }
@@ -217,17 +229,22 @@ final class WorkoutTrackBackup: @unchecked Sendable {
 
     /// Every stream file of a session, set-aside copies not included.
     private func streamURLs(_ id: UUID) -> [URL] {
-        [trackURL(id), samplesURL(id), baroURL(id), healthKitHRURL(id), pausesURL(id), sensorFixesURL(id), sensorBaroURL(id)]
+        [trackURL(id), samplesURL(id), baroURL(id), healthKitHRURL(id), pedometerURL(id), pausesURL(id), sensorFixesURL(id), sensorBaroURL(id)]
     }
+}
 
-    // MARK: - Append API
-    //
+// MARK: - Append API
+
+extension WorkoutTrackBackup {
     // Each call passes the FULL stream so far. The backup tracks how many
     // items it has already written and appends only the new tail. This
     // matches `RawRRBackup.incrementalBackup`'s semantics exactly so the
     // caller doesn't have to maintain a parallel cursor.
 
-    /// Persist any new track/sample/baro records since the last call.
+    /// Persist any new track/sample/baro records since the last call, and
+    /// the offsets of the rows whose heart rate is the wrist HR
+    /// (`healthKitHROffsets`) or whose distance or pace the pedometer
+    /// measured (`pedometerOffsets`).
     /// Safe to call from any thread — internally synchronizes via `lock`.
     /// All inputs are value types of `Sendable` kinds so this is safe to
     /// invoke from a `Task.detached` off the main-actor recorder tick.
@@ -242,12 +259,13 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         track: [PersistedFix],
         samples: [WorkoutSample],
         healthKitHROffsets: [Int],
+        pedometerOffsets: [Int] = [],
         barometricSamples: [PersistedBaro]
     ) -> Bool {
         appendQueue.sync {
             appendIncrementalSerialized(
                 sessionId: sessionId, sport: sport, startDate: startDate,
-                track: track, samples: samples, healthKitHROffsets: healthKitHROffsets,
+                track: track, samples: samples, offsets: (healthKitHR: healthKitHROffsets, pedometer: pedometerOffsets),
                 barometricSamples: barometricSamples
             )
         }
@@ -260,7 +278,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         startDate: Date,
         track: [PersistedFix],
         samples: [WorkoutSample],
-        healthKitHROffsets: [Int],
+        offsets marked: (healthKitHR: [Int], pedometer: [Int]),
         barometricSamples: [PersistedBaro]
     ) -> Bool {
         lock.lock()
@@ -273,14 +291,17 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         wroteAnything = appendStream(track, from: persisted.track, url: trackURL(sessionId), sessionId: sessionId, streamName: "track", cursor: \.trackCursor) || wroteAnything
         wroteAnything = appendOrderedStream(samples, from: persisted.samples, url: samplesURL(sessionId), sessionId: sessionId, streamName: "samples", cursors: (count: \.sampleCursor, lastKey: \.sampleLastKey)) || wroteAnything
         wroteAnything = appendStream(barometricSamples, from: persisted.baro, url: baroURL(sessionId), sessionId: sessionId, streamName: "baro", cursor: \.baroCursor) || wroteAnything
-        wroteAnything = appendOrderedStream(healthKitHROffsets, from: persisted.healthKitHR, url: healthKitHRURL(sessionId), sessionId: sessionId, streamName: "hkhr", cursors: (count: \.healthKitHRCursor, lastKey: \.healthKitHRLastKey)) || wroteAnything
+        wroteAnything = appendOrderedStream(marked.healthKitHR, from: persisted.healthKitHR, url: healthKitHRURL(sessionId), sessionId: sessionId, streamName: "hkhr", cursors: (count: \.healthKitHRCursor, lastKey: \.healthKitHRLastKey)) || wroteAnything
+        wroteAnything = appendOrderedStream(marked.pedometer, from: persisted.pedometer, url: pedometerURL(sessionId), sessionId: sessionId, streamName: "pedometer", cursors: (count: \.pedometerCursor, lastKey: \.pedometerLastKey)) || wroteAnything
         return wroteAnything
     }
 
     /// Persist the pause and resume events (`PauseTimeline.events`) not yet
     /// on disk, as the other streams are: the full list each call, the new
-    /// tail appended. Without them a recovered workout counted its paused
-    /// stretches as moving time and distance. Safe from any thread.
+    /// tail appended. Without them a recovered workout would count its
+    /// paused stretches as moving time and distance. Safe from any thread.
+    /// True when every event is on disk: nothing was new, or the new tail
+    /// was appended; false when the append failed.
     @discardableResult
     func appendPauses(sessionId: UUID, events: [PauseTimeline.Event]) -> Bool {
         appendQueue.sync {
@@ -288,6 +309,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             let cached = pauseCursor[sessionId]
             lock.unlock()
             let offset = cached ?? persistedLineCount(pausesURL(sessionId))
+            guard events.count > offset else { return true }
             return appendStream(events, from: offset, url: pausesURL(sessionId), sessionId: sessionId, streamName: "pauses", cursor: \.pauseCursor)
         }
     }
@@ -318,14 +340,15 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         lock.lock()
         let cached = StreamOffsets<Int?>(
             track: trackCursor[sessionId], samples: sampleCursor[sessionId],
-            baro: baroCursor[sessionId], healthKitHR: healthKitHRCursor[sessionId]
+            baro: baroCursor[sessionId], healthKitHR: healthKitHRCursor[sessionId], pedometer: pedometerCursor[sessionId]
         )
         lock.unlock()
         return StreamOffsets(
             track: cached.track ?? persistedLineCount(trackURL(sessionId)),
             samples: cached.samples ?? persistedLineCount(samplesURL(sessionId)),
             baro: cached.baro ?? persistedLineCount(baroURL(sessionId)),
-            healthKitHR: cached.healthKitHR ?? persistedLineCount(healthKitHRURL(sessionId))
+            healthKitHR: cached.healthKitHR ?? persistedLineCount(healthKitHRURL(sessionId)),
+            pedometer: cached.pedometer ?? persistedLineCount(pedometerURL(sessionId))
         )
     }
 
@@ -336,6 +359,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         let samples: Count
         let baro: Count
         let healthKitHR: Count
+        let pedometer: Count
     }
 
     /// Rows in a stream's file and any set-aside copies of it.
@@ -419,7 +443,7 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     /// is locked mid-workout (screen off).
     private func writeHeader(sessionId: UUID, sport: Sport, startDate: Date) -> Bool {
         do {
-            let header = Header(sessionId: sessionId, sport: sport, startDate: startDate, createdAt: Date())
+            let header = Header(sessionId: sessionId, sport: sport, startDate: startDate, createdAt: Date(), marksPedometerRows: true)
             try encoder.encode(header).write(
                 to: headerURL(sessionId),
                 options: [.atomic, BackupProtection.appendable]
@@ -529,9 +553,11 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             return false
         }
     }
+}
 
-    // MARK: - Discovery + retrieval
+// MARK: - Discovery + retrieval
 
+extension WorkoutTrackBackup {
     /// Every session with any backup file on disk, header or not. Used by
     /// "Delete All My Data": a session whose header write failed still has
     /// its GPS streams.
@@ -575,18 +601,18 @@ final class WorkoutTrackBackup: @unchecked Sendable {
     private func retrieveSerialized(_ sessionId: UUID) -> Recovered? {
         let headerPath = headerURL(sessionId)
         guard fileManager.fileExists(atPath: headerPath.path),
-              let headerData = try? Data(contentsOf: headerPath),
-              let header = try? decoder.decode(Header.self, from: headerData) else {
+              let headerData = attempt("WorkoutTrackBackup.readHeader", { try Data(contentsOf: headerPath) }),
+              let header = attempt("WorkoutTrackBackup.decodeHeader", { try decoder.decode(Header.self, from: headerData) }) else {
             logHeaderlessStreams(sessionId)
             return nil
         }
         return Recovered(
             header: header,
             track: recoveredTrack(sessionId),
-            // The archive cannot encode NaN or infinity: a sample keeps its
-            // row with those values cleared.
+            // The archive cannot encode NaN or infinity: a row keeps, those values cleared.
             samples: decodeJSONL(url: samplesURL(sessionId), as: WorkoutSample.self).map(\.finiteValuesOnly),
             healthKitHROffsets: decodeJSONL(url: healthKitHRURL(sessionId), as: Int.self),
+            pedometerOffsets: header.marksPedometerRows == true ? decodeJSONL(url: pedometerURL(sessionId), as: Int.self) : nil,
             barometricSamples: decodeJSONL(url: baroURL(sessionId), as: PersistedBaro.self).filter { $0.altitudeMeters.isFinite },
             pauseEvents: decodeJSONL(url: pausesURL(sessionId), as: PauseTimeline.Event.self),
             sensorFixes: decodeJSONL(url: sensorFixesURL(sessionId), as: PersistedFix.self),
@@ -686,9 +712,11 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         let streams = streamURLs(sessionId)
         return streams + streams.flatMap(setAsideFiles(for:))
     }
+}
 
-    // MARK: - Re-encryption
+// MARK: - Re-encryption
 
+extension WorkoutTrackBackup {
     /// Seals, off the caller's thread and behind the appends, the plain lines
     /// of every workout queued in `PendingEncryptionLedger` (`.workoutTrack`).
     /// On `appendQueue`, so a stream being recorded is rewritten only between
@@ -719,9 +747,11 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             debugLog("[WorkoutTrackBackup] re-encryption deferred for \(sessionId.uuidString.prefix(8)): \(error)", level: .warning)
         }
     }
+}
 
-    // MARK: - Cleanup
+// MARK: - Cleanup
 
+extension WorkoutTrackBackup {
     /// Remove every file for a session. A saved workout's backup goes through
     /// `discard(_:ifCoveredBy:trackReplaced:)`, which checks the archive holds
     /// it first; this one is for a workout the user chose not to keep.
@@ -776,11 +806,13 @@ final class WorkoutTrackBackup: @unchecked Sendable {
         sampleCursor.removeValue(forKey: sessionId)
         baroCursor.removeValue(forKey: sessionId)
         healthKitHRCursor.removeValue(forKey: sessionId)
+        pedometerCursor.removeValue(forKey: sessionId)
         pauseCursor.removeValue(forKey: sessionId)
         sensorFixCursor.removeValue(forKey: sessionId)
         sensorBaroCursor.removeValue(forKey: sessionId)
         sampleLastKey.removeValue(forKey: sessionId)
         healthKitHRLastKey.removeValue(forKey: sessionId)
+        pedometerLastKey.removeValue(forKey: sessionId)
         headerWritten.remove(sessionId)
         pendingEffortTags.removeValue(forKey: sessionId)
         lock.unlock()
@@ -805,21 +837,28 @@ final class WorkoutTrackBackup: @unchecked Sendable {
             if !kept.isEmpty {
                 debugLog("[WorkoutTrackBackup] purge left files of \(kept.count) workout(s) on disk", level: .error)
             }
-            lock.lock()
-            trackCursor.removeAll()
-            sampleCursor.removeAll()
-            baroCursor.removeAll()
-            healthKitHRCursor.removeAll()
-            pauseCursor.removeAll()
-            sensorFixCursor.removeAll()
-            sensorBaroCursor.removeAll()
-            sampleLastKey.removeAll()
-            healthKitHRLastKey.removeAll()
-            headerWritten.removeAll()
-            pendingEffortTags.removeAll()
-            lock.unlock()
+            forgetAllCursors()
             createDirectoryIfNeeded()
         }
+    }
+
+    /// Every session's cursors and header flags, forgotten under `lock`.
+    private func forgetAllCursors() {
+        lock.lock()
+        trackCursor.removeAll()
+        sampleCursor.removeAll()
+        baroCursor.removeAll()
+        healthKitHRCursor.removeAll()
+        pedometerCursor.removeAll()
+        pauseCursor.removeAll()
+        sensorFixCursor.removeAll()
+        sensorBaroCursor.removeAll()
+        sampleLastKey.removeAll()
+        healthKitHRLastKey.removeAll()
+        pedometerLastKey.removeAll()
+        headerWritten.removeAll()
+        pendingEffortTags.removeAll()
+        lock.unlock()
     }
 }
 
@@ -855,7 +894,7 @@ private func finiteOrNil(_ value: Double?) -> Double? {
     value.flatMap { $0.isFinite ? $0 : nil }
 }
 
-/// A wrist-HR marker is the `offsetSec` of its row.
+/// A wrist-HR or pedometer marker is the `offsetSec` of its row.
 extension Int: OrderedBackupRow {
     var backupOrderKey: Int { self }
 }

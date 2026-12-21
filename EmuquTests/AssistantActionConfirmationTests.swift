@@ -34,7 +34,7 @@ final class AssistantActionConfirmationTests: XCTestCase {
 
     private func factsStore(_ texts: [String]) -> UserFactsStore {
         let store = UserFactsStore(fileURL: tempDir.appendingPathComponent("facts-\(UUID().uuidString).json"))
-        for text in texts { store.add(text, origin: .user) }
+        for text in texts { store.add(text, origin: .user, sensitivity: nil) }
         return store
     }
 
@@ -270,7 +270,7 @@ final class AssistantActionConfirmationTests: XCTestCase {
         asksForConfirmation(clear(store))
         userSays("yes")
         _ = clear(store)
-        store.add("New fact after the wipe", origin: .user)
+        store.add("New fact after the wipe", origin: .user, sensitivity: nil)
         userSays("Undo that")
         asksForConfirmation(AssistantMemoryNamespace.restoreClearedMemory(store: store, context: context()))
         userSays("yes")
@@ -304,7 +304,7 @@ final class AssistantActionConfirmationTests: XCTestCase {
     // MARK: - Writes the model fills in from what it read
 
     private func saveFact(_ text: String, to store: UserFactsStore) -> FactValue {
-        AssistantMemoryNamespace.saveMemoryFact(text, store: store, context: context())
+        AssistantMemoryNamespace.saveMemoryFact(text, store: store, sharing: .withoutAppleHealth, context: context())
     }
 
     private func addContact(_ name: String, _ email: String, to store: EmailContactStore) -> FactValue {
@@ -507,7 +507,7 @@ final class AssistantActionConfirmationTests: XCTestCase {
     }
 
     private func saveRoute(_ name: String, to store: SavedRouteStore) -> FactValue {
-        RoutesLibraryNamespace.saveWorkoutRoute(route(named: name), workout: workout, store: store, context: context())
+        RoutesLibraryNamespace.saveWorkoutRoute(route(named: name), workout: workout, store: store, sharing: .allData, context: context())
     }
 
     /// A route name the model took from a search result or pasted text is

@@ -26,7 +26,8 @@ import UIKit
 /// owns `SessionReanalysisCoordinator`, built from the same scoring context,
 /// baseline tracker and archive signal the collector is given. The collector
 /// only takes the archived copy of a rescored night onto its review card
-/// (`installArchivedCopyListener`).
+/// (`takeArchivedCopy`, which reanalysis calls through
+/// `SessionReanalysisParts.adoptRewrite`).
 @Observable
 @MainActor
 final class RRCollector {
@@ -159,8 +160,8 @@ final class RRCollector {
     /// The few-minute streamed reading.
     @ObservationIgnored private(set) lazy var quickReading: QuickReadingSession = QuickReadingSession(
         analysisPipeline: analysisPipeline, archive: archive, archiveSignal: archiveSignal, artifactDetector: artifactDetector,
-        baselineTracker: baselineTracker, cloudSyncManager: cloudSyncManager, deviceStatus: deviceStatus, trainingQueries: healthKit.training,
-        overnightStreaming: overnightStreaming,
+        baselineTracker: baselineTracker, cloudSyncManager: cloudSyncManager, deviceStatus: deviceStatus, haptics: services.hapticCuePlayer,
+        trainingQueries: healthKit.training, overnightStreaming: overnightStreaming,
         strapStream: polarManager.stream, strapRecorder: polarManager.recording, strapBattery: polarManager.battery,
         rawBackup: rawBackup, recordingStore: recordingStore,
         scoring: scoring, sessionState: sessionState, settingsManager: settingsManager, strapGuards: strapGuards,
@@ -568,7 +569,6 @@ final class RRCollector {
         // so stale features can't survive past a session-list change.
         // Reads during HRV view open are zero-archive after first warm.
         services.beatConsistencyPriorsCache.bindToArchiveSignal(self.archiveSignal, archive: self.archive)
-        installArchivedCopyListener()
         control.restorePausedStateIfNeeded()
         control.refreshRecentPausedSession()
         bindings.publishLiveHRVSnapshotsToAssistant()
@@ -671,6 +671,8 @@ struct CollectorServices: Sendable {
     var breadcrumbStore: BreadcrumbStore { container.location.breadcrumbStore }
     @MainActor
     var cloudKitSyncManager: CloudKitSyncManager { container.storage.cloudKitSyncManager }
+    @MainActor
+    var hapticCuePlayer: HapticCuePlayer { container.services.hapticCuePlayer }
     var liveHRVBroker: LiveHRVBroker { container.assistant.liveHRVBroker }
     @MainActor
     var morningNotificationScheduler: MorningNotificationScheduler { container.services.morningNotificationScheduler }

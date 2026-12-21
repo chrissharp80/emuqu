@@ -108,14 +108,10 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
             }
         }
 
-        /// `raw` is a content block exactly as the model sent it (text with
-        /// its citations, `server_tool_use`, `web_search_tool_result`),
-        /// replayed when a paused reply is sent back to be continued.
         enum ContentBlock: Encodable {
             case text(String)
             case toolUse(id: String, name: String, inputJSON: String)
             case toolResult(toolUseID: String, content: String)
-            case raw([String: Any])
 
         }
 
@@ -155,16 +151,14 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         /// caches everything BEFORE a marker, so one breakpoint at
         /// the tail of the tools array effectively caches the whole
         /// (~30K-token) catalog. Reads at 10% input cost.
-        /// Anthropic supports two tool flavors at the same `tools[]` array
-        /// level: client-side custom tools (we resolve, return result back)
-        /// and server-side built-in tools (Anthropic resolves on its end).
-        /// We currently use one of each: the catalog tools (custom) + the
-        /// `web_search_20250305` server-side tool when web search is on.
-        /// The server-tool variant gives users
-        /// real web search without a Tavily key.
+        /// Only client-side custom tools are declared (the app resolves
+        /// each call and returns its result), web search included: Claude
+        /// searches through the app's `web_search`, like every other cloud
+        /// model, so every query passes `WebSearchQueryScreen`. Anthropic's
+        /// server-side tools are not declared on a chat turn
+        /// (`ClaudeWebSearchRelay` sends its own request).
         enum ToolDecl: Encodable {
             case custom(name: String, description: String, schema: ToolSpec.InputSchema, cache: SystemBlock.CacheControl?)
-            case serverWebSearch(maxUses: Int, blockedDomains: [String], cache: SystemBlock.CacheControl?)
 
         }
 
@@ -342,7 +336,7 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         guard let apiKey = services.apiKeyStore.key(for: .anthropic) else {
             throw AIProviderError.missingKey(.anthropic)
         }
-        guard let url = URL(string: "https://api.anthropic.com/v1/messages") else {
+        guard let url = URL(string: Self.messagesEndpoint) else {
             throw ProviderHTTP.badEndpoint
         }
         var mapped = buildMessageHistory(messages: messages, toolRounds: toolRounds)
@@ -350,27 +344,22 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         Self.spliceLiveState(contextRendered, into: &mapped, systemBlocks: &systemBlocks)
         let body = RequestBody(
             model: model.apiID, max_tokens: 2048, system: systemBlocks,
-            messages: mapped, stream: true, tools: Self.toolDeclarations(
-                for: tools, webSearchOn: services.settingsManager.settingsSnapshot.enableWebSearch
-            )
+            messages: mapped, stream: true, tools: Self.toolDeclarations(for: tools)
         )
-        try await Self.continuingPausedTurns(body, continuation: continuation) { request in
-            try await Self.perform(request, url: url, apiKey: apiKey, services: services, continuation: continuation)
-        }
+        try await Self.perform(body, url: url, apiKey: apiKey, services: services, continuation: continuation)
     }
 
-    /// One HTTP request and its reply's events; returns the reply's content
-    /// when it paused (`pause_turn`), nil when it completed.
+    /// One HTTP request and its reply's events.
     static func perform(
         _ body: RequestBody,
         url: URL,
         apiKey: String,
         services: AIProviderServices,
         continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
-    ) async throws -> PausedTurn? {
+    ) async throws {
         let request = try makeRequest(url: url, apiKey: apiKey, body: body)
         let lines = try await ProviderHTTP.openStream(request, provider: .anthropic, services: services, failure: statusFailure(_:body:))
-        return try await consumeSSE(lines, continuation: continuation)
+        try await consumeSSE(lines, continuation: continuation)
     }
 
     /// Accumulator for a streaming tool_use content block. Anthropic sends
@@ -388,16 +377,12 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
     /// each request records ONE usage event. Recording both doubled the
     /// cache-telemetry turn count. `messageStopped` records that
     /// `message_stop` arrived, so a stream cut before it is not taken for a
-    /// complete reply. `content` keeps the reply's raw content blocks and
-    /// `paused` records a `pause_turn` stop, so a paused reply can be sent
-    /// back for the model to continue (`continuingPausedTurns`).
+    /// complete reply.
     struct StreamState {
         var openToolUses: [Int: PendingToolUse] = [:]
         var startUsage: [String: Any]?
         var usageRecorded = false
         var messageStopped = false
-        var content = ReplyContent()
-        var paused = false
     }
 
     /// Emits a `.usage` event from an Anthropic usage payload, when it
@@ -435,11 +420,9 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
     ) throws {
         let json = try ProviderHTTP.eventObject(data, provider: .anthropic)
-        state.content.record(json)
         switch (json["type"] as? String) ?? eventName ?? "" {
         case "content_block_start":
             openBlock(json, into: &state.openToolUses)
-            yieldSearchResultTitles(json, to: continuation)
         case "content_block_delta":
             handleDelta(json, openToolUses: &state.openToolUses, continuation: continuation)
         case "content_block_stop":
@@ -459,9 +442,7 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
     /// is the model's safety stop and throws `AIProviderError.blockedReply`, as
     /// the other providers' safety stops do. A reply that stopped at the
     /// token cap (`max_tokens`) is incomplete, so it is logged and ends with
-    /// an ellipsis rather than reading as a finished answer. A reply paused
-    /// mid server-tool turn (`pause_turn`) is marked paused: the request is
-    /// sent again for the model to continue (`continuingPausedTurns`).
+    /// an ellipsis rather than reading as a finished answer.
     static func messageDelta(
         _ json: [String: Any],
         state: inout StreamState,
@@ -469,7 +450,6 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
     ) throws {
         let reason = (json["delta"] as? [String: Any])?["stop_reason"] as? String
         if reason == "refusal" { throw AIProviderError.blockedReply(provider: .anthropic, reason: "refusal") }
-        if reason == "pause_turn" { state.paused = true }
         if reason == "max_tokens" {
             debugLog("[Anthropic] reply stopped early: stop_reason=max_tokens", level: .warning)
             continuation.yield(.textDelta("…"))
@@ -477,16 +457,14 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         flushUsage(&state, final: json["usage"] as? [String: Any], to: continuation)
     }
 
-    /// `message_stop`: record usage if no delta did, then end the stream,
-    /// unless the reply paused: the continuation request carries on the same
-    /// reply and ends it.
+    /// `message_stop`: record usage if no delta did, then end the stream.
     static func finishMessage(
         _ state: inout StreamState,
         continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
     ) {
         state.messageStopped = true
         flushUsage(&state, final: nil, to: continuation)
-        if !state.paused { continuation.yield(.done) }
+        continuation.yield(.done)
     }
 
     /// One usage event from `message_start`'s counters overlaid with the
@@ -514,34 +492,15 @@ final class AnthropicProvider: KeyedCloudProvider, Sendable {
         openToolUses[index] = PendingToolUse(id: id, name: name)
     }
 
-    /// `content_block_start` of a `web_search_tool_result`: the results'
-    /// titles, as text the reply may quote. Their pages come back encrypted;
-    /// what the reply quotes from them arrives as citations (`handleDelta`).
-    static func yieldSearchResultTitles(
-        _ json: [String: Any],
-        to continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
-    ) {
-        guard let block = json["content_block"] as? [String: Any],
-              (block["type"] as? String) == "web_search_tool_result",
-              let results = block["content"] as? [[String: Any]] else { return }
-        let titles = results.compactMap { $0["title"] as? String }.filter { !$0.isEmpty }
-        if !titles.isEmpty { continuation.yield(.serverToolResult(titles.joined(separator: "\n"))) }
-    }
-
     /// `content_block_delta` — a chunk of tool-input JSON for an open block,
-    /// a chunk of assistant text, or a citation of a web search result,
-    /// whose cited text the reply may quote.
+    /// or a chunk of assistant text.
     static func handleDelta(
         _ json: [String: Any],
         openToolUses: inout [Int: PendingToolUse],
         continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
     ) {
         guard let delta = json["delta"] as? [String: Any] else { return }
-        if (delta["type"] as? String) == "citations_delta" {
-            if let cited = (delta["citation"] as? [String: Any])?["cited_text"] as? String, !cited.isEmpty {
-                continuation.yield(.serverToolResult(cited))
-            }
-        } else if (delta["type"] as? String) == "input_json_delta",
+        if (delta["type"] as? String) == "input_json_delta",
            let index = json["index"] as? Int,
            let partial = delta["partial_json"] as? String,
            openToolUses[index] != nil {
@@ -606,27 +565,7 @@ extension AnthropicProvider.RequestBody.ContentBlock {
                 try c.encode("tool_result", forKey: .type)
                 try c.encode(id, forKey: .tool_use_id)
                 try c.encode(content, forKey: .content)
-            case .raw(let fields):
-                try Self.encodeRaw(fields, to: encoder)
             }
-        }
-
-        /// Every field of a raw block under its own key. A keyed container,
-        /// not a single value, so `CachedContentBlock` can still add
-        /// `cache_control` beside the fields.
-        private static func encodeRaw(_ fields: [String: Any], to encoder: Encoder) throws {
-            var c = encoder.container(keyedBy: RawKey.self)
-            for (key, value) in fields {
-                try c.encode(AnyJSON(value), forKey: RawKey(key))
-            }
-        }
-
-        private struct RawKey: CodingKey {
-            let stringValue: String
-            init(_ s: String) { stringValue = s }
-            init?(stringValue: String) { self.stringValue = stringValue }
-            var intValue: Int? { nil }
-            init?(intValue _: Int) { nil }
         }
 
         /// `input` is an object in Anthropic's schema, not a string. Parse
@@ -674,12 +613,6 @@ extension AnthropicProvider.RequestBody.ToolDecl {
                 try c.encode(name, forKey: .init("name"))
                 try c.encode(description, forKey: .init("description"))
                 try c.encode(schema, forKey: .init("input_schema"))
-                if let cache { try c.encode(cache, forKey: .init("cache_control")) }
-            case let .serverWebSearch(maxUses, blockedDomains, cache):
-                try c.encode("web_search_20250305", forKey: .init("type"))
-                try c.encode("web_search", forKey: .init("name"))
-                try c.encode(maxUses, forKey: .init("max_uses"))
-                try c.encode(blockedDomains, forKey: .init("blocked_domains"))
                 if let cache { try c.encode(cache, forKey: .init("cache_control")) }
             }
         }

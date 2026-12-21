@@ -49,7 +49,7 @@ When stopping an overnight session, preference order (`DataSourceSelector`):
 1. **Internal recording** (preferred) — no Bluetooth gaps
 2. **Composite** (internal + streaming gap-fill) — if internal has >5% fewer beats than streaming, or the stream runs more than 60 s (`spanSlackMs`) before or after the span the internal recording covers (a strap armed at a resume holds only what came after it)
 3. **Streaming only** — if internal fetch failed, or if the composite could not be built
-4. **RawRRBackup** — if both failed (a separate recovery path, `SessionRecoveryCoordinator+Backup`)
+4. **RawRRBackup** — if both failed (a separate recovery path, `SessionRecoveryCoordinator+BackupRecovery`)
 
 A source counts as usable only at `minimumValidBeats = 120` beats or more; below that it is
 treated as absent. Each data path can succeed or fail independently — an H10 fetch failure
@@ -121,6 +121,21 @@ never be applied after the reconnect that followed it.
    surfaces say another app is slowing the strap's setup
    (`StrapLinkState.setupSlowedByAnotherApp`); the first beat, feature or drop clears it.
 5. On reconnect the session keeps every prior point and `streamingReconnectCount` increments.
+6. **Restoration**: the Polar SDK's central carries a Core Bluetooth restore identifier
+   (`PolarSDKFactory.restoreIdentifier`), so iOS can relaunch the app in the background for the
+   strap after ending it. The app has scenes, so iOS hands no central identifiers at launch
+   (Apple: `launchOptions` "is always nil"); `StrapRestoration`, run from
+   `application(_:didFinishLaunchingWithOptions:)` (`LaunchRegistration`), decides each launch
+   (`StrapRestoration.decide`, pure) and builds the central, through the strap connect, only for
+   a background launch with an overnight stream the user neither ended nor dismissed, interrupted
+   (last backup write) less than `maxResumableSessionAge` ago, for a user with access and
+   Bluetooth already allowed. The application state at that callback can read `.background` for
+   a launch from the icon too (no scene is connected yet), so `NightContinuation` looks for a
+   foreground scene while it waits for the strap and before it resumes; one hands the night to the
+   Session Interrupted alert. The SDK (8.3.0)
+   keeps the restored peripheral but does not re-open it, so the app's own connect takes the link
+   back. What the night does next is under "Resume after a crash" below. Foot pods and PM5s carry
+   no restore identifier.
 
 ### Pause & Resume (Split Sleep)
 
@@ -135,6 +150,8 @@ never be applied after the reconnect that followed it.
 **Combined Analysis**: Both sessions' RR data is merged before window selection. The window selector sees the full night and chooses the best recovery window across both periods. The score comes from the combined analysis — not from picking the "best" of two independent scores. Sleep boundaries from HealthKit span both sessions so the 30-70% band covers the entire night.
 
 **Auto-finalize**: Triggers when the strap's battery drops to 5% or lower while paused (`bindBatteryAndReconnect`). A disconnect while paused does not end the night: it stays paused until the user taps Done or the battery rule fires.
+
+**Continued after a background relaunch**: a night iOS ended while it streamed continues on its own when iOS relaunches the app in the background for the strap (`StrapRestoration`, see Strap Link item 6). `NightContinuation` holds the night's recovery claim (`InterruptedWorkoutAutoRecovery.claim`) and a background task assertion, waits for the strap (`StrapRestoration.connectionWaitSeconds`, 60 s), rebuilds the night paused (`SessionRecoveryCoordinator.recoverToPausedState`) and resumes it (`resumeOvernightStreaming`), the same two steps the launch alert's Resume and the Record tab's Resume take, so the strap's own recording of the gap is rescued and merged as below. A strap that does not connect leaves the night untouched for the launch alert; a resume that fails leaves it paused on the Record tab. The launch alert waits for the claim (`checkForInterruptedSession`), and never offers the recording this process is making.
 
 **Resume after a crash**: the H10 keeps recording when the app is killed. The relaunch's Resume rebuilds the night from the phone's backup as a paused night; resuming arms the strap, whose start sequence first downloads the recording it kept to a rescue backup under an id of its own, listed in `IdLedger.strapRescues`. The night is then saved without the stretch between the crash and the resume. Once its review ends (`MorningSessionPipeline.onReviewEnded`), and at each launch, `SessionRecoveryCoordinator.mergeStrandedFullerBackups` places each listed rescue of the last seven days (`SessionRecoveryService.rescueMergeWindow`) in the finished overnight it began during (`ArchiveStore.lockedMergeTarget` as a copy of the same recording, and `StrapRecordingPolicy.recording(startedAt:belongsToSessionStartedAt:)`), adds the beats that night lacks from it (`SessionRecoveryService.rescueFill`: the night is the base, so no beat is added twice; the rescue fills the night's gaps and extends it past its last beat, as a stranded backup does, adds nothing before its first beat, and adds no beat that ends after that night's overnight window on the sleep schedule, `SessionRecoveryService.rescueBound(of:)`: a strap left recording through the morning holds daytime beats no night takes), analyses and scores it as a recovery is, and keeps the rescue under the night (`SessionArchive.updateIfChanged(_:keepingRecording:)`), so Lost Sessions no longer offers it. That happens only when the night then holds every beat of the rescue (`SessionRecoveryService.holdsRescue`); otherwise nothing is merged and the rescue stays in Lost Sessions with its backup unarchived. The write keeps the night's sleep and vitals snapshots as stored at that moment, and the reanalysis it asks for carries the score the night held before the write (`NightBeatsEdit.ScoreBeforeEdit`), so the score-change notice counts from it. A night that is recording, paused, being ended or under review is left alone (`nightsNotToMergeInto`). See [ADR 009](adr/009-accepted-sessions-are-frozen.md).
 
@@ -184,7 +201,7 @@ the right rule when summing over an interval.
 
 ## Analysis Algorithms
 
-**File Organization**: `RecoveryScoreCalculator` keeps the composite entry points and the display helpers, with `+Composite`, `+Tiers` and `+Training` (training-load sub-score feeding the *parallel* training-readiness path — in the current scoring, `ScoringVersion.current`, training load is **not** a composite tier). Three pieces live in their own types to keep it under the 1500-line limit: `ReadinessScoring` (training readiness), `VitalsScoring` (Tier 3 vitals sub-score + post-composite overrides) and `ScoreDetailBuilder` (tier composition and the detail sentences). Callers name the type that does the work (`ReadinessScoring.calculateReadiness`, `VitalsScoring.buildVitalsDetail`, `ScoreDetailBuilder.buildTierComposite`); `+Parts` keeps the two input types reachable as `RecoveryScoreCalculator.WorkoutLoad` and `.TierInputs`. `WindowSelection` is split into `+Scoring` (`findBestWindow`, `selectWindowByMethod`, `analyzeAtPosition`), `+Evaluation` (window scoring and classification) and `+Filters` (spike filtering and artifact thresholds).
+**File Organization**: `RecoveryScoreCalculator` keeps the composite entry points and the display helpers, with `+Composite`, `+Tiers` and `+Training` (training-load sub-score feeding the *parallel* training-readiness path — in the current scoring, `ScoringVersion.current`, training load is **not** a composite tier). Three pieces live in their own types to keep it under the 1500-line limit: `ReadinessScoring` (training readiness), `VitalsScoring` (Tier 3 vitals sub-score + post-composite overrides) and `ScoreDetailBuilder` (tier composition and the detail sentences). Callers name the type that does the work (`ReadinessScoring.calculateReadiness`, `VitalsScoring.buildVitalsDetail`, `ScoreDetailBuilder.buildTierComposite`); `+InputTypes` keeps the two input types reachable as `RecoveryScoreCalculator.WorkoutLoad` and `.TierInputs`. `WindowSelection` is split into `+Scoring` (`findBestWindow`, `selectWindowByMethod`, `analyzeAtPosition`), `+Evaluation` (window scoring and classification) and `+Filters` (spike filtering and artifact thresholds).
 
 ### Artifact Detection
 
@@ -457,7 +474,7 @@ When the user toggles `comebackModeStartDate` (Settings → Modes → "Comeback 
 HRV 0.80 + Sleep 0.20 + Vitals 0.00
 ```
 
-Rationale: RR, RHR, and wrist temperature can stay elevated for weeks after a viral infection (Apple's published RR-as-illness-precursor data shows multi-day lag). HRV is the most adaptive autonomic signal; weighting it heavier during a comeback prevents slow-recovering vitals from dragging the score down while the user re-acclimates. Vitals are still surfaced in the breakdown for visibility — they're just not contributing weight. Window auto-expires on day 21 via the computed `UserSettings.isComebackModeActive` (no setter mutation; the value type can't self-clean, so the date stays until the user manually toggles or the settings document is rewritten).
+Rationale: RR, RHR, and wrist temperature can stay elevated for weeks after a viral infection (Apple's published RR-as-illness-precursor data shows multi-day lag). HRV is the most adaptive autonomic signal; weighting it heavier during a comeback prevents slow-recovering vitals from dragging the score down while the user re-acclimates. Vitals are still surfaced in the breakdown for visibility — they're just not contributing weight. Window auto-expires on day 21 (`ComebackMode.isActive`; no setter mutation; the value type can't self-clean, so the date stays until the user manually toggles or the settings document is rewritten). Whether the window covers a night, and the age the sleep sub-score reads, are taken on the night's reference date (`ScoringConfiguration.onNight`, the session end), never on the day the score is computed, and frozen on the breakdown (`ScoreBreakdown.scoredWith`). A re-score reads the frozen values (`ScoringConfiguration(for:settings:)`); a breakdown stored before them reads the settings as of its night. The iCloud copy carries the frozen Comeback status without the age (a birthday may come from Apple Health); a frozen breakdown with no age reads the age from the birthday as of its night and keeps its Comeback status (`ScoringConfiguration.frozen`).
 
 ### Vitals overrides (post-composite, all tiers)
 
@@ -698,6 +715,8 @@ Each layer re-sorts only because its consumer requires a different order. Do not
 
 **Delete Safety**: `deletedSessionIds` prevents CloudKit sync from re-creating deleted sessions. `delete()` atomically: (1) adds to `deletedSessionIds` and persists, (2) removes from active index, (3) deletes file.
 
+**Deleted list on disk**: `deletions.json` (`DeletionRecords`) holds each tombstone with its deletion time, in one write, so a tombstone is never on disk without its time. It is written first and is the file this build reads; `deleted.json`, the id list older builds read, is written after it from the same set, and a failure there is logged, not thrown. The first launch without `deletions.json` builds it from `deleted.json` plus the times older builds kept in `UserDefaults` (`archive.deletionTimes`), for the ids the list holds; that key is never written again. A `deleted.json` newer than `deletions.json` with other ids means an older build ran since: its list stands, with the recorded times, and is written back as `deletions.json`. When the file cannot be read at launch (locked before the first unlock), the list stays where it is and a stand-in is held (empty once `deletions.json` exists, since the frozen key would bring back sessions restored since); saves, sync and reconcile wait, and the next read replaces the stand-in rather than joining it. Bytes that do not decode are set aside as `.unreadable_<time>` and `deleted.json` is read instead, at launch and at that later read alike.
+
 **Purge gate**: while Delete All My Data runs, `PurgeGate` (`Emuqu/Sources/Services/PurgeGate.swift`) refuses every archive disk write. Session files (`writeArchiveBytes`), the index (`SessionArchive.saveIndex`), the deleted-session list (`saveDeletedIndex`), the re-encryption of a Trash or quarantine copy (`reencryptParkedCopy`) and the launch-time protection-class rewrite (`rewriteWithProtection`) run their write inside `PurgeGate.admitWrite`, which throws `PurgeGate.Refused` during a purge, so every write path (archiving, `update`, batch imports, merges, migrations, deletions, re-encryption) is covered; moving or removing a file already there (into the Trash or quarantine) is not gated; `beginPurge()` waits until the writes already admitted have finished. `CloudKitSyncManager.cloudUploadsAllowed` also requires `!PurgeGate.isPurging`, and uploads and the full sync re-check it inside their serializer turn. `DataPurgeService.purgeAllUserData` refuses while recording, closes the gate, turns iCloud Sync off, awaits the remote delete (which deletes the app's zones only in the account this device last synced with, `CloudAccountIdentity.lastSyncedAccount`, or, when it has synced with none since its last successful remote deletion, in the signed-in account unless sync was stopped for a different account; otherwise it reports failure and deletes nothing. The last-synced account and the stop reason survive the local wipe, so a rerun is held to the same account), then checks for a recording again (`Refusal.recordingStartedDuringDelete`: nothing on the device is wiped and sync stays off) before the local wipe.
 
 **Duplicates**: `removeDuplicates` picks the keeper of tied duplicates by session id, so the result does not depend on index order. Before a copy is retired, its tags, notes, morning feeling (with its tags) and perceived readiness are carried into the keeper (`carryUserContent`), which is stamped and re-uploaded; a copy that cannot be read is not retired that pass. `repairArchive()` throws when the archive cannot be listed or the rebuilt index cannot be saved. A same-night fold stamps `modifiedAt` when it changes the target and asks for the target's re-upload (`archivedId(of:)` maps a folded id to it).
@@ -706,23 +725,27 @@ Each layer re-sorts only because its consumer requires a different order. Do not
 
 **Deferred Migrations**: `runDeferredMigrations()` runs 9 passes on a background thread at launch: `reencryptPendingSessions` and `resealPlainIndexIfNeeded` (re-encrypt session files and the index written plain while the key was unavailable), `migrateRecoveryScores`, `migrateEndDates`, `migrateMetrics` (backfills meanHR/stressIndex), `migrateSleepIndexFields` (backfills `sleepEnd` / `sleepSegmentCount`), `migrateLegacyEliteImportIndex`, `removeDuplicates`, and `relinkSameNightSessions`. Each is a no-op if already complete.
 
-**File Organization**: `Archive` is split into extensions — `ArchiveMigrations+Steps.swift` (deferred migrations), `SessionMerger.swift` (session merging logic), and `SessionArchive+Repair.swift` (integrity repair utilities).
+**File Organization**: `Archive` is split into extensions — `ArchiveMigrations.swift`, `+IndexBackfills.swift`, `+DuplicateSelection.swift`, `+DuplicateQuarantine.swift` and `+Relink.swift` (deferred migrations), `SessionMerger.swift` (session merging logic), and `SessionArchive+Repair.swift` (integrity repair utilities).
 
 ### iCloud Sync
 
-Off by default (`UserSettings.iCloudSyncEnabled`); the user turns it on from its own onboarding page or Settings → iCloud & Data. Once on: CloudKit private database, auto-upload on every save, ZLIB compression (~80-90% reduction), encrypted on the device before upload, full sync on launch/foreground. Deletes propagate via soft-delete flag. A session restored from the Trash after its deletion reached iCloud is marked on its record (`isDeleted = -1`, `TrashRestoreCoordinator.restoredMarker`) with the time the restore was made (`restoredAt`), which later uploads carry unchanged; a device holding a deletion adopts the restore only when the restore is later than its deletion, so re-uploading a restored session does not undo a deletion made since on another device. The `restoredAt` field must be deployed to the production CloudKit schema; until it is, restores go up with the marker alone and are compared by the record's modification date. No third-party servers. Sample nights are never built into a record (`CloudUploadExclusion.sampleData`). A session kept on this device only is marked on its record (`isDeleted = 2`, `keptOnDeviceMarker`, payload removed) instead of being deleted, and pulls and conflict resolution leave the marker alone. All `CloudKitSyncState` writes go through one serial queue.
+Off by default (`UserSettings.iCloudSyncEnabled`); the user turns it on from its own onboarding page or Settings → iCloud & Data. Once on: CloudKit private database, auto-upload on every save, ZLIB compression (~80-90% reduction), encrypted on the device before upload, full sync on launch/foreground. Deletes propagate via soft-delete flag. A session restored from the Trash after its deletion reached iCloud is marked on its record (`isDeleted = -1`, `TrashRestoreCoordinator.restoredMarker`) with the time the restore was made (`restoredAt`), which later uploads carry unchanged; a device holding a deletion adopts the restore only when the restore is later than its deletion, so re-uploading a restored session does not undo a deletion made since on another device. The `restoredAt` field must be deployed to the production CloudKit schema; until it is, restores go up with the marker alone and are compared by the record's modification date (`CloudOptionalFields`). No third-party servers. Sample nights are never built into a record (`CloudUploadExclusion.sampleData`). A session kept on this device only is marked on its record (`isDeleted = 2`, `keptOnDeviceMarker`, payload removed) instead of being deleted, and pulls and conflict resolution leave the marker alone. All `CloudKitSyncState` writes go through one serial queue.
 
 **Account identity.** Sync belongs to one Apple ID (`Emuqu/Sources/Storage/CloudAccountIdentity.swift`). The `userRecordID().recordName` of the account sync was enabled for is kept in this device's `UserDefaults` only. Nothing is read from or written to iCloud (full sync, uploads, tombstones, live backups, settings push and restore, the sync-off scrub, creating the cloud key) until this launch has confirmed the signed-in account is the recorded one (`CloudAccountGuard.confirmAccount`); `.CKAccountChanged` drops the confirmation at once, and pulls and pushes stop mid-run when it goes. A different account stops sync (`stopSync(.differentAccount)`): the per-account bookkeeping is reset, the recorded account forgotten (it stays the last-synced account, `CloudAccountIdentity.lastSyncedKey`, which bounds Delete All My Data), `iCloudSyncEnabled` set off and the reason shown under the switch; nothing on the device is touched, and the user opts in again. An install from before the identity was recorded adopts the signed-in account on the first successful check of a launch in which the account status did not change. When the account did change during that launch while sync bookkeeping remains (`Verdict.attributeBookkeeping`), the check first fetches up to five of the sessions this device uploaded from the signed-in account's session zone, reading only their deletion flag and writing nothing (`lookUpBookkeeping`): one found adopts the account; all missing, the zone missing, or nothing uploaded to look up makes it a different account; any other error decides nothing. With sync off and no bookkeeping nothing is adopted, and a stop while sync is already off resets the bookkeeping without a notice. `.CKAccountChanged` itself is handled by `CloudAccountChangeHandler`: a signed-out or restricted account shows the not-signed-in error, a temporarily unavailable one is left for the next sync, and an available one clears that error and runs a sync (with sync off, just the account check), which starts with the account check. When the session or settings zone is gone (`zoneNotFound`, `userDeletedZone`), `zoneWasDeleted` re-checks the account and, with the same account, stops sync as `.iCloudDataDeleted`: no zone is recreated and nothing is re-queued. The settings zone is created once per account (a persisted flag `forgetZone` resets); an install with session-sync history but no settings-zone flag checks the session zone first, and when it is gone stops sync as above instead of creating anything. The settings push replaces only an older cloud copy, by the local edit time. That time moves only when a setting the user edits changed: each settings change compares a SHA-256 digest of the uploadable settings without the app-written fields (`CloudSettingsRecord.editFingerprint`) with the last one, so a baseline, trial date or launch flag the app writes does not count as an edit; a restore takes the restored copy's edit time. The Back Up button passes `replacingNewerCloudCopy: true`.
 
-No reading from Apple Health is uploaded (Guideline 5.1.3(ii)); scores computed from them are, encrypted. Each device reads Health itself. `CloudSessionPayload.uploadable` strips the sleep and vitals snapshots, the sleep window and segments, VO2max and the HealthKit workout list from both the training snapshot and the analysis result's training context, Apple Health's daytime resting heart rate, the nocturnal heart-rate dip computed from it (with the nocturnal median, which stays, it gives the resting heart rate back), and the sleep-segment label in the HRV analysis, the SpO₂ penalty line and flag, the Sleep/Vitals score-row text and `facts`, Watch and HealthKit heart-rate-recovery samples (a strap's recovery measured from a wrist heart rate at Stop counts as the Watch's), and Apple Watch heart rate decided per value, since a strap workout falls back to the Watch's wrist HR while the strap is silent: the heart rate on workout rows filled from Apple Health (`WorkoutMetadata.healthKitHROffsets`, every row of an Apple Watch–sourced workout), the α1 crossing heart rate read off such a row, a lap spanning one, split heart rate on Apple Watch–sourced workouts, and the AI snapshot's current and peak heart rate unless it records a strap as their source (`CloudSessionPayload.contextWithoutWatchHeartRate`); sessions read out of Health whole are never uploaded (`CloudSessionPayload.isHealthKitSourced`). Settings leave out the profile fields filled from Health (`UserSettings.profileFieldsFromHealth`). On pull, this device's own copies of the stripped fields are kept (`CloudSessionPayload.restoringLocalOnlyFields`), as are its workout sensor trace and effort tags when the pulled copy has none (a build that does not know them drops them), and newly pulled sessions re-derive their HealthKit snapshots locally. Records uploaded by older builds are rewritten once without these fields, even while sync is off (`CloudHealthScrubCoordinator`).
+No reading from Apple Health or the iPhone's pedometer is uploaded (Guideline 5.1.3(ii)), no figure that gives one back, and not the raw barometer trace; scores and load computed from them are, encrypted, and so are the elevation gain and loss, grade, vertical ascent rate and climb lines worked out from the barometer, which measure the terrain, not the body. Each device reads Health itself. `CloudSessionPayload.uploadable` strips the sleep and vitals snapshots, the sleep window and segments, VO2max and the HealthKit workout list from both the training snapshot and the analysis result's training context, Apple Health's daytime resting heart rate, the nocturnal heart-rate dip computed from it (with the nocturnal median, which stays, it gives the resting heart rate back), and the sleep-segment label in the HRV analysis, the SpO₂ penalty line and flag, the Sleep/Vitals score-row text and `facts`, the age frozen on the score breakdown (its Comeback status travels), Watch and HealthKit heart-rate-recovery samples (a strap's recovery measured from a wrist heart rate at Stop counts as the Watch's), and Apple Watch heart rate decided per value, since a strap workout falls back to the Watch's wrist HR while the strap is silent: the heart rate on workout rows filled from Apple Health (`WorkoutMetadata.healthKitHROffsets`, every row of an Apple Watch–sourced workout), the α1 crossing heart rate read off such a row, a lap spanning one, split heart rate on Apple Watch–sourced workouts, and the AI snapshot's current and peak heart rate unless it records a strap as their source (`CloudSessionPayload.contextWithoutWatchHeartRate`); a workout distance Apple Health supplied (`WorkoutDistanceSource.appleHealth`: Health's passive walking and running distance, or one measured along an Apple Watch workout's route, put on a workout rebuilt after a crash) is left out, its source travels, and so is the analysis's stride length and grade-adjusted pace measured from it; a route read from an Apple Watch workout's HealthKit route for a crash recovery (`WorkoutMetadata.routeFromAppleHealth`, set by `WorkoutRecoveryService.markAppleHealthReadings` and kept through later rebuilds) is left out with its fix times, segment starts and the splits measured along it, the elevation gain and loss measured along it when no barometer reading was kept (`elevationFromAppleHealth`), and the analysis's fastest and slowest split paces, vertical ascent rate and the how-you-did line that quotes the climb, while the marks travel; what the motion sensor read is left out as it is for DeepSeek and Gemini (`CloudSessionPayload.withoutAppleHealthOrMotionReadings`, `HealthDataShaping.withoutMotionReadings`): the AI snapshot's step count and cadence, every row's cadence, the AI snapshot's heart-rate drift and aerobic decoupling at Stop when a row may carry the Watch's heart rate or the pedometer's pace (`HealthDataShaping.trendContextKeys`, put back from this device's copy on pull), the distance, pace and METs of each row the pedometer may have measured (`WorkoutMetadata.pedometerRows`) and the AI snapshot's METs with its pace, the raw barometer trace (its GPS fixes travel, and so does the elevation gain computed from it), and a distance the pedometer may have measured (`distanceMayBeFromPedometer`) with the AI snapshot's distance and paces and the analysis's stride length and grade-adjusted pace; the analysis's zone times, dominant zone and its share are left out when a row's heart rate came from Apple Health; the figures worked out from a profile value Apple Health filled in are left out, not worked out again (`CloudSessionPayload.ProfileFromAppleHealth`, judged by what the workout recorded when it worked them out, `WorkoutMetadata.maxHeartRateFromAppleHealth` and `bodyWeightFromAppleHealth`, set at Stop and on every snapshot rebuild and energy write, `WorkoutMetadata+AppleHealthMarks.swift`; a workout saved without the record has all of them left out): the AI snapshot's max heart rate and the analysis's zone times, dominant zone and its share when the max is set from a birthday Apple Health filled, and the active energy with the analysis's calories and calorie rate when Apple Health filled the body weight or its body-mass history supplied it (`WorkoutEnergyWriteBack`, `BodyWeightInEffect.SavedWeight`), or when a row's METs may be banded from the pedometer's pace (hrTSS, the stored METs load `metLoad` and the other load figures travel); the names of the saved routes a workout followed or was estimated along are left out when the route may be Apple Health's (`WorkoutMetadata.recognizedRouteNameMayBeFromAppleHealth`, `extrapolationNameMayBeFromAppleHealth`, unknown on an older workout), and come back from this device's copy on pull; sessions read out of Health whole are never uploaded (`CloudSessionPayload.isHealthKitSourced`). Settings leave out the profile fields filled from Health (`UserSettings.profileFieldsFromHealth`) and the weights the VO2max estimate dated that may be Health's (`VO2SettingsWeight.mayBeFromAppleHealth`), which a restore puts back from this device. On pull, this device's own copies of the stripped fields are kept (`CloudSessionPayload.restoringLocalOnlyFields`), the distance, the Apple Watch route, the rows' cadence, distance and pace, the barometer trace, the zone times and the energy among them only when the pulled copy starts and ends where this device's does (`HRVSession.spansSameTime`): a trim made on another device keeps its marks and comes without them, and a field this device has no copy of stays empty, except the zone times, the AI snapshot's max heart rate and the energy with the analysis's calories and calorie rate, which this device works out again from its own settings and Apple Health as Stop does (`WorkoutProfileFiguresRestore`, queued across launches in `PulledWorkoutFiguresQueue` until this device has a max heart rate or birthday and Apple Health answers; not uploaded again); a pulled copy without a distance source takes this device's only when it also takes this device's distance; the marks of the rows the pedometer measured (`WorkoutMetadata.pedometerOffsets`) travel, and this device's are kept when the pulled copy has none, as are its effort tags and, for the same span, its sensor trace (a build that does not know them drops them); newly pulled sessions re-derive their HealthKit snapshots locally. Records uploaded by older builds are rewritten once without these fields, even while sync is off (`CloudHealthScrubCoordinator`).
 
-Edits reach devices that already hold the session. An edit (feeling, tags or notes, trim, a picked window) stamps `HRVSession.modifiedAt` in whole seconds, and never earlier than one second after the newest stamp this device has seen on an iCloud copy (`CloudKitSessionFreshness.stamp`), so an edit made after seeing another device's edit counts as later even when the clocks disagree; the stamp travels in the encrypted payload and as a plain `modifiedAt` date field on the record, so a pull compares without downloading every backup. Last writer wins: a pull replaces a held copy only when the iCloud copy is strictly newer (keeping that device's HealthKit snapshots unless the sleep window changed), and an upload that meets a newer iCloud copy leaves it for the pull to import. An unstamped copy counts as older than any stamped one. A rewrite no one asked for (a rescore, a repair) is uploaded without a new stamp, so it never outranks an edit made on another device. A pulled copy's sleep never replaces a sleep the user adjusted on this device unless it was adjusted there too. Two copies stamped in the same second are told apart by the server record's change tag, which each device remembers for every session it saved or imported (`record_versions.json`): a server copy of another version wins the tie in both directions, so every device ends on it. Imported copies are marked uploaded, never queued again. The `modifiedAt` field must be deployed to the production CloudKit schema; until it is, uploads go without it and edits do not propagate (`CloudKitSessionFreshness`).
+**Sync state that cannot be read**: an unreadable `sync_state.json` is moved to `sync_state.unreadable.json` (never written over) and the uploaded set is marked unknown (`CloudKitSyncState.uploadedSetUnknown`). Nothing is pushed in full again: the next whole iCloud listing rebuilds the set (`rebuildUploadedSet`), counting every archived session whose record id the listing returned, one it could not fetch included, except a session queued to upload again, which stays pending so the push still sends it. Until then sync does not read "Up to date". The kept file goes once the rebuilt set is saved.
+
+**Refused records**: a save iCloud refuses (`CloudErrorKind.heldBack`) holds that session on the device until it is edited or the app relaunches, and the push goes on; three in a row (`heldBackInARowThatStopsThePush`) end the push for that sync, since a schema missing from production refuses every record, and the pull's query then settles it (`CloudSchemaFault.containerSchema` pauses sync until the next launch). A refusal of the optional edit or restore time is sent again without it; after two such saves pass this launch (`CloudOptionalFields.refusalsThatDropTheFields`) the fields are left off until a relaunch.
+
+Edits reach devices that already hold the session. An edit (feeling, tags or notes, trim, a picked window) stamps `HRVSession.modifiedAt` in whole seconds, and never earlier than one second after the newest stamp this device has seen on an iCloud copy (`CloudKitSessionFreshness.stamp`), so an edit made after seeing another device's edit counts as later even when the clocks disagree; the stamp travels in the encrypted payload and as a plain `modifiedAt` date field on the record, so a pull compares without downloading every backup. Last writer wins: a pull replaces a held copy only when the iCloud copy is strictly newer (keeping that device's HealthKit snapshots unless the sleep window changed), and an upload that meets a newer iCloud copy leaves it for the pull to import. An unstamped copy counts as older than any stamped one. A rewrite no one asked for (a rescore, a repair) is uploaded without a new stamp, so it never outranks an edit made on another device. A pulled copy's sleep never replaces a sleep the user adjusted on this device unless it was adjusted there too. Two copies stamped in the same second are told apart by the server record's change tag, which each device remembers for every session it saved or imported (`record_versions.json`): a server copy of another version wins the tie in both directions, so every device ends on it. Imported copies are marked uploaded, never queued again. The `modifiedAt` field must be deployed to the production CloudKit schema; until it is, uploads go without it and edits do not propagate. A save the server refuses (`serverRejectedRequest` or `invalidArguments`) that carried `modifiedAt` or `restoredAt` is sent once more without both; if that one goes through, both are left off for the rest of the launch (`CloudOptionalFields`). CloudKit errors are judged by their code and the request that drew them, never by the server's message (`CloudSchemaFault`): a sync query refused with `unknownItem` or `invalidArguments` means the record type or an index is missing, and pauses sync until the next launch.
 
 ### Apple Health Export
 
 Writes SDNN and mean HR back to Health as a **windowed SDNN series** (`exportHRV`, or a single summary when the recording is too short; HealthKit has no RMSSD type) and a **heart-rate series** (`exportHeartRateSeries`), and resting HR for overnight readings only, one per night (a later reading of the same night replaces it). A session or workout built from Apple Health data never writes its samples back: its readings are already in Health, and a copy would carry Emuqu as their source. A workout rebuilt from Health exports only the `HKWorkout`, with no samples and no route. Sleep export creates one `HKCategorySample` per stage interval (iOS 16+ values) — plus an overall `inBed` sample — each stamped with `HKMetadataKeyExternalUUID` for idempotent re-writes. Every sample and workout also carries that identity as `HKMetadataKeySyncIdentifier` with a rising `HKMetadataKeySyncVersion`, so HealthKit itself replaces a re-exported object (from this device or another) instead of keeping both. Every metric's re-write saves the new samples before deleting the session's earlier ones that HealthKit did not already replace, and re-writes of the same session run one at a time, each Health call bounded by a timeout (`HealthSampleReplacer`). A workout export finds the session's earlier workouts (by identity, or a copy saved before workouts carried one by its start), saves the new one, then deletes the earlier workouts with their samples and route; active energy is written net of the 1 MET of rest. When Health refuses the read of the earlier workouts because the phone is locked (`errorDatabaseInaccessible`; any other read failure fails the export), the new workout is still saved and the session is noted in `PendingWorkoutReplacements` (UserDefaults `hkPendingWorkoutReplacements`, removed by Delete All My Data); the next foreground backfill (`backfillWorkoutsToHealthKit`) first finds that session's exports and deletes all but the one with the highest sync version, keeping the entry for another try when the read or a delete fails. The export stamp written to the archive afterwards (`healthKitExportedAt`) asks for no iCloud re-upload and leaves `modifiedAt` alone: it travels with the session's next real upload. A trimmed or rebuilt workout is exported again and replaces its copy. Deleting a session forever deletes everything it exported: HRV, heart rate, resting HR, sleep and workouts (`HealthWriteAndObserve.removeExports`). A heart-rate summary exported under another end date is found by searching ±25 h for the session's identity (`summarySearchSpan`). Heart-rate, HRV and sleep saves and deletes are bounded by a 30 s write timeout (`HealthSampleReplacement.writeTimeout`), their reads by shorter ones. Nothing new is written while the setting is off, workouts included: every writer reads `UserSettings.exportsToAppleHealth` or `exportsReading(_:)` when it writes. Toggling the setting on applies to all archived sessions. (Export code lives in `Collection/HealthKitManager+{HRV,HeartRate,Sleep}.swift`, `HealthKitWorkoutExport.swift`, `HealthExportIdentity.swift` and `HealthWriteAndObserve.swift`.)
 
-Reading from Health leaves out the app's own writes: the resting-HR reads (`fetchAppleRestingHR`, `latestQuantitySample`), and the sleep and vitals observers. Those observers are `HealthSampleWatch` queries: an `HKObserverQuery` plus an anchored read from an anchor stored in `UserDefaults` across launches, so samples added while the app was not running arrive on the next launch. One read runs per anchor at a time (`HealthSampleWatch.ReadGate`): a change that fires during a read has that read run once more when it ends, from the anchor it kept, so nothing is delivered twice and an older anchor is never written back. Sleep has background delivery; vitals background delivery is off, and the vitals observer starts at launch with the sleep one. Each vitals delivery, and each time the app becomes active, `VitalsBackfillCoordinator` fills the stored vitals snapshots of the overnight sessions that ended in the last 7 days with the fields Health now holds and the snapshot lacks; it never replaces a stored value or touches the score (ADR 009).
+Reading from Health leaves out the app's own writes: the resting-HR reads (`answeredAppleRestingHR`, `latestQuantitySample`), and the sleep and vitals observers. Those observers are `HealthSampleWatch` queries: an `HKObserverQuery` plus an anchored read from an anchor stored in `UserDefaults` across launches, so samples added while the app was not running arrive on the next launch. One read runs per anchor at a time (`HealthSampleWatch.ReadGate`): a change that fires during a read has that read run once more when it ends, from the anchor it kept, so nothing is delivered twice and an older anchor is never written back. Sleep has background delivery; vitals background delivery is off, and the vitals observer starts at launch with the sleep one. Each vitals delivery, and each time the app becomes active, `VitalsBackfillCoordinator` fills the stored vitals snapshots of the overnight sessions that ended in the last 7 days with the fields Health now holds and the snapshot lacks; it never replaces a stored value or touches the score (ADR 009).
 
 ### PDF Reports
 
@@ -774,7 +797,10 @@ lifetime purchase (`com.chrissharp.flowrecovery.lifetime`, a one-time
 purchase) and a monthly auto-renewable subscription
 (`com.chrissharp.flowrecovery.monthly`) whose introductory offer is one free
 month:
-- Listens for `Transaction.updates` (refunds, family sharing)
+- Listens for `Transaction.updates` (refunds, family sharing, Ask to Buy) from
+  `application(_:didFinishLaunchingWithOptions:)` (`startTransactionListener`),
+  before any scene: StoreKit hands unfinished transactions to the listener once,
+  right after launch
 - Verifies transactions and checks `Transaction.currentEntitlements`
 - `PaywallView` presents as a mandatory gate or optional settings view
 - Debug builds support a persisted bypass flag
@@ -954,7 +980,7 @@ the tool results the model asks for, and, attached automatically:
   the features switched off, the training-load block (ATL, CTL, TSB, ACWR and
   today's recovery score), during a workout its sport, start time and strap
   state, the corrections `MetricsVerifier` made to earlier replies, and the
-  user-facts block (`UserFactsStore.systemPromptBlock()`: the things the user
+  user-facts block (`UserFactsStore.systemPromptBlock(for:)`: the things the user
   asked Flo to remember or kept from auto-remember's suggestions, then,
   labelled as unconfirmed background, any fact stored as inferred);
 - the live-state block (`AssistantContext.renderLiveStateForCloud()`) on every
@@ -968,6 +994,54 @@ the tool results the model asks for, and, attached automatically:
   workout, with `WorkoutAIContext.asFactSheet()` (heart rate, α1, pace,
   cadence, power, GPS coordinates and address, weather, readiness and
   training load), and its heart-rate recovery line after a workout.
+
+DeepSeek and Gemini (`ProviderDataUse.mayTrainModels`: DeepSeek's policy
+trains on input, and the app cannot tell a paid Gemini key from a free one)
+get none of that read from Apple Health or the iPhone's pedometer: every
+input is shaped for the provider's `HealthDataSharing` where it is read
+(`FactArchive`, `FactServices`, `LiveWorkoutFeed`,
+`AssistantContextSource.currentContext(sharing:)`), so their live state,
+tool results, summary, corrections and coach lines carry no sleep, vitals,
+Apple Watch heart rate, HealthKit VO2max, Apple Health workouts, steps,
+cadence or profile value filled from Apple Health, no distance, pace or
+METs the iPhone pedometer measured, saved (`WorkoutDistanceSource`,
+`WorkoutMetadata.distanceMayBeFromPedometer`, and per row
+`WorkoutMetadata.pedometerOffsets`, kept in the crash backup too; a
+workout saved before its rows were marked, of a sport the pedometer
+counts, has every row's distance and pace and its stored pace at Stop
+left out, `WorkoutMetadata.pedometerRows`) or live while a workout
+records (`LiveDistanceSources`, carried on the live snapshot, its rows and
+the coach's fact sheet), no route an Apple Watch workout supplied to a
+crash recovery (`WorkoutMetadata.routeFromAppleHealth`), nor a saved route
+made from one or saved before where it came from was kept
+(`SavedRoute.mayBeFromAppleHealth`: left out of the route tools, which
+answer that such a route is not shared rather than that none has its name,
+and of the live route, climbs, turn-by-turn steps and the destination's
+name in a directions question when a workout follows it,
+`Route.fromAppleHealth`), no max heart rate, zones or
+threshold worked out from an age Apple Health filled in, live
+(`LiveHeartRateProfile`) or stored (a saved workout's zone times and max
+heart rate are binned again at the max from the settings without it, and
+its active energy worked out again at their weight,
+`HealthDataShaping.withProfileFigures`; a workout saved without recording
+whether they rested on Apple Health has them left out), no name of a
+saved route that may be Apple Health's kept on a saved workout
+(`WorkoutMetadata.recognizedRouteNameMayBeFromAppleHealth`), no heart-rate drift, slope,
+aerobic decoupling or minutes until fade worked out from Apple Watch or
+pedometer rows (live, worked out again from the rows they may see,
+`LiveHeartRateTrends`; stored, left out, `HealthDataShaping`), no coach
+cue or threshold breach count built from a reading Apple Health or the
+motion sensor supplied when it fired (`LiveReading`,
+`LiveCoachCue.sharedWithoutAppleHealth`), no sport averages, race
+predictions or past passes from Apple Health workouts, Apple Watch routes
+or pedometer rows (`LiveHistoryFigures`), and no reply, memory fact, note or
+summary another provider wrote with them (`TurnSensitivity.appleHealth`; a
+memory add that pushes one out says only how many were replaced;
+DeepSeek and Gemini keep a summary of their own, `ConversationSummaries`). They keep
+what Emuqu measured (strap beats, HRV, GPS) and computed (scores, load,
+readiness, and the elevation gain, grade and climbs worked out from the
+barometer, which measure the terrain), the line `CloudSessionPayload`
+draws for iCloud; the raw barometer trace stays back.
 
 Providers without tool support get a compact render of the whole context
 (`compactRender()`) instead. The archive itself stays behind tools. API keys
@@ -1096,7 +1170,8 @@ declare INTENT through it:
 - `BackgroundAudioManager.claim(.workoutCue, mode: .playback)` — every spoken
   workout cue (the "<sport> started" announcement and each `WorkoutVoiceCoach`
   line, including the lines the voice conversation speaks for the coach through
-  `CoachCueSpeech`), held from `beginCue()` until the last held cue's `endCue(_:)`
+  `CoachCueSpeech`), held from `activateCue()` until the last held cue's
+  `endCue(_:)`
 
 Coordinator picks the strict-superset category — when voice is
 active, a workout cue's claim is satisfied by voice's `.playAndRecord`
@@ -1113,7 +1188,10 @@ voice chat or dictation the user started, or the breathing voice guide while
 it is on. Launch touches no audio.
 
 `BackgroundAudioManager` runs every cue transition (claim, activate, release,
-deactivate) in order on one serial queue. `beginCue()` returns a `CueToken`;
+deactivate) in order on one serial queue. `activateCue()` runs the claim and
+activation on that queue and resumes its caller once the session is up, so no
+caller thread waits on `setActive`; the start cue and the coach lines
+(`CoachCueSpeech`) use it. It returns a `CueToken`;
 `CueAudioSessionReleaser` pairs it with the utterance and ends exactly that
 token from the synthesizer's finish or cancel callback, so a late callback for
 an earlier utterance can't release a later cue. When the last held cue ends,
@@ -1135,7 +1213,7 @@ tests can run without a health store. Protocols for the BLE manager, the session
 the analysis pipeline were considered and are deliberately absent: nothing ever wired a mock
 into them, so they would have been indirection with no consumer.
 
-`AppDependencies` (`Emuqu/Sources/Utilities/AppDependencies.swift`) is the composition root, reached
+`AppDependencies` (`Emuqu/Sources/Utilities/AppDependencies.swift`, with one file per service group, e.g. `CollectionServices.swift`) is the composition root, reached
 as `AppDependencies.current.{app,storage,collection,analysis,location,services,providers,assistant}`.
 Each accessor returns the substitute on the container's `overrides`, if one is set, and otherwise
 the production object, built on first use. `current` has no setter: a test puts a container with
@@ -1157,7 +1235,7 @@ is [ADR 007](adr/007-single-target-composition-root.md).
 ### Where network code lives
 
 HTTP requests are sent from two places only. The AI providers in `Assistant/Providers/` stream
-through their own `URLSession`. Every other web API (Overpass, MET Norway, Tavily, OpenTopoData)
+through their own `URLSession`. Every other web API (Overpass, MET Norway, Tavily and Anthropic's web search, OpenTopoData)
 has its client in `Services/`, and each client sends through an `HTTPTransport`
 (`Emuqu/Sources/Services/HTTPTransport.swift`) it is given: `HTTPTransport.live` in the app, a stub in tests, so
 a test drives the client's real request building and reply parsing without the network. Code in
@@ -1199,9 +1277,11 @@ sleep, repair training snapshots), the one-shot session-data migrations and
 the rescore, CloudKit-backfill and HealthKit-sleep listeners are the
 coordinator's; manual windows, sleep-boundary edits and segment unlinks call
 the service (`dependencies.collection.reanalysisService`). After a rescore or
-sleep refresh the coordinator posts `.reanalysisRewroteArchivedSession`, and
-the collector takes that copy onto its review card when the card holds the
-same night. `EmuquApp` builds the coordinator at launch so its listeners are
+sleep refresh the coordinator hands the rewritten copy to `adoptRewrite`, a
+main-actor closure the composition root points at the app collector
+(`SessionReanalysisParts.adoptRewrite`), which takes it onto its review card
+when the card holds the same night; the call is synchronous, so the card
+holds the copy before the archive signal is bumped. `EmuquApp` builds the coordinator at launch so its listeners are
 installed before anything they answer can arrive. Views observe the sub-object
 they need (`@Environment(DeviceStatus.self)`); under `@Observable`, nested
 observation flows automatically.
@@ -1288,8 +1368,31 @@ Files: `WatchApp.swift` (entry, and `WatchAppDelegate`, which owns the
 `WatchWorkoutManager`), `WatchLiveView.swift` (UI),
 `WatchWorkoutManager.swift` (HKWorkoutSession keep-alive),
 `WatchStrapConnector.swift` (direct CoreBluetooth HR client, retained for the
-opt-in wrist-strap path).
+opt-in wrist-strap path). The session manager, workout manager and strap
+connector are `@Observable`; the views read them as plain properties and the
+connector through `@Environment(WatchStrapConnector.self)`.
 
+- **Workout start.** For every workout it starts, the iPhone opens the Watch app
+  with `HKHealthStore.startWatchApp(toHandle:)` (`WatchWorkoutLaunch`, skipped
+  without an activated session to a paired Watch that has Emuqu installed), and
+  watchOS hands the configuration to `WatchAppDelegate.handle(_:)`, which wires
+  the managers and starts the session, whether or not the Watch app was open.
+  The live state's `isRecording` and, in legacy mode, the `startWorkout` message
+  reach the same idempotent `WatchWorkoutManager.start`, so the Watch runs one
+  session. The sport → activity and location table is
+  `WatchMessageDecoding.workoutActivityAndLocation` on the Watch and
+  `WatchWorkoutLaunch.activityAndLocation` on the iPhone (the iPhone target does
+  not compile the Watch file); `WatchWorkoutLaunchTests` holds them equal. A
+  session started by `handle(_:)` waits for the iPhone's recording state to
+  confirm it: a not-recording report stops it, as for a recovered session.
+- **Session teardown.** In Apple's order: `stopActivity(with:)`; once the session
+  reports `.stopped`, the builder's `endCollection(withEnd:)`, then
+  `discardWorkout()` (the iPhone owns the saved workout) and `end()`. A session
+  watchOS stops on its own (another workout app took over) goes through the same
+  steps; one that never reported running is discarded and ended at once.
+- **Always-on display.** With the wrist down (`isLuminanceReduced`), the live
+  metrics' secondary rows dim and the notes over the grid lose their filled
+  backdrop; the heart rate stays bright.
 - **Session recovery.** When watchOS relaunches the app to hand back a running
   workout session, `WatchAppDelegate.handleActiveWorkoutRecovery()` calls
   `recoverActiveSession()` (`HKHealthStore.recoverActiveWorkoutSession`) first,
@@ -1300,8 +1403,9 @@ opt-in wrist-strap path).
   creating a second one. A start, stop or not-recording report from the phone
   that arrives while the hand-back is pending is kept and applied when it
   finishes (`finishRecovery`): after a stop or a not-recording report the
-  recovered session is stopped at once. A failed `beginCollection` is reported
-  (`noteStartFailure`).
+  recovered session is stopped at once; a recovered session that is not taken
+  over (a session already runs) is stopped the same way. A failed
+  `beginCollection` is reported (`noteStartFailure`).
 - **Ending without the phone.** A wrist End while the iPhone is unreachable, or
   the phone-silence end, sets `endedWithoutPhone`; the live screen then says
   the workout ended on the Watch and asks the user to open Emuqu on the iPhone.
@@ -1313,9 +1417,18 @@ opt-in wrist-strap path).
   cancels outstanding user-info transfers the new one supersedes (a start or
   stop replaces a queued start or stop; a strap state, voice-chat state or coach
   alert replaces a queued one of its own type). Both are in
-  `WatchConnectivityBridge+Transport.swift`. A start the
-  phone refuses because a workout is already recording is answered with
-  `WatchControlRefusal.workoutInProgress`. Coach alerts reach the wrist as a
+  `WatchConnectivityBridge+Transport.swift`.
+- **Watch → phone.** Every request the Watch makes (start, stop, pause, resume,
+  acknowledge, voice chat) is answered by `WatchWorkoutControl`, installed on
+  the bridge before the WCSession activates, from
+  `application(_:didFinishLaunchingWithOptions:)`: a request that wakes the app
+  in the background, or one queued on the Watch and delivered on activation,
+  reaches the recorder whether or not the root view appears. A start is refused,
+  in this order (`WatchWorkoutControl.refusal(before:)`), for an unknown sport
+  (`unknownSport`), a user the paywall would stop (`needsUnlock`), a collector
+  not built yet (`phoneNotReady`) and a strap recording on its own
+  (`strapBusy`); then the recorder is bound, and a workout already recording or
+  being saved is answered with `WatchControlRefusal.workoutInProgress`. Coach alerts reach the wrist as a
   haptic (`WatchConnectivityBridge.sendCoachAlertHaptic`: a live send, or the
   queued transfer when the Watch is unreachable or the send fails), played by
   `WatchSessionManager` only while fresh (`WatchMessageDecoding.playsCoachAlert`,
@@ -1334,16 +1447,30 @@ verification.
   route of a GPS workout.
 - Spoken workout cues (the "<sport> started" announcement, coach alerts, mile
   markers, route lines) activate a mixable `.playback` session
-  only while they speak (`BackgroundAudioManager.beginCue()` /
+  only while they speak (`BackgroundAudioManager.activateCue()` /
   `endCue(_:)`), including with the screen locked; a call or alarm ends the
   cue's hold. Nothing else in a workout holds the session, and it is
   deactivated at workout stop. Voice chat the user starts (including from the
   Watch) holds `.playAndRecord` until it ends. No audio plays or is activated
   at launch.
+- What the system can wake the app for is registered in
+  `application(_:didFinishLaunchingWithOptions:)` (`EmuquAppDelegate` →
+  `LaunchRegistration`), which UIKit calls before it creates any scene, so a
+  background launch that never shows the root view is still answered: the
+  Watch's handlers (`WatchWorkoutControl`) and then the WCSession activation,
+  the StoreKit `Transaction.updates` listener, the sleep and vitals observers,
+  and the strap restoration (`StrapRestoration`). Each step is idempotent and
+  logged (`[App][bg-launch] <step> registered in N ms`); the root view's
+  launch work finds them running.
 - HealthKit wakes the app for new sleep samples (background delivery on the
   sleep type); the `HealthSampleWatch` anchor, stored across launches, makes the
-  read on that launch pick up whatever arrived meanwhile. Vitals background
-  delivery is off.
+  read on that launch pick up whatever arrived meanwhile. The observer's
+  completion is called once the read and the delivery it started have
+  finished (`HealthSampleWatch.completionDeadline`, 25 s, at the latest), and
+  the anchor is kept only after the delivery. Vitals background delivery is
+  off.
+- The strap can relaunch the app in the background (see Strap Link and
+  Reconnection, item 6); a night iOS ended continues on its own.
 - On the Watch, a workout session watchOS relaunches the app for is recovered
   (`WatchAppDelegate`, see [Apple Watch app](#apple-watch-app)).
 - Screen locks normally — no idle timer override
@@ -1369,8 +1496,8 @@ verification.
 
 Recording architecture is in `Emuqu/Sources/Collection/WorkoutRecorder.swift`.
 Post-summary and the epic α1 report live in
-`Emuqu/Sources/Views/FitnessTabView.swift` and
-`Alpha1ReportCards+Report.swift`. Analysis math lives in
+`Emuqu/Sources/Views/FitnessTabView+WorkoutSummary.swift` and
+`Alpha1ReportCards.swift` (with its `+BandAnalysis`, `+Alpha1Stats` and `+RouteCard` parts). Analysis math lives in
 `Emuqu/Sources/Analysis/WorkoutAnalyzer.swift` and
 `LiveDFAAnalyzer.swift`.
 
@@ -1410,8 +1537,10 @@ Post-summary and the epic α1 report live in
 - **HRRCaptureService** — three-tier fallback: strap, Watch HR samples,
   HealthKit-computed HRR. Starts in a detached task at Stop, before the
   save, and is written to the saved workout once both are done
-  (`WorkoutRecorder.startHRRCapture`, `launchHRRRearchive`). Each reading is
-  captured and filtered against the HR at Stop
+  (`WorkoutRecorder.startHRRCapture`, `launchHRRRearchive`). Every reading
+  is kept, a rise above the HR at Stop included
+  (`HRRCaptureService.inOffsetOrder`), and a strap with no value at +60 s is
+  still read at +120 s. Each drop is measured from the HR at Stop
   (`WorkoutRecorder.heartRateAtStop`):
   the live reading, else the last sampled one, only while a source sent
   a reading within `stopHRMaxAgeSec` (10 s) of Stop; otherwise the stop
@@ -1431,7 +1560,7 @@ Post-summary and the epic α1 report live in
 - **WorkoutAIContext / WorkoutTriggerEngine / WorkoutVoiceCoach** —
   the live coach rule engine. Engine is a pure evaluator; coach
   handles TTS + haptics + conversation pre-emption. A `.haptic` or urgent
-  event plays the alert haptic on the phone (`CoachAlertHaptic.playOnPhone`)
+  event plays the alert haptic on the phone (`HapticCuePlayer`, `.coachAlert(urgent:)`)
   and on the Watch; a `.spoken` event, or an urgent `.haptic` one, is then
   spoken. During an AI voice turn a routine line is not spoken but its haptic
   still plays. Context
@@ -1486,16 +1615,28 @@ Post-summary and the epic α1 report live in
   `mtb:scale` (0–6) into Easy/Moderate/Hard/Expert. Free, no API
   key, global. Same MainActor-deadlock-avoidance pattern as
   WebSearchService (NOT @MainActor — async work runs off-MainActor).
-- **WebSearchService** — Optional Tavily-backed search for the AI
-  assistant. Off by default; user opts in via Settings → Flo
-  + a Tavily API key. Three curated domain whitelists baked in
+- **WebSearchService** — Optional web search for the AI assistant,
+  through Tavily with the user's Tavily key or, with none saved and
+  Claude set up, through Anthropic's server-side search with the
+  user's Claude key (`ClaudeWebSearchRelay`: the screened query alone,
+  in a request of its own). Off by default; user opts in via Settings →
+  Flo. Three curated domain whitelists baked in
   (research authorities, manufacturer docs, always-excluded farms).
-  Same MainActor-deadlock-avoidance pattern (NOT @MainActor) — the
-  resolver bridges sync→async via Task.detached + DispatchSemaphore
-  so the request's await (through its `HTTPTransport`) runs off-MainActor and can't deadlock the
-  view-model loop. System-prompt overlay enforces "never synthesise
+  Not @MainActor: the fact resolver awaits the search inside a 15 s
+  timeout race (`FactResolveTimeout`), and the request and its decoding
+  (through its `HTTPTransport`) run off the main actor while the resolver
+  is suspended. System-prompt overlay enforces "never synthesise
   medical-protocol recommendations from search content; always cite
-  source URLs in Markdown."
+  source URLs in Markdown." It sends only a `ScreenedWebQuery`, made
+  by `WebSearchQueryScreen`: a query carrying a figure (digits, or a
+  number spelled out in a shipped language, `SpelledNumberWords`), an age
+  band or a sex is refused before it is sent. A relay result's content is
+  only the text Anthropic quotes from the source, never the relay model's
+  own sentences; Anthropic refusing the Claude key's request (HTTP 400,
+  401, 403) gives Flo the reason Anthropic sent and tells it a Tavily key
+  lets it search. Every cloud model, Claude included,
+  searches through it; Anthropic's server-side search is never declared
+  on a chat turn, only in the relay's own request.
 - **Concept2Manager** — BLE central for the PM5 Rowing service
   (`0x0030`). Subscribes to characteristics `0x0031` (general
   status: distance, drag factor), `0x0032` (additional status: stroke
@@ -1503,6 +1644,19 @@ Post-summary and the epic α1 report live in
   stroke count; power outside 1–1500 W is dropped). Adds `Sport.row` and rowing-specific
   metrics (`strokeCount`, `dragFactor`, `averageSplitSecPer500m`)
   to `WorkoutMetadata`.
+- **BLE sensor delegates (FootPodManager, Concept2Manager,
+  StandardHeartRateLink, ZwiftPeripheralBroadcaster)** — each builds its
+  central or peripheral manager on the main queue, so CoreBluetooth calls the
+  delegate on the main thread in delivery order. Each conformance is
+  `@preconcurrency`: the methods are main-actor methods, checked at each
+  call, and applied directly (no `Task` per callback, which reordered them).
+  A failed reconnect mid-workout waits `BLEReconnectBackoff.delays`
+  (2, 4, 8, 16, 30 s) between attempts, reset when a subscription is
+  confirmed or the link is let go. User-started scans (foot pod, PM5, Polar
+  strap) stop after `BLEScanConstants.scanTimeoutSec` and when the Sensors
+  sheet or connection panel closes. Neither foot pod nor PM5 carries a
+  CoreBluetooth restore identifier: a workout is not resumed after a
+  relaunch, so a restored link would serve nothing.
 - **FootPodManager (FTMS extension)** — alongside the
   Stryd RSC (`0x1814`) subscription, the manager also subscribes
   to FTMS service (`0x1826`) and the Indoor Bike Data characteristic
@@ -1517,8 +1671,15 @@ Post-summary and the epic α1 report live in
   `UserDefaults` outside the iCloud settings backup),
   `WorkoutRecorder` calls `update(heartRate:powerWatts:)` per tick
   so Zwift / TrainerRoad / Rouvy / Wahoo SYSTM see Emuqu as
-  a sensor. Required `bluetooth-peripheral` UIBackgroundMode in
-  `Info.plist`.
+  a sensor. Advertising starts once both services are in the GATT
+  database (`peripheralManager(_:didAdd:error:)`), and `isAdvertising` turns
+  true only when `peripheralManagerDidStartAdvertising` reports success. A
+  packet `updateValue` refuses on a full transmit queue is kept (newest per
+  characteristic) and resent from `peripheralManagerIsReady(toUpdateSubscribers:)`.
+  Subscribers are counted per central (`ZwiftSubscribers`), so a central that
+  leaves power but keeps heart rate still counts. The manager is built when the
+  user turns the broadcast on (`prepare()`), never at launch. Required
+  `bluetooth-peripheral` UIBackgroundMode in `Info.plist`.
 - **WorkoutThreshold (model)** — user-declared physiological
   constraints (HR / HR-zone / power / power-%FTP / pace / α1 /
   cadence) with `condition` (gt / lt), `value`, `debounceSec`
@@ -1565,7 +1726,7 @@ Post-summary and the epic α1 report live in
   midpoint). Users who've done Friel's 30-min TT field test can enter
   the real value in Settings → Biometrics.
 - **Resting HR**: user override → `baselineHR` (HRV-derived) → 60 fallback.
-- **CTL / ATL / TSB fetch window** (`TrainingHealthQueries+Queries`): 180-day
+- **CTL / ATL / TSB fetch window** (`TrainingHealthQueries+Load`): 180-day
   history (matches the 6-week EWMA tail), startDate anchored to start-of-day,
   seed-from-zero (seeding from an average would back-fill fictional
   load on first install). Sub-1-minute "ghost" workouts (Watch

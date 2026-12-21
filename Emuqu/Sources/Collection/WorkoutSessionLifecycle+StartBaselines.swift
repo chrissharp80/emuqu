@@ -6,7 +6,7 @@ import Foundation
 // actor.
 
 extension WorkoutSessionLifecycle {
-    /// start() — baseline-cache resets + detached baselines task (runs inside the sync-breakdown `tail` span).
+    /// start() — baseline-cache resets + detached baselines task.
     ///
     /// Pre-compute historical baselines for this sport
     /// so the AI can compare today's effort to past efforts without
@@ -40,23 +40,36 @@ extension WorkoutSessionLifecycle {
     /// start() — body of the background-baselines closure: history baselines, readiness, projection, and race predictions computed off-main, committed on the main actor.
     nonisolated private func computeAndCacheStartBaselines(sportForBaselines: Sport, sessionId: UUID?, archive: SessionArchive) async {
         let recent = Self.recentLightweightSessions(archive: archive)
-        let baselines = WorkoutHistoryBaselines.compute(from: recent, sport: sportForBaselines, limit: 30)
-        // Race-time predictions for sport-matched workouts. The Riegel formula
-        // needs at least one comparable effort; returns empty otherwise so
-        // downstream stays nil.
-        let racePredictions = RaceTimePrediction.predict(from: recent, sport: sportForBaselines)
+        let history = Self.historyFigures(from: recent, sport: sportForBaselines)
         let morning = Self.todaysMorningSession(in: recent)
         let readiness = Self.readinessSnapshot(morning: morning)
         let projection = Self.trainingProjection(readiness: readiness)
         await MainActor.run {
-            self.commitStartBaselines(
-                sessionId: sessionId,
-                baselines: baselines,
-                readiness: readiness,
-                projection: projection,
-                racePredictions: racePredictions
-            )
+            self.commitStartBaselines(sessionId: sessionId, history: history, readiness: readiness, projection: projection)
         }
+    }
+
+    /// This sport's history and the race predictions, from the whole past
+    /// workouts and from the same workouts as a provider that may train on
+    /// its input sees them (`HealthDataShaping.session`).
+    struct StartHistoryFigures {
+        let baselines: WorkoutHistoryBaselines
+        let racePredictions: [Double: Double]
+        let baselinesWithoutAppleHealth: WorkoutHistoryBaselines
+        let racePredictionsWithoutAppleHealth: [Double: Double]
+    }
+
+    /// The history figures of `recent` for `sport`. The Riegel race-time
+    /// predictions need at least one comparable effort and are empty
+    /// otherwise, so downstream stays nil.
+    nonisolated static func historyFigures(from recent: [HRVSession], sport: Sport) -> StartHistoryFigures {
+        let shapedRecent = recent.compactMap { HealthDataShaping.session($0, sharing: .withoutAppleHealth) }
+        return StartHistoryFigures(
+            baselines: WorkoutHistoryBaselines.compute(from: recent, sport: sport, limit: 30),
+            racePredictions: RaceTimePrediction.predict(from: recent, sport: sport),
+            baselinesWithoutAppleHealth: WorkoutHistoryBaselines.compute(from: shapedRecent, sport: sport, limit: 30),
+            racePredictionsWithoutAppleHealth: RaceTimePrediction.predict(from: shapedRecent, sport: sport)
+        )
     }
 
     /// Guard against a stale write when the user starts
@@ -67,15 +80,16 @@ extension WorkoutSessionLifecycle {
     /// launched for is still the current one.
     private func commitStartBaselines(
         sessionId: UUID?,
-        baselines: WorkoutHistoryBaselines,
+        history: StartHistoryFigures,
         readiness: WorkoutStartContext.ReadinessSnapshot,
-        projection: WorkoutStartContext.TrainingProjectionSnapshot,
-        racePredictions: [Double: Double]
+        projection: WorkoutStartContext.TrainingProjectionSnapshot
     ) {
         guard let sessionId, lifecycle.currentSession?.id == sessionId else { return }
         coaching.startContext = WorkoutStartContext(
-            historicalBaselines: baselines, todayReadiness: readiness,
-            trainingProjection: projection, racePredictionsByDistance: racePredictions
+            historicalBaselines: history.baselines, todayReadiness: readiness,
+            trainingProjection: projection, racePredictionsByDistance: history.racePredictions,
+            historicalBaselinesWithoutAppleHealth: history.baselinesWithoutAppleHealth,
+            racePredictionsWithoutAppleHealth: history.racePredictionsWithoutAppleHealth
         )
     }
 

@@ -4,7 +4,7 @@ import XCTest
 
 /// Tests for the pure archive policy functions:
 /// - `SessionArchive.duplicatesToQuarantine` — the dedupe keeper-ranking +
-///   containment selection from `removeDuplicates()` (ArchiveMigrations+Steps).
+///   containment selection from `removeDuplicates()` (ArchiveMigrations+DuplicateSelection).
 /// - `SessionArchive.mergeOutcome` / `.apply` — the session-merge decision
 ///   core from Archive+Merge.
 ///

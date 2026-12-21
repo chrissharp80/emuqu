@@ -41,13 +41,6 @@ final class DataPurgeServiceTests: XCTestCase {
         super.tearDown()
     }
 
-    /// The purge resets `SettingsManager.shared` to fresh-install defaults.
-    /// The settings and the disclaimer flag this test found are put back
-    /// afterwards, so the suites that run after it in the same process see
-    /// the state they started with rather than a wiped one.
-    private var savedSettings: UserSettings?
-    private var savedDisclaimer = false
-
     /// The purge sweeps every file and preference key it is responsible for.
     /// Pointed at the test host's own containers and suites, it wiped them
     /// for every test that ran after it in the process, so each test sweeps
@@ -56,6 +49,7 @@ final class DataPurgeServiceTests: XCTestCase {
         .appendingPathComponent("DataPurgeServiceTests-\(UUID().uuidString)", isDirectory: true)
     private let appSuiteName = "DataPurgeServiceTests.app.\(UUID().uuidString)"
     private let groupSuiteName = "DataPurgeServiceTests.group.\(UUID().uuidString)"
+    private let consentSuiteName = "DataPurgeServiceTests.consent.\(UUID().uuidString)"
     private lazy var appSuite = Self.suite(named: appSuiteName)
     private lazy var groupSuite = Self.suite(named: groupSuiteName)
     private lazy var containers = ["group", "applicationSupport", "documents", "caches", "tmp"]
@@ -84,6 +78,13 @@ final class DataPurgeServiceTests: XCTestCase {
         mergeGapProvider: { 4.5 * 3600 }
     )
 
+    /// The settings the purge resets: on a file in this test's folder outside
+    /// the swept containers, never the host's. The host's settings listeners
+    /// (VO2max, baseline, iCloud settings sync) act on the host's instance,
+    /// so a write here is not raced by them. The disclaimer flag it keeps in
+    /// standard defaults is set aside in `setUp`.
+    private lazy var settingsManager = SettingsManager(settingsURL: root.appendingPathComponent("user_settings.json"))
+
     /// The conversation, facts and trails the purge clears, on files in this
     /// test's folder outside the swept containers.
     private lazy var conversationStore = ConversationStore(
@@ -93,10 +94,13 @@ final class DataPurgeServiceTests: XCTestCase {
     private lazy var breadcrumbStore = BreadcrumbStore(fileURL: root.appendingPathComponent("Breadcrumbs/active.json"))
     /// Every store the purge takes beyond the named ones: the substitutes
     /// above; the AI provider keys under a Keychain service of this test's
-    /// own; the workout crash-recovery backups, saved routes and email
-    /// contacts in this test's folder; otherwise the live services.
+    /// own; the provider consents in a defaults suite of this test's own;
+    /// the workout crash-recovery backups, saved routes and email contacts in
+    /// this test's folder; otherwise the live services.
     private lazy var stores: DataPurgeService.Stores = {
         let dependencies = AppDependencies()
+        dependencies.overrides.settingsManager = settingsManager
+        dependencies.overrides.providerConsentTracker = ProviderConsentTracker(defaults: Self.suite(named: consentSuiteName))
         dependencies.overrides.conversationStore = conversationStore
         dependencies.overrides.userFactsStore = userFactsStore
         dependencies.overrides.breadcrumbStore = breadcrumbStore
@@ -123,8 +127,9 @@ final class DataPurgeServiceTests: XCTestCase {
         }
     }
     /// The host's sync bookkeeping, iCloud account identity, confirmed
-    /// tombstones, Health-scrub list and assistant-disclaimer acceptance in
-    /// standard defaults, and its units choice, put back in `tearDown`.
+    /// tombstones, Health-scrub list and assistant and health disclaimer
+    /// acceptance in standard defaults, and its units choice, put back in
+    /// `tearDown`.
     private var hostDefaults: HostDefaults?
     private var savedUnits: UnitsPreference = .auto
     /// The purge empties the process-wide re-encryption ledger, the only
@@ -139,11 +144,10 @@ final class DataPurgeServiceTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        savedSettings = SettingsManager.shared.settings
-        savedDisclaimer = SettingsManager.shared.hasAcceptedDisclaimer
         savedUnits = UnitsPreferenceStore.current
         hostDefaults = HostDefaults.setAside(
-            HostDefaults.cloudSyncBookkeeping + HostDefaults.cloudAccountIdentity + [AssistantViewModel.disclaimerKey]
+            HostDefaults.cloudSyncBookkeeping + HostDefaults.cloudAccountIdentity
+                + [AssistantViewModel.disclaimerKey, UserDefaultsKeys.disclaimerAccepted]
                 + [CloudDeletionCoordinator.confirmedTombstonesKey, CloudHealthScrubCoordinator.remainingKey, CloudHealthScrubCoordinator.initializedKey]
                 + CloudHealthScrubCoordinator.legacyKeys
         )
@@ -156,8 +160,7 @@ final class DataPurgeServiceTests: XCTestCase {
 
     override func tearDown() async throws {
         defer { ownedCloudSync.release() }
-        if let savedSettings { SettingsManager.shared.settings = savedSettings }
-        SettingsManager.shared.hasAcceptedDisclaimer = savedDisclaimer
+        _ = settingsManager.flushPendingWritesSynchronously()
         UnitsPreferenceStore.current = savedUnits
         hostDefaults?.restore()
         for (store, ids) in hostLedger {
@@ -165,6 +168,7 @@ final class DataPurgeServiceTests: XCTestCase {
         }
         appSuite.removePersistentDomain(forName: appSuiteName)
         groupSuite.removePersistentDomain(forName: groupSuiteName)
+        Self.suite(named: consentSuiteName).removePersistentDomain(forName: consentSuiteName)
         do {
             try FileManager.default.removeItem(at: root)
         } catch {
@@ -174,13 +178,12 @@ final class DataPurgeServiceTests: XCTestCase {
     }
 
     /// The purge over this test's temporary containers, suites, baseline and
-    /// stores, its Keychain service and its sync manager. Settings are still
-    /// the app's shared instance and are restored above, as are the units
-    /// choice, the standard-defaults keys the purge clears and the host's
-    /// re-encryption ledger. The in-memory caches the purge forgets (the
-    /// display and training-load caches, the location services, the provider
-    /// consents and telemetry), the morning notifications and the logs are
-    /// still the app's.
+    /// stores, its Keychain service, its sync manager, its settings and its
+    /// provider consents. The units choice, the standard-defaults keys the
+    /// purge clears and the host's re-encryption ledger are restored above.
+    /// The in-memory caches the purge forgets (the display and training-load
+    /// caches, the location services and telemetry), the morning
+    /// notifications and the logs are still the app's.
     ///
     /// Nothing is recording: the answer is passed, so the host app's own
     /// collector and workout recorder are never consulted.
@@ -189,7 +192,7 @@ final class DataPurgeServiceTests: XCTestCase {
     ) async throws -> DataPurgeService.Report {
         try await DataPurgeService.purgeAllUserData(
             archive: archive, rawBackup: rawBackup,
-            cloudSync: cloudSync, settingsManager: SettingsManager.shared, stores: stores,
+            cloudSync: cloudSync, settingsManager: settingsManager, stores: stores,
             baselineTracker: baselineTracker, recordingInProgress: { false },
             deleteRemote: { remoteDeleted }, scope: customScope ?? scope
         )
@@ -299,7 +302,7 @@ final class DataPurgeServiceTests: XCTestCase {
     /// Read from the file, not only from memory: `clear()` empties the list
     /// at once, and only the queued write shows whether the facts left disk.
     func testPurgeClearsTheUserFacts() async throws {
-        userFactsStore.add("purge-marker-\(UUID().uuidString)", origin: .user)
+        userFactsStore.add("purge-marker-\(UUID().uuidString)", origin: .user, sensitivity: nil)
         XCTAssertFalse(userFactsStore.facts.isEmpty, "Sanity: facts seeded")
 
         let report = try await purge()
@@ -312,11 +315,11 @@ final class DataPurgeServiceTests: XCTestCase {
     }
 
     func testPurgeResetsDisclaimerFlagOnSettingsManager() async throws {
-        SettingsManager.shared.hasAcceptedDisclaimer = true
+        settingsManager.hasAcceptedDisclaimer = true
 
         _ = try await purge()
 
-        XCTAssertFalse(SettingsManager.shared.hasAcceptedDisclaimer,
+        XCTAssertFalse(settingsManager.hasAcceptedDisclaimer,
                        "Disclaimer flag should be reset to false after purge")
     }
 
@@ -463,7 +466,7 @@ final class DataPurgeServiceTests: XCTestCase {
     /// nothing about the file. The purge flushes it and reads the file back
     /// (`Report.profileReset`); this reads the same file independently.
     func testPurgeResetsTheBiometricProfile() async throws {
-        let manager = SettingsManager.shared
+        let manager = settingsManager
         manager.settings.bodyWeightKg = 81.5
         manager.settings.maxHR = 187
         manager.hasAcceptedDisclaimer = true
@@ -571,7 +574,7 @@ final class DataPurgeServiceTests: XCTestCase {
     /// A user who just deleted their iCloud copy must not have sync quietly
     /// switched back on by the reset to fresh-install defaults.
     func testPurgeLeavesICloudSyncOff() async throws {
-        let manager = SettingsManager.shared
+        let manager = settingsManager
         manager.settings.iCloudSyncEnabled = true
 
         _ = try await purge()
@@ -583,7 +586,7 @@ final class DataPurgeServiceTests: XCTestCase {
     /// deletion starts: a sync queued behind that deletion must find nothing
     /// to upload into the emptied iCloud.
     func testICloudSyncIsOffAndWritesAreRefusedWhileTheRemoteDeletionRuns() async throws {
-        let manager = SettingsManager.shared
+        let manager = settingsManager
         manager.settings.iCloudSyncEnabled = true
         var night = HRVSession(
             id: UUID(), startDate: Date(timeIntervalSince1970: 4_102_444_800), endDate: nil,
@@ -628,7 +631,7 @@ final class DataPurgeServiceTests: XCTestCase {
         do {
             _ = try await DataPurgeService.purgeAllUserData(
                 archive: archive, rawBackup: rawBackup,
-                cloudSync: cloudSync, settingsManager: SettingsManager.shared, stores: stores,
+                cloudSync: cloudSync, settingsManager: settingsManager, stores: stores,
                 baselineTracker: baselineTracker,
                 recordingInProgress: {
                     asked += 1
@@ -643,7 +646,7 @@ final class DataPurgeServiceTests: XCTestCase {
 
         XCTAssertEqual(asked, 2, "The recording check was not made again after the remote deletion")
         XCTAssertTrue(FileManager.default.fileExists(atPath: sentinel.path), "The local wipe ran")
-        XCTAssertFalse(SettingsManager.shared.settings.iCloudSyncEnabled, "iCloud sync was turned back on")
+        XCTAssertFalse(settingsManager.settings.iCloudSyncEnabled, "iCloud sync was turned back on")
         XCTAssertFalse(PurgeGate.isPurging, "The stopped purge left the gate closed")
     }
 
@@ -655,12 +658,12 @@ final class DataPurgeServiceTests: XCTestCase {
         let sentinel = try XCTUnwrap(scope.appGroupContainer).appendingPathComponent("zz_recording_sentinel.json")
         try Data("sentinel".utf8).write(to: sentinel)
         appSuite.set(true, forKey: "zz_recording_sentinel")
-        SettingsManager.shared.hasAcceptedDisclaimer = true
+        settingsManager.hasAcceptedDisclaimer = true
 
         do {
             _ = try await DataPurgeService.purgeAllUserData(
                 archive: archive, rawBackup: rawBackup,
-                cloudSync: cloudSync, settingsManager: SettingsManager.shared, stores: stores,
+                cloudSync: cloudSync, settingsManager: settingsManager, stores: stores,
                 baselineTracker: baselineTracker, recordingInProgress: { true },
                 deleteRemote: {
                     XCTFail("The iCloud deletion ran although the purge was refused")
@@ -675,19 +678,19 @@ final class DataPurgeServiceTests: XCTestCase {
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: sentinel.path), "A refused purge removed a file")
         XCTAssertTrue(appSuite.bool(forKey: "zz_recording_sentinel"), "A refused purge removed a preference")
-        XCTAssertTrue(SettingsManager.shared.hasAcceptedDisclaimer, "A refused purge reset the disclaimer")
+        XCTAssertTrue(settingsManager.hasAcceptedDisclaimer, "A refused purge reset the disclaimer")
     }
 
     /// With nothing recording, the collector's own state lets the purge run.
     func testPurgeProceedsWhenNothingIsRecording() async throws {
-        let collector = SnapshotFixtures.collector()
+        let collector = SnapshotFixtures.collector(settingsManager: settingsManager)
         XCTAssertFalse(DataPurgeService.isRecordingInProgress(collector: collector, workout: nil))
         let sentinel = try XCTUnwrap(scope.appGroupContainer).appendingPathComponent("zz_idle_sentinel.json")
         try Data("sentinel".utf8).write(to: sentinel)
 
         let report = try await DataPurgeService.purgeAllUserData(
             archive: archive, rawBackup: rawBackup,
-            cloudSync: cloudSync, settingsManager: SettingsManager.shared, stores: stores,
+            cloudSync: cloudSync, settingsManager: settingsManager, stores: stores,
             baselineTracker: baselineTracker,
             recordingInProgress: { DataPurgeService.isRecordingInProgress(collector: collector, workout: nil) },
             deleteRemote: { true }, scope: scope
@@ -702,41 +705,41 @@ final class DataPurgeServiceTests: XCTestCase {
     /// on the strap. So does a reading waiting to be accepted: accepting it
     /// after the purge would archive it. Only an idle collector lets it run.
     func testEveryCollectorRecordingStateCounts() {
-        let reading = SnapshotFixtures.collector()
+        let reading = SnapshotFixtures.collector(settingsManager: settingsManager)
         reading.sessionState.isCollecting = true
         XCTAssertTrue(DataPurgeService.isRecordingInProgress(collector: reading, workout: nil), "quick reading")
 
-        let night = SnapshotFixtures.collector()
+        let night = SnapshotFixtures.collector(settingsManager: settingsManager)
         night.streamingLifecycle.isOvernightStreaming = true
         XCTAssertTrue(DataPurgeService.isRecordingInProgress(collector: night, workout: nil), "overnight stream")
 
-        let paused = SnapshotFixtures.collector()
+        let paused = SnapshotFixtures.collector(settingsManager: settingsManager)
         paused.streamingLifecycle.isPaused = true
         XCTAssertTrue(DataPurgeService.isRecordingInProgress(collector: paused, workout: nil), "paused night")
 
-        let analysing = SnapshotFixtures.collector()
+        let analysing = SnapshotFixtures.collector(settingsManager: settingsManager)
         analysing.sessionState.recordingPhase = .analyzing
         XCTAssertTrue(DataPurgeService.isRecordingInProgress(collector: analysing, workout: nil), "night being analysed")
 
-        let strap = SnapshotFixtures.collector()
+        let strap = SnapshotFixtures.collector(settingsManager: settingsManager)
         strap.deviceStatus.isRecordingOnDevice = true
         XCTAssertTrue(DataPurgeService.isRecordingInProgress(collector: strap, workout: nil), "strap recording")
 
-        let awaiting = SnapshotFixtures.collector()
+        let awaiting = SnapshotFixtures.collector(settingsManager: settingsManager)
         awaiting.sessionState.recordingPhase = .awaitingAcceptance
         XCTAssertTrue(DataPurgeService.isRecordingInProgress(collector: awaiting, workout: nil), "night awaiting acceptance")
 
-        let review = SnapshotFixtures.collector()
+        let review = SnapshotFixtures.collector(settingsManager: settingsManager)
         review.sessionState.needsAcceptance = true
         XCTAssertTrue(DataPurgeService.isRecordingInProgress(collector: review, workout: nil), "reading awaiting acceptance")
 
-        XCTAssertFalse(DataPurgeService.isRecordingInProgress(collector: SnapshotFixtures.collector(), workout: nil), "idle collector")
+        XCTAssertFalse(DataPurgeService.isRecordingInProgress(collector: SnapshotFixtures.collector(settingsManager: settingsManager), workout: nil), "idle collector")
     }
 
     /// A workout counts while it records (paused included, which keeps the
     /// phase) and while it is being finalised, not once it has finished.
     func testAnActiveWorkoutCounts() {
-        let recorder = WorkoutRecorder(core: SnapshotFixtures.collector().recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        let recorder = WorkoutRecorder(core: SnapshotFixtures.collector(settingsManager: settingsManager).recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
         XCTAssertFalse(DataPurgeService.isRecordingInProgress(collector: nil, workout: recorder), "idle workout")
 
         recorder.lifecycle.phase = .recording
@@ -774,7 +777,7 @@ extension DataPurgeServiceTests {
     /// account. The account it forgot still bounds every later run.
     func testASwitchFoundDuringThePurgeStillBoundsTheRerun() async throws {
         UserDefaults.standard.set("account-a", forKey: CloudAccountIdentity.recordedKey)
-        SettingsManager.shared.settings.iCloudSyncEnabled = false
+        settingsManager.settings.iCloudSyncEnabled = false
         CloudAccountGuard(manager: cloudSync).stopSync(.differentAccount)
         XCTAssertNil(CloudAccountIdentity.stopReason)
 
@@ -851,7 +854,7 @@ extension DataPurgeServiceTests {
     private func purge(remote: DataPurgeService.RemoteOutcome) async throws -> DataPurgeService.Report {
         try await DataPurgeService.purgeAllUserData(
             archive: archive, rawBackup: rawBackup,
-            cloudSync: cloudSync, settingsManager: SettingsManager.shared, stores: stores,
+            cloudSync: cloudSync, settingsManager: settingsManager, stores: stores,
             baselineTracker: baselineTracker, recordingInProgress: { false },
             remoteDeletion: { remote }, scope: scope
         )

@@ -26,6 +26,41 @@ final class SessionOwnershipTests: XCTestCase {
         XCTAssertEqual(HistoryViewModel.chainWinner([resumed, paused])?.sessionId, resumed.sessionId)
     }
 
+    // MARK: - History's row for a night recorded twice
+
+    /// Two scored recordings of one night with the same segment count: the
+    /// longer one stands for it, as on the Dashboard, not the higher score.
+    func testADuplicateNightFoldsIntoTheLongerRecordingNotTheHigherScore() {
+        let longer = entry(start: 0, end: 7 * 3600, score: 6.0)
+        let shorter = entry(start: 3600, end: 4 * 3600, score: 8.5)
+        let byId = [longer.sessionId: longer, shorter.sessionId: shorter]
+        XCTAssertEqual(HistoryViewModel.overnightWinner([shorter, longer], entryById: byId)?.sessionId, longer.sessionId)
+        XCTAssertEqual(
+            HistoryViewModel.overnightWinner([shorter, longer], entryById: byId)?.sessionId,
+            DashboardSessionPolicy.nightRepresentative(of: [shorter, longer])?.sessionId
+        )
+    }
+
+    /// A longer scored recording stands for the night over a shorter one
+    /// with more linked segments, as on the Dashboard, which counts no
+    /// segments.
+    func testADuplicateNightFoldsByTheDashboardsRuleWhateverTheSegments() {
+        let earlierSegment = entry(start: 0, end: 3600, score: 5.0)
+        let segmented = entry(start: 2 * 3600, end: 6 * 3600, score: 7.0, links: [earlierSegment.sessionId])
+        let longer = entry(start: 0, end: 7 * 3600, score: 6.0)
+        let byId = Dictionary(uniqueKeysWithValues: [earlierSegment, segmented, longer].map { ($0.sessionId, $0) })
+        XCTAssertEqual(HistoryViewModel.overnightWinner([segmented, longer], entryById: byId)?.sessionId, longer.sessionId)
+    }
+
+    /// A scoreless placeholder is the only kind folded away, so a longer
+    /// placeholder never takes the row from the scored recording.
+    func testAScorelessPlaceholderNeverStandsForAScoredNight() {
+        let scored = entry(start: 3600, end: 6 * 3600, score: 6.0)
+        let placeholder = entry(start: 0, end: 8 * 3600, score: nil)
+        let byId = [scored.sessionId: scored, placeholder.sessionId: placeholder]
+        XCTAssertEqual(HistoryViewModel.overnightWinner([placeholder, scored], entryById: byId)?.sessionId, scored.sessionId)
+    }
+
     // MARK: - The night the morning sleep refresh heals
 
     /// A night paused after ten minutes and resumed archives the paused

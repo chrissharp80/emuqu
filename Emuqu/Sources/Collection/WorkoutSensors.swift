@@ -5,15 +5,13 @@ import Foundation
 @Observable
 @MainActor
 final class WorkoutSensors {
-    // The location stack is NOT constructed eagerly: that pulls in
-    // `CLLocationManager` + `CMAltimeter` synchronously on the main thread.
-    // The recorder is bound at Fitness-tab appear (so the Watch's "Start"
-    // command can route through it on a cold tab), but the user often hasn't
-    // tapped the in-app Start button for many seconds — they're picking
-    // sport / target / strap. Eagerly building the location stack adds 1–3 s
-    // of main-thread work to the tab swap, so it is lazy: constructed on first
-    // access (start() for a GPS sport, or any view that reads `location`). By
-    // that point the user has explicitly committed to a workout.
+    // The location stack (`CLLocationManager` + `CMAltimeter`) is built by
+    // `prepareLocation()` before the Start tap — from the preflight screen
+    // for a GPS sport, and before a Watch-started workout — not when the
+    // recorder is bound at Fitness-tab appear (most visits never start a GPS
+    // workout). Built on first use on the start path, it holds the main
+    // thread for 1.3–2.9 s on the first start after a launch, ahead of the
+    // recording screen's first frame.
     private let injectedLocation: WorkoutLocationManager?
     private var lazyLocation: WorkoutLocationManager?
 
@@ -47,8 +45,8 @@ final class WorkoutSensors {
     /// Where a location stack built here forwards its fixes.
     private let ambientLocation: AmbientLocationService
 
-    /// The location stack if something has built it (start() for a GPS
-    /// sport, or a view that read `location`); nil otherwise. Pause, stop and
+    /// The location stack if something has built it (`prepareLocation`, a
+    /// start for a GPS sport, or a view that read `location`); nil otherwise. Pause, stop and
     /// finalize read it through this, so an indoor workout never builds the
     /// stack (the 1–3 s of main-thread work above) only to find it empty.
     var startedLocation: WorkoutLocationManager? { injectedLocation ?? lazyLocation }
@@ -56,8 +54,23 @@ final class WorkoutSensors {
     var location: WorkoutLocationManager {
         if let injectedLocation { return injectedLocation }
         if let lazyLocation { return lazyLocation }
+        return buildLocation()
+    }
+
+    /// Builds the location stack now, so the start that follows only starts
+    /// it. Does nothing when it is already built or injected.
+    func prepareLocation() {
+        guard startedLocation == nil else { return }
+        _ = buildLocation()
+    }
+
+    /// The one place the stack is built, timed: what it costs is what the
+    /// preflight screen now pays instead of the Start tap.
+    private func buildLocation() -> WorkoutLocationManager {
+        let started = Date()
         let fresh = WorkoutLocationManager(ambientLocation: ambientLocation)
         lazyLocation = fresh
+        debugLog("[WorkoutSensors] location stack built in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
         return fresh
     }
 

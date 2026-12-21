@@ -50,7 +50,7 @@ extension SessionArchiveEntry {
             deepSleepMinutes: mirror.deep, remSleepMinutes: mirror.rem,
             coreSleepMinutes: mirror.core, awakeMinutes: mirror.awake,
             nocturnalDipPercent: mirror.dip, hrvDataQuality: session.hrvDataQuality,
-            modifiedAt: session.modifiedAt
+            modifiedAt: session.modifiedAt, healthKitSourced: CloudSessionPayload.isHealthKitSourced(session)
         )
     }
 
@@ -96,8 +96,8 @@ extension SessionArchiveEntry {
     }
 
     /// Returns a copy of this entry with the sleep-stage + nocturnal-dip mirror
-    /// fields, `hrvDataQuality` and `modifiedAt` taken from `session`, and every
-    /// other field kept exactly.
+    /// fields, `hrvDataQuality`, `modifiedAt` and `healthKitSourced` taken from
+    /// `session`, and every other field kept exactly.
     ///
     /// Migrations that rebuild an entry through the field-by-field initializer
     /// MUST call this, or they silently null the mirror fields that 30-day sleep
@@ -121,7 +121,7 @@ extension SessionArchiveEntry {
             deepSleepMinutes: mirror.deep, remSleepMinutes: mirror.rem,
             coreSleepMinutes: mirror.core, awakeMinutes: mirror.awake,
             nocturnalDipPercent: mirror.dip, hrvDataQuality: session.hrvDataQuality,
-            modifiedAt: session.modifiedAt
+            modifiedAt: session.modifiedAt, healthKitSourced: CloudSessionPayload.isHealthKitSourced(session)
         )
     }
 }

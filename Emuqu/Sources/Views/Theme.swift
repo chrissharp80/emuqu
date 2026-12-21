@@ -629,3 +629,26 @@ extension ButtonStyle where Self == ZenSecondaryButtonStyle {
 }
 
 // Note: Color hex extension is in HRVSession.swift
+
+// MARK: - Sport theme colors
+//
+// Per-sport color identity for the Start button background. Lives in a
+// SwiftUI extension so the `Sport` model stays Foundation-only. Picked
+// from the existing AppTheme palette so the colors track the user's
+// theme switch.
+extension Sport {
+    @MainActor var themeColor: Color {
+        switch self {
+        case .run: return AppTheme.terracotta            // warm coral — the canonical "Run" color
+        case .trailRun: return AppTheme.wongAttention   // brighter coral for trail
+        case .walk: return AppTheme.sage                 // calm green — walks are easy
+        case .hike: return AppTheme.wongOptimal         // forest teal-green for hikes
+        case .bike: return AppTheme.primary              // user's accent for cycling
+        case .indoorBike: return AppTheme.primaryDark   // dimmer accent for indoor
+        case .treadmill: return AppTheme.primaryLight
+        case .row: return AppTheme.dustyRose
+        case .airBike: return AppTheme.primaryDark   // reuse indoor-cycling accent
+        case .crossFit: return AppTheme.dustyRose    // reuse rowing accent
+        }
+    }
+}

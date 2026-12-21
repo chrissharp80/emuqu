@@ -144,7 +144,7 @@ struct FitnessPostSummaryView: View {
     @State var elevResmoothPreview: (gain: Double, loss: Double)?
     @State var elevResmoothError: String?
     /// Route-history baseline summary, loaded async by
-    /// `loadRouteHistorySummary()` (FitnessPostSummaryView+Parts.swift).
+    /// `loadRouteHistorySummary()` (FitnessPostSummaryView+RouteHistory.swift).
     /// The summary walk does synchronous archive disk reads
     /// (`retrieveLightweight` per prior workout entry), so it must not run
     /// inside `routeHistoryBaselineCard`'s body path on every SwiftUI

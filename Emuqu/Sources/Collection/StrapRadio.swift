@@ -49,6 +49,9 @@ import Foundation
         /// its subscription, a connect still pending and a lookup still
         /// scanning (`StandardHeartRateLink.releaseAll`).
         @MainActor func releaseHeartRate()
+        /// Whether the Heart Rate Service's own connection holds the strap
+        /// `peripheralId` now (`StandardHeartRateLink.holdsConnection`).
+        @MainActor func heartRateLinkHolds(_ peripheralId: UUID?) -> Bool
 
         // MARK: H10 exercise recording
         func startRecording(
@@ -109,6 +112,11 @@ import Foundation
         }
 
         @MainActor func releaseHeartRate() { heartRate.releaseAll() }
+
+        @MainActor func heartRateLinkHolds(_ peripheralId: UUID?) -> Bool {
+            guard let peripheralId else { return false }
+            return heartRate.holdsConnection(to: peripheralId)
+        }
 
         func startRecording(
             _ identifier: String, exerciseId: String, interval: RecordingInterval, sampleType: SampleType
@@ -172,7 +180,8 @@ import Foundation
 
 /// The SDK handle and the radio the strap parts call through. One per
 /// `PolarManager`; the handle is created on first use
-/// (`PolarManager.ensureApiReady`).
+/// (`PolarManager.ensureApiReady`), unless the source was built over a
+/// radio of its own (`init(radio:)`).
 @MainActor
 final class StrapRadioSource {
     #if canImport(PolarBleSdk)
@@ -181,27 +190,27 @@ final class StrapRadioSource {
         /// its owner; its Bluetooth central is created on the first
         /// subscription.
         lazy var standardHeartRate = StandardHeartRateLink()
+        /// The radio this source was built over, answering in place of the
+        /// SDK's; nil for the app's, which talks to the SDK.
+        private let given: (any StrapRadio)?
 
-        #if DEBUG
-            var radioForTesting: (any StrapRadio)?
-        #endif
+        /// A source over the SDK, or over `radio` when one is given (a test's
+        /// strap that isn't there).
+        init(radio: (any StrapRadio)? = nil) {
+            given = radio
+        }
 
-        /// What the app asks the strap's radio to do, behind `StrapRadio` so a
-        /// test can answer for a strap that isn't there. Production is always
-        /// the SDK; `radioForTesting` is only ever set by tests.
+        /// What the app asks the strap's radio to do: the radio this source
+        /// was built over, else the SDK once its handle exists.
         var strapAPI: (any StrapRadio)? {
-            #if DEBUG
-                if let radioForTesting { return radioForTesting }
-            #endif
-            return api.map { StrapAPI(sdk: $0, heartRate: standardHeartRate) }
+            given ?? api.map { StrapAPI(sdk: $0, heartRate: standardHeartRate) }
         }
 
         /// Whether the app's own Heart Rate Service connection holds the strap
-        /// `peripheralId` now. A test's radio never does.
+        /// `peripheralId` now. Asked of the Heart Rate Service before the SDK
+        /// handle exists, too: that connection is not the SDK's.
         func heartRateLinkHolds(_ peripheralId: UUID?) -> Bool {
-            #if DEBUG
-                if radioForTesting != nil { return false }
-            #endif
+            if let given { return given.heartRateLinkHolds(peripheralId) }
             guard let peripheralId else { return false }
             return standardHeartRate.holdsConnection(to: peripheralId)
         }

@@ -113,12 +113,13 @@ extension FitnessPostSummaryView {
         guard needsRebuild, let inputs = snapshotInputs() else { return }
         let archive = dependencies.storage.sessionArchive
         let id = session.id
+        let profile = CloudSessionPayload.ProfileFromAppleHealth(settingsManager.settings)
         let persist = !inputs.samples.isEmpty
         analysisGeneration += 1
         let generation = analysisGeneration
         let (snapshot, updated) = await Task.detached(priority: .userInitiated) { () -> (WorkoutAnalysisSnapshot, HRVSession?) in
             let snapshot = WorkoutAnalysisSnapshotBuilder.build(inputs)
-            let updated = persist ? Self.persistAnalysisSnapshot(snapshot, builtFrom: inputs, id: id, archive: archive) : nil
+            let updated = persist ? Self.persistAnalysisSnapshot(snapshot, builtFrom: inputs, profile: profile, id: id, archive: archive) : nil
             return (snapshot, updated)
         }.value
         guard generation == analysisGeneration else { return }
@@ -161,13 +162,14 @@ extension FitnessPostSummaryView {
     nonisolated private static func persistAnalysisSnapshot(
         _ snapshot: WorkoutAnalysisSnapshot,
         builtFrom inputs: WorkoutAnalysisSnapshotBuilder.Inputs,
+        profile: CloudSessionPayload.ProfileFromAppleHealth,
         id: UUID,
         archive: SessionArchive
     ) -> HRVSession? {
         var written = false
         do {
             let updated = try FitnessSummaryCards.updateArchived(id, in: archive) { stored in
-                written = store(snapshot, in: &stored, ifBuiltFrom: inputs)
+                written = store(snapshot, in: &stored, ifBuiltFrom: inputs, profile: profile)
             }
             guard written, let updated else { return nil }
             debugLog("[SnapshotBackfill] wrote snapshot for \(id)")
@@ -179,14 +181,18 @@ extension FitnessPostSummaryView {
     }
 
     /// Writes the snapshot into the archived copy when it still has the
-    /// samples and duration the snapshot was built from; false otherwise.
+    /// samples and duration the snapshot was built from, noting which of its
+    /// figures rest on a profile value Apple Health filled in, as `profile`
+    /// says of the settings it was built with; false otherwise.
     nonisolated static func store(
         _ snapshot: WorkoutAnalysisSnapshot,
         in stored: inout HRVSession,
-        ifBuiltFrom inputs: WorkoutAnalysisSnapshotBuilder.Inputs
+        ifBuiltFrom inputs: WorkoutAnalysisSnapshotBuilder.Inputs,
+        profile: CloudSessionPayload.ProfileFromAppleHealth
     ) -> Bool {
         guard stored.workoutMetadata?.samples == inputs.samples, stored.activeWorkoutSeconds == inputs.durationSec else { return false }
         stored.workoutMetadata?.analysisSnapshot = snapshot
+        stored.workoutMetadata?.noteProfileFiguresRebuilt(with: profile)
         return true
     }
 

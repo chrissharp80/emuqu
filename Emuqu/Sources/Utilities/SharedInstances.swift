@@ -2,10 +2,10 @@ import Foundation
 
 // The composition root's own instances: the services whose construction
 // names other services, built here so every `.shared` read stays in the
-// root. `AppDependencies.swift` serves them through its accessors. Those
-// built from a service list take it over `AppDependencies.live`, never
-// `.current`: the first read can come while a test's container is in force,
-// and the instance lives for the whole process.
+// root. The service-group files (`CollectionServices.swift`...) serve them
+// through their accessors. Those built from a service list take it over
+// `AppDependencies.live`, never `.current`: the first read can come while a
+// test's container is in force, and the instance lives for the whole process.
 
 extension SessionArchive {
     /// The app's archive: one instance, so no two operate on the same
@@ -146,8 +146,14 @@ extension StoreKitManager {
 }
 
 extension WebSearchService {
-    /// The app's Tavily client, behind the app's settings and keychain.
-    static let shared = WebSearchService(settingsManager: .shared, apiKeyStore: .shared)
+    /// The app's web search, behind the app's settings and keychain; Claude
+    /// may search when the installed container's gates let a request go to
+    /// Anthropic (`AIProviderServices.maySend(to:)`).
+    static let shared = WebSearchService(
+        settingsManager: .shared,
+        apiKeyStore: .shared,
+        claudeMayReceive: { AIProviderServices(AppDependencies.current).maySend(to: .anthropic) }
+    )
 }
 
 extension CrashLogManager {
@@ -174,6 +180,21 @@ extension BackgroundAudioManager {
     static let shared = BackgroundAudioManager(
         session: SystemCueAudioSession { AppDependencies.current.services.audioSessionCoordinator }
     )
+}
+
+extension StartCueSpeaker {
+    /// The app's start-cue speaker, over the app's cue session.
+    static let shared = StartCueSpeaker(audio: .shared)
+}
+
+extension HapticCuePlayer {
+    /// The app's haptics. Builds no generator until a cue plays.
+    static let shared = HapticCuePlayer()
+}
+
+extension ScreenWakeController {
+    /// The app's idle-timer and brightness owner.
+    static let shared = ScreenWakeController()
 }
 
 extension SmartProviderRouter {

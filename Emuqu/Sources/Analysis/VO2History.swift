@@ -59,10 +59,18 @@ enum VO2WeightSchedule {
     static let threshold = 0.01
 
     static func stableWeight(_ readings: [VO2DatedValue], on day: Date) -> Double? {
+        let inEffect = readingsInEffect(readings, on: day, dated: \.date)
+        return inEffect.isEmpty ? nil : VO2Statistics.median(inEffect.map(\.value))
+    }
+
+    /// The readings the stable weight on `day` is taken from: those of the
+    /// 14 days up to it, else the latest earlier one; none when no reading
+    /// is that old.
+    static func readingsInEffect<Reading>(_ readings: [Reading], on day: Date, dated date: (Reading) -> Date) -> [Reading] {
         let start = day.addingTimeInterval(-windowDays * VO2State.secondsPerDay)
-        let recent = readings.filter { $0.date > start && $0.date <= day }.map(\.value)
-        if !recent.isEmpty { return VO2Statistics.median(recent) }
-        return readings.filter { $0.date <= day }.max { $0.date < $1.date }?.value
+        let recent = readings.filter { date($0) > start && date($0) <= day }
+        if !recent.isEmpty { return recent }
+        return readings.filter { date($0) <= day }.max { date($0) < date($1) }.map { [$0] } ?? []
     }
 
     /// The days on which the weight in use changes, with the new weight.

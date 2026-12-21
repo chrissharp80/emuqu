@@ -215,7 +215,7 @@ final class DemoSessionSeederTests: XCTestCase {
     /// the app's own scoring, enough for the hero score, then gone again —
     /// archive, iCloud and baseline — with a real recording untouched.
     func testLibraryLoadsScoredNightsAndRemovesExactlyThem() async throws {
-        let collector = RRCollector(polarManager: PolarManager(), healthKit: HealthKitManager.forTests(), archive: archive, settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current))
+        let collector = makeCollector()
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "DemoSessionSeederTests-\(UUID().uuidString)"))
         let cloud = CloudDeletions()
         var library = SampleDataLibrary(collector: collector) { await cloud.record($0) }
@@ -255,7 +255,7 @@ final class DemoSessionSeederTests: XCTestCase {
     /// the settings baseline is left as it is, since the one from before the
     /// sample nights is unknown.
     func testAnUnreadableLedgerIsKeptAndRemovalStillWorks() async throws {
-        let collector = RRCollector(polarManager: PolarManager(), healthKit: HealthKitManager.forTests(), archive: archive, settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current))
+        let collector = makeCollector()
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "DemoSessionSeederTests-\(UUID().uuidString)"))
         var library = SampleDataLibrary(collector: collector) { _ in }
         library.defaults = defaults
@@ -293,6 +293,19 @@ final class DemoSessionSeederTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// A collector over this test's archive, with its raw backups, baseline
+    /// and settings in the test's folder, so loading and removing the sample
+    /// nights never resets the app's own baseline or settings.
+    private func makeCollector() -> RRCollector {
+        RRCollector(
+            polarManager: PolarManager(), healthKit: HealthKitManager.forTests(), archive: archive,
+            rawBackup: TestCollectorStores.rawBackup(in: archiveDirectory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: archiveDirectory),
+            settingsManager: SettingsManager(settingsURL: archiveDirectory.appendingPathComponent("user_settings.json")),
+            services: CollectorServices(.current)
+        )
+    }
 
     /// Records the iCloud deletions the library sends.
     private actor CloudDeletions {

@@ -141,10 +141,13 @@ enum WorkoutRecoveryService {
         metadata.extrapolatedTRIMP = extrap.estimatedTRIMP
         metadata.extrapolationConfidence = extrap.confidence
         metadata.extrapolationRouteName = extrap.routeName
+        metadata.extrapolationRouteFromAppleHealth = extrap.routeMayBeFromAppleHealth
     }
 
     /// Builds the analysis snapshot the post-summary expects, so recovered
-    /// workouts open the same way as live-finalized ones.
+    /// workouts open the same way as live-finalized ones, notes which of its
+    /// figures rest on a profile value Apple Health filled in, and stores the
+    /// METs load of the rows as they now stand.
     private static func attachAnalysisSnapshot(
         to metadata: inout WorkoutMetadata,
         sport: Sport,
@@ -168,6 +171,16 @@ enum WorkoutRecoveryService {
             decouplingPercent: metadata.decouplingPercent
         )
         metadata.analysisSnapshot = WorkoutAnalysisSnapshotBuilder.build(snapshotInputs)
+        metadata.noteProfileFiguresRebuilt(with: CloudSessionPayload.ProfileFromAppleHealth(settings))
+        metadata.storeMETLoad()
+    }
+
+    /// The sensor trace, and the elevation measured along the GPS track when
+    /// no barometer reading was kept.
+    private static func attachSensorTraceAndElevation(to metadata: inout WorkoutMetadata, prepared: Prepared, recovered: RecoveredWorkout) {
+        attachSensorTrace(to: &metadata, prepared: prepared, recovered: recovered)
+        guard recovered.baroSamples.isEmpty else { return }
+        applyGPSElevation(to: &metadata, track: recovered.track, starts: recovered.trackSegmentStarts)
     }
 
     /// Recover an interrupted workout. Returns `nil` if there's nothing
@@ -383,6 +396,9 @@ enum WorkoutRecoveryService {
         /// Offsets the source marked as rows whose heart rate came from Apple
         /// Health, including rows past a trimmed end.
         let backupHealthKitHROffsets: [Int]
+        /// Offsets the source marked as rows whose distance or pace the
+        /// pedometer measured; nil when it did not mark them.
+        let backupPedometerOffsets: [Int]?
         let liveSamples: [WorkoutSample]
         let baroSamples: [WorkoutTrackBackup.PersistedBaro]
     }
@@ -412,7 +428,7 @@ enum WorkoutRecoveryService {
             sport: Self.recoveredSport(prepared), startDate: startDate, endDate: endDate,
             durationSec: durationSec, pauses: pauses, rrPoints: rr.points, droppedTail: rr.droppedTail,
             track: Self.clipTrack(rawTrack, isOverride: overrides.track != nil, endDate: endDate), trackSegmentStarts: streams.trackSegmentStarts,
-            backupHealthKitHROffsets: streams.healthKitHROffsets,
+            backupHealthKitHROffsets: streams.healthKitHROffsets, backupPedometerOffsets: streams.pedometerOffsets,
             liveSamples: liveSamples.filter { Double($0.offsetSec) <= durationSec },
             baroSamples: baroSamples.filter { $0.timestamp <= endDate }
         )
@@ -437,6 +453,44 @@ enum WorkoutRecoveryService {
                 track: track, settings: settings, unitsPreference: unitsPreference, pauses: pauses
             )
         }.value
+    }
+
+    /// A distance measured along the rebuild's track is Apple Health's when
+    /// the track is: a route read from an Apple Watch workout
+    /// (`Overrides.track`), or the stored route of a workout whose distance
+    /// or route already was Apple Health's, which may be one.
+    static func markAppleHealthTrackDistance(in metadata: inout WorkoutMetadata, overrides: Overrides, archived: HRVSession?) {
+        let archivedMetadata = archived?.workoutMetadata
+        let trackIsAppleHealths = overrides.track != nil || archivedMetadata?.distanceSource == .appleHealth
+            || archivedMetadata?.routeMayBeFromAppleHealth == true
+        guard metadata.distanceSource == .gps, trackIsAppleHealths else { return }
+        metadata.distanceSource = .appleHealth
+    }
+
+    /// What the rebuild took from Apple Health, marked so the iCloud upload
+    /// and a provider that may train on its input leave it out: the distance
+    /// (`markAppleHealthTrackDistance`), and a route read from Apple Health
+    /// (`trackIsFromAppleHealth`) with the elevation measured along it when no
+    /// barometer reading was kept (`applyGPSElevation`). Both marks are
+    /// written on every rebuild, false when the phone measured them or there
+    /// is no route, so an unmarked rebuilt workout is one saved before the
+    /// marks were kept (`WorkoutMetadata.routeMayBeFromAppleHealth`).
+    static func markAppleHealthReadings(
+        in metadata: inout WorkoutMetadata, recovered: RecoveredWorkout, overrides: Overrides, prepared: Prepared
+    ) {
+        markAppleHealthTrackDistance(in: &metadata, overrides: overrides, archived: prepared.existingSession)
+        let fromAppleHealth = metadata.gpsPolyline != nil && trackIsFromAppleHealth(overrides: overrides, prepared: prepared)
+        metadata.routeFromAppleHealth = fromAppleHealth
+        metadata.elevationFromAppleHealth = fromAppleHealth && recovered.baroSamples.isEmpty
+    }
+
+    /// Whether the rebuild's track was read from Apple Health: an Apple Watch
+    /// workout's route (`Overrides.track`), or, with no crash backup to take
+    /// the phone's own track from, the stored route of a workout whose route
+    /// was one (`sourceStreams`).
+    static func trackIsFromAppleHealth(overrides: Overrides, prepared: Prepared) -> Bool {
+        if overrides.track != nil { return true }
+        return prepared.workoutRecord == nil && prepared.existingSession?.workoutMetadata?.routeMayBeFromAppleHealth == true
     }
 
     /// The figures recomputed from the kept samples (`applySampleDerivedFields`)
@@ -465,7 +519,8 @@ enum WorkoutRecoveryService {
     /// Run the analyzer and dress the result up as stored metadata.
     ///
     /// The rows the crash backup marked as heart rate from Apple Health keep
-    /// their markers, so the iCloud upload leaves that heart rate out.
+    /// their markers, so the iCloud upload leaves that heart rate out, and
+    /// the rows it marked as the pedometer's keep theirs.
     ///
     /// Re-finalizing with the GPS backup already gone (a trim of a saved
     /// workout) works from the archived copy's stored track and samples
@@ -485,15 +540,15 @@ enum WorkoutRecoveryService {
             liveSamples: recovered.liveSamples, reason: reason,
             overrideDistanceMeters: overrides.distanceMeters
         )
+        Self.markAppleHealthReadings(in: &metadata, recovered: recovered, overrides: overrides, prepared: prepared)
         metadata.healthKitHROffsets = Self.healthKitHROffsets(recovered.backupHealthKitHROffsets, in: recovered.liveSamples)
+        metadata.pedometerOffsets = WorkoutMetadata.pedometerOffsets(recovered.backupPedometerOffsets, in: recovered.liveSamples)
         metadata.pauseSpans = WorkoutPauseSpan.spans(of: recovered.pauses)
         metadata.activeSeconds = recovered.durationSec
-        Self.attachSensorTrace(to: &metadata, prepared: prepared, recovered: recovered)
-        if recovered.baroSamples.isEmpty {
-            Self.applyGPSElevation(to: &metadata, track: recovered.track, starts: recovered.trackSegmentStarts)
-        }
+        Self.attachSensorTraceAndElevation(to: &metadata, prepared: prepared, recovered: recovered)
         Self.attachRouteExtrapolation(to: &metadata, track: recovered.track, sport: recovered.sport, archive: deps.archive, savedRouteStore: deps.savedRouteStore)
         Self.applyKeptSampleFields(to: &metadata, recovered: recovered, archived: prepared.existingSession, settings: settings)
+        metadata.recordProfileFigures(of: settings)
         Self.attachAnalysisSnapshot(to: &metadata, sport: recovered.sport, durationSec: recovered.durationSec, rrPoints: recovered.rrPoints, settings: settings)
         return metadata
     }
@@ -549,8 +604,9 @@ enum WorkoutRecoveryService {
     ///
     ///   • `overrideDistanceMeters` beats the GPS-derived distance. It carries
     ///     HealthKit's passive walking/running total, which the Watch or phone
-    ///     logs even when the app's own GPS track was cut short by the crash.
-    ///     Guarded on `> 0` so a zero never overwrites a real distance.
+    ///     logs even when the app's own GPS track was cut short by the crash,
+    ///     and is marked as Apple Health's (`distanceSource`). Guarded on
+    ///     `> 0` so a zero never overwrites a real distance.
     ///   • Elevation comes from the barometer, not the track. A pressure
     ///     sensor keeps working when GPS does not, and it is the more accurate
     ///     source for gain/loss regardless.
@@ -592,8 +648,10 @@ enum WorkoutRecoveryService {
     ) -> WorkoutMetadata {
         var metadata = WorkoutMetadata(sport: sport)
         metadata.distanceMeters = computed.distanceMeters
+        metadata.distanceSource = (computed.distanceMeters ?? 0) > 0 ? .gps : nil
         if let forced = overrideDistanceMeters, forced > 0 {
             metadata.distanceMeters = forced
+            metadata.distanceSource = .appleHealth
         }
         applyBarometricElevation(to: &metadata, baroSamples: baroSamples)
         metadata.gpsPolyline = computed.gpsPolyline
@@ -617,15 +675,30 @@ enum WorkoutRecoveryService {
     /// (`carryForward`). Each field is filled only when the new value is
     /// absent — a real recomputed value always wins.
     static func backfillRouteFields(into metadata: inout WorkoutMetadata, from existing: WorkoutMetadata) {
-        if (metadata.distanceMeters ?? 0) == 0 { metadata.distanceMeters = existing.distanceMeters }
-        if metadata.splits?.isEmpty ?? true { metadata.splits = existing.splits }
+        if (metadata.distanceMeters ?? 0) == 0 {
+            metadata.distanceMeters = existing.distanceMeters
+            metadata.distanceSource = existing.distanceSource
+        }
+        if metadata.splits?.isEmpty ?? true {
+            metadata.splits = existing.splits
+            if existing.routeMayBeFromAppleHealth { metadata.routeFromAppleHealth = true }
+        }
         if metadata.gpsPolyline == nil {
             metadata.gpsPolyline = existing.gpsPolyline
             metadata.gpsFixTimes = existing.gpsFixTimes
             metadata.gpsSegmentStarts = existing.gpsSegmentStarts
+            metadata.routeFromAppleHealth = existing.routeMayBeFromAppleHealth
         }
+        backfillElevation(into: &metadata, from: existing)
+    }
+
+    /// The archived elevation where the rebuild has none, with its mark when
+    /// it was measured along a route read from Apple Health.
+    private static func backfillElevation(into metadata: inout WorkoutMetadata, from existing: WorkoutMetadata) {
+        guard metadata.elevationGainMeters == nil || metadata.elevationLossMeters == nil else { return }
         if metadata.elevationGainMeters == nil { metadata.elevationGainMeters = existing.elevationGainMeters }
         if metadata.elevationLossMeters == nil { metadata.elevationLossMeters = existing.elevationLossMeters }
+        if existing.elevationMayBeFromAppleHealth { metadata.elevationFromAppleHealth = true }
     }
 
     // MARK: - Pure resolution steps
@@ -666,65 +739,6 @@ enum WorkoutRecoveryService {
             return selection.points
         }
         return SessionRecoveryMath.longerRecording(existing: diskPoints, strapRR: strap)
-    }
-
-    // MARK: - Trailing-rest trim
-
-    /// Rest vs working HR come from percentiles (robust to off-body noise and a
-    /// few wild beats): the 10th percentile ≈ resting / strap-on-a-chair, the
-    /// 90th ≈ working HR. "Clearly above rest" marks a window as active, and
-    /// the line the HR drops below at the end of the workout is where the
-    /// trailing rest begins.
-    ///
-    /// Only trims when the drop is SUSTAINED — matching "HR drops clearly for
-    /// 1–2 minutes": the beats after the last active window must last
-    /// `minimumTrailingRestMs` of real time (`BeatTimeline.spanMs`), not a
-    /// beat count, which lasts less the higher the HR.
-    static func trimTrailingRest(_ points: [RRPoint]) -> [RRPoint] {
-        let windowBeats = 20
-        guard points.count > windowBeats * 8 else { return points }
-        let windows = windowedHeartRates(points, windowBeats: windowBeats)
-        let valid = windows.filter { $0 > 0 }.sorted()
-        guard valid.count > 8 else { return points }
-        let restHR = valid[Int(Double(valid.count) * 0.10)]
-        let peakHR = valid[min(valid.count - 1, Int(Double(valid.count) * 0.90))]
-        guard peakHR - restHR >= 10 else { return points } // too flat to call
-        let threshold = restHR + (peakHR - restHR) * 0.35
-        var lastActiveWindow = -1
-        for (idx, hr) in windows.enumerated() where hr >= threshold { lastActiveWindow = idx }
-        guard lastActiveWindow >= 0, lastActiveWindow < windows.count - 1 else { return points }
-        guard BeatTimeline.spanMs(Array(points[((lastActiveWindow + 1) * windowBeats)...])) >= minimumTrailingRestMs else { return points }
-        let cutWindow = min(windows.count, lastActiveWindow + 1 + 2) // short cooldown
-        return Array(points[0 ..< min(points.count, cutWindow * windowBeats)])
-    }
-
-    /// Shortest trailing rest that is trimmed: the lower end of "1–2 minutes".
-    static let minimumTrailingRestMs: Int64 = 60_000
-
-    /// Windowed HR across the whole recording.
-    private static func windowedHeartRates(_ points: [RRPoint], windowBeats: Int) -> [Double] {
-        var windows: [Double] = []
-        var i = 0
-        while i + windowBeats <= points.count {
-            windows.append(meanHeartRate(points[i ..< i + windowBeats]))
-            i += windowBeats
-        }
-        return windows
-    }
-
-    /// Mean heart rate over the beats inside 300–2000 ms, or nil when there
-    /// are none: dropout gaps and artifact beats would otherwise pull the
-    /// snapshot's mean far from what the user's heart did.
-    private static func plausibleMeanHeartRate(_ points: [RRPoint]) -> Double? {
-        let mean = meanHeartRate(points[...])
-        return mean > 0 ? mean : nil
-    }
-
-    private static func meanHeartRate(_ slice: ArraySlice<RRPoint>) -> Double {
-        let valid = slice.map { Double($0.rr_ms) }.filter { $0 >= 300 && $0 <= 2000 }
-        guard !valid.isEmpty else { return 0 }
-        let meanRR = valid.reduce(0, +) / Double(valid.count)
-        return meanRR > 0 ? 60_000.0 / meanRR : 0
     }
 
     // MARK: - User-facing copy
@@ -801,5 +815,64 @@ extension WorkoutRecoveryService {
     static func splitTrailingRest(_ points: [RRPoint]) -> (kept: [RRPoint], dropped: [RRPoint]) {
         let kept = trimTrailingRest(points)
         return (kept, Array(points[kept.count...]))
+    }
+
+    // MARK: - Trailing-rest trim
+
+    /// Rest vs working HR come from percentiles (robust to off-body noise and a
+    /// few wild beats): the 10th percentile ≈ resting / strap-on-a-chair, the
+    /// 90th ≈ working HR. "Clearly above rest" marks a window as active, and
+    /// the line the HR drops below at the end of the workout is where the
+    /// trailing rest begins.
+    ///
+    /// Only trims when the drop is SUSTAINED — matching "HR drops clearly for
+    /// 1–2 minutes": the beats after the last active window must last
+    /// `minimumTrailingRestMs` of real time (`BeatTimeline.spanMs`), not a
+    /// beat count, which lasts less the higher the HR.
+    static func trimTrailingRest(_ points: [RRPoint]) -> [RRPoint] {
+        let windowBeats = 20
+        guard points.count > windowBeats * 8 else { return points }
+        let windows = windowedHeartRates(points, windowBeats: windowBeats)
+        let valid = windows.filter { $0 > 0 }.sorted()
+        guard valid.count > 8 else { return points }
+        let restHR = valid[Int(Double(valid.count) * 0.10)]
+        let peakHR = valid[min(valid.count - 1, Int(Double(valid.count) * 0.90))]
+        guard peakHR - restHR >= 10 else { return points } // too flat to call
+        let threshold = restHR + (peakHR - restHR) * 0.35
+        var lastActiveWindow = -1
+        for (idx, hr) in windows.enumerated() where hr >= threshold { lastActiveWindow = idx }
+        guard lastActiveWindow >= 0, lastActiveWindow < windows.count - 1 else { return points }
+        guard BeatTimeline.spanMs(Array(points[((lastActiveWindow + 1) * windowBeats)...])) >= minimumTrailingRestMs else { return points }
+        let cutWindow = min(windows.count, lastActiveWindow + 1 + 2) // short cooldown
+        return Array(points[0 ..< min(points.count, cutWindow * windowBeats)])
+    }
+
+    /// Shortest trailing rest that is trimmed: the lower end of "1–2 minutes".
+    static let minimumTrailingRestMs: Int64 = 60_000
+
+    /// Windowed HR across the whole recording.
+    private static func windowedHeartRates(_ points: [RRPoint], windowBeats: Int) -> [Double] {
+        var windows: [Double] = []
+        var i = 0
+        while i + windowBeats <= points.count {
+            windows.append(meanHeartRate(points[i ..< i + windowBeats]))
+            i += windowBeats
+        }
+        return windows
+    }
+
+    /// Mean heart rate over the beats inside 300–2000 ms, or nil when there
+    /// are none: dropout gaps and artifact beats would otherwise pull the
+    /// snapshot's mean far from what the user's heart did.
+    private static func plausibleMeanHeartRate(_ points: [RRPoint]) -> Double? {
+        let mean = meanHeartRate(points[...])
+        return mean > 0 ? mean : nil
+    }
+
+    private static func meanHeartRate(_ slice: ArraySlice<RRPoint>) -> Double {
+        let valid = slice.map { Double($0.rr_ms) }.filter { $0 >= 300 && $0 <= 2000 }
+        guard !valid.isEmpty else { return 0 }
+        let meanRR = valid.reduce(0, +) / Double(valid.count)
+        return meanRR > 0 ? 60_000.0 / meanRR : 0
     }
 }

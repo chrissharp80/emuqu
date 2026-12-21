@@ -1,7 +1,8 @@
 import Foundation
 
 // The per-tier sub-scores: the individual factor computations that the z-score
-// mapping and tier composition in `RecoveryScoreCalculator.swift` combine.
+// mapping (`RecoveryScoreCalculator+ZScoreMapping.swift`) and the tier
+// composition in `RecoveryScoreCalculator.swift` combine.
 
 extension RecoveryScoreCalculator {
     // MARK: - Tier 1: HRV Recovery Score
@@ -64,7 +65,7 @@ extension RecoveryScoreCalculator {
         // Reduced day-to-day variability signals overreaching (Plews); excessive
         // variability signals instability. Deductions only.
         score += cvAdjustment(stats.lnRmssdCV7Day)?.points ?? 0
-        score += ansBalanceAdjustment(ansBalance)
+        score += pnsSnsGapRecoveryAdjustment(ansBalance)
         score -= baselineStalenessPenalty(stats: stats, referenceDate: referenceDate)?.penalty ?? 0
         return score
     }
@@ -226,15 +227,16 @@ extension RecoveryScoreCalculator {
         return nil
     }
 
-    /// ANS balance (PNS − SNS). Kubios indices (Tarvainen et al. 2014) are
-    /// z-scores against Nunan et al. 2010 population norms. When the composite
-    /// shows sympathetic dominance that RMSSD alone misses — elevated stress
-    /// index, low pNN50, compressed Poincaré geometry — pull the score down.
-    ///
-    /// The ±0.5 deadband absorbs measurement noise: small deviations from the
-    /// population mean are not actionable, and scoring them would make the
-    /// number twitch for no reason the user could act on.
-    static func ansBalanceAdjustment(_ ansBalance: Double?) -> Double {
+    /// Points on the HRV factor for the gap between the PNS and SNS indices
+    /// (PNS − SNS): −6 below −1.5, −3 below −0.5, +2 at +1.5 or above, none
+    /// in between. The indices are this app's equal-weight composites of
+    /// Kubios' published inputs (`StressAnalysis`, the note above the PNS /
+    /// SNS indices), not Kubios' own values. The gap, its bands and its
+    /// points are ours and have never been validated against any measure of
+    /// autonomic state (register `pns-sns-gap-recovery`). Distinct from the
+    /// legacy readiness score's adjustment on the same gap
+    /// (`StressAnalysis.pnsSnsGapReadinessAdjustment`).
+    static func pnsSnsGapRecoveryAdjustment(_ ansBalance: Double?) -> Double {
         guard let bal = ansBalance else { return 0 }
         if bal < RecoveryScoreConstants.HRVAdjustments.ansStrongSympathetic {
             return RecoveryScoreConstants.HRVAdjustments.ansStrongSympPenalty

@@ -116,7 +116,6 @@ final class UserSettingsDecodeContractTests: XCTestCase {
         s.avatarImageData = Data([1, 2, 3])
         s.batteryLowAlertsEnabled = false
         s.coachAlertsEnabled = false
-        s.preserveClipboardForPaste = false
         s.preferredSTTProvider = .whisperKit
         s.enableMileMarkerNotifications = true
         s.mileMarkerInterval = .everyKilometer
@@ -163,6 +162,14 @@ final class UserSettingsDecodeContractTests: XCTestCase {
         let decoded = try JSONDecoder().decode(UserSettings.self, from: Data(json.utf8))
 
         XCTAssertEqual(decoded.typicalSleepHours, UserSettings().typicalSleepHours)
+        XCTAssertTrue(decoded.hasCompletedOnboarding)
+    }
+
+    /// Settings stored while the clipboard setting existed still decode, with
+    /// every other value kept.
+    func testRetiredClipboardSettingStillDecodes() throws {
+        let json = #"{"preserveClipboardForPaste": true, "hasCompletedOnboarding": true}"#
+        let decoded = try JSONDecoder().decode(UserSettings.self, from: Data(json.utf8))
         XCTAssertTrue(decoded.hasCompletedOnboarding)
     }
 
@@ -230,6 +237,27 @@ final class UserSettingsDecodeContractTests: XCTestCase {
         XCTAssertEqual(restored.birthday, Date(timeIntervalSince1970: 400_000_000))
         XCTAssertEqual(restored.biologicalSex, .male)
         XCTAssertEqual(restored.profileFieldsFromHealth, [.birthday])
+    }
+
+    /// The weights the VO2max estimate dated stay off the backup, and away
+    /// from a provider that may train on its input, when Settings filled
+    /// them from Apple Health or dated them before that was recorded; the
+    /// typed ones go. A restore puts this device's back among them.
+    func testWeightsDatedFromAppleHealthStayOffTheBackupAndSurviveARestore() {
+        let typed = VO2SettingsWeight(date: Date(timeIntervalSince1970: 2_000), value: 79, filledFromAppleHealth: false)
+        let filled = VO2SettingsWeight(date: Date(timeIntervalSince1970: 3_000), value: 81, filledFromAppleHealth: true)
+        let unrecorded = VO2SettingsWeight(date: .distantPast, value: 80, filledFromAppleHealth: nil)
+        var local = UserSettings()
+        local.vo2MaxEstimate.typedWeights = [unrecorded, typed, filled]
+
+        let uploaded = local.withoutHealthFilledProfile()
+        XCTAssertEqual(uploaded.vo2MaxEstimate.typedWeights, [typed])
+        XCTAssertEqual(HealthDataShaping.settings(local, sharing: .withoutAppleHealth).vo2MaxEstimate.typedWeights, [typed])
+        XCTAssertEqual(HealthDataShaping.settings(local, sharing: .allData).vo2MaxEstimate.typedWeights, [unrecorded, typed, filled])
+
+        XCTAssertEqual(uploaded.keepingHealthFilledProfile(of: local).vo2MaxEstimate.typedWeights, [unrecorded, typed, filled])
+        let olderBackup = local.keepingHealthFilledProfile(of: local)
+        XCTAssertEqual(olderBackup.vo2MaxEstimate.typedWeights, [unrecorded, typed, filled], "a backup that still holds them gets no second copy")
     }
 
     /// A broadcast setting restored from the iCloud backup comes back on, but

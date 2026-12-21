@@ -114,17 +114,11 @@ enum UserCorrectionDetector {
         "elevation", "spo2", "temperature"
     ]
 
-    /// Common misspellings / voice-transcription variants → canonical key.
-    /// Users type and dictate "BSB" or "TSP" for TSB; without these the
-    /// correction is missed and the AI keeps quoting its stale cache value. Value
-    /// extraction requires a number adjacent to the token ("tsp is -8.8"),
-    /// which makes a teaspoon/typo collision implausible in this context.
-    private static let metricAliases: [String: String] = [
-        "bsb": "tsb", "tsp": "tsb", "tbs": "tsb",
-        "atrl": "atl", "clt": "ctl", "acrw": "acwr",
-        // The app's HRV is RMSSD, and "my HRV is 38" is how people say it.
-        "hrv": "rmssd"
-    ]
+    /// Other names for a known metric: the app's HRV is RMSSD, and "my HRV
+    /// is 38" is how people say it. A misspelling is not a name: a value the
+    /// user states under one still stands, because the verifier never
+    /// overwrites a number the user wrote (`MetricsVerifier.verifyReply`).
+    private static let metricAliases: [String: String] = ["hrv": "rmssd"]
 
     /// Words that also appear next to numbers the user is only quoting or
     /// describing ("sleep 8 hours?", "recovery 45 seems low"): these count
@@ -153,8 +147,8 @@ enum UserCorrectionDetector {
             remaining = found.remainder
             record(found, as: metric, into: &signals)
         }
-        // Fold typo/transcription variants into their canonical metric, but
-        // never overwrite a value the user stated with the correct spelling.
+        // Fold another name into its metric, but never overwrite a value the
+        // user stated under the metric's own name.
         for (alias, canonical) in metricAliases {
             if let found = extractValue(for: alias, in: remaining) { record(found, as: canonical, into: &signals) }
         }

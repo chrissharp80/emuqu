@@ -147,11 +147,16 @@ single model for the duration of a voice session.
 
 Apple Intelligence gets the tools that fit its budget through
 `LanguageModelSession(tools:)` and runs all of them but `web_search`,
-which `AppleToolDispatcher` refuses (the query would go to Tavily,
-which only the cloud consent sheet discloses). `providerCanSearchWeb`
+which `AppleToolDispatcher` refuses (the query would go to Tavily or
+Anthropic, which only the cloud consent sheet discloses). `providerCanSearchWeb`
 is false for Apple, so when `messageNeedsWebSearch(text)` detects a web
 search and the turn resolved to Apple, it goes to the first consented
-cloud provider in registry order instead. No consented cloud → it stays
+cloud provider in registry order instead. `messageNeedsWebSearch` reads
+the same phrase patterns as the router's classifier (`CapabilityMarkers`,
+English and the languages the app ships). A request for one of the app's
+own actions stays with Apple even when a word in it reads as the web ("save
+this route as Sunset Loop"), and "look up my HRV" is a lookup in the user's
+own data, not a web search. No consented cloud → it stays
 on Apple. Email, contacts, directions and route requests stay on Apple.
 
 ### Web-search escalation
@@ -163,7 +168,7 @@ morgen früh regnen?"), so they reach Apple. When Apple's model then calls
 picks the model the override above would, with the same limits (Apple
 selected, any mode but Manual, the first available consented cloud),
 plus two more: web search is on in Settings, and that cloud can search
-(a Tavily key is saved, or it is Anthropic). `AppleToolDispatcher` ends
+(a search route exists: a Tavily key, or Claude set up with its notice accepted). `AppleToolDispatcher` ends
 the Apple attempt only if none of Apple's reply has been shown
 (`AppleReplyGate`) and no tool that changes the user's data ran this
 turn; the chat then runs the turn on that cloud model, and the bubble
@@ -291,7 +296,7 @@ full instructions and lean on prompt caching.
    structured `FactValue`.
 3. The result goes back in a continuation message. The model either asks
    for another tool (chained lookup) or composes a text answer.
-4. Hard cap: **8 tool calls per turn** (`AssistantToolRunner+Tools.maxToolCallsPerTurn`).
+4. Hard cap: **8 tool calls per turn** (`AssistantToolRunner.maxToolCallsPerTurn`).
    On the 9th the resolver returns a synthetic
    `{"status":"missing","reason":"tool budget exceeded"}`, and we give the
    model one more pass to compose a closing sentence before force-exiting
@@ -306,10 +311,16 @@ Apple answer per-workout history queries within the 4K window.
 Apple's tool-use lives behind a thin adapter:
 
 - **[`AppleToolCatalog.wrap(_:handler:)`](../Emuqu/Sources/Assistant/Providers/AppleFoundationToolAdapter.swift)** —
-  wraps each `ToolSpec` in a `Tool<Arguments, Output>` where
-  `Arguments = AppleToolArgs(@Guide argumentsJSON: String)` and
-  `Output = String`. One adapter shape for the whole catalog (24 read tools plus up to 20 action tools);
-  the adapter forwards `argumentsJSON` to the dispatcher.
+  wraps each `ToolSpec` in a `Tool` whose `Arguments` is `GeneratedContent`
+  and whose `parameters` is a `GenerationSchema` built from the spec's own
+  parameters (`AppleToolSchema`: each by its name and type, the required
+  ones present), so guided generation holds every call to the tool's
+  parameters. `Output = String`. The adapter forwards the arguments'
+  `jsonString`, a JSON object of those parameters, to the dispatcher. A
+  spec whose parameters make no schema is left out of the session, logged.
+  A call whose arguments are not a JSON object (from any provider) gets
+  `invalidParameter` back (`CompactToolRouter.argumentRefusal`), never the
+  tool's default answer.
 - **[`AppleToolDispatcher.shared`](../Emuqu/Sources/Assistant/Providers/AppleToolDispatcher.swift)** —
   `@MainActor` singleton. Before each Apple-routed send,
   `AssistantViewModel.dispatch()` calls
@@ -322,8 +333,10 @@ Apple's tool-use lives behind a thin adapter:
   schema teaches absence semantics structurally instead of via a
   prompt rule.
 - **[`AppleContextCompactor`](../Emuqu/Sources/Assistant/Facts/AppleContextCompactor.swift)** —
-  Apple's `LanguageModelSession` enforces a 4,096-token combined
-  ceiling (system + transcript + tools + response). Without
+  Apple's `LanguageModelSession` enforces a combined ceiling (system +
+  transcript + tools + response) the model reports
+  (`SystemLanguageModel.contextSize`, read from iOS 26: 4,096 tokens there,
+  8,192 measured on iOS 27; never planned below 4,096). Without
   compaction, a 20-turn voice conversation hits
   `.exceededContextWindowSize` around turn 12-15. The compactor
   drops oldest user/assistant pairs verbatim once the transcript
@@ -404,7 +417,7 @@ GetMeBackView UI:
 **Score-architecture facts** — let the AI answer
 questions about the v3.oct2026 score change without inferring from
 indirect signals. Live-evaluated, no caching:
-- `score.algorithm.version` — `"v3.38.dec2026"`. Carries the description
+- `score.algorithm.version` — `"v3.39.dec2026"`. Carries the description
   of what changed and the citation behind it (Impellizzeri 2020/2021)
   so the AI has full context when the user asks.
 - `score.history.recomputed_under_v2` — Bool. False when an upgrading
@@ -525,7 +538,9 @@ Rd in 0.4 miles" instead of "a climb at distance 412 m."
   user pre-declared for this workout
 - `workout.live.thresholds.any_breaching` — cheap bool guard
 - `workout.live.thresholds.breach_state` — per-threshold breach seconds
-  vs debounce
+  vs debounce; for DeepSeek and Gemini a threshold on a reading the Apple
+  Watch or the iPhone's pedometer supplied answers
+  `notSharedWithProvider` (`thresholdBreachWithheld`)
 - `workout.live.interval.active` — bool
 - `workout.live.interval.current_step` — label + step number + elapsed
   + remaining
@@ -533,13 +548,17 @@ Rd in 0.4 miles" instead of "a climb at distance 412 m."
 - `workout.live.hrr_capture_status` — coarse state of the post-Stop HRR
   capture window
 
-**Web search** (`web.*`) — opt-in window onto the open web via Tavily:
+**Web search** (`web.*`) — opt-in window onto the open web via Tavily,
+or, with no Tavily key and Claude set up, via Anthropic's search with
+the user's Claude key (`ClaudeWebSearchRelay`: the screened query alone,
+in a request of its own):
 
 - `web.available` — bool; true iff the user enabled web search in
-  Settings AND a Tavily key is set. AI calls this first to avoid wasted
+  Settings AND a search route exists (a Tavily key, or Claude set up
+  with its notice accepted). AI calls this first to avoid wasted
   action calls.
-- `web.search(query, intent?, max_results?)` `[ACTION]` — runs a Tavily
-  search constrained to a curated authority-domain whitelist:
+- `web.search(query, intent?, max_results?)` `[ACTION]` — runs a search
+  constrained to a curated authority-domain whitelist:
   - `intent: "research"` (default) — PubMed, scholar.google,
     frontiersin, intervals.icu, fellrnr, joefrielsblog, alancouzens,
     Stephen Seiler, Marco Altini, Kubios, EliteHRV, HRV4Training, Oura,
@@ -548,7 +567,20 @@ Rd in 0.4 miles" instead of "a climb at distance 412 m."
     Tacx, Saris, Apple, Zwift official docs
   - `intent: "general"` — open web (only when neither fits)
   - All searches additionally exclude pinterest.com, quora.com,
-    answers.yahoo.com, wikihow.com, ehow.com.
+    answers.yahoo.com, wikihow.com, ehow.com. Anthropic takes an
+    allowed or a blocked list, not both, so on the Claude route only a
+    general search sends the exclude list.
+  - Every query passes `WebSearchQueryScreen` before it is sent, from
+    every cloud model, Claude included. A query holding a numeric
+    character, a number written as a word, ordinal, decade or counting
+    word ("dozen") in a language it may be written in, or a Roman numeral
+    from II to LXXXIX (`SpelledNumberWords`, from ICU's spell-out rules for
+    every shipped language plus the forms they do not write), an age band,
+    or a word for a sex, a third-person pronoun that says one, or a life
+    stage only one sex goes through (`WebSearchPersonalWords`) is refused
+    with `invalidParameter`, and the model searches again with a general
+    question and tells the user their details were kept out; `SpO2`,
+    `VO2max`, `alpha1`, `H10` and the like pass.
 
 The system-prompt overlay enforces five hard rules for web search:
 prefer user's own data, results are reference material (never medical
@@ -561,6 +593,12 @@ Reads:
 - `routes.library.count` — scalar count of saved routes
 - `routes.library.list` — every saved route with id / name / sport /
   created_at / distance / ascent / descent / climb_count
+
+For DeepSeek and Gemini both leave out a route made from an Apple Watch
+route, or saved before where it came from was kept
+(`SavedRoute.mayBeFromAppleHealth`); a rename, engage or `app.task`
+`delete_route` naming one answers `notSharedWithProvider`, not that no
+route has that name.
 
 Mutations (the catalog's first action tools — see "Mutation tools" §
 below):
@@ -650,8 +688,9 @@ but the contract is stricter:
    an email or a tool result is shown to the user before it is saved. `assistant.email.compose` stages a draft only when
    its `user_quote` appears in the user's latest message, and stages the same draft (recipients, subject and body) once
    per turn: a repeat answers `status=already_staged` and opens no second composer (`AssistantEmailBridge.stageOncePerTurn`).
-8. **No retry elsewhere after a change.** Once a mutating tool
-   (`AssistantToolRunner.mutatingToolNames`) has run in a turn, a provider
+8. **No retry elsewhere after a change.** Once a tool call whose action
+   declares a change for its operation (`ActionWritePolicy`,
+   `CompactToolRouter.declaredWrite`) has run in a turn, a provider
    failure ends the turn instead of handing it to another model, so the
    action is not repeated. So does a fallback that ran one and then wrote no
    reply: the reply gets a short note that an action ran, and the next
@@ -662,6 +701,17 @@ but the contract is stricter:
    and sends nothing, and the turn ends before anything goes back to the
    model. Withdrawing consent also stops a turn streaming from that
    provider, keeping the text already shown.
+10. **Apple Health stays with providers that do not train on it.** Each
+    round resolves its tool calls through the registry for its own
+    provider (`TurnFactRegistries.registry(for:)`). DeepSeek and Gemini
+    (`ProviderID.dataUse == .mayTrainModels`) get a registry built from
+    shaped inputs (`FactArchive`, shaped settings, `FactTrainingMetrics`,
+    `LiveWorkoutFeed`, no HealthKit manager), so no tool returns a value
+    read from Apple Health or the iPhone's pedometer; keys answered from Apple
+    Health return `missingReason: notSharedWithProvider` with the
+    assistants that can answer (`AppleHealthWithheld`). The model says so
+    instead of guessing. Apple's dispatcher and record answers use the
+    whole-data registry (on-device).
 
 The action entries the model can call are listed in
 `CompactToolRouter.allowedActionNames`: artifacts add / update_status,
@@ -827,6 +877,18 @@ The system prompt has hard rules forbidding fabrication:
   photo), say so ONCE and stop. Do not promise future updates will
   help."
 
+Behind the prompt the app checks the numbers itself
+([`FLO_ARCHITECTURE.md`](FLO_ARCHITECTURE.md) §3.4 and §11). Every number
+a reply states must be in the data the model was given that turn: a tool
+result, the data block (which carries the changes the app computed
+against the session before and the baseline), or the user's own messages,
+never Flo's earlier replies. A number with a unit comes only from a value
+of that kind (53 bpm never grounds "53 ms"), and a difference or percent
+change counts only between two values of one unit in the same sentence.
+Training-load, overnight and sleep numbers are checked against the app's
+stored values at the rounding the reply writes them to; a number the user
+stated is never overwritten.
+
 ### Sports-science framing rules
 
 Three additional system-prompt rules govern how the AI talks about
@@ -838,8 +900,9 @@ training-load metrics:
   training is above your usual range" instead of "ACWR is 1.42." Direct
   user requests for an abbreviation by name ("what's my ACWR?") are
   still honoured — that's an explicit ask.
-- **Recovery-score architecture (v3.oct2026).** The score is HRV (60%) +
-  Sleep (25%) + Vitals (15%). Training load is NOT in it — never tell
+- **Recovery-score architecture.** The prompt states the weights the
+  score uses, read from `ScoringWeights` (`ScoreWeightsText`), so they
+  cannot drift from the score. Training load is NOT in it — never tell
   the user the score "penalised them for high training load." Heavy
   training shows up via its downstream effect on HRV, not as a separate
   term. When the user asks "why didn't training move my score?", explain
@@ -869,7 +932,7 @@ The base persona has a stricter `BREVITY` block that applies to ALL
 sends (typed and voice):
 
 - Lead with the answer. The first sentence MUST contain the
-  headline number. "RMSSD 48 ms today vs 41 ms yesterday — up 17 %."
+  headline number. "Recovery 72, slightly down from 76 yesterday."
 - 1–3 sentences for "how am I doing" / "vs yesterday" / "what's my X"
   questions.
 - NEVER emit `<data>...</data>` blocks, "let me check", "looking at
@@ -959,7 +1022,7 @@ are designed to respect user-reported observations.
 | Fact catalog tools + resolver | [`Emuqu/Sources/Assistant/Facts/FactCatalog.swift`](../Emuqu/Sources/Assistant/Facts/FactCatalog.swift), [`Emuqu/Sources/Assistant/Facts/AppFactResolver.swift`](../Emuqu/Sources/Assistant/Facts/AppFactResolver.swift) |
 | Tool schema → provider body | [`Emuqu/Sources/Assistant/Providers/AnthropicProvider.swift`](../Emuqu/Sources/Assistant/Providers/AnthropicProvider.swift), [`Emuqu/Sources/Assistant/Providers/OpenAICompatibleStreamer.swift`](../Emuqu/Sources/Assistant/Providers/OpenAICompatibleStreamer.swift), [`Emuqu/Sources/Assistant/Providers/GeminiProvider.swift`](../Emuqu/Sources/Assistant/Providers/GeminiProvider.swift) |
 | Apple Tool adapter + dispatcher | [`Emuqu/Sources/Assistant/Providers/AppleFoundationToolAdapter.swift`](../Emuqu/Sources/Assistant/Providers/AppleFoundationToolAdapter.swift), [`Emuqu/Sources/Assistant/Providers/AppleToolDispatcher.swift`](../Emuqu/Sources/Assistant/Providers/AppleToolDispatcher.swift) |
-| Apple session cache + tool wiring | [`Emuqu/Sources/Assistant/Providers/AppleFoundationProvider.swift`](../Emuqu/Sources/Assistant/Providers/AppleFoundationProvider.swift) |
+| Apple session cache + tool wiring | [`Emuqu/Sources/Assistant/Providers/AppleFoundationProvider+SessionCache.swift`](../Emuqu/Sources/Assistant/Providers/AppleFoundationProvider+SessionCache.swift) |
 | Apple 4K context compaction | [`Emuqu/Sources/Assistant/Facts/AppleContextCompactor.swift`](../Emuqu/Sources/Assistant/Facts/AppleContextCompactor.swift) |
 | Capability-axis classifier | [`Emuqu/Sources/Assistant/Facts/CapabilityClassifier.swift`](../Emuqu/Sources/Assistant/Facts/CapabilityClassifier.swift) |
 | Deterministic intent shortcut | [`Emuqu/Sources/Assistant/Facts/DeterministicIntent.swift`](../Emuqu/Sources/Assistant/Facts/DeterministicIntent.swift) |

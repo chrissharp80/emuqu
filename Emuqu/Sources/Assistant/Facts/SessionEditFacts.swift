@@ -65,7 +65,7 @@ struct SessionEditNamespace: FactNamespaceResolver {
     /// (`WorkoutSelector`: that day's latest, or the sport and position it
     /// names), the latest workout when it names no day.
     private func sessionEditTarget(workout: Bool, date: String?) -> WorkoutPick {
-        let archive = services.sessionArchive
+        let archive = services.archive
         let day = date.flatMap { $0.lowercased() == "latest" ? nil : $0 }
         guard workout else {
             let night: HRVSession? = day.map { OvernightArchive.anyByDate($0, archive: archive) } ?? OvernightArchive.latest(archive)
@@ -86,7 +86,7 @@ struct SessionEditNamespace: FactNamespaceResolver {
             return .missing(reason: .invalidParameter, detail: "`tag` is required")
         }
         if let tooLong = Self.tooLong("tag", name, limit: Self.maxTagLength) { return tooLong }
-        let known = services.settingsManager.settings.allTags.first { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }
+        let known = services.settings.allTags.first { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }
         guard adding || session.tags.contains(where: { $0.displayName.caseInsensitiveCompare(name) == .orderedSame }) else {
             return .missing(reason: .notRecorded, detail: "that session has no '\(name)' tag")
         }
@@ -117,7 +117,7 @@ struct SessionEditNamespace: FactNamespaceResolver {
     @MainActor
     private func sessionEditNewTag(_ name: String) -> ReadingTag {
         let tag = ReadingTag(name: name, colorHex: "#5E9CEB")
-        services.settingsManager.addCustomTag(tag)
+        services.saveCustomTag(tag)
         return tag
     }
 
@@ -235,9 +235,9 @@ struct SessionEditNamespace: FactNamespaceResolver {
     /// The archive write the app's screens make; it posts the change and
     /// requests the iCloud upload.
     private func sessionEditWrite(_ session: HRVSession, _ done: String, _ change: (inout HRVSession) -> Void) -> FactValue {
-        let archive = services.sessionArchive
+        let archive = services.archive
         do {
-            try archive.update(archive.archivedId(of: session.id), change)
+            try archive.updateStoredSession(session.id, change)
         } catch {
             return .missing(reason: .internalError, detail: "the change could not be saved: \(error.localizedDescription)")
         }

@@ -33,12 +33,19 @@ struct SensorManagementSheet: View {
         })
         .navigationTitle(String(localized: "Sensors", bundle: LanguageManager.appBundle))
         .accessibilityIdentifier("sensors.root")
+        // A scan started here ends with the sheet, as onboarding's does.
+        .onDisappear { stopPolarScanOnLeave() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(String(localized: "Done", bundle: LanguageManager.appBundle), action: onDismiss)
             }
         }
+    }
+
+    private func stopPolarScanOnLeave() {
+        guard polarManager.connectionState == .scanning else { return }
+        polarManager.sensorActions.stopFinding()
     }
 
     /// The confirmation for a Disconnect or Forget asked during a recording;
@@ -124,8 +131,8 @@ struct SensorManagementSheet: View {
         } else if polarManager.connectionState == .connecting {
             cancelConnectionPolarButton
         } else if !polarManager.knownDevices.isEmpty {
-            reconnectButton2
-            pairAnotherButton3
+            reconnectPolarButton
+            pairAnotherPolarButton
         } else {
             pairStrapButton
         }
@@ -138,24 +145,23 @@ struct SensorManagementSheet: View {
             if strapIsRecording {
                 pendingRelease = .disconnect
             } else {
-                polarManager.discovery.disconnect()
+                polarManager.sensorActions.dropLink()
             }
         } label: {
             Label(String(localized: "Disconnect", bundle: LanguageManager.appBundle), systemImage: "xmark.circle")
         }
     }
 
-    /// The strap is feeding a recording: streaming beats (a quick reading, an
-    /// overnight stream or a workout) or running a recording the app drives.
+    /// The strap is feeding a recording (`StrapSensorActions.feedsRecording`).
     private var strapIsRecording: Bool {
-        polarManager.isStreaming || polarManager.recordingState != .idle
+        polarManager.sensorActions.feedsRecording
     }
 
     private func strapReleaseConfirmButton(_ release: StrapRelease) -> some View {
         Button(role: .destructive) {
             pendingRelease = nil
             switch release {
-            case .disconnect: polarManager.discovery.disconnect()
+            case .disconnect: polarManager.sensorActions.dropLink()
             case let .forget(device): forgetNow(device)
             }
         } label: {
@@ -168,7 +174,7 @@ struct SensorManagementSheet: View {
 
     private var cancelConnectionPolarButton: some View {
         Button(role: .destructive) {
-            polarManager.discovery.cancelConnection()
+            polarManager.sensorActions.abandonConnect()
         } label: {
             Label(String(localized: "Cancel", bundle: LanguageManager.appBundle), systemImage: "xmark.circle")
         }
@@ -178,7 +184,7 @@ struct SensorManagementSheet: View {
 
     private var stopScanningPolarButton: some View {
         Button(role: .destructive) {
-            polarManager.discovery.stopScanning()
+            polarManager.sensorActions.stopFinding()
         } label: {
             Label(String(localized: "Stop scanning", bundle: LanguageManager.appBundle), systemImage: "stop.circle")
         }
@@ -193,7 +199,7 @@ struct SensorManagementSheet: View {
     }
 
     private func discoveredDeviceButton(_ device: PolarManager.DiscoveredDevice) -> some View {
-        DiscoveredSensorButton(name: device.name) { polarManager.discovery.connect(deviceId: device.id) }
+        DiscoveredSensorButton(name: device.name) { polarManager.sensorActions.pair(deviceId: device.id) }
     }
 
     /// Known devices list
@@ -237,25 +243,20 @@ struct SensorManagementSheet: View {
     }
 
     private func forgetNow(_ device: PolarManager.KnownDevice) {
-        if polarManager.connectionState == .connected, polarManager.connectedDeviceId == device.id {
-            polarManager.discovery.disconnect()
-        } else if polarManager.connectionState == .connecting, polarManager.pendingDeviceId == device.id {
-            polarManager.discovery.cancelConnection()
-        }
-        polarManager.pairings.removeKnownDevice(id: device.id)
+        polarManager.sensorActions.forget(deviceId: device.id)
     }
 
-    private var reconnectButton2: some View {
+    private var reconnectPolarButton: some View {
         Button {
-            polarManager.discovery.connectToLastDevice()
+            polarManager.sensorActions.reconnectLastStrap()
         } label: {
             Label(String(localized: "Reconnect", bundle: LanguageManager.appBundle), systemImage: "arrow.clockwise")
         }
     }
 
-    private var pairAnotherButton3: some View {
+    private var pairAnotherPolarButton: some View {
         Button {
-            polarManager.discovery.startScanning()
+            polarManager.sensorActions.findStraps()
         } label: {
             Label(String(localized: "Pair another", bundle: LanguageManager.appBundle), systemImage: "magnifyingglass")
         }
@@ -263,7 +264,7 @@ struct SensorManagementSheet: View {
 
     private var pairStrapButton: some View {
         Button {
-            polarManager.discovery.startScanning()
+            polarManager.sensorActions.findStraps()
         } label: {
             Label(String(localized: "Pair a strap", bundle: LanguageManager.appBundle), systemImage: "magnifyingglass")
         }
@@ -390,6 +391,15 @@ private struct FootPodRow: View {
 
     var body: some View {
         AccessorySensorRow(content: content, actions: actions)
+            .onDisappear { stopUserScanOnLeave() }
+    }
+
+    /// A scan the user started here ends with the sheet. A scan looking for
+    /// a sensor a workout is reconnecting (`pendingReconnectId`) is left to
+    /// run.
+    private func stopUserScanOnLeave() {
+        guard manager.connectionState == .scanning, manager.pendingReconnectId == nil else { return }
+        manager.stopScanning()
     }
 
     private var content: AccessorySensorRow.Content {
@@ -427,6 +437,15 @@ private struct PM5Row: View {
 
     var body: some View {
         AccessorySensorRow(content: content, actions: actions)
+            .onDisappear { stopUserScanOnLeave() }
+    }
+
+    /// A scan the user started here ends with the sheet. A scan looking for
+    /// a sensor a workout is reconnecting (`pendingReconnectId`) is left to
+    /// run.
+    private func stopUserScanOnLeave() {
+        guard manager.connectionState == .scanning, manager.pendingReconnectId == nil else { return }
+        manager.stopScanning()
     }
 
     private var content: AccessorySensorRow.Content {

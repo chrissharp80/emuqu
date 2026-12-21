@@ -4,7 +4,7 @@ import XCTest
 
 /// Migration parity tests.
 ///
-/// Each `ArchiveMigrations+Steps.swift` entry mutates the index or session files
+/// Each deferred migration step (`ArchiveMigrations*.swift`) mutates the index or session files
 /// based on a UserDefaults-flagged "have I run yet?" check. The refactor spec
 /// §§ 17-18 (Migration Safety / Data Model Versioning) requires that these
 /// migrations be verifiable: a pre-state → post-state pair, where the post
@@ -32,10 +32,9 @@ final class ArchiveMigrationParityTests: XCTestCase {
     var testSessionIds: [UUID] = []
 
     /// The done flags `runIndexMigration` checks before each backfill
-    /// (`MigrationFlag` in ArchiveMigrations+Steps.swift). They live in the host
-    /// app's standard defaults, so once any earlier run or launch set them
-    /// every backfill here would return at once. Each test clears them and
-    /// puts the host's values back afterwards.
+    /// (`MigrationFlag` in ArchiveMigrations+IndexBackfills.swift), read from
+    /// `defaults`, a suite of each test's own: the host app's launch and
+    /// iCloud pulls set the same keys in its standard defaults.
     private static let migrationDoneFlags = [
         "FlowRecovery.migration.recoveryScores.v1.done",
         "FlowRecovery.migration.endDates.v1.done",
@@ -43,7 +42,11 @@ final class ArchiveMigrationParityTests: XCTestCase {
         "FlowRecovery.migration.sleepIndexFields.v1.done",
         "FlowRecovery.migration.legacyEliteIndex.v1.done"
     ]
-    private var savedMigrationFlags: [String: Bool] = [:]
+    private var defaults = UserDefaults.standard
+    /// The backfills over this test's archive, keeping their flags in `defaults`.
+    private var migrations: ArchiveMigrations {
+        ArchiveMigrations(archive: archive, defaults: defaults)
+    }
 
     /// Capture-and-restore, not fire-and-forget.
     ///
@@ -66,8 +69,11 @@ final class ArchiveMigrationParityTests: XCTestCase {
         super.tearDown()
     }
 
-    override func setUp() {
-        super.setUp()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let name = "ArchiveMigrationParityTests.\(UUID().uuidString)"
+        defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
         archive = SessionArchive(
             directory: archiveDirectory,
             sleepScheduleProvider: {
@@ -76,7 +82,6 @@ final class ArchiveMigrationParityTests: XCTestCase {
             sessionMergeModeProvider: { .off }
         )
         testSessionIds = []
-        clearMigrationFlags()
     }
 
     override func tearDown() {
@@ -85,38 +90,17 @@ final class ArchiveMigrationParityTests: XCTestCase {
         }
         testSessionIds = []
         try? FileManager.default.removeItem(at: archiveDirectory)
-        restoreMigrationFlags()
         super.tearDown()
     }
 
-    private func clearMigrationFlags() {
-        let defaults = UserDefaults.standard
-        savedMigrationFlags = [:]
-        for key in Self.migrationDoneFlags {
-            if let value = defaults.object(forKey: key) as? Bool { savedMigrationFlags[key] = value }
-            defaults.removeObject(forKey: key)
-        }
-    }
-
-    private func restoreMigrationFlags() {
-        let defaults = UserDefaults.standard
-        for key in Self.migrationDoneFlags {
-            if let value = savedMigrationFlags[key] {
-                defaults.set(value, forKey: key)
-            } else {
-                defaults.removeObject(forKey: key)
-            }
-        }
-    }
-
     /// A backfill sets its flag only after a pass that read every session in
-    /// its work list, and the flags were cleared in setUp, so all four set
+    /// its work list, and each test's suite starts empty, so all four set
     /// after a run means each backfill ran over this archive and none failed
     /// to read a session it picked (the bare session here is picked by the
     /// sleep-index backfill: no sleepEnd, no segment count).
     private func assertEveryBackfillRan(file: StaticString = #filePath, line: UInt = #line) {
         for key in Self.migrationDoneFlags {
-            XCTAssertTrue(UserDefaults.standard.bool(forKey: key), "\(key) not set: that backfill did not run or failed to read a session", file: file, line: line)
+            XCTAssertTrue(defaults.bool(forKey: key), "\(key) not set: that backfill did not run or failed to read a session", file: file, line: line)
         }
     }
 
@@ -133,11 +117,11 @@ final class ArchiveMigrationParityTests: XCTestCase {
         let before = archive.store.entries.first { $0.sessionId == session.id }
         XCTAssertNotNil(before)
 
-        archive.migrations.runDeferredMigrations()
+        migrations.runDeferredMigrations()
         assertEveryBackfillRan()
         let afterFirstRun = archive.store.entries.first { $0.sessionId == session.id }
 
-        archive.migrations.runDeferredMigrations()
+        migrations.runDeferredMigrations()
         let afterSecondRun = archive.store.entries.first { $0.sessionId == session.id }
 
         XCTAssertEqual(afterFirstRun?.fileHash, afterSecondRun?.fileHash,
@@ -155,9 +139,6 @@ final class ArchiveMigrationParityTests: XCTestCase {
     /// launch for good.
     func testABackfillThatCannotReadASessionRetriesABoundedNumberOfTimes() throws {
         let flag = "FlowRecovery.migration.sleepIndexFields.v1.done"
-        let attemptsKey = flag + "_attempts"
-        UserDefaults.standard.removeObject(forKey: attemptsKey)
-        defer { UserDefaults.standard.removeObject(forKey: attemptsKey) }
         let session = makeCompletedSession()
         testSessionIds.append(session.id)
         _ = try archive.archive(session)
@@ -165,11 +146,11 @@ final class ArchiveMigrationParityTests: XCTestCase {
         try FileManager.default.removeItem(at: archive.state.resolveFileURL(for: entry))
 
         for pass in 1 ..< MigrationConstants.maxIncompletePasses {
-            archive.migrations.migrateSleepIndexFields()
-            XCTAssertFalse(UserDefaults.standard.bool(forKey: flag), "pass \(pass) marked a backfill done that could not read its session")
+            migrations.migrateSleepIndexFields()
+            XCTAssertFalse(defaults.bool(forKey: flag), "pass \(pass) marked a backfill done that could not read its session")
         }
-        archive.migrations.migrateSleepIndexFields()
-        XCTAssertTrue(UserDefaults.standard.bool(forKey: flag), "the backfill keeps re-reading every session on every launch")
+        migrations.migrateSleepIndexFields()
+        XCTAssertTrue(defaults.bool(forKey: flag), "the backfill keeps re-reading every session on every launch")
     }
 
     // MARK: - Index entry round-trips survive migration
@@ -185,7 +166,7 @@ final class ArchiveMigrationParityTests: XCTestCase {
             return XCTFail("Session missing from index after archive")
         }
 
-        archive.migrations.runDeferredMigrations()
+        migrations.runDeferredMigrations()
         assertEveryBackfillRan()
 
         guard let after = archive.store.entries.first(where: { $0.sessionId == session.id }) else {
@@ -220,7 +201,7 @@ final class ArchiveMigrationParityTests: XCTestCase {
         let before = archive.store.entries.first { $0.sessionId == legacy.id }
         XCTAssertEqual(before?.stressIndex, 18.2, "Pre-state: the index holds the old importer's stress index")
 
-        archive.migrations.runDeferredMigrations()
+        migrations.runDeferredMigrations()
         assertEveryBackfillRan()
 
         let after = archive.store.entries.first { $0.sessionId == legacy.id }

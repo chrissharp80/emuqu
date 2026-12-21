@@ -269,6 +269,6 @@ struct PreScorePromptView: View {
     }
 
     private func hapticMedium() {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        dependencies.services.hapticCuePlayer.play(.stepAdvanced)
     }
 }

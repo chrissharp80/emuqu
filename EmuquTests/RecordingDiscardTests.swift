@@ -12,13 +12,20 @@ final class RecordingDiscardTests: XCTestCase {
     private lazy var directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("RecordingDiscardTests-\(UUID().uuidString)", isDirectory: true)
     private lazy var archive = SessionArchive(directory: directory)
+    /// The host's paused-night marker and forgotten-session list, put back in
+    /// `tearDown`: a discard or a return to a paused night rewrites them.
+    private var hostDefaults: HostDefaults?
 
     override func setUp() async throws {
         try await super.setUp()
         isolateFromHostRecordingState()
+        hostDefaults = HostDefaults.setAside([
+            UserDefaultsKeys.pausedSessionId, "pausedSessionUsesDeviceBackup", ForgottenSessions.defaultsKey
+        ])
     }
 
     override func tearDown() async throws {
+        hostDefaults?.restore()
         do {
             try FileManager.default.removeItem(at: directory)
         } catch {
@@ -113,9 +120,6 @@ final class RecordingDiscardTests: XCTestCase {
         collector.sessionState.currentSession = second
         collector.streamingLifecycle.isPaused = true
         collector.sessionState.recordingPhase = .paused(sessionId: second.id)
-
-        let forgottenBefore = UserDefaults.standard.stringArray(forKey: ForgottenSessions.defaultsKey)
-        addTeardownBlock { UserDefaults.standard.set(forgottenBefore, forKey: ForgottenSessions.defaultsKey) }
 
         await collector.control.discardPausedRecording()
 
@@ -467,10 +471,11 @@ final class RecordingDiscardTests: XCTestCase {
         }
     }
 
-    /// Puts a directory where the archive writes its deleted-session index, so
-    /// every delete in this test's archive fails and rolls back.
+    /// Puts a directory where the archive writes its deletion records
+    /// (`deletions.json`, the write a delete depends on), so every delete in
+    /// this test's archive fails and rolls back.
     private func blockDeletedIndexWrites() throws {
-        let deletedIndex = archive.deletedIndexFile
+        let deletedIndex = archive.deletionRecordsFile
         if FileManager.default.fileExists(atPath: deletedIndex.path) {
             try FileManager.default.removeItem(at: deletedIndex)
         }

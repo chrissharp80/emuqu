@@ -67,7 +67,7 @@ import Foundation
 // aboveVT2) so we can say what it means without the user doing the math.
 // The post-summary additionally surfaces the HR at which α1 crossed 0.75 as a
 // field ESTIMATE of LT1 (aerobic threshold). It is not offered as an LTHR
-// value: LT1 is not LTHR (see ThresholdCards+Cards.swift).
+// value: LT1 is not LTHR (see ThresholdCards+LT1Estimate.swift).
 //
 // It is NOT "a validated LT1 estimate". The 0.75 crossing is validated as a
 // threshold PROXY under the cited incremental-exercise protocols; a crossing

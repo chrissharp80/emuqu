@@ -377,8 +377,9 @@ extension FitnessSummaryCards {
 /// it now stands, so the figures and narratives the assistant and the PDF
 /// read follow an in-place edit of samples, splits or elevation. Built over
 /// moving time (`HRVSession.activeWorkoutSeconds`), as the snapshot built at
-/// Stop is. Leaves the old snapshot when the workout has no samples or no
-/// duration to build from.
+/// Stop is, and notes which of its figures rest on a profile value Apple
+/// Health filled in. Leaves the old snapshot when the workout has no samples
+/// or no duration to build from.
 func rebuildAnalysisSnapshot(_ stored: inout HRVSession, settings: UserSettingsBridge) {
     guard let meta = stored.workoutMetadata,
           let samples = meta.samples, !samples.isEmpty,
@@ -393,4 +394,5 @@ func rebuildAnalysisSnapshot(_ stored: inout HRVSession, settings: UserSettingsB
         decouplingPercent: meta.decouplingPercent
     ))
     stored.workoutMetadata?.analysisSnapshot = snapshot
+    stored.workoutMetadata?.noteProfileFiguresRebuilt(with: settings.profileFromAppleHealth)
 }

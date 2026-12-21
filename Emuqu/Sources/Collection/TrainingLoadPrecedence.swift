@@ -63,8 +63,10 @@ enum TrainingLoadPrecedence {
     /// off the main actor. The default reads the FTPs from the settings
     /// snapshot.
     ///
-    /// The `.mets` tier must stay. `computedMETLoad` isn't a stored scalar,
-    /// but it reads ONLY `meta.samples` (no SettingsManager), and samples
+    /// The `.mets` tier must stay. It reads the METs load stored with the
+    /// rows (`metLoad`), so a copy whose rows' METs were left out reads the
+    /// same load; without one, `computedMETLoad` reads ONLY `meta.samples`
+    /// (no SettingsManager), and samples
     /// ARE populated by the `archive.retrieveLightweight` read in
     /// `WorkoutSummary.summary(from:archive:)` (HealthDataTypes.swift), so
     /// it's safe off-main. Without it, load is under-counted for any workout
@@ -90,7 +92,7 @@ enum TrainingLoadPrecedence {
         if let p = meta.storedPowerTSS ?? readTimePowerTSS(meta, ftp: ftp) { return (p, .power) }
         if meta.routeEstimateReplacesHRLoad, let e = meta.extrapolatedTRIMP { return (e, .routeHistory) }
         if let h = meta.hrTSS, h > 0 { return (h, .hr) }
-        if let m = meta.computedMETLoad, m > 0 { return (m, .mets) }
+        if let m = meta.storedOrComputedMETLoad, m > 0 { return (m, .mets) }
         if let l = meta.luciaTRIMP, l > 0 { return (l, .banister) }
         if let e = meta.extrapolatedTRIMP, e > 0 { return (e, .routeHistory) }
         return nil

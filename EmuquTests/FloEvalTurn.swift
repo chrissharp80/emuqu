@@ -130,11 +130,11 @@ struct FloEvalTurnDriver {
         await router.refreshPreFlightMetrics()
         let assembled = await router.assembleContextAndTools(provider: provider, model: model, turnID: turnID)
         let prompt = await router.composeSystemPromptForTurn(
-            rendered: assembled.rendered, voiceMode: voice, toolMode: !assembled.tools.isEmpty
+            for: provider.id, rendered: assembled.rendered, voiceMode: voice, toolMode: !assembled.tools.isEmpty
         )
         _ = await router.runStreamWithErrorPolicy(AssistantTurnRouter.StreamAttempt(
             provider: provider, model: model, outbound: assembled.outbound, systemPrompt: prompt,
-            tools: assembled.tools, factRegistry: assembled.factRegistry, turnID: turnID, voiceMode: voice
+            tools: assembled.tools, factRegistries: assembled.factRegistries, turnID: turnID, voiceMode: voice
         ))
     }
 

@@ -123,11 +123,10 @@ extension SessionReanalysisCoordinator {
         finishRescore(sessionId: sessionId, prior: priorScore, updated: updated, reason: reason)
     }
 
-    /// After a rescore: record the pending score change, announce the
-    /// rewritten night (`.reanalysisRewroteArchivedSession`, carried onto the
-    /// review card only while a night awaits acceptance, so Accept does not
-    /// write the score from before the rescore back), then bump the archive
-    /// signal.
+    /// After a rescore: record the pending score change, hand the rewritten
+    /// night to the review card (`adoptRewrite`, taken only while a night
+    /// awaits acceptance, so Accept does not write the score from before the
+    /// rescore back), then bump the archive signal.
     func finishRescore(sessionId: UUID, prior: Double?, updated: HRVSession, reason: String) {
         recordPendingScoreChangeIfMeaningful(
             sessionId: sessionId, prior: prior, updated: updated.recoveryScore, reason: reason
@@ -136,13 +135,11 @@ extension SessionReanalysisCoordinator {
         archiveSignal.notifyChanged()
     }
 
-    /// Post `.reanalysisRewroteArchivedSession` for `session`. The collector's
-    /// observer runs synchronously on this (main) thread.
+    /// Hand the rewritten `session` to the review card (`adoptRewrite`),
+    /// synchronously on the main actor, so the card holds it before the
+    /// caller bumps the archive signal.
     func announceRewrite(_ session: HRVSession, onlyWhileAwaitingAcceptance: Bool) {
-        NotificationCenter.default.post(
-            name: .reanalysisRewroteArchivedSession,
-            object: ArchivedSessionRewrite(session: session, onlyWhileAwaitingAcceptance: onlyWhileAwaitingAcceptance)
-        )
+        adoptRewrite(ArchivedSessionRewrite(session: session, onlyWhileAwaitingAcceptance: onlyWhileAwaitingAcceptance))
     }
 
     // MARK: - CloudKit Snapshot Backfill Listener
@@ -371,7 +368,11 @@ extension SessionReanalysisCoordinator {
     /// Respects `sleepUserAdjusted`: a user-edited boundary is the source of
     /// truth and is never overwritten. Only sessions still missing a
     /// `sleepSnapshot` are eligible — re-running is a cheap no-op.
+    ///
+    /// Each pass first works out the profile figures of pulled workouts
+    /// (`restoreFiguresOfPulledWorkouts`), on a queue of their own.
     func backfillSnapshotsForPulledSessions(_ sessionIds: [UUID], maxPerCycle: Int = 10) async {
+        await restoreFiguresOfPulledWorkouts(sessionIds, maxPerCycle: maxPerCycle)
         let queue = PulledSnapshotBackfillQueue.adding(sessionIds)
         guard !queue.isEmpty, !PulledSnapshotBackfillQueue.isDraining else { return }
         PulledSnapshotBackfillQueue.isDraining = true

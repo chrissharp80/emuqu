@@ -104,7 +104,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let today = makeSession(recoveryScore: 7.5)
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: today,
             recentSessions: [today],
             userSettings: settings
@@ -138,7 +138,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let session = makeSession(recoveryScore: 6.0) // no sleep, no training
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: session,
             recentSessions: [session],
             userSettings: settings
@@ -161,7 +161,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let session = makeSession(recoveryScore: 8.0, sleep: sleep, training: training)
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: session,
             recentSessions: [session],
             userSettings: settings
@@ -189,7 +189,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         }
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: sessions.first,
             recentSessions: sessions,
             userSettings: settings
@@ -210,7 +210,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let paused = makeSession(startOffset: -3 * 86400, recoveryScore: 5, state: .paused)
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: complete1,
             recentSessions: [complete1, collecting, complete2, paused],
             userSettings: settings
@@ -233,7 +233,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let session = makeSession(recoveryScore: 7)
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: session,
             recentSessions: [session],
             userSettings: settings,
@@ -248,7 +248,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let session = makeSession(recoveryScore: 7)
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: session,
             recentSessions: [session],
             userSettings: settings
@@ -263,7 +263,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let settings = makeUserSettings()
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: nil,
             recentSessions: [],
             userSettings: settings
@@ -282,7 +282,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let yesterday = makeSession(startOffset: -86400, recoveryScore: 6)
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: today,
             yesterdaySession: yesterday,
             recentSessions: [today, yesterday],
@@ -326,7 +326,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         today.trainingSnapshot = makeTraining()
 
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: today, recentSessions: [today], userSettings: settings
         )
         let cloud = context.renderLiveStateForCloud(now: Self.referenceNow.addingTimeInterval(28800))
@@ -348,7 +348,7 @@ final class AssistantContextBuilderTests: XCTestCase {
             analysisResult: nil, artifactFlags: nil, recoveryScore: 8.1
         )
         let context = ContextBuilder.build(
-            services: ContextServices(.current),
+            services: ContextServices(.current), sharing: .allData,
             latestSession: session, recentSessions: [session], userSettings: makeUserSettings()
         )
         let cloud = context.renderLiveStateForCloud(now: wake.addingTimeInterval(5 * 86400))
@@ -364,7 +364,7 @@ final class AssistantContextBuilderTests: XCTestCase {
         let session = makeSession(recoveryScore: 8.2)
         let wake = session.endDate ?? session.startDate
         let context = ContextBuilder.build(
-            services: ContextServices(.current), latestSession: session, recentSessions: [session], userSettings: makeUserSettings())
+            services: ContextServices(.current), sharing: .allData, latestSession: session, recentSessions: [session], userSettings: makeUserSettings())
         guard let snapshot = context.today else { return XCTFail("the latest session is in the context") }
         XCTAssertEqual(AssistantContext.compactSessionHeader(snapshot, now: wake), "--- Session — TODAY ---")
         let stale = AssistantContext.compactSessionHeader(snapshot, now: wake.addingTimeInterval(4 * 86400))
@@ -423,7 +423,7 @@ final class AssistantContextBuilderTests: XCTestCase {
     @MainActor
     func testToolModePromptInjectsCapabilityIndex() {
         let composed = AssistantSystemPrompt.composeSplit(
-            services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", toolMode: true
+            for: .anthropic, services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", toolMode: true
         )
         XCTAssertTrue(composed.stable.contains("# What you can retrieve (data tools)"),
                       "tool-mode system prompt must include the generated capability index")
@@ -434,10 +434,43 @@ final class AssistantContextBuilderTests: XCTestCase {
     @MainActor
     func testNonToolModePromptOmitsDataToolIndex() {
         let composed = AssistantSystemPrompt.composeSplit(
-            services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", toolMode: false
+            for: .anthropic, services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", toolMode: false
         )
         XCTAssertFalse(composed.stable.contains("# What you can retrieve (data tools)"),
                        "non-tool providers shouldn't get the data-tool index")
+    }
+
+    /// The prompts and the app reference state the score's weights as
+    /// `ScoringWeights` holds them, carry no dated history, and teach neither
+    /// arithmetic nor the thresholds of the app's own alerts.
+    func testThePromptsReadTheWeightsFromTheScore() {
+        for prompt in [AssistantSystemPrompt.base, AssistantSystemPrompt.appleBase] {
+            XCTAssertTrue(prompt.contains(ScoreWeightsText.allInputs))
+            XCTAssertTrue(prompt.contains(ScoreWeightsText.comeback))
+            XCTAssertFalse(prompt.contains("May 2026"))
+        }
+        let base = AssistantSystemPrompt.base
+        for taught in ["0.85", "< 2%", "up 17%", "computed from those", "six times"] {
+            XCTAssertFalse(base.contains(taught), taught)
+        }
+        XCTAssertTrue(AppKnowledgeBase.reference.contains(ScoreWeightsText.withoutVitalsDampened))
+        XCTAssertTrue(AppKnowledgeBase.referenceCompact.contains(ScoreWeightsText.allInputs))
+    }
+
+    /// The user's latest messages reach the composer as an argument, not as
+    /// a value left behind by an earlier compose: a value the user stated is
+    /// in the per-send half of the prompt composed with it, and in no other.
+    @MainActor
+    func testRecentUserMessagesAreAnArgumentOfTheCompose() {
+        let stated = AssistantSystemPrompt.composeSplit(
+            for: .anthropic, services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "",
+            recentUserMessages: ["my tsb is -8.8"]
+        )
+        XCTAssertTrue(stated.variable.contains("# User-stated values"), stated.variable)
+        let next = AssistantSystemPrompt.composeSplit(
+            for: .anthropic, services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: ""
+        )
+        XCTAssertFalse(next.variable.contains("# User-stated values"), "a compose without the messages carried them")
     }
 
     /// Apple's whole window is 4,096 tokens for instructions, tools,
@@ -450,7 +483,7 @@ final class AssistantContextBuilderTests: XCTestCase {
     @MainActor
     func testApplePromptFitsTheOnDeviceWindow() {
         let split = AssistantSystemPrompt.composeSplit(
-            services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", voiceMode: true, toolMode: true
+            for: .anthropic, services: PromptServices(.current), userFacts: "", priorSummary: nil, contextRendered: "", voiceMode: true, toolMode: true
         )
         let composed = AssistantSystemPrompt.Composed(stable: split.stable, variable: "").combinedWithMarker
         let apple = AssistantSystemPrompt.appleInstructions(fromComposed: composed, settings: UserSettings())

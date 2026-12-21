@@ -275,7 +275,7 @@ struct HelpCategoryView: View {
         ScrollView {
             VStack(spacing: 12) {
                 // Category header
-                categoryHeaderRow2
+                categoryHeader
 
                 // Article list
                 categoryArticleLinks
@@ -303,7 +303,7 @@ struct HelpCategoryView: View {
         .buttonStyle(.plain)
     }
 
-    private var categoryHeaderRow2: some View {
+    private var categoryHeader: some View {
         HStack(spacing: 14) {
             Image(systemName: category.icon)
                 .font(.title2)

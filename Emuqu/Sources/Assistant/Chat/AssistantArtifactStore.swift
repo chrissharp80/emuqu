@@ -13,7 +13,7 @@ import UIKit
 ///
 /// **Why:** the chat transcript gets pruned when the
 /// conversation grows past the model's token budget. The auto-summary
-/// (`AssistantViewModel.priorSummary`) preserves the *gist* of dropped
+/// (`AssistantViewModel.priorSummaries`) preserves the *gist* of dropped
 /// turns, but specific structured items — bug list bullets, decision
 /// records, feature backlogs — get blurred to one-line "we discussed
 /// some bugs" summaries by the LLM. This store sidesteps that by
@@ -61,6 +61,13 @@ final class AssistantArtifactStore {
         var body: String
         let createdAt: Date
         var updatedAt: Date
+        /// The strictest mark of the turns the model wrote the body on
+        /// (`ChatTurn.sensitivity`): a body written with Apple Health data in
+        /// front of the model is read back only to a provider allowed that
+        /// data (`AssistantMemoryNamespace`). Nil for what the user said or
+        /// typed. `.appleHealth` for an artifact saved before artifacts were
+        /// marked (`init(from:)`).
+        var sensitivity: TurnSensitivity?
 
         init(
             id: UUID = UUID(),
@@ -68,7 +75,8 @@ final class AssistantArtifactStore {
             status: Status = .open,
             body: String,
             createdAt: Date = Date(),
-            updatedAt: Date? = nil
+            updatedAt: Date? = nil,
+            sensitivity: TurnSensitivity? = nil
         ) {
             self.id = id
             self.kind = kind
@@ -76,6 +84,48 @@ final class AssistantArtifactStore {
             self.body = body
             self.createdAt = createdAt
             self.updatedAt = updatedAt ?? createdAt
+            self.sensitivity = sensitivity
+        }
+
+        /// Decoded by hand so an artifact saved before artifacts were marked
+        /// (no `sensitivityRecorded` key) reads as `.appleHealth`: its body
+        /// may be text the model wrote with Apple Health data in front of
+        /// it, and the user confirming the wording does not make it the
+        /// user's own data.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(UUID.self, forKey: .id)
+            kind = try container.decode(Kind.self, forKey: .kind)
+            status = try container.decode(Status.self, forKey: .status)
+            body = try container.decode(String.self, forKey: .body)
+            createdAt = try container.decode(Date.self, forKey: .createdAt)
+            updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+            let recorded = try container.decodeIfPresent(Bool.self, forKey: .sensitivityRecorded) == true
+            sensitivity = recorded
+                ? try container.decodeIfPresent(TurnSensitivity.self, forKey: .sensitivity)
+                : Self.unrecordedMark
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(kind, forKey: .kind)
+            try container.encode(status, forKey: .status)
+            try container.encode(body, forKey: .body)
+            try container.encode(createdAt, forKey: .createdAt)
+            try container.encode(updatedAt, forKey: .updatedAt)
+            try container.encodeIfPresent(sensitivity, forKey: .sensitivity)
+            try container.encode(true, forKey: .sensitivityRecorded)
+        }
+
+        /// The mark of an artifact saved before artifacts were marked (`init(from:)`).
+        static let unrecordedMark: TurnSensitivity = .appleHealth
+
+        private enum CodingKeys: String, CodingKey {
+            case id, kind, status, body, createdAt, updatedAt, sensitivity
+            /// Written on every artifact this build saves, so one without it
+            /// is known to predate the mark.
+            case sensitivityRecorded
         }
     }
 
@@ -161,11 +211,15 @@ final class AssistantArtifactStore {
 
     // MARK: - CRUD
 
+    /// Saves a new artifact. `sensitivity` is the mark of the turn the model
+    /// wrote `body` on, nil for the user's own words; there is no default, so
+    /// no caller can send a body written with Apple Health data to every
+    /// provider by leaving it out.
     @discardableResult
-    func add(kind: Kind, body: String) -> Artifact {
+    func add(kind: Kind, body: String, sensitivity: TurnSensitivity?) -> Artifact {
         reloadIfBlocked()
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        let artifact = Artifact(kind: kind, body: trimmed)
+        let artifact = Artifact(kind: kind, body: trimmed, sensitivity: sensitivity)
         artifacts.append(artifact)
         persist()
         return artifact
@@ -181,12 +235,15 @@ final class AssistantArtifactStore {
         return artifacts[idx]
     }
 
-    /// Replace an artifact's text, as when a saved list grows.
+    /// Replace an artifact's text, as when a saved list grows. The artifact
+    /// keeps the stricter of its mark and `sensitivity`, the mark of the turn
+    /// the new text was written on: the new body can still hold the old.
     @discardableResult
-    func updateBody(id: UUID, body: String) -> Artifact? {
+    func updateBody(id: UUID, body: String, sensitivity: TurnSensitivity?) -> Artifact? {
         reloadIfBlocked()
         guard let idx = artifacts.firstIndex(where: { $0.id == id }) else { return nil }
         artifacts[idx].body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        artifacts[idx].sensitivity = TurnSensitivity.strictest(artifacts[idx].sensitivity, sensitivity)
         artifacts[idx].updatedAt = Date()
         persist()
         return artifacts[idx]

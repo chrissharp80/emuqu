@@ -1,3 +1,5 @@
+import HealthKit
+import os
 import SwiftUI
 import WatchKit
 
@@ -7,14 +9,14 @@ struct WatchApp: App {
     // Both objects come from the Watch target's composition root,
     // `WatchDependencies`. Background helpers (`WatchStrapConnector` pushing
     // direct-BLE HR samples) write into the SAME session manager the view
-    // tree observes; `@StateObject` gives SwiftUI ownership of the lifetime
-    // of that one object.
-    @StateObject private var sessionManager = WatchDependencies.current.sessionManager
+    // tree observes. Both are `@Observable`; `@State` keeps the one instance
+    // for the app's life.
+    @State private var sessionManager = WatchDependencies.current.sessionManager
     /// Owns the workout manager (see `WatchAppDelegate`).
     @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
     /// The direct-BLE strap connector, handed to the view tree through the
     /// environment.
-    @StateObject private var strapConnector = WatchDependencies.current.strapConnector
+    @State private var strapConnector = WatchDependencies.current.strapConnector
     @Environment(\.scenePhase) private var scenePhase
 
     private var workoutManager: WatchWorkoutManager { appDelegate.workoutManager }
@@ -30,7 +32,7 @@ struct WatchApp: App {
     var body: some Scene {
         WindowGroup {
             WatchLiveView(sessionManager: sessionManager, workoutManager: workoutManager)
-                .environmentObject(strapConnector)
+                .environment(strapConnector)
                 .onAppear { wireUp() }
                 .onChange(of: scenePhase) { _, phase in followScenePhase(phase) }
                 // The wrist reconnects a saved strap only when the iPhone does
@@ -76,14 +78,14 @@ struct WatchApp: App {
     }
 }
 
-/// The app delegate, for the one thing only a delegate is told: watchOS
+/// The app delegate, for the two things only a delegate is told: watchOS
 /// relaunched the app to hand back a workout session that was running when
-/// the app was ended (a crash, memory pressure).
+/// the app was ended (a crash, memory pressure), and the iPhone started a
+/// workout and opened this app for it (`HKHealthStore.startWatchApp`).
 ///
-/// It owns the workout manager rather than `WatchApp` because that relaunch
-/// can happen in the background, before any view exists, and the recovered
-/// session has to reach the same manager the views and the session manager
-/// use afterwards.
+/// It owns the workout manager rather than `WatchApp` because either can
+/// happen in the background, before any view exists, and the session has to
+/// reach the same manager the views and the session manager use afterwards.
 final class WatchAppDelegate: NSObject, WKApplicationDelegate {
     let workoutManager = WatchWorkoutManager()
 
@@ -98,6 +100,18 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
     func handleActiveWorkoutRecovery() {
         workoutManager.recoverActiveSession()
         wire(to: WatchDependencies.current.sessionManager)
+    }
+
+    /// The iPhone started a workout and opened this app for it
+    /// (`WatchWorkoutLaunch` on the iPhone), maybe in the background. The
+    /// managers are wired first, as for a recovery relaunch, so the session
+    /// this starts follows the iPhone's messages; a session already running
+    /// or pending (the iPhone's live state got here first, a recovery) is kept.
+    func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
+        Logger(subsystem: "com.chrissharp.flowrecovery", category: "WatchApp")
+            .info("[WatchApp] handle(workoutConfiguration:) activity=\(workoutConfiguration.activityType.rawValue)")
+        wire(to: WatchDependencies.current.sessionManager)
+        workoutManager.start(configuration: workoutConfiguration, launchedByPhone: true)
     }
 
     /// Attaches the workout manager to `sessionManager` (which starts it when

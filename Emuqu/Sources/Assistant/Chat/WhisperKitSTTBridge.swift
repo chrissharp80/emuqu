@@ -38,8 +38,9 @@ import Foundation
 //
 //   • The model loads when a voice session starts with WhisperKit
 //     selected. The first session per app install pays a one-time model
-//     download; subsequent sessions reuse the cached model. Loading runs
-//     in a separate task so the audio capture path is never blocked.
+//     download (`WhisperModelStore`); subsequent sessions reuse the files.
+//     Loading runs in a separate task so the audio capture path is never
+//     blocked.
 //
 //   • The model is English-only (`base.en`). `STTProviderKind.effective`
 //     routes every other app language to Apple's recognizer.
@@ -60,8 +61,10 @@ import Foundation
 //     unavailable on the WhisperKit path.
 //
 // Privacy: all transcription happens on-device. No audio leaves the
-// phone. The model itself is downloaded from Hugging Face on first
-// use.
+// phone. The model, pinned to one Hugging Face commit and checked file by
+// file against SHA-256 hashes built into the app (`WhisperModelManifest`),
+// is downloaded on first use into Application Support; WhisperKit itself
+// downloads nothing.
 
 @MainActor
 final class WhisperKitSTTBridge {
@@ -70,12 +73,6 @@ final class WhisperKitSTTBridge {
     /// True once the model has loaded successfully. Until then the voice
     /// session transcribes with Apple's recognizer.
     private(set) var modelReady: Bool = false
-
-    /// Which Whisper model to use. `base.en` is the right tradeoff for
-    /// a phone-on-arm fitness app: a small download, real-time on A14+,
-    /// English-only — which is why `STTProviderKind` offers WhisperKit
-    /// only when the app language is English.
-    private let modelVariant: String = "base.en"
 
     /// The loaded WhisperKit pipeline. Nil until the first
     /// `prepareModelIfNeeded()` load succeeds.
@@ -99,14 +96,39 @@ final class WhisperKitSTTBridge {
         isLoading = true
         Task { @MainActor in
             do {
-                let pipe = try await WhisperKit(model: modelVariant)
-                self.pipeline = pipe
+                self.pipeline = try await Self.loadPinnedModel()
                 self.modelReady = true
-                debugLog("[WhisperKit] model '\(modelVariant)' loaded")
+                debugLog("[WhisperKit] model '\(WhisperModelManifest.modelFolder)' loaded")
+                Self.removeUnpinnedDownload()
             } catch {
                 debugLog("[WhisperKit] model load failed: \(error)", level: .warning)
             }
             self.isLoading = false
+        }
+    }
+
+    /// The pinned model, its files downloaded and checked first
+    /// (`WhisperModelStore`), loaded with WhisperKit's own download off.
+    private static func loadPinnedModel() async throws -> WhisperKit {
+        let store = try WhisperModelStore.live()
+        try await store.ensureFiles()
+        return try await WhisperKit(WhisperKitConfig(
+            modelFolder: store.modelFolder.path, tokenizerFolder: store.tokenizerFolder,
+            verbose: false, load: true, download: false
+        ))
+    }
+
+    /// Removes the copy earlier builds let WhisperKit download, unpinned,
+    /// into `Documents/huggingface`, which iCloud backups included.
+    private static func removeUnpinnedDownload() {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let legacy = documents.appending(path: "huggingface")
+        guard FileManager.default.fileExists(atPath: legacy.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: legacy)
+            debugLog("[WhisperKit] removed the unpinned model copy in Documents")
+        } catch {
+            debugLog("[WhisperKit] could not remove the unpinned model copy in Documents: \(error)", level: .warning)
         }
     }
 

@@ -34,7 +34,12 @@ extension WorkoutNamespace {
         guard let samples = session.workoutMetadata?.samples, samples.contains(where: { $0.alpha1 != nil }) else {
             return .missing(reason: .notRecorded, detail: "no α1 on this workout (it needs the chest strap's beat-to-beat data)")
         }
-        let crossings = ThresholdCards(session: session, settings: .snapshot(of: services.settingsManager)).detectAlpha1Crossings(samples: samples)
+        let settings = services.settings
+        let bridge = UserSettingsBridge(
+            userMaxHR: settings.effectiveMaxHR, weightKg: settings.effectiveBodyWeightKg, ftp: .current(settings),
+            profileFromAppleHealth: CloudSessionPayload.ProfileFromAppleHealth(settings)
+        )
+        let crossings = ThresholdCards(session: session, settings: bridge).detectAlpha1Crossings(samples: samples)
         let bands = Alpha1ReportCards.alpha1BandTotals(samples: samples, shadows: Alpha1ReportCards.ectopicShadows(in: samples))
         var record: [String: FactValue] = [
             "date": .date(session.startDate), "seconds_easy": .integer(bands.belowAT1), "seconds_moderate_hard": .integer(bands.between),

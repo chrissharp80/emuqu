@@ -289,7 +289,7 @@ final class TurnRouterTests: XCTestCase {
                 .quick: TurnRouter.MappingSnapshot(providerID: .apple, model: appleModel, collapsed: false)
             ],
             messageNeedsWebSearch: true,
-            webSearch: TurnRouter.WebSearchAccess(isEnabled: true, hasTavilyKey: false)
+            webSearch: TurnRouter.WebSearchAccess(isEnabled: true, hasSearchRoute: true)
         )
         let inputs = makeInputs(
             mode: .quick,
@@ -322,11 +322,12 @@ final class TurnRouterTests: XCTestCase {
     /// that cannot happen.
     func testWebSearch_OverrideNeedsASearchTheCloudCanRun() {
         let cases: [(access: TurnRouter.WebSearchAccess, cloud: ProviderID, expected: ProviderID)] = [
-            (TurnRouter.WebSearchAccess(isEnabled: false, hasTavilyKey: true), .anthropic, .apple),
-            (TurnRouter.WebSearchAccess(isEnabled: false, hasTavilyKey: true), .grok, .apple),
-            (TurnRouter.WebSearchAccess(isEnabled: true, hasTavilyKey: false), .grok, .apple),
-            (TurnRouter.WebSearchAccess(isEnabled: true, hasTavilyKey: true), .grok, .grok),
-            (TurnRouter.WebSearchAccess(isEnabled: true, hasTavilyKey: false), .anthropic, .anthropic)
+            (TurnRouter.WebSearchAccess(isEnabled: false, hasSearchRoute: true), .anthropic, .apple),
+            (TurnRouter.WebSearchAccess(isEnabled: false, hasSearchRoute: true), .grok, .apple),
+            (TurnRouter.WebSearchAccess(isEnabled: true, hasSearchRoute: false), .grok, .apple),
+            (TurnRouter.WebSearchAccess(isEnabled: true, hasSearchRoute: true), .grok, .grok),
+            (TurnRouter.WebSearchAccess(isEnabled: true, hasSearchRoute: false), .anthropic, .apple),
+            (TurnRouter.WebSearchAccess(isEnabled: true, hasSearchRoute: true), .anthropic, .anthropic)
         ]
         for (access, cloud, expected) in cases {
             let stage = TurnRouter.TierStage(
@@ -397,6 +398,16 @@ final class TurnRouterTests: XCTestCase {
             XCTAssertTrue(AssistantTurnRouter.messageNeedsWebSearch(text), "\(text) would stay on Apple")
         }
     }
+
+    /// The override reads a web request in the languages the app ships, as
+    /// the router's classifier does, and a lookup in the user's own data is
+    /// not one.
+    func testAWebRequestInAnotherLanguageLeavesApple() {
+        for text in ["busca en internet el clima de hoy", "Wie ist das Wetter morgen?", "quel temps fera-t-il demain ?"] {
+            XCTAssertTrue(AssistantTurnRouter.messageNeedsWebSearch(text), text)
+        }
+        XCTAssertFalse(AssistantTurnRouter.messageNeedsWebSearch("look up my HRV from last night"))
+    }
 }
 
 // MARK: - Failure fallback
@@ -452,7 +463,7 @@ extension TurnRouterTests {
 /// override; otherwise it stays on Apple.
 extension TurnRouterTests {
     private var searchOn: TurnRouter.WebSearchAccess {
-        TurnRouter.WebSearchAccess(isEnabled: true, hasTavilyKey: true)
+        TurnRouter.WebSearchAccess(isEnabled: true, hasSearchRoute: true)
     }
 
     private func escalationInputs(
@@ -479,7 +490,7 @@ extension TurnRouterTests {
     }
 
     /// Each test below flips one condition of a turn that does escalate
-    /// (`escalatingProviders` in Auto, web search on, a Tavily key), so it
+    /// (`escalatingProviders` in Auto, web search on, a search route), so it
     /// checks the escalation first and then that the condition stops it.
     private var escalatingProviders: [ProviderID: TurnRouter.ProviderState] {
         [.apple: appleState(), .anthropic: cloudState(.anthropic, consented: true), .grok: cloudState(.grok, consented: true)]
@@ -514,7 +525,7 @@ extension TurnRouterTests {
 
     func testWebSearchOffKeepsTheTurnOnApple() {
         XCTAssertEqual(escalationTarget(), .anthropic)
-        XCTAssertNil(escalationTarget(access: TurnRouter.WebSearchAccess(isEnabled: false, hasTavilyKey: true)))
+        XCTAssertNil(escalationTarget(access: TurnRouter.WebSearchAccess(isEnabled: false, hasSearchRoute: true)))
     }
 
     func testNoConsentedCloudKeepsTheTurnOnApple() {
@@ -527,14 +538,16 @@ extension TurnRouterTests {
         XCTAssertNil(escalationTarget(providers: unconsented))
     }
 
-    /// Without a Tavily key only Anthropic can search, through its
-    /// server-side tool.
-    func testWithoutATavilyKeyOnlyAnthropicCanSearch() {
-        let noTavily = TurnRouter.WebSearchAccess(isEnabled: true, hasTavilyKey: false)
+    /// Every cloud model, Claude included, searches through the app's own
+    /// `web_search`, so without a search route (no Tavily key, and no Claude
+    /// key Claude may be sent a request with) none can.
+    func testWithoutASearchRouteNoCloudCanSearch() {
+        let noRoute = TurnRouter.WebSearchAccess(isEnabled: true, hasSearchRoute: false)
         let grokOnly: [ProviderID: TurnRouter.ProviderState] = [.apple: appleState(), .grok: cloudState(.grok, consented: true)]
         XCTAssertEqual(escalationTarget(providers: grokOnly), .grok)
-        XCTAssertNil(escalationTarget(providers: grokOnly, access: noTavily))
-        XCTAssertEqual(escalationTarget(access: noTavily), .anthropic)
+        XCTAssertNil(escalationTarget(providers: grokOnly, access: noRoute))
+        XCTAssertEqual(escalationTarget(), .anthropic)
+        XCTAssertNil(escalationTarget(access: noRoute))
     }
 }
 
@@ -572,13 +585,13 @@ final class AppleFallbackToolTests: XCTestCase {
     func testAnAppleFallbackGetsTheTurnsToolsAndCanCallThem() async {
         let viewModel = makeViewModel()
         let turnID = reserveTurn(in: viewModel)
-        let (registry, tools) = viewModel.factRegistryAndTools()
+        let (registry, tools) = (viewModel.factRegistry(for: .allData), viewModel.factTools())
         let recorder = FallbackRecorder()
         let apple = ScriptedProvider(id: .apple, recorder: recorder, toolCall: ("get_recovery", "{}"), failure: nil)
 
         let ending = await viewModel.tools.tryFallbacks(
             [(apple, AppleFoundationProvider.model)], outbound: viewModel.turns, tools: tools,
-            factRegistry: registry, turnID: turnID, voiceMode: false
+            factRegistries: .serving(registry), turnID: turnID, voiceMode: false
         )
 
         XCTAssertEqual(ending, .answered)
@@ -590,7 +603,7 @@ final class AppleFallbackToolTests: XCTestCase {
     func testAFailureAfterAppleRanAMutatingToolEndsTheChain() async {
         let viewModel = makeViewModel()
         let turnID = reserveTurn(in: viewModel)
-        let (registry, tools) = viewModel.factRegistryAndTools()
+        let (registry, tools) = (viewModel.factRegistry(for: .allData), viewModel.factTools())
         let recorder = FallbackRecorder()
         let apple = ScriptedProvider(
             id: .apple, recorder: recorder, toolCall: ("assistant_memory_add", "not json"), failure: .network("offline")
@@ -599,7 +612,7 @@ final class AppleFallbackToolTests: XCTestCase {
 
         let ending = await viewModel.tools.tryFallbacks(
             [(apple, AppleFoundationProvider.model), (next, AppleFoundationProvider.model)], outbound: viewModel.turns,
-            tools: tools, factRegistry: registry, turnID: turnID, voiceMode: false
+            tools: tools, factRegistries: .serving(registry), turnID: turnID, voiceMode: false
         )
 
         XCTAssertEqual(ending, .blocked, "a turn that ran a mutating tool was handed on")
@@ -624,18 +637,24 @@ final class AppleWebSearchEscalationTests: XCTestCase {
         try await super.tearDown()
     }
 
+    /// A chat over settings of the test's own, never the host's: a write to
+    /// the host's settings starts its settings listeners while the turn runs.
     private func makeViewModel() -> AssistantViewModel {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AppleWebSearchEscalationTests-\(UUID().uuidString)", isDirectory: true)
+        let settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
         addTeardownBlock {
+            _ = settings.flushPendingWritesSynchronously()
             do {
                 try FileManager.default.removeItem(at: directory)
             } catch {
                 // swallow-ok: the folder is temporary and may never have been created.
             }
         }
+        let dependencies = AppDependencies()
+        dependencies.overrides.settingsManager = settings
         return AssistantViewModel(
-            services: ChatServices(.current),
+            services: ChatServices(dependencies),
             store: ConversationStore(fileURL: directory.appendingPathComponent("conversation.json")),
             factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("user_facts.json"))
         )
@@ -645,7 +664,7 @@ final class AppleWebSearchEscalationTests: XCTestCase {
     @discardableResult
     private func startTurn(armed: Bool) -> AssistantViewModel {
         let viewModel = makeViewModel()
-        dispatcher.setRegistry(viewModel.factRegistryAndTools().0)
+        dispatcher.setRegistry(viewModel.factRegistry(for: .allData))
         dispatcher.armWebSearchEscalation(armed)
         return viewModel
     }
@@ -708,7 +727,7 @@ final class AppleWebSearchEscalationTests: XCTestCase {
         let control = await webSearch()
         XCTAssertEqual(control, "escalated", "the control turn did not escalate")
         let viewModel = startTurn(armed: true)
-        dispatcher.setRegistry(viewModel.factRegistryAndTools().0)
+        dispatcher.setRegistry(viewModel.factRegistry(for: .allData))
         let result = await webSearch()
         XCTAssertTrue(isRefusalNote(result), result)
     }
@@ -748,7 +767,8 @@ final class AppleWebSearchEscalationTests: XCTestCase {
         /// carries the tool's own error.
         func testAToolCallErrorCarryingTheEscalationIsNeedsWebSearch() {
             guard #available(iOS 26, *) else { return }
-            let tool = AppleToolAdapter(name: "web_search", description: "", handler: { _ in "" })
+            let spec = ToolSpec(name: "web_search", description: "", inputSchema: ToolSpec.InputSchema())
+            guard let tool = AppleToolCatalog.wrap(spec, handler: { _ in "" }) else { return XCTFail("an empty spec made no schema") }
             let wrapped = LanguageModelSession.ToolCallError(tool: tool, underlyingError: AppleWebSearchEscalation())
             guard case .needsWebSearch? = AppleFoundationProvider.webSearchEscalation(in: wrapped) else {
                 return XCTFail("the escalation was not recognised inside a ToolCallError")
@@ -777,10 +797,10 @@ final class AppleWebSearchEscalationTests: XCTestCase {
     private func attempt(
         on provider: AIProvider, in viewModel: AssistantViewModel, turnID: UUID
     ) -> AssistantTurnRouter.StreamAttempt {
-        let (registry, tools) = viewModel.factRegistryAndTools()
+        let (registry, tools) = (viewModel.factRegistry(for: .allData), viewModel.factTools())
         return AssistantTurnRouter.StreamAttempt(
             provider: provider, model: AppleFoundationProvider.model, outbound: Array(viewModel.turns.dropLast()),
-            systemPrompt: "", tools: tools, factRegistry: registry, turnID: turnID, voiceMode: false
+            systemPrompt: "", tools: tools, factRegistries: .serving(registry), turnID: turnID, voiceMode: false
         )
     }
 
@@ -815,10 +835,7 @@ final class AppleWebSearchEscalationTests: XCTestCase {
     /// showing an error.
     func testTheErrorPolicyAnswersAnEscalatedTurnOnAppleWhenNoCloudCanSearch() async {
         let viewModel = makeViewModel()
-        let settings = viewModel.services.settingsManager
-        let wasOn = settings.settings.enableWebSearch
-        settings.settings.enableWebSearch = false
-        defer { settings.settings.enableWebSearch = wasOn }
+        viewModel.services.settingsManager.settings.enableWebSearch = false
         let turnID = reserveTurn(in: viewModel)
         let apple = EscalatingAppleProvider(recorder: FallbackRecorder())
 

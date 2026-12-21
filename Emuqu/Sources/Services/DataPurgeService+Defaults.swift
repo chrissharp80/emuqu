@@ -90,7 +90,7 @@ extension DataPurgeService {
     ]
 
     /// The migration bookkeeping described above is kept by its two
-    /// spellings — `FlowRecovery.migration.*` in `ArchiveMigrations+Steps` and
+    /// spellings — `FlowRecovery.migration.*` in `ArchiveMigrations+IndexBackfills` and
     /// `didRun…_v<n>` in the `RRCollector+*Migration` files. A `didRun` key
     /// is kept only when it also carries a `_v` version marker, so an
     /// ordinary key that merely starts with "didRun" is still swept.
@@ -144,6 +144,18 @@ extension DataPurgeService {
         }
         return removed
     }
+
+    #if DEBUG
+        /// Every key each suite stores, the keep list included: what a new
+        /// install starts with. Only the UI-test fresh install calls it.
+        static func removeEveryStoredPreference(scope: PurgeScope, errors: inout [String]) {
+            for domain in scope.defaultsDomains(&errors) {
+                for key in storedKeys(in: domain) {
+                    domain.store.removeObject(forKey: key)
+                }
+            }
+        }
+    #endif
 
     /// The keys a suite itself stores.
     ///

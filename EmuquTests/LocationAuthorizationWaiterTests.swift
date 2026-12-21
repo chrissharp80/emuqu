@@ -46,7 +46,8 @@ final class LocationAuthorizationWaiterTests: XCTestCase {
     func testAnsweredPromptKeepsNoFixWording() {
         let value = WorkoutLiveCoachingNamespace.noRoutingFixValue(status: .authorizedWhenInUse)
         guard case let .missing(_, detail) = value else { return XCTFail("expected missing, got \(value)") }
-        XCTAssertTrue(detail?.contains("couldn't get a current location fix") == true, detail ?? "nil")
+        XCTAssertTrue(detail?.contains("couldn't find the user's location") == true, detail ?? "nil")
+        XCTAssertFalse(detail?.contains("pipeline") == true, "the model repeats this text to the user")
     }
 
     /// Yields the main actor until the waiters have registered. Each yield

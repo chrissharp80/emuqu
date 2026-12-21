@@ -16,8 +16,9 @@ import XCTest
 /// failure.
 @MainActor
 final class ViewSnapshotTests: XCTestCase {
-    /// Fresh-install settings for every render (restored afterwards), so
-    /// the pictures do not depend on the host's settings.
+    /// Settings of the test's own on fresh-install defaults for every test
+    /// (`useDefaultSettings`), so the pictures do not depend on the host's
+    /// settings and the host's are never written.
     override func setUp() async throws {
         try await super.setUp()
         useDefaultSettings()
@@ -154,7 +155,7 @@ final class ViewSnapshotTests: XCTestCase {
     private func makeStats() -> WorkoutStatsCards {
         WorkoutStatsCards(
             session: makeSession(),
-            settingsManager: SettingsManager.shared,
+            settingsManager: AppDependencies.current.app.settingsManager,
             track: []
         )
     }

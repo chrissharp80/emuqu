@@ -25,7 +25,7 @@ extension HealthKitManager.WorkoutSummary {
 /// The fetched value is kept across launches (with when it was measured), so
 /// a screen drawn before this launch's first HealthKit fetch scores a workout
 /// against the same resting HR as one drawn after it. A value measured more
-/// than `maxAgeDays` ago is not used, the same window `fetchAppleRestingHR`
+/// than `maxAgeDays` ago is not used, the same window `answeredAppleRestingHR`
 /// reads.
 enum WorkoutLoadRestingHR {
     /// How recent an Apple resting HR must be to anchor training load.
@@ -45,7 +45,7 @@ enum WorkoutLoadRestingHR {
         )
     }
 
-    /// Called by `fetchAppleRestingHR` with each value it reads and the
+    /// Called by `answeredAppleRestingHR` with each value it reads and the
     /// sample's date. Only a value measured after the one kept replaces it,
     /// so a reanalysis of a past day, which reads the resting HR as it stood
     /// then, does not put an older value in place of today's.

@@ -4,7 +4,7 @@ import os
 /// The audio session for spoken workout cues: the start announcement, coach
 /// alerts, mile markers and route lines.
 ///
-/// The session is active only while a cue is audible. `beginCue()` claims
+/// The session is active only while a cue is audible. `activateCue()` claims
 /// mixable playback through the `AudioSessionCoordinator` and activates the
 /// session just before an utterance, and returns a `CueToken` for that one
 /// cue. `endCue(_:)` — called with the token from the synthesizer's finish and
@@ -25,10 +25,11 @@ import os
 /// deactivate) runs in order on one serial queue, and whether a transition is
 /// needed is decided on that queue, so a cue ending on one thread can never
 /// release the session a cue beginning on another has just activated.
-/// `beginCue()` waits for its activation (the utterance must not start before
-/// the session is up), so call it off the main actor: `setActive(true)` can
-/// block for seconds after a phone-call interruption. Every other transition
-/// is queued without waiting, so the main actor never waits behind one.
+/// `activateCue()` resumes once its activation has run on that queue (the
+/// utterance must not start before the session is up); `setActive` runs only
+/// on the queue, so the caller suspends instead of holding a thread. Every
+/// other transition is queued without waiting, so the main actor never waits
+/// behind one.
 final class BackgroundAudioManager: Sendable {
     /// One cue's hold on the session. Only the cue that began with a token can
     /// end it, so a late finish or cancel callback for an earlier utterance
@@ -93,15 +94,19 @@ final class BackgroundAudioManager: Sendable {
 
     // MARK: - Cues
 
-    /// Claim mixable playback and activate the session for one cue. Call it
-    /// off the main actor just before `speak`, and end the returned token
-    /// exactly once — through `CueAudioSessionReleaser`, or with `endCue(_:)`
-    /// when the utterance is never queued.
+    /// Claim mixable playback and activate the session for one cue, on the
+    /// transition queue, and resume once the session is up. The caller
+    /// suspends rather than blocks, so it may run on any actor. Call it just
+    /// before `speak`, and end the returned token exactly once — through
+    /// `CueAudioSessionReleaser`, or with `endCue(_:)` when the utterance is
+    /// never queued.
     ///
     /// Nil when the playback category could not be claimed (logged): the cue
     /// holds nothing and is skipped, not spoken.
-    func beginCue() -> CueToken? {
-        transitions.sync { holdAndActivate() }
+    func activateCue() async -> CueToken? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<CueToken?, Never>) in
+            transitions.async { [self] in continuation.resume(returning: holdAndActivate()) }
+        }
     }
 
     /// End one cue's hold. When it was the last, release the claim and
@@ -131,8 +136,8 @@ final class BackgroundAudioManager: Sendable {
     /// Activate the session for a claimant that has just made its own claim
     /// and keeps the session up while it lasts (the breathing guide). Done on
     /// the transition queue, so the main actor never waits on
-    /// `setActive(true)`, which can block for seconds after a phone-call
-    /// interruption, and in order with a `deactivateIfIdle` queued before it.
+    /// `setActive(true)`, and in order with a `deactivateIfIdle` queued
+    /// before it.
     /// `completion` runs on that queue with the activation error, or nil.
     func activateForClaimant(completion: @escaping @Sendable (Error?) -> Void) {
         transitions.async { [self] in
@@ -294,7 +299,7 @@ struct SystemCueAudioSession: CueAudioSession {
 
 /// Ends a cue's hold on the audio session when its utterance finishes or is
 /// cancelled. Set it as the delegate of a synthesizer, and `track` each
-/// utterance with the token from `BackgroundAudioManager.beginCue()`, and
+/// utterance with the token from `BackgroundAudioManager.activateCue()`, and
 /// the manager that gave it, before speaking it. Callbacks for untracked
 /// utterances do nothing. A synthesizer keeps its delegate weakly, so the
 /// owner retains this object.

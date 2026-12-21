@@ -18,7 +18,6 @@ extension SessionDataMigrations {
     private static let timeInBedRepairKey = "didRunTimeInBedRepair_v1"
 
     func runTimeInBedRepairIfNeeded() async {
-        let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: Self.timeInBedRepairKey) else { return }
         var repaired = 0
         var failed = 0
@@ -32,7 +31,7 @@ extension SessionDataMigrations {
         // A night that could not be read or written may still be wrong:
         // leave the flag unset so a later launch tries again. Nights already
         // corrected read as correct and are skipped.
-        guard Self.endMigrationPass(key: Self.timeInBedRepairKey, complete: failed == 0) else {
+        guard Self.endMigrationPass(key: Self.timeInBedRepairKey, complete: failed == 0, defaults: defaults) else {
             debugLog("[TimeInBedRepair] Corrected time in bed on \(repaired) nights; \(failed) could not be read or written: retrying next launch", level: .warning)
             return
         }

@@ -326,7 +326,7 @@ final class VitalsBackfillTests: XCTestCase {
         let session = night(endedDaysAgo: 1, vitals: nil)
         let reading = health
 
-        let record = await VitalsNamespace.completedVitalsRecord(for: session, timeout: 0.05) { _ in
+        let record = await VitalsNamespace.completedVitalsRecord(for: session, timeout: AssistantTimeout(seconds: 0.05)) { _ in
             do {
                 try await Task.sleep(for: .seconds(1))
             } catch {

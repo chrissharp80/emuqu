@@ -2,8 +2,9 @@ import CloudKit
 import Foundation
 
 /// What a failed session save means for the push, read from its
-/// `CKError.Code` (CKError.h). A conflict, a zone that is gone and a schema
-/// the container lacks are handled before this table is read.
+/// `CKError.Code` (CKError.h). A conflict and a zone that is gone are
+/// handled before this table is read, and a save refused for a field the
+/// production schema lacks was sent again without it (`CloudOptionalFields`).
 enum CloudErrorKind: Equatable {
     /// Retry this session on a later sync, with its backoff
     /// (`CloudKitSyncState.markFailed`). Also every code not listed here,

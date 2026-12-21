@@ -48,7 +48,9 @@ enum RecoveryScoreConstants {
         static let cvErraticPenalty: Double = -3.0
 
         /// ANS Balance (PNS − SNS) thresholds and adjustments
-        /// Kubios indices are z-scores (Tarvainen 2014 / Nunan 2010 norms).
+        /// The gap is between this app's composite PNS and SNS indices
+        /// (`StressAnalysis`); the bands and points are the app's own
+        /// (register `pns-sns-gap-recovery`).
         /// ±0.5 deadband absorbs measurement noise.
         /// Strong sympathetic dominance threshold (PNS − SNS)
         static let ansStrongSympathetic: Double = -1.5
@@ -196,22 +198,21 @@ enum RecoveryScoreConstants {
     // MARK: - Training Score
 
     enum Training {
-        /// Foster's monotony threshold (mean/SD of 7-day daily load).
-        /// This is a RATIO, unchanged by the load's scale.
+        /// The monotony (mean/SD of 7-day daily load, Foster's measure) above
+        /// which the warning can show. This app's value (register
+        /// `foster-monotony-warning`). A RATIO, unchanged by the load's scale.
         static let monotonyThreshold: Double = 2.0
         /// Foster's strain (weekly load × monotony) above which a monotonous
         /// week raises the monotony warning (`FosterMonotonyWarning`).
         ///
-        /// In TSS-scale strain. Foster's moderate band, 2500, is in
-        /// session-RPE units (CR-10 RPE x minutes; Foster 1998, Med Sci
-        /// Sports Exerc 30(7):1164-1168), for athletes whose monotony ran
-        /// about 1.5-2.5. An hour at threshold (RPE 7) is 420 AU and 100 TSS,
-        /// which would put the band near 600, but monotony here is capped at
-        /// 10, not 2.5, so a week of seven 20-TSS walks already reaches
-        /// strain 1400; at 600 it would raise the warning on a light,
-        /// unvaried week, the pattern the warning must not flag
-        /// (`FosterMonotonyWarningTests`). 1600 is above the 1400 such a
-        /// week reaches and below Foster's 2500.
+        /// In TSS-scale strain, and this app's value: Foster (1998, Med Sci
+        /// Sports Exerc 30(7):1164-1168; abstract read) reported that
+        /// illnesses followed individually identifiable thresholds, mostly
+        /// of strain, and sets no fixed threshold (register
+        /// `foster-monotony-warning`). Monotony here is capped at 10, so a
+        /// week of seven 20-TSS walks reaches strain 1400; 1600 is above it,
+        /// so a light, unvaried week, the pattern the warning must not flag,
+        /// does not raise it (`FosterMonotonyWarningTests`).
         static let strainThreshold: Double = 1600.0
         /// Monotony modifier values. Not read: no code scales a score by
         /// monotony (the monotony warning uses `monotonyThreshold` and

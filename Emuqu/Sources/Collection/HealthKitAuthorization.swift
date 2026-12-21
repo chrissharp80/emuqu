@@ -142,14 +142,18 @@ final class HealthKitAuthorization {
         return false
     }
 
+    /// Whether another source wrote a sample of `type` since `since`; a
+    /// count Apple Health left unanswered reads as not found (logged), which
+    /// the onboarding card already words as "may be switched off, or nothing
+    /// logged yet". Nothing is stored.
     private func sampleExists(type: HKSampleType?, since: Date) async -> Bool {
         guard let type else { return false }
-        let predicate = Self.otherSourcesSamples(from: since, to: nil)
-        return await access.runBoundedQuery(timeout: HealthKitAccess.vitalsQueryTimeoutSec) { resolve in
-            HKSampleQuery(sampleType: type, predicate: predicate, limit: 1, sortDescriptors: nil) { _, results, _ in
-                resolve(!(results?.isEmpty ?? true))
-            }
-        } ?? false // timeout → treat as "not present" (fail-safe for the auth probe)
+        switch await sampleCount(for: type, from: since, to: Date()) {
+        case let .counted(count): return count > 0
+        case .unanswered:
+            debugLog("[HealthKitManager] onboarding probe: \(type.identifier) count unanswered — scope shown as not found", level: .warning)
+            return false
+        }
     }
 
     /// Samples in the date range written by any source but this app. The

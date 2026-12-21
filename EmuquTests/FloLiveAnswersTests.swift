@@ -342,8 +342,37 @@ final class FloLiveAnswersTests: XCTestCase {
         let climb = try XCTUnwrap(memory.climbAhead, "no climb found from three past runs")
         XCTAssertEqual(climb.passes, 3)
         XCTAssertNotNil(memory.visitsHere)
+        let shaped = try XCTUnwrap(memory.climbAheadWithoutAppleHealth, "strap runs with GPS are the same as a training provider sees them")
+        assertSameClimb(shaped, climb)
+        XCTAssertEqual(memory.visitsHereWithoutAppleHealth, memory.visitsHere)
         memory.reset()
         XCTAssertNil(memory.climbAhead)
+        XCTAssertNil(memory.climbAheadWithoutAppleHealth)
+        XCTAssertNil(memory.visitsHereWithoutAppleHealth)
+    }
+
+    func testRunsAppleHealthSuppliedStayOutOfTheTrainingProvidersClimbAndVisits() async throws {
+        let archive = SessionArchive(directory: temporaryDirectory())
+        for (daysAgo, hillHR) in [(2, 166), (5, 164), (8, 168)] {
+            var imported = session(start: wholeSecondNow().addingTimeInterval(Double(-daysAgo) * 86_400), hillHR: hillHR)
+            imported.deviceProvenance = DeviceProvenance(
+                deviceId: "healthkit-import", deviceModel: "Apple Health", firmwareVersion: nil,
+                recordingMode: .imported, appVersion: "1", osVersion: "1", capturedAt: imported.startDate
+            )
+            try archive.archive(imported, skipSameNightMerge: true)
+        }
+        let memory = LivePlaceMemory()
+        let here = location(metersBeforeFoot: 300)
+        var now = Date()
+        let deadline = Date().addingTimeInterval(10)
+        while memory.climbAhead == nil, Date() < deadline {
+            memory.update(location: here, heading: 0, sessionStart: Date(), archive: archive, now: now)
+            now = now.addingTimeInterval(LivePlaceMemory.refreshInterval)
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertNotNil(memory.climbAhead, "the whole history still finds the climb")
+        XCTAssertNil(memory.climbAheadWithoutAppleHealth)
+        XCTAssertNil(memory.visitsHereWithoutAppleHealth)
     }
 
     // MARK: - Heart rate paired with where it was taken
@@ -507,8 +536,23 @@ final class FloLiveAnswersTests: XCTestCase {
         metadata.gpsPolyline = WorkoutAnalyzer.encodePolyline(track: fixes)
         metadata.gpsFixTimes = WorkoutAnalyzer.encodeFixTimes(track: fixes)
         metadata.samples = samples
+        // Saved with its rows marked, none of them the pedometer's: every
+        // pace is the GPS's.
+        metadata.pedometerOffsets = []
         session.workoutMetadata = metadata
         return session
+    }
+
+    /// The same climb, its distances read within a centimeter: each copy's
+    /// distances are summed by `CLLocation.distance(from:)`, which does not
+    /// return bit-identical results for the same coordinates on every call.
+    private func assertSameClimb(_ shaped: PlaceHistory.ClimbAhead, _ whole: PlaceHistory.ClimbAhead, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(shaped.distanceMeters, whole.distanceMeters, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(shaped.lengthMeters, whole.lengthMeters, accuracy: 0.01, file: file, line: line)
+        XCTAssertEqual(shaped.gainMeters, whole.gainMeters, file: file, line: line)
+        XCTAssertEqual(shaped.passes, whole.passes, file: file, line: line)
+        XCTAssertEqual(shaped.heartRateRise, whole.heartRateRise, file: file, line: line)
+        XCTAssertEqual(shaped.peakHeartRate, whole.peakHeartRate, file: file, line: line)
     }
 
     private func temporaryDirectory() -> URL {

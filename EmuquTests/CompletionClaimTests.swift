@@ -31,7 +31,7 @@ final class CompletionClaimTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         try FileManager.default.createDirectory(at: archiveDirectory, withIntermediateDirectories: true)
-        hostDefaults = HostDefaults.setAside(HostDefaults.cloudSyncBookkeeping + Self.archiveMigrationFlags)
+        hostDefaults = HostDefaults.setAside(HostDefaults.cloudSyncBookkeeping)
     }
 
     override func tearDown() async throws {
@@ -308,11 +308,14 @@ final class CompletionClaimTests: XCTestCase {
     /// and set none of their done flags.
     func testArchiveMigrationsSetNoFlagOverAnIndexThatDidNotLoad() throws {
         let archive = try archiveWithUnreadableIndex()
+        let suite = "CompletionClaimTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
 
-        archive.migrations.runDeferredMigrations()
+        ArchiveMigrations(archive: archive, defaults: defaults).runDeferredMigrations()
 
         for flag in Self.archiveMigrationFlags {
-            XCTAssertFalse(UserDefaults.standard.bool(forKey: flag), "\(flag) set over an index that did not load")
+            XCTAssertFalse(defaults.bool(forKey: flag), "\(flag) set over an index that did not load")
         }
     }
 

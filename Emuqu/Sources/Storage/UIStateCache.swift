@@ -46,12 +46,20 @@ final class UIStateCache {
     struct FitnessSnapshot: Codable, Equatable {
         var todayElevationMeters: Double
         var weekElevationMeters: Double
-        var todayAttributedSteps: Int
-        var todayAttributedDistanceMeters: Double
-        var todayAttributedFlights: Int
+        /// Nil when Apple Health did not answer for today's workout windows.
+        var todayAttributedSteps: Int?
+        var todayAttributedDistanceMeters: Double?
+        var todayAttributedFlights: Int?
         /// Start of the day the `today*` figures belong to, so a repaint on a
         /// later day can skip them. Nil in snapshots written before it existed.
         var day: Date?
+
+        /// The three as today's workout share; nil when any is missing.
+        var todayAttribution: WorkoutAttribution? {
+            guard let steps = todayAttributedSteps, let meters = todayAttributedDistanceMeters,
+                  let flights = todayAttributedFlights else { return nil }
+            return WorkoutAttribution(steps: steps, distanceMeters: meters, flights: flights)
+        }
     }
 
     // MARK: - In-memory read model (O(1) property access)

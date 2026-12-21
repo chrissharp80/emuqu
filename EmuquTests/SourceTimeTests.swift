@@ -23,6 +23,8 @@ final class SourceTimeTests: XCTestCase {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
                 archive: SessionArchive(directory: directory),
+                rawBackup: TestCollectorStores.rawBackup(in: directory),
+                baselineTracker: TestCollectorStores.baselineTracker(in: directory),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )
@@ -109,7 +111,7 @@ final class SourceTimeTests: XCTestCase {
     /// A Watch Resume tapped 40 s before it arrived: the workout resumed at
     /// the tap, so those 40 s are active.
     func testAWatchResumeThatArrivedLateCountsTheTimeAfterTheTap() {
-        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
         let now = Date()
         let started = now.addingTimeInterval(-900)
         recorder.lifecycle.sessionStartDate = started

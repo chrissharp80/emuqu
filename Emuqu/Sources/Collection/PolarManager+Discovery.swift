@@ -13,6 +13,14 @@ extension PolarManager {
         )
     }
 
+    /// The strap screens' intents (`StrapSensorActions`), over the same parts.
+    var sensorActions: StrapSensorActions {
+        StrapSensorActions(
+            discovery: discovery, pairings: pairings, recording: recording,
+            linkState: linkState, stream: stream, device: deviceRecording
+        )
+    }
+
     /// Going to the background with no session.
     ///
     /// Only a linked strap whose beats are arriving is held: each beat wakes

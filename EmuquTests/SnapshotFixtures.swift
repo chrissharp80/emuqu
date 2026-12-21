@@ -203,19 +203,29 @@ extension SnapshotFixtures {
     /// on the baseline's night count, which the app's baseline would set to
     /// whatever the simulator running the tests has recorded.
     /// A test that needs nights in the baseline passes a tracker of its own.
+    /// Its settings are those in force, which inside a render are the
+    /// render's own (`SnapshotTesting.isolatedDependencies`); a test that
+    /// builds one outside a render passes settings of its own, as the app's
+    /// would be the host's.
     @MainActor
-    static func collector(baselineTracker: BaselineTracker? = nil) -> RRCollector {
+    static func collector(
+        baselineTracker: BaselineTracker? = nil,
+        settingsManager: SettingsManager = AppDependencies.current.app.settingsManager
+    ) -> RRCollector {
         let archive = SessionArchive(directory: emptyArchiveDirectory)
         let hermetic = AppDependencies()
         hermetic.overrides.sessionArchive = archive
+        hermetic.overrides.settingsManager = settingsManager
         hermetic.overrides.baselineTracker = baselineTracker ?? BaselineTracker(
             baselineFile: emptyArchiveDirectory.appendingPathComponent("HRVBaseline.json")
         )
         return RRCollector(
-            polarManager: polarManager(), healthKit: HealthKitManager.forTests(),
+            polarManager: polarManager(),
+            healthKit: HealthKitManager.forTests(settingsProvider: { [settingsManager] in settingsManager.settingsSnapshot }),
             archive: archive,
+            rawBackup: TestCollectorStores.rawBackup(in: emptyArchiveDirectory),
             baselineTracker: hermetic.collection.baselineTracker,
-            settingsManager: AppDependencies.current.app.settingsManager,
+            settingsManager: settingsManager,
             services: CollectorServices(hermetic)
         )
     }
@@ -269,15 +279,29 @@ extension XCTestCase {
         addTeardownBlock { @MainActor in model.hasAcceptedDisclaimer = saved }
     }
 
-    /// Puts `SettingsManager.shared` on fresh-install defaults for this test
-    /// and restores the settings it found afterwards. The settings manager has
-    /// no injectable instance, so this is how a snapshot stops depending on
-    /// whatever the host's settings happen to be.
+    /// Puts a container in force for this test whose settings are its own,
+    /// on fresh-install defaults, in a temporary file; every other service is
+    /// the app's. Code the test runs outside a render then reads these rather
+    /// than the host's, and the host's settings, and the listeners that act
+    /// on every write to them, are never touched. A render puts its own
+    /// isolated container in force over this one.
     @MainActor
     func useDefaultSettings() {
-        let saved = SettingsManager.shared.settings
-        SettingsManager.shared.settings = UserSettings()
-        addTeardownBlock { @MainActor in SettingsManager.shared.settings = saved }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DefaultSettings-\(UUID().uuidString)", isDirectory: true)
+        let settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+        let dependencies = AppDependencies()
+        dependencies.overrides.settingsManager = settings
+        let installed = AppDependencies.install(dependencies)
+        addTeardownBlock { @MainActor in
+            installed.end()
+            _ = settings.flushPendingWritesSynchronously()
+            do {
+                try FileManager.default.removeItem(at: directory)
+            } catch {
+                // swallow-ok: the folder is temporary and may never have been created.
+            }
+        }
     }
 }
 

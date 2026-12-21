@@ -1,8 +1,9 @@
 import CoreLocation
 import SwiftUI
 
-// App-level background work: the Watch workout-control listeners, deferred
-// boot, launch tasks, migrations and the chunked temp-asymmetry rescore.
+// App-level background work: deferred boot, launch tasks, migrations and the
+// chunked temp-asymmetry rescore. What the system can wake the app for is
+// registered before the first scene (`LaunchRegistration`).
 // `EmuquApp.swift` holds the `App` conformance and its `body`.
 
 /// The services the launch work below uses, handed to `EmuquApp` by the
@@ -23,104 +24,6 @@ struct LaunchServices: Sendable {
 }
 
 extension EmuquApp {
-
-    /// App-level listeners for Watch workout-control notifications: the only
-    /// handlers for a Watch start, stop, pause or resume. They operate on the
-    /// app's one `RecorderBox` (`launchServices.recorderBox`) so the gestures
-    /// work even when the user has never tapped the Fitness tab in this
-    /// session.
-    @MainActor
-    func runAppLevelWatchWorkoutListeners() async {
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.appLevelWatchStartListener() }
-            group.addTask { await self.appLevelWatchStopListener() }
-            group.addTask { await self.appLevelWatchPauseListener() }
-            group.addTask { await self.appLevelWatchResumeListener() }
-            group.addTask { await self.appLevelWatchAcknowledgeListener() }
-        }
-    }
-
-    func appLevelWatchStartListener() async {
-        let stream = NotificationCenter.default.notifications(named: .watchRequestedWorkoutStart)
-        for await note in stream {
-            let sport = Sport(rawValue: (note.userInfo?["sport"] as? String) ?? "run") ?? .run
-            startWorkoutFromWatch(sport: sport, targetZone: note.userInfo?["targetZone"] as? Int)
-        }
-    }
-
-    /// Bind the recorder lazily — the Watch can ask before the phone UI has
-    /// ever shown the Record tab. A request that arrives mid-workout is
-    /// ignored rather than restarting the session, and so is one from a user
-    /// the paywall would stop on the phone: a Watch Start must not record a
-    /// workout behind it. The Watch hears that refusal from the bridge handler
-    /// (`wireWatchWorkoutStartTrigger` replies `.needsUnlock` before this
-    /// notification is ever posted); the guard here only covers access that
-    /// ends between that reply and this listener running.
-    private func startWorkoutFromWatch(sport: Sport, targetZone: Int?) {
-        guard !StoreKitManager.paywallEnabled || hasAccess else {
-            debugLog("[App][watch] start workout from Watch refused: no access past the paywall", level: .info)
-            return
-        }
-        let recorderBox = launchServices.recorderBox()
-        if recorderBox.recorder == nil {
-            recorderBox.bind(core: collector.recordingCore, conversation: voiceChat)
-        }
-        guard let recorder = recorderBox.recorder else { return }
-        switch recorder.lifecycle.phase {
-        case .idle, .finished, .failed: break
-        case .recording, .finalizing: return
-        }
-        recorder.targetZone = targetZone
-        do {
-            try recorder.start(sport: sport, source: .strap, intervalPlan: nil, thresholds: [], route: nil)
-        } catch {
-            debugLog("[App][watch] start workout from Watch failed: \(error.localizedDescription)", level: .warning)
-        }
-    }
-
-    @MainActor
-    func appLevelWatchStopListener() async {
-        let stream = NotificationCenter.default.notifications(named: .watchRequestedWorkoutStop)
-        for await note in stream {
-            guard let recorder = launchServices.recorderBox().recorder, Self.isRecording(recorder) else { continue }
-            let tappedAt = note.userInfo?[WatchConnectivityBridge.stopTappedAtKey] as? Date
-            Task { await recorder.stop(requestedStop: tappedAt) }
-        }
-    }
-
-    /// A Watch stop only applies mid-workout; every other phase ignores it.
-    @MainActor
-    private static func isRecording(_ recorder: WorkoutRecorder) -> Bool {
-        if case .recording = recorder.lifecycle.phase { return true }
-        return false
-    }
-
-    @MainActor
-    func appLevelWatchPauseListener() async {
-        let stream = NotificationCenter.default.notifications(named: .watchRequestedWorkoutPause)
-        for await note in stream {
-            guard let recorder = launchServices.recorderBox().recorder else { continue }
-            recorder.pauseFromWatch(tappedAt: note.userInfo?[WatchConnectivityBridge.stopTappedAtKey] as? Date)
-        }
-    }
-
-    @MainActor
-    func appLevelWatchResumeListener() async {
-        let stream = NotificationCenter.default.notifications(named: .watchRequestedWorkoutResume)
-        for await note in stream {
-            guard let recorder = launchServices.recorderBox().recorder else { continue }
-            recorder.resumeFromWatch(tappedAt: note.userInfo?[WatchConnectivityBridge.stopTappedAtKey] as? Date)
-        }
-    }
-
-    @MainActor
-    func appLevelWatchAcknowledgeListener() async {
-        let stream = NotificationCenter.default.notifications(named: .watchAcknowledgedFinished)
-        for await note in stream {
-            let tappedAt = note.userInfo?[WatchConnectivityBridge.stopTappedAtKey] as? Date
-            launchServices.recorderBox().recorder?.acknowledgeFinishedFromWatch(tappedAt: tappedAt)
-        }
-    }
 
     /// Reschedules the daily morning push whenever the settings it reads
     /// change. Restoring settings from iCloud replaces them without going
@@ -191,7 +94,7 @@ extension EmuquApp {
     func runLaunchTask() async {
         await seedArchiveForUITests()
         let acceptedDisclaimer = settingsManager.hasAcceptedDisclaimer
-        NSLog("[App][launch] root .task fired (hasAcceptedDisclaimer=\(acceptedDisclaimer))")
+        NSLog("[App][launch] root .task fired (hasAcceptedDisclaimer=%@)", String(describing: acceptedDisclaimer))
         debugLog("[App][launch] root .task fired, isLoading=\(isLoading), hasAcceptedDisclaimer=\(acceptedDisclaimer)", level: .info)
         guard acceptedDisclaimer else {
             // Show disclaimer immediately — no data loading until accepted.
@@ -267,22 +170,17 @@ extension EmuquApp {
     /// The sheet needs a foreground scene, so the request waits for the scene
     /// to be active and the data loaded (`HealthAccessLaunchFlow`).
     var healthAccessLaunchFlow: HealthAccessLaunchFlow {
-        let authorization = collector.healthKit.authorization
-        return HealthAccessLaunchFlow(
-            mayUseHealth: {
-                settingsManager.settings.hasCompletedOnboarding
-                    && !authorization.isAccessSkipped && authorization.isHealthKitAvailable
-            },
-            hasRequested: { authorization.authorizationRequested },
-            startObservers: { startHealthObservers() },
-            requestAuthorization: { try await authorization.requestAuthorization() }
+        .app(
+            healthKit: collector.healthKit,
+            settingsManager: settingsManager,
+            morningNotifications: launchServices.morningNotificationScheduler
         )
     }
 
-    /// The launch data is loaded: start the Health observers, and ask for
-    /// access now if the scene is already active.
+    /// The launch data is loaded: ask for Health access now if the scene is
+    /// already active. The observers were started before the first scene
+    /// (`LaunchRegistration`).
     private func startHealthAccessAtLaunch() {
-        healthAccessLaunchFlow.startObserversAtLaunch()
         requestHealthAccessWhenVisible(sceneIsActive: scenePhase == .active)
     }
 
@@ -348,14 +246,14 @@ extension EmuquApp {
             return false
         }
         let geocoding = launchServices.roadGeocodingService
-        let status = CLLocationManager().authorizationStatus
+        let status = LocationFinder.locationAuthorizationStatus()
         guard status == .authorizedWhenInUse || status == .authorizedAlways else {
             NSLog("[App][bg] road context prewarm — skipped (location not authorized)")
             return false
         }
         if let cached = await MainActor.run(body: { geocoding().current }),
            Date().timeIntervalSince(cached.observedAt) < 900 {
-            NSLog("[App][bg] road context prewarm — skipped (cache fresh \(Int(Date().timeIntervalSince(cached.observedAt)))s ago)")
+            NSLog("[App][bg] road context prewarm — skipped (cache fresh %@s ago)", String(describing: Int(Date().timeIntervalSince(cached.observedAt))))
             return false
         }
         return true
@@ -396,37 +294,13 @@ extension EmuquApp {
             guard sent else { return NSLog("[App][bg] road context prewarm — skipped (assistant switched off or data deleted meanwhile)") }
             NSLog("[App][bg] road context prewarm — done")
         } catch {
-            NSLog("[App][bg] road context prewarm — failed: \(error)")
+            debugLog("[App][bg] road context prewarm — failed: \(error)", level: .warning)
         }
-    }
-
-    /// Pre-warm the workout-start haptics a couple of seconds after launch,
-    /// so the first Start tap doesn't pay the Taptic Engine's cold start.
-    ///
-    /// Launch touches no audio: it neither activates the audio session nor
-    /// speaks. The one speech cost that would land on the first Start tap,
-    /// enumerating the installed voices, is paid off the main actor by
-    /// `WorkoutStartCue.prewarm(forLanguage:)` (see
-    /// `EmuquApp.prewarmSpeechVoices`). Each spoken cue activates the session
-    /// for itself, off the main actor, only while it speaks.
-    ///
-    /// Pre-warm the Taptic Engine. `UINotificationFeedbackGenerator` and
-    /// `UIImpactFeedbackGenerator` need a `.prepare()` call to spin up the
-    /// haptic hardware; cold-fire on the start path costs 100–400 ms even on
-    /// fast devices and can take seconds on older hardware in Low Power
-    /// Mode. The generators are statics
-    /// on `WorkoutStartCue`, so the same warmed instances are reused at
-    /// workout-start time. Two `prepare()` calls: run inline.
-    private func prepareWorkoutStartHaptics() {
-        WorkoutStartCue.notificationFeedback.prepare()
-        WorkoutStartCue.impactFeedback.prepare()
-        NSLog("[App][bg] workout-start haptics pre-warm — done")
     }
 
     /// Launch housekeeping is ordered by LaunchCoordinator (phase-gated,
     /// QoS-correct, bounded) instead of hand-tuned sleep delays. The road
-    /// prewarm waits for the dashboard-ready gate, the haptics prewarm runs
-    /// inline. In Low Power Mode the
+    /// prewarm waits for the dashboard-ready gate. In Low Power Mode the
     /// workout-load backfill and temp-asymmetry rescore are skipped; the
     /// migrations and the iCloud sync still run. `shouldSkipPeriodicRefresh`
     /// is only logged here.
@@ -436,13 +310,12 @@ extension EmuquApp {
         let powerMultiplier = powerPolicy.launchDelayMultiplier
         let skipPeriodic = powerPolicy.shouldSkipPeriodicRefresh
         if powerMultiplier > 1.0 {
-            NSLog("[App][bg] Low Power Mode — optional launch jobs skipped, periodic refresh \(skipPeriodic ? "SKIPPED" : "kept")")
+            NSLog("[App][bg] Low Power Mode — optional launch jobs skipped, periodic refresh %@", String(describing: skipPeriodic ? "SKIPPED" : "kept"))
         }
         let lowPower = powerMultiplier > 1.0
         launchServices.launchCoordinator().begin()
         scheduleMigrationJobs(lowPower: lowPower)
         prewarmRoadContext()
-        prepareWorkoutStartHaptics()
         scheduleSyncThenTrainingJobs(lowPower: lowPower)
         Task { await launchServices.morningNotificationScheduler().rescheduleIfNeeded() }
     }
@@ -451,8 +324,8 @@ extension EmuquApp {
     /// after the dashboard's first load lands (or its 6 s ceiling), at
     /// background priority. These walk every archived session and may rewrite
     /// metadata, so they wait for the dashboard to render first. One job runs
-    /// them in order: the file-protection walk, the archive migrations, then
-    /// the session migrations. Always runs (not
+    /// them in order: the file-protection walk, the archive migrations, the
+    /// session migrations, then the one-time shared URL cache purge. Always runs (not
     /// periodic — they self-terminate via UserDefaults flag). The one-shot
     /// session-data repairs that follow are each gated by a UserDefaults flag
     /// after a successful run. The 90-day Trash retention runs after the
@@ -471,8 +344,24 @@ extension EmuquApp {
             NSLog("[App][bg] session migrations — start")
             await reanalysisJob.runDeferredSessionMigrationsIfNeeded()
             NSLog("[App][bg] session migrations — done")
+            Self.purgeSharedURLCacheOnce()
         }
         scheduleBackupReconcile(coord: coord, archive: archiveRef, backup: collector.rawBackup, lowPower: lowPower)
+    }
+
+    /// Set once the shared URL cache has been emptied.
+    nonisolated private static let sharedURLCachePurgedKey = "FlowRecovery.migration.sharedURLCachePurged.v1"
+
+    /// Empties the shared URL cache once. Earlier builds fetched web APIs
+    /// through the shared session, whose cache kept GET URLs that carry
+    /// coordinates; the web APIs now use an ephemeral session, so nothing
+    /// refills it. The flag is migration bookkeeping, which Delete All My
+    /// Data keeps (`DataPurgeService.sweepAllDefaults`).
+    nonisolated private static func purgeSharedURLCacheOnce() {
+        guard !UserDefaults.standard.bool(forKey: sharedURLCachePurgedKey) else { return }
+        URLCache.shared.removeAllCachedResponses()
+        UserDefaults.standard.set(true, forKey: sharedURLCachePurgedKey)
+        NSLog("[App][bg] shared URL cache emptied (one-time)")
     }
 
     /// Correct backups still flagged unarchived whose session the archive
@@ -547,7 +436,9 @@ extension EmuquApp {
         }
     }
 
-    /// Retroactive route-history TRIMP backfill, LPM-gated by its caller: in
+    /// The stored METs load of workouts saved before it was kept
+    /// (`WorkoutMETLoadBackfill`), then the retroactive route-history TRIMP
+    /// backfill, LPM-gated by their caller: in
     /// Low Power Mode on older hardware the archive scan + FTP estimate
     /// add a multi-second launch stall. Both are one-shot, self-throttled tasks — they
     /// can wait for a launch when the user isn't actively
@@ -562,6 +453,7 @@ extension EmuquApp {
         let services = launchServices
         return {
             NSLog("[App][bg] workout load backfill — start")
+            await WorkoutMETLoadBackfill.runIfNeeded(archive: archiveForBackfill)
             await WorkoutLoadBackfill.runIfNeeded(
                 archive: archiveForBackfill,
                 savedRouteStore: services.savedRouteStore()
@@ -597,7 +489,7 @@ extension EmuquApp {
         return {
             NSLog("[App][bg] temp-asymmetry rescore — start")
             let result = await Self.runTempAsymmetryRescoreChunk(reanalysis: reanalysisJob)
-            NSLog("[App][bg] temp-asymmetry rescore — processed=\(result.processed) totalDone=\(result.totalDone)/\(result.total) complete=\(result.complete)")
+            NSLog("[App][bg] temp-asymmetry rescore — processed=%@ totalDone=%@/%@ complete=%@", String(describing: result.processed), String(describing: result.totalDone), String(describing: result.total), String(describing: result.complete))
             guard result.complete else { return }
             await MainActor.run {
                 settingsJob.settings.hasFixedTempAsymmetry = true
@@ -652,7 +544,7 @@ extension EmuquApp {
     /// the foreground, even with no session active. The archive migrations and the iCloud sync still run once
     /// (see `launchSyncWork`).
     func loadDataAndContinue() {
-        NSLog("[App][launch] loadDataAndContinue() entered (dataLoaded=\(dataLoaded))")
+        NSLog("[App][launch] loadDataAndContinue() entered (dataLoaded=%@)", String(describing: dataLoaded))
         debugLog("[App][launch] loadDataAndContinue() entered, dataLoaded=\(dataLoaded)", level: .info)
         guard !dataLoaded else {
             debugLog("[App][launch] loadDataAndContinue() skipped — already loaded", level: .info)
@@ -668,7 +560,7 @@ extension EmuquApp {
         isLoading = false
         prepareEntitlementGate()
         presentLaunchModal()
-        NSLog("[App][launch] loadDataAndContinue — exit (activeModal=\(activeModal.map { String(describing: $0.id) } ?? "nil"))")
+        NSLog("[App][launch] loadDataAndContinue — exit (activeModal=%@)", String(describing: activeModal.map { String(describing: $0.id) } ?? "nil"))
         refreshPurchaseEntitlementsInBackground()
         startHealthAccessAtLaunch()
         scheduleLaunchHousekeeping()
@@ -704,7 +596,7 @@ extension EmuquApp {
         let archive = collector.archive
         let hasHistory: Bool? = archive.hasCompleteIndex ? !archive.store.entries.isEmpty : nil
         storeKitManager.grandfatherExistingUserIfNeeded(hasHistory: hasHistory, now: gateNow)
-        NSLog("[App][launch] access check: paywallEnabled=\(StoreKitManager.paywallEnabled) isPurchased=\(storeKitManager.isPurchased) trialDaysRemaining=\(settingsManager.trialDaysRemaining)")
+        NSLog("[App][launch] access check: paywallEnabled=%@ isPurchased=%@ trialDaysRemaining=%@", String(describing: StoreKitManager.paywallEnabled), String(describing: storeKitManager.isPurchased), String(describing: settingsManager.trialDaysRemaining))
     }
 
     /// Onboarding, then the paywall, then the trial reminder, then the
@@ -777,39 +669,8 @@ extension EmuquApp {
         return modal
     }
 
-    /// Every way past the paywall: a purchase, a grandfathered
-    /// beta tester, a developer install, or an active trial. Also read by
-    /// `startWorkoutFromWatch`, which ignores a Watch Start without it (and
-    /// only logs why; the Watch is not told).
-    var hasAccess: Bool {
-        if UITestLaunchArguments.forcesPaywall { return false }
-        return storeKitManager.isPurchased
-            || StoreKitManager.isGrandfatheredBetaTester
-            || StoreKitManager.isDeveloperInstall
-            || settingsManager.isInTrialPeriod
-    }
-
-    /// The sleep observer starts at launch, not only
-    /// during an active overnight recording. Without this, an Apple
-    /// Watch sync while the app is open (but no recording running)
-    /// never bumps `sleepDataVersion`, so the morning sleep does not
-    /// auto-update until the user opens the Sleep section and taps
-    /// "Refresh". Combined with the scenePhase-active re-pull in
-    /// MainTabView, the morning sleep self-corrects. The vitals observer
-    /// starts with it, for the same reason: the Watch writes a night's
-    /// vitals hours after wake, whether or not the night was streamed.
-    ///
-    /// The observers are started at launch as well as after the
-    /// authorization request. When a release adds read types, the request
-    /// waits for a permission sheet — which a background launch cannot show —
-    /// so an observer started only once the request returns never starts in
-    /// that process. Sleep read access granted earlier is unaffected by the
-    /// new types, and the restart after a successful request picks up
-    /// anything the sheet grants.
-    func startHealthObservers() {
-        collector.healthKit.writes.startObservingSleepData(morningNotifications: launchServices.morningNotificationScheduler())
-        collector.healthKit.vitals.startObservingVitalsData()
-    }
+    /// Every way past the paywall (`StoreKitManager.grantsAccess`).
+    var hasAccess: Bool { storeKitManager.grantsAccess }
 
     // MARK: - Temp-asymmetry rescore (cursor)
     //
@@ -892,7 +753,7 @@ extension EmuquApp {
             processedThisRun += 1
             Self.saveTempAsymmetryCursor(processed)
             if processedThisRun % Self.tempAsymmetryLogEvery == 0 {
-                NSLog("[App][bg] temp-asymmetry rescore — progress \(processed.count)/\(total)")
+                NSLog("[App][bg] temp-asymmetry rescore — progress %@/%@", String(describing: processed.count), String(describing: total))
             }
         }
         return processedThisRun
@@ -939,7 +800,7 @@ extension EmuquApp {
 
     private static func loadTempAsymmetryCursor() -> Set<UUID> {
         guard let data = UserDefaults.standard.data(forKey: tempAsymmetryCursorKey),
-              let strings = try? JSONDecoder().decode([String].self, from: data)
+              let strings = attempt("launch.tempAsymmetryCursor.decode", { try JSONDecoder().decode([String].self, from: data) })
         else { return [] }
         return Set(strings.compactMap(UUID.init(uuidString:)))
     }

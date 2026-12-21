@@ -28,6 +28,13 @@ final class WorkoutCapture {
     /// crash backup with the samples, so the iCloud upload leaves those rows'
     /// heart rate out. Cleared when the ticker starts and once finalize reads it.
     @ObservationIgnored var wristHROffsets: [Int] = []
+    /// The `offsetSec` of every row whose distance or pace the iPhone
+    /// pedometer measured (`LiveDistanceSources`), in capture order, so the
+    /// live rows and the split paces worked out from them are not given to a
+    /// provider that may train on its input (`LiveWorkoutFeed`). Live only:
+    /// cleared when the ticker starts, and kept whole when memory drops the
+    /// oldest rows, so a pedometer row once recorded still counts.
+    @ObservationIgnored var pedometerOffsets: [Int] = []
     /// The oldest rows of `workoutSamples` and `wristHROffsets` were dropped
     /// from memory (`WorkoutTicker.capWorkoutSampleMemory`). The crash backup
     /// still holds them, and finalize reads them back from it
@@ -45,6 +52,14 @@ final class WorkoutCapture {
     /// How many pause events (`PauseTimeline.events`) each workout has handed
     /// the crash backup, so a tick without a new pause or resume skips it.
     @ObservationIgnored var pauseEventsBackedUp: [UUID: Int] = [:]
+    /// A raw-RR backup job is queued on the backup writer and has not run.
+    @ObservationIgnored var rawBeatsBackupInFlight = false
+    /// A track backup job is queued and has not run.
+    @ObservationIgnored var trackBackupInFlight = false
+    /// A pause-event backup job is queued and has not run.
+    @ObservationIgnored var pauseBackupInFlight = false
+    /// No pause-event write is tried again before this, after one failed.
+    @ObservationIgnored var pauseBackupRetryAt: Date?
     /// The power readings counted so far, for the average and the peak.
     var power = WorkoutPowerTally()
     /// Beats the Watch forwarded from the strap, this workout. When the user

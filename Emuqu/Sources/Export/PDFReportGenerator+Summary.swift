@@ -75,7 +75,7 @@ extension PDFReportGenerator {
             sleep: summarySleepInput(sleepData: inputs.sleepData),
             sleepTrend: summarySleepTrendInput(inputs.sleepTrend),
             trainingContext: inputs.frozenTrainingContext,
-            userAge: settings.age,
+            userAge: RecoveryScoreCalculator.ScoringConfiguration(for: inputs.session, settings: settings).userAge,
             biologicalSex: settings.biologicalSex,
             liveLoadSnapshot: inputs.adviceLiveLoad,
             canonicalBaselineRMSSD: inputs.baselineStats.map { exp($0.lnRmssdMean) },

@@ -13,7 +13,7 @@ final class ConfirmationCallSiteTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("ConfirmationCallSiteTests-\(UUID().uuidString)", isDirectory: true)
     /// Replaced in `tearDown`, which drops the overrides this test set (the
-    /// view model, the recorder): XCTest keeps every test case to the end of
+    /// view model, the recorder, the workout track backups in `directory`): XCTest keeps every test case to the end of
     /// the run.
     private var dependencies = AppDependencies()
     private var installed: AppDependencies.InstalledScope?
@@ -36,6 +36,7 @@ final class ConfirmationCallSiteTests: XCTestCase {
         try await super.setUp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         dependencies.overrides.assistantViewModel = viewModel
+        dependencies.overrides.workoutTrackBackup = TestCollectorStores.workoutTrackBackup(in: directory)
         installed = AppDependencies.install(dependencies)
         ActiveRouteSession.shared.disengage()
     }
@@ -129,6 +130,8 @@ final class ConfirmationCallSiteTests: XCTestCase {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
                 archive: SessionArchive(directory: directory.appendingPathComponent("collector", isDirectory: true)),
+                rawBackup: TestCollectorStores.rawBackup(in: directory.appendingPathComponent("collector", isDirectory: true)),
+                baselineTracker: TestCollectorStores.baselineTracker(in: directory.appendingPathComponent("collector", isDirectory: true)),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )

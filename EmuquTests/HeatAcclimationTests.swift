@@ -232,24 +232,68 @@ final class HeatTrackingConsentTests: XCTestCase {
 
     /// The assistant's heat facts must not compute it either.
     ///
-    /// The archive is a throwaway one in a temporary directory, not the app
-    /// host's App Group archive. The tracking switch is still read from the
-    /// host's settings manager: `HeatAcclimationCache` has no way to be given
-    /// another one yet.
+    /// The archive and the settings are throwaway ones in a temporary
+    /// directory, not the app host's, which other code may write while the
+    /// test runs.
     func testTheAssistantPathDoesNotComputeWhileTrackingIsOff() async {
-        let manager = SettingsManager.shared
-        let original = manager.settings.heatTrackingEnabled
-        defer { manager.settings.heatTrackingEnabled = original }
-        manager.settings.heatTrackingEnabled = false
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("HeatConsent-\(UUID().uuidString)", isDirectory: true)
         defer { removeDirectory(directory) }
-
-        let cache = HeatAcclimationCache(archive: SessionArchive(directory: directory))
+        let cache = heatCache(archive: SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true)), trackingOn: false, in: directory)
         let readout = await cache.currentAwaitingRefresh()
 
         XCTAssertNil(readout)
         XCTAssertNil(cache.lastUpdated, "The cache computed with heat tracking off")
+    }
+
+    /// The readout a provider not given Apple Health data reads is replayed
+    /// from the workouts Emuqu recorded only: a hot run imported from Apple
+    /// Health adds nothing, and with only that run there is no readout.
+    func testTheRecordedOnlyReadoutLeavesOutAppleHealthWorkouts() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HeatRecordedOnly-\(UUID().uuidString)", isDirectory: true)
+        defer { removeDirectory(directory) }
+        let archive = SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true))
+        let imported = hotRun(daysAgo: 2, deviceId: "healthkit-import")
+        _ = try archive.archive(imported, skipSameNightMerge: true)
+        let cache = heatCache(archive: archive, trackingOn: true, in: directory)
+
+        let importedOnly = await cache.readoutFromRecordedWorkouts()
+        XCTAssertNil(importedOnly, "a workout Apple Health supplied was replayed")
+
+        _ = try archive.archive(hotRun(daysAgo: 4, deviceId: nil), skipSameNightMerge: true)
+        let recorded = await cache.readoutFromRecordedWorkouts()
+        XCTAssertEqual(recorded?.attributedWorkoutCount, 1)
+    }
+
+    /// A heat cache over `archive` whose tracking switch is read from
+    /// settings of its own in `directory`, set to `trackingOn` and written
+    /// out at once, so no settings write is still running when the test
+    /// removes `directory`.
+    private func heatCache(archive: SessionArchive, trackingOn: Bool, in directory: URL) -> HeatAcclimationCache {
+        let settings = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
+        settings.settings.heatTrackingEnabled = trackingOn
+        _ = settings.flushPendingWritesSynchronously()
+        return HeatAcclimationCache(
+            archive: archive, settingsManager: settings, training: AppDependencies.current.collection.healthKitManager.training
+        )
+    }
+
+    /// An outdoor run `daysAgo` with 32 °C recorded at it, from `deviceId`.
+    private func hotRun(daysAgo: Int, deviceId: String?) -> HRVSession {
+        let start = Date().addingTimeInterval(-Double(daysAgo) * 86_400)
+        var run = SnapshotFixtures.workoutSession(start: start)
+        run.workoutMetadata?.weatherSnapshot = WorkoutWeatherSnapshot(
+            temperatureC: 32, apparentTemperatureC: nil, relativeHumidityPercent: 60,
+            windKMH: nil, conditions: nil, observedAt: start, backfilled: false
+        )
+        run.deviceProvenance = deviceId.map {
+            DeviceProvenance(
+                deviceId: $0, deviceModel: "Apple Health", firmwareVersion: nil,
+                recordingMode: .imported, appVersion: "1", osVersion: "1", capturedAt: start
+            )
+        }
+        return run
     }
 
     private func removeDirectory(_ directory: URL) {
@@ -315,5 +359,22 @@ final class HeatExposureAttributionTests: XCTestCase {
         XCTAssertFalse(snapshot.backfilled)
         let temperatureOnly = [HKMetadataKeyWeatherTemperature: metadata[HKMetadataKeyWeatherTemperature] as Any]
         XCTAssertNil(WorkoutWeatherSnapshot(healthKitMetadata: temperatureOnly, observedAt: start))
+    }
+}
+
+/// Apple Health's outdoor workouts are folded in beside the archive's, a
+/// mirrored copy of an archived workout only once.
+final class HeatAcclimationMergeTests: XCTestCase {
+    func testMergingKeepsArchivedWorkoutsAndDropsHealthCopiesWithinHalfAnHour() {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let archived = HeatAcclimationCache.WorkoutForHeat(date: base, minutes: 40, weather: nil)
+        let copy = TrainingHealthQueries.HeatWorkoutInput(date: base.addingTimeInterval(600), durationMinutes: 40, weather: nil)
+        let separate = TrainingHealthQueries.HeatWorkoutInput(date: base.addingTimeInterval(7200), durationMinutes: 20, weather: nil)
+
+        XCTAssertEqual(HeatAcclimationCache.merging([], into: [archived]), [archived])
+        XCTAssertEqual(
+            HeatAcclimationCache.merging([copy, separate], into: [archived]),
+            [archived, HeatAcclimationCache.WorkoutForHeat(date: separate.date, minutes: 20, weather: nil)]
+        )
     }
 }

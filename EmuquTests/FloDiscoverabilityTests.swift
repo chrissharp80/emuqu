@@ -38,6 +38,27 @@ final class FloDiscoverabilityTests: XCTestCase {
         }
     }
 
+    /// The tools that change something are the actions whose write policy
+    /// declares a change for one of their operations: exactly the list the
+    /// tool loop kept by hand before, so deriving it changed no tool's
+    /// standing, and no read-only action became a change.
+    func testWritePoliciesMarkTheToolsThatChangeSomething() {
+        let handKept: Set<String> = [
+            "routes_library_rename", "routes_library_save_workout", "routes_library_engage",
+            "assistant_contacts_add", "assistant_contacts_remove", "assistant_email_compose",
+            "assistant_memory_add", "assistant_memory_remove", "assistant_memory_clear", "assistant_memory_restore",
+            "assistant_artifacts_add", "assistant_artifacts_update_status",
+            "location_set_address", "directions_routeTo", "directions_clear",
+            "workout_control", "session_edit", "app_task"
+        ]
+        let registry = makeRegistry()
+        for name in CompactToolRouter.allowedActionNames {
+            let writes = registry.actionWritePolicy(forToolName: name)?.operations.values.map(\.changesSomething) ?? []
+            XCTAssertFalse(writes.isEmpty, "\(name) declares no write policy")
+            XCTAssertEqual(writes.contains(true), handKept.contains(name), name)
+        }
+    }
+
     /// `find_data` searches every entry, not a hand-kept subset, so a fact
     /// added tomorrow is findable tomorrow.
     func testFindDataSearchesTheWholeCatalog() {

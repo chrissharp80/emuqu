@@ -1,8 +1,9 @@
 import SwiftUI
 
-// The metric chips row, recent strip, footer and recap-card share.
-// `DashboardV2View.swift` holds the hero score, today's loop, the feedback
-// chip and the two banners — the top of the screen.
+// The metric chips row, recent strip, footer and recap-card share. The top
+// of the screen (hero score, today's loop, feedback chip, the two banners)
+// sits in `DashboardV2View+Hero`, `+TodaysLoop`, `+FeedbackChip`,
+// `+ScoreChangeBanner` and `+HealthKitDeniedBanner`.
 
 extension DashboardV2View {
     // MARK: - Chips row (HRV / Sleep / Vitals / Load)
@@ -334,11 +335,6 @@ extension DashboardV2View {
     // afford. With zero sessions the Get started checklist's "Take your first
     // reading" row is the call to action.
 
-    func ageFromBirthday(_ birthday: Date?) -> Int? {
-        guard let birthday else { return nil }
-        return Calendar.current.dateComponents([.year], from: birthday, to: Date()).year
-    }
-
     func shareRecapCard() {
         guard let score = displayedScore, let v = verdict else { return }
         // Date the card from the same overnight session the score comes from.
@@ -420,10 +416,10 @@ extension DashboardV2View {
         // Not `UIPasteboard.general.string = …`: that puts overnight HRV
         // values on the Universal Clipboard, where they sync to the user's
         // other Apple devices over iCloud and never expire. Same hardening
-        // as the app's other pasteboard writes (`AssistantChatView+Sections`,
+        // as the app's other pasteboard writes (`AssistantChatView+MessageBubble`,
         // `VoiceConversationController+Control`, the debug-log export) for
-        // the same data class.
-        PasteboardWriter.copy(lines.joined(separator: "\n"), preserveForPaste: settingsManager.settings.preserveClipboardForPaste)
+        // the same data class: local-only, cleared after ten minutes.
+        PasteboardWriter.copy(lines.joined(separator: "\n"))
         toast = ToastPayload(glyph: "doc.on.doc.fill", message: String(localized: "Copied.", bundle: LanguageManager.appBundle))
     }
 }

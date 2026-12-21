@@ -30,7 +30,7 @@ final class HallucinationFeedbackTests: XCTestCase {
     /// No corrections recorded → nil block (no system prompt clutter
     /// when the model behaved).
     func testEmptyBufferReturnsNil() {
-        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(),
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(for: .anthropic),
             "no recorded corrections should produce no block")
     }
 
@@ -46,7 +46,7 @@ final class HallucinationFeedbackTests: XCTestCase {
         )
         MetricsVerifier.recordCorrections([d])
 
-        let block = MetricsVerifier.pendingCorrectionsBlock()
+        let block = MetricsVerifier.pendingCorrectionsBlock(for: .anthropic)
         XCTAssertNotNil(block)
         XCTAssertTrue(block?.contains("DO NOT FABRICATE") ?? false,
             "block should lead with the don't-fabricate rule")
@@ -55,9 +55,9 @@ final class HallucinationFeedbackTests: XCTestCase {
         XCTAssertTrue(block?.contains("actual was 91") ?? false,
             "block should include actual value")
 
-        XCTAssertNotNil(MetricsVerifier.pendingCorrectionsBlock(), "a re-composed prompt carries the same reminder")
+        XCTAssertNotNil(MetricsVerifier.pendingCorrectionsBlock(for: .anthropic), "a re-composed prompt carries the same reminder")
         MetricsVerifier.acknowledgeDeliveredCorrections()
-        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(),
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(for: .anthropic),
             "the reply to the prompt that carried it retires the correction")
     }
 
@@ -80,7 +80,7 @@ final class HallucinationFeedbackTests: XCTestCase {
             metric: "TSB", claimed: "-29", actual: "-15", absoluteDelta: 14, range: wholeRange("x")
         )
         MetricsVerifier.recordCorrections([delivered])
-        XCTAssertNotNil(MetricsVerifier.pendingCorrectionsBlock(), "Sanity: the correction is delivered")
+        XCTAssertNotNil(MetricsVerifier.pendingCorrectionsBlock(for: .anthropic), "Sanity: the correction is delivered")
         let pending = MetricsVerifier.Discrepancy(
             metric: "HR", claimed: "72", actual: "91", absoluteDelta: 19, range: wholeRange("x")
         )
@@ -89,7 +89,7 @@ final class HallucinationFeedbackTests: XCTestCase {
         viewModel.clearConversation()
 
         XCTAssertNil(viewModel.errorMessage, "the conversation was not cleared")
-        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock())
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(for: .anthropic))
     }
 
     /// Recording several discrepancies in one batch produces one
@@ -105,7 +105,7 @@ final class HallucinationFeedbackTests: XCTestCase {
         )
         MetricsVerifier.recordCorrections([hrD, paceD])
 
-        let block = MetricsVerifier.pendingCorrectionsBlock()
+        let block = MetricsVerifier.pendingCorrectionsBlock(for: .anthropic)
         XCTAssertNotNil(block)
         XCTAssertTrue(block?.contains("HR=72") ?? false)
         XCTAssertTrue(block?.contains("pace=8:30") ?? false)
@@ -127,7 +127,7 @@ final class HallucinationFeedbackTests: XCTestCase {
             )
             MetricsVerifier.recordCorrections([d])
         }
-        let block = MetricsVerifier.pendingCorrectionsBlock()
+        let block = MetricsVerifier.pendingCorrectionsBlock(for: .anthropic)
         XCTAssertNotNil(block)
         // The 4 most-recent entries (indices 2, 3, 4, 5) should be
         // present; 0 and 1 dropped.
@@ -153,7 +153,7 @@ final class HallucinationFeedbackTests: XCTestCase {
         )
         MetricsVerifier.recordCorrections([d2])
 
-        let block = MetricsVerifier.pendingCorrectionsBlock()
+        let block = MetricsVerifier.pendingCorrectionsBlock(for: .anthropic)
         XCTAssertTrue(block?.contains("HR=70") ?? false,
             "first batch survives until a prompt carries it")
         XCTAssertTrue(block?.contains("pace=8:00") ?? false,

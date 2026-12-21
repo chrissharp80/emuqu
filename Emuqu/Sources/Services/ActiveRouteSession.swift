@@ -81,20 +81,23 @@ final class ActiveRouteSession: Sendable {
     /// Engage a synthetic step list (e.g. from a saved route's
     /// track). Same downstream behaviour as the MKDirections
     /// path — `currentStep(for:)`, `snapshot()`, and the alert /
-    /// marker engines see no difference.
+    /// marker engines see no difference. `fromAppleHealth` when the track
+    /// is, or may be, a route read from Apple Health (`SavedRoute.mayBeFromAppleHealth`).
     func engageSyntheticRoute(
         steps: [InternalStep],
         totalDistance: CLLocationDistance,
         totalDuration: TimeInterval,
         destinationLabel: String,
-        destinationCoord: CLLocationCoordinate2D
+        destinationCoord: CLLocationCoordinate2D,
+        fromAppleHealth: Bool = false
     ) {
         engageInternal(
             steps: steps,
             totalDistance: totalDistance,
             totalDuration: totalDuration,
             destinationLabel: destinationLabel,
-            destinationCoord: destinationCoord
+            destinationCoord: destinationCoord,
+            fromAppleHealth: fromAppleHealth
         )
     }
 
@@ -103,7 +106,8 @@ final class ActiveRouteSession: Sendable {
         totalDistance: CLLocationDistance,
         totalDuration: TimeInterval,
         destinationLabel: String,
-        destinationCoord: CLLocationCoordinate2D
+        destinationCoord: CLLocationCoordinate2D,
+        fromAppleHealth: Bool = false
     ) {
         let engaged = RouteState(
             steps: steps,
@@ -111,7 +115,8 @@ final class ActiveRouteSession: Sendable {
             totalDuration: totalDuration,
             destinationLabel: destinationLabel,
             destinationCoord: destinationCoord,
-            engagedAt: Date()
+            engagedAt: Date(),
+            fromAppleHealth: fromAppleHealth
         )
         state.withLock { $0 = engaged }
     }
@@ -171,6 +176,8 @@ final class ActiveRouteSession: Sendable {
         let stepCount: Int
         let currentStepIndex: Int
         let engagedAt: Date
+        /// The steps were built from a route read from Apple Health.
+        let builtFromAppleHealthRoute: Bool
     }
 
     struct StepResult {
@@ -214,6 +221,8 @@ private struct RouteState: Sendable {
     var destinationLabel: String = ""
     var destinationCoord: CLLocationCoordinate2D?
     var engagedAt: Date?
+    /// The steps were built from a route read from Apple Health.
+    var fromAppleHealth = false
     /// Index of the most recently entered step, sticky so we don't
     /// jump backwards through the route when GPS jitter places the
     /// user momentarily closer to an earlier step's path.
@@ -241,7 +250,8 @@ private struct RouteState: Sendable {
             totalDurationSeconds: totalDuration,
             stepCount: steps.count,
             currentStepIndex: currentStepIndex,
-            engagedAt: engagedAt ?? Date()
+            engagedAt: engagedAt ?? Date(),
+            builtFromAppleHealthRoute: fromAppleHealth
         )
     }
 

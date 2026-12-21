@@ -131,4 +131,45 @@ extension WorkoutTicker {
             }
         }
     }
+
+    // MARK: - HR-source arbitration (applying the decision)
+
+    /// Tick stage — HR-source arbitration (`HRArbitration.decide`).
+    ///
+    /// The decision is pure — `HRArbitration.decide` (above)
+    /// holds the source-priority cascade and when the user is told why there
+    /// is no strap heart rate. This shell only measures channel silences and
+    /// applies the result. Recovering a silent strap is not the ticker's job:
+    /// the strap link owns it (`StrapFeedHealth`), so there is one owner and no
+    /// second schedule tearing the link down.
+    ///
+    /// `signals.hrFromWrist` follows the decision (`HRArbitration.displayIsWrist`),
+    /// so the per-second sample knows its heart rate came from Apple Health.
+    func arbitrateHRSource() {
+        let arbitration = HRArbitration.decide(HRArbitration.Inputs(
+            sourceMode: lifecycle.activeHRSource,
+            recordingElapsedSeconds: lifecycle.elapsedSeconds,
+            strapSilentFor: signals.lastStrapHRAt.map { Date().timeIntervalSince($0) } ?? .infinity,
+            watchRoutedSilentFor: capture.watchRouted.lastAt.map { Date().timeIntervalSince($0) } ?? .infinity,
+            latestWatchHR: watchBridge.freshWristHR(now: Date()),
+            strapFeed: core.strapLink.feedStatus
+        ))
+        applyDisplayHR(arbitration)
+        if lifecycle.strapNotice != arbitration.strapNotice {
+            lifecycle.strapNotice = arbitration.strapNotice
+            if let notice = arbitration.strapNotice {
+                debugLog("[Recorder] Strap notice raised \(lifecycle.elapsedSeconds)s in: \(notice)", level: .warning)
+            }
+        }
+    }
+
+    private func applyDisplayHR(_ arbitration: HRArbitration.Decision) {
+        if let watchHR = arbitration.displayHRUpdate {
+            workoutHR.currentHR = watchHR
+            workoutHR.raisePeak(to: watchHR, fromWrist: true)
+        } else if arbitration.clearDisplayHR {
+            workoutHR.currentHR = nil
+        }
+        signals.hrFromWrist = HRArbitration.displayIsWrist(arbitration, wasWrist: signals.hrFromWrist)
+    }
 }

@@ -54,7 +54,7 @@ final class ActionReplayTests: XCTestCase {
 
         let ending = await viewModel.tools.tryFallbacks(
             [(first, AppleFoundationProvider.model), (next, AppleFoundationProvider.model)], outbound: viewModel.turns,
-            tools: viewModel.factRegistryAndTools().1, factRegistry: registry, turnID: reply.id, voiceMode: false
+            tools: viewModel.factTools(), factRegistries: .serving(registry), turnID: reply.id, voiceMode: false
         )
 
         XCTAssertEqual(next.requests.count, 0, "the turn was started over after it ran an action")
@@ -122,13 +122,13 @@ final class AssistantViewModelLifetimeTests: XCTestCase {
             factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("user_facts.json")),
             notificationCenter: center
         )
-        _ = viewModel?.factRegistryAndTools()
+        _ = viewModel?.factTools()
         center.post(name: .flowRecoveryArchiveChanged, object: nil)
         let deadline = Date().addingTimeInterval(TestTiming.s(5))
-        while viewModel?.cachedFactRegistry != nil, Date() < deadline {
+        while viewModel?.cachedFactRegistries.isEmpty == false, Date() < deadline {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        XCTAssertNil(viewModel?.cachedFactRegistry, "an archive change did not reach the view model")
+        XCTAssertEqual(viewModel?.cachedFactRegistries.isEmpty, true, "an archive change did not reach the view model")
 
         viewModel = nil
 

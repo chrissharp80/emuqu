@@ -9,8 +9,8 @@ final class HistoryViewModelTests: XCTestCase {
     // Isolated on-disk archive. The default `SessionArchive()`
     // points at the SHARED App Group directory; a prior run killed before
     // tearDown leaves twin sessions at this test's FIXED epoch anchors with
-    // identical scores, and the same-night collapse tie-break (score → linked
-    // count → end → start: all equal for a twin) can then crown the stale twin
+    // identical scores, and the same-night collapse tie-break (segments → span →
+    // end → start: all equal for a twin) can then crown the stale twin
     // and hide the tracked canonical row. The UUID keeps every run hermetic.
     private lazy var tempDir: URL = FileManager.default.temporaryDirectory
         .appendingPathComponent("HistoryViewModelTests-\(UUID().uuidString)", isDirectory: true)
@@ -68,7 +68,9 @@ final class HistoryViewModelTests: XCTestCase {
         _ = try archive.archive(nearDuplicate)
         _ = try archive.archive(tinySuffix)
 
-        let viewModel = HistoryViewModel(archive: archive, settingsProvider: { AppDependencies.current.app.settingsManager.settingsSnapshot })
+        // Fresh-install settings: the night grouping reads the sleep schedule,
+        // which on the host's settings would be whatever the simulator holds.
+        let viewModel = HistoryViewModel(archive: archive, settingsProvider: { UserSettings() })
         viewModel.refreshIfNeeded(archiveVersion: 1)
 
         let trackedIds = Set(createdSessionIds)

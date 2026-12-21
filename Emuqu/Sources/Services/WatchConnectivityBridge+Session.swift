@@ -48,7 +48,7 @@ extension WatchConnectivityBridge: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         let typeRaw = (message["type"] as? String) ?? "unknown"
-        let payload = Self.plistData(message)
+        guard let payload = Self.plistData(message) else { return }
         Task { @MainActor in
             debugLog("[WatchBridge] didReceiveMessage type=\(typeRaw)")
             self.handleIncoming(Self.plistDictionary(payload))
@@ -61,8 +61,11 @@ extension WatchConnectivityBridge: WCSessionDelegate {
     /// fire-and-forget messages the Watch still uses the non-reply path.
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         let typeRaw = (message["type"] as? String) ?? "unknown"
-        let payload = Self.plistData(message)
         let reply = WCReplyBox(replyHandler)
+        guard let payload = Self.plistData(message) else {
+            Task { @MainActor in reply.send(Self.refusalReply(.unknownMessage)) }
+            return
+        }
         Task { @MainActor in
             debugLog("[WatchBridge] didReceiveMessage(reply) type=\(typeRaw)")
             reply.send(self.handleIncomingWithReply(Self.plistDictionary(payload)))
@@ -77,7 +80,7 @@ extension WatchConnectivityBridge: WCSessionDelegate {
     /// `handleIncoming`.
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         let typeRaw = (userInfo["type"] as? String) ?? "unknown"
-        let payload = Self.plistData(userInfo)
+        guard let payload = Self.plistData(userInfo) else { return }
         Task { @MainActor in
             debugLog("[WatchBridge] didReceiveUserInfo type=\(typeRaw)")
             let snapshot = Self.plistDictionary(payload)
@@ -108,7 +111,7 @@ extension WatchConnectivityBridge: WCSessionDelegate {
     /// and a Start the user tapped and gave up on must not begin a workout
     /// hours later.
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-        let payload = Self.plistData(applicationContext)
+        guard let payload = Self.plistData(applicationContext) else { return }
         Task { @MainActor in
             let snapshot = Self.plistDictionary(payload)
             guard self.acceptsQueuedIntent(snapshot) else { return }
@@ -491,13 +494,14 @@ extension WatchConnectivityBridge {
     /// WatchConnectivity payloads are property lists, so they round-trip
     /// through `Data` losslessly; `Data` is `Sendable` where `[String: Any]`
     /// is not, which is what lets a delegate callback hand the payload to
-    /// the main actor.
-    nonisolated static func plistData(_ dictionary: [String: Any]) -> Data {
+    /// the main actor. Nil (logged) for a payload that is not a property
+    /// list: the message is dropped rather than handled as an empty one.
+    nonisolated static func plistData(_ dictionary: [String: Any]) -> Data? {
         do {
             return try PropertyListSerialization.data(fromPropertyList: dictionary, format: .binary, options: 0)
         } catch {
             debugLog("[WatchBridge] payload is not a property list, dropping it: \(error)", level: .warning)
-            return Data()
+            return nil
         }
     }
 

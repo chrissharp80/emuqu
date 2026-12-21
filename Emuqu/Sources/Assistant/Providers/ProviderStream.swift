@@ -274,3 +274,43 @@ struct SSEEvents<Lines: AsyncSequence>: AsyncSequence where Lines.Element == Str
         }
     }
 }
+
+// MARK: - Account and billing replies
+
+/// Recognises provider error bodies that are about the API key's account
+/// balance rather than the request itself. The app never relays a
+/// vendor's purchase call to action (App Store guideline 3.1.1): a credit
+/// failure becomes `AIProviderError.outOfCredit`, and any other vendor
+/// text that carries a purchase prompt is replaced before it is shown.
+enum ProviderAccountReply {
+    /// Phrases the vendors use when the account has no credit left:
+    /// Anthropic "Your credit balance is too low", OpenAI
+    /// `insufficient_quota`, DeepSeek "Insufficient Balance", xAI "doesn't
+    /// have any credits" / "used all available credits".
+    private static let creditMarkers = [
+        "credit balance is too low", "insufficient_credit", "insufficient_quota",
+        "insufficient quota", "insufficient balance", "any credits",
+        "available credits", "out of credits", "spending limit"
+    ]
+
+    /// Words that only appear in a vendor message when it sends the user
+    /// to pay or to a billing page.
+    private static let purchaseMarkers = [
+        "billing", "add funds", "purchase", "payment", "top up", "top-up",
+        "buy credits", "upgrade your plan", "plans & billing", "recharge"
+    ]
+
+    /// True when the failure means the key's account has no credit left.
+    /// HTTP 402 (Payment Required) always means that.
+    static func isCreditExhausted(status: Int, body: String) -> Bool {
+        if status == 402 { return true }
+        let lower = body.lowercased()
+        return creditMarkers.contains { lower.contains($0) }
+    }
+
+    /// True when the text points the user at a purchase or billing page.
+    static func carriesPurchasePrompt(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return purchaseMarkers.contains { lower.contains($0) }
+    }
+}

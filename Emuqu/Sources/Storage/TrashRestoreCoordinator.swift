@@ -1,6 +1,5 @@
 import CloudKit
 import Foundation
-import os
 
 /// Restoring a session from the Trash when iCloud already holds its tombstone:
 /// whose word wins, a deletion or a later restore. The push, pull and deletion
@@ -111,7 +110,7 @@ struct TrashRestoreCoordinator {
     func markIfReplacingTombstone(_ serverRecord: CKRecord, sessionId: UUID) {
         guard isRestored(sessionId) else { return }
         serverRecord["isDeleted"] = Self.restoredMarker as CKRecordValue
-        Self.stampRestore(on: serverRecord, at: restoreTime(of: sessionId) ?? Date())
+        Self.stampRestore(on: serverRecord, at: restoreTime(of: sessionId) ?? Date(), fields: manager.optionalFields)
     }
 
     /// When iCloud's record says the restore was made; nil for a record
@@ -149,27 +148,18 @@ struct TrashRestoreCoordinator {
     /// restore time): the marker stays, and so does the restore's time. A
     /// record marked with no time is given its modification date before this
     /// upload, so the re-upload does not move it.
-    nonisolated static func carryRestore(onto server: CKRecord, serverDeleted: Int64?, restoredAt: Date?, modifiedAt: Date?) {
+    nonisolated static func carryRestore(
+        onto server: CKRecord, serverDeleted: Int64?, restoredAt: Date?, modifiedAt: Date?, fields: CloudOptionalFields
+    ) {
         guard serverDeleted == restoredMarker else { return }
         server["isDeleted"] = restoredMarker as CKRecordValue
-        if let time = restoredAt ?? modifiedAt { stampRestore(on: server, at: time) }
+        if let time = restoredAt ?? modifiedAt { stampRestore(on: server, at: time, fields: fields) }
     }
 
-    /// Set once per launch when the production schema rejects the field (it is
-    /// added in Development and must be deployed). Restores then go up with
-    /// the marker alone, compared by the record's modification date.
-    nonisolated private static let restoredAtRejected = OSAllocatedUnfairLock(initialState: false)
-
-    nonisolated private static func stampRestore(on record: CKRecord, at date: Date) {
-        guard !restoredAtRejected.withLock({ $0 }) else { return }
-        record[restoredAtField] = date as CKRecordValue
-    }
-
-    /// Notice a save the schema refused because of `restoredAtField`, so the
-    /// next attempt leaves it out.
-    nonisolated static func noteRejection(ofFieldIn message: String, isSchemaRejection: Bool) {
-        guard message.contains(restoredAtField), message.contains("production schema") || isSchemaRejection else { return }
-        restoredAtRejected.withLock { $0 = true }
-        debugLog("[CloudKit] Session record field \(restoredAtField) is not in the production schema; restores upload without it until it is deployed", level: .error)
+    /// Writes the restore time, unless this launch found the production
+    /// schema without the field (`fields`): restores then go up with the
+    /// marker alone, compared by the record's modification date.
+    nonisolated private static func stampRestore(on record: CKRecord, at date: Date, fields: CloudOptionalFields) {
+        fields.set(date, for: restoredAtField, on: record)
     }
 }

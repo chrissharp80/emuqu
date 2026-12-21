@@ -28,6 +28,11 @@ disabled_rules:
   # In an @ViewBuilder body `let _ = expr` produces no view; `_ = expr` is an
   # expression the builder tries to render and does not compile.
   - redundant_discardable_let
+  # A file's length is not a design rule (docs/adr/008-gates-guard-behaviour.md):
+  # a type is split where its state and its reasons to change divide, not to
+  # sit under a line count. Listed here rather than deleted, because without
+  # an entry SwiftLint applies its own 400-line default.
+  - file_length
 
 # A `String(localized:)` literal is its own translation key, and a prompt or
 # tool-schema literal is sent to the model byte for byte, so neither can be
@@ -57,10 +62,6 @@ function_parameter_count:
 type_body_length:
   warning: 500
   error: 1000
-
-file_length:
-  warning: 1000
-  error: 2000
 
 cyclomatic_complexity:
   warning: 15

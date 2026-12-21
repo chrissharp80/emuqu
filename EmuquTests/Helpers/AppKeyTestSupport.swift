@@ -3,21 +3,17 @@ import CloudKit
 import Foundation
 
 // The stores take their key and settings at construction; the app's are built
-// in the composition root. These test constructions use the app's key and the
-// settings in force, so a suite can build a store in a directory of its own.
+// in the composition root. These test constructions use the app's key and,
+// unless a test passes its own, fresh-install settings, so a suite can build
+// a store in a directory of its own whose night grouping does not follow the
+// sleep schedule or merge choice of the simulator running the tests.
 
 extension SessionArchive {
     convenience init(
         directory: URL? = nil,
-        sleepScheduleProvider: @escaping () -> SleepSchedule = {
-            AppDependencies.current.app.settingsManager.settingsSnapshot.sleepSchedule
-        },
-        sessionMergeModeProvider: @escaping () -> SessionMergeMode = {
-            AppDependencies.current.app.settingsManager.settingsSnapshot.sessionMergeMode
-        },
-        mergeGapProvider: @escaping () -> TimeInterval = {
-            AppDependencies.current.app.settingsManager.settingsSnapshot.effectiveMergeGapSeconds
-        }
+        sleepScheduleProvider: @escaping () -> SleepSchedule = { UserSettings().sleepSchedule },
+        sessionMergeModeProvider: @escaping () -> SessionMergeMode = { UserSettings().sessionMergeMode },
+        mergeGapProvider: @escaping () -> TimeInterval = { UserSettings().effectiveMergeGapSeconds }
     ) {
         self.init(
             directory: directory, encryption: .shared, sleepScheduleProvider: sleepScheduleProvider,
@@ -110,16 +106,6 @@ extension CloudKitSyncManager {
             settingsManager: settingsManager, archive: archive,
             settingsSync: AppDependencies.current.storage.cloudKitSettingsSync, syncStateURL: syncStateURL,
             accountConfirmation: accountConfirmation
-        )
-    }
-}
-
-@MainActor
-extension HeatAcclimationCache {
-    convenience init(archive: SessionArchive) {
-        self.init(
-            archive: archive, settingsManager: AppDependencies.current.app.settingsManager,
-            training: AppDependencies.current.collection.healthKitManager.training
         )
     }
 }

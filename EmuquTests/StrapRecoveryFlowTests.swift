@@ -28,9 +28,8 @@ final class StrapRecoveryFlowTests: XCTestCase {
     }
 
     private func makeCollector(_ radio: FakeStrapRadio) -> RRCollector {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
-        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        let manager = PolarManager(radio: radio)
+        manager.connectForTest(id: deviceId, type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.settleWithoutSummary()
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(
@@ -212,7 +211,7 @@ final class StrapRecoveryFlowTests: XCTestCase {
         let night = completeNight(startingAt: Date().addingTimeInterval(-30 * 3600))
         _ = try archive.archive(night, skipSameNightMerge: true)
 
-        let pulled = await collector.recovery.pullStrapRecording(for: night)
+        let pulled = await collector.recovery.pullStrapRecording(for: night, transfer: collector.polarManager.recording.beginTransfer())
 
         XCTAssertNil(pulled)
         XCTAssertFalse(radio.calls.contains(.stopRecording))
@@ -295,7 +294,7 @@ final class StrapRecoveryFlowTests: XCTestCase {
         ledgerFromBeforeTheRecordings(of: collector)
         _ = try collector.morning.rawBackup.backup(points: liveStream(), sessionId: UUID(), captureDate: start)
 
-        _ = try await collector.polarManager.recording.fetchRecording(recordedSince: nil, budget: .unattended)
+        _ = try await collector.polarManager.recording.fetchRecording(recordedSince: nil, budget: .unattended, transfer: collector.polarManager.recording.beginTransfer())
 
         XCTAssertFalse(collector.strapGuards.isStrapRecordingSaved(startedAt: start), "the strap's beats are only in memory")
         XCTAssertTrue(collector.strapGuards.hasUnrecoveredData)
@@ -313,7 +312,7 @@ final class StrapRecoveryFlowTests: XCTestCase {
         let night = completeNight(startingAt: start.addingTimeInterval(-60))
         let backup = collector.morning.rawBackup
         _ = try backup.backup(points: liveStream(), sessionId: night.id, captureDate: night.startDate)
-        let recording = try await collector.polarManager.recording.fetchRecording(recordedSince: night.startDate, budget: .unattended)
+        let recording = try await collector.polarManager.recording.fetchRecording(recordedSince: night.startDate, budget: .unattended, transfer: collector.polarManager.recording.beginTransfer())
         let strapBeats = recording.points(onClockOf: night.startDate)
 
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: backup.backupDirectory.path)
@@ -340,7 +339,7 @@ final class StrapRecoveryFlowTests: XCTestCase {
         let backup = collector.morning.rawBackup
         let stream = (0 ..< 2_050).map { RRPoint(t_ms: Int64($0) * 900, rr_ms: 900) }
         _ = try backup.backup(points: stream, sessionId: night.id, captureDate: night.startDate)
-        let recording = try await collector.polarManager.recording.fetchRecording(recordedSince: night.startDate, budget: .unattended)
+        let recording = try await collector.polarManager.recording.fetchRecording(recordedSince: night.startDate, budget: .unattended, transfer: collector.polarManager.recording.beginTransfer())
         let strapBeats = recording.points(onClockOf: night.startDate)
         night.rrSeries = RRSeries(points: strapBeats, sessionId: night.id, startDate: night.startDate)
 
@@ -629,8 +628,7 @@ final class StrapRecoveryFlowTests: XCTestCase {
     func testADroppedStrapIsBroughtBackAndReadBeforeTheTransfer() async {
         let radio = FakeStrapRadio()
         radio.setRecording(ongoing: true, entryId: exerciseId(Date().addingTimeInterval(-1800)))
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
+        let manager = PolarManager(radio: radio)
         manager.pairings.knownDevices = []
         Task { @MainActor in
             await sleepQuietly(200_000_000, context: "test reconnect")
@@ -638,7 +636,7 @@ final class StrapRecoveryFlowTests: XCTestCase {
             manager.linkState.readiness.settleWithoutSummary()
         }
 
-        let back = await manager.recording.reconnectForTransfer()
+        let back = await manager.recording.reconnectForTransfer(manager.recording.beginTransfer())
 
         XCTAssertTrue(back)
         XCTAssertTrue(manager.isRecordingOnDevice, "the strap's own status was not read after the reconnect")
@@ -709,11 +707,15 @@ extension RRCollector {
     /// default one uploads accepted nights and deletes the live backup of a
     /// rejected one through the host's `CloudKitSyncManager`. Its raw backups
     /// live in a folder of their own, so backups other tests left in the
-    /// shared one never count as this collector's, and its baseline in a file
-    /// of its own, so an accepted night never joins the host's baseline.
+    /// shared one never count as this collector's, its baseline in a file
+    /// of its own, so an accepted night never joins the host's baseline, and
+    /// its settings in a file of its own on fresh-install defaults, so the
+    /// host's settings listeners never act on what the test does.
     static func withoutCloudAcceptance(polarManager: PolarManager, archive: SessionArchive) -> RRCollector {
-        let healthKit = HealthKitManager.forTests()
         let storage = FileManager.default.temporaryDirectory.appendingPathComponent("RRBackup-\(UUID().uuidString)", isDirectory: true)
+        let settingsManager = SettingsManager(settingsURL: storage.deletingLastPathComponent()
+            .appendingPathComponent("Settings-\(storage.lastPathComponent).json"))
+        let healthKit = HealthKitManager.forTests(settingsProvider: { [settingsManager] in settingsManager.settingsSnapshot })
         let rawBackup = RawRRBackup(directory: storage)
         let baselineTracker = BaselineTracker(baselineFile: storage.deletingLastPathComponent()
             .appendingPathComponent("HRVBaseline-\(storage.lastPathComponent).json"))
@@ -724,7 +726,7 @@ extension RRCollector {
         return RRCollector(
             polarManager: polarManager, healthKit: healthKit, archive: archive, rawBackup: rawBackup,
             baselineTracker: baselineTracker,
-            settingsManager: AppDependencies.current.app.settingsManager, acceptanceService: acceptance,
+            settingsManager: settingsManager, acceptanceService: acceptance,
             services: CollectorServices(.current)
         )
     }

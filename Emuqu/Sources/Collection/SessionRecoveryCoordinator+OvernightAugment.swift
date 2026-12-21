@@ -15,7 +15,8 @@ extension SessionRecoveryCoordinator {
     /// saved-session reanalysis the caller hands in
     /// (`SessionReanalysisCoordinator.reanalyzeSession`) so the HRV window +
     /// recovery score are recomputed from the fuller data. Overnight sibling
-    /// of `augmentWorkoutFromStrap`.
+    /// of `augmentWorkoutFromStrap`. The reconnect and the download are one
+    /// transfer, so a Cancel during the reconnect ends the download too.
     func augmentOvernightFromStrap(
         sessionId: UUID, rescoringWith reanalysis: SessionReanalysisCoordinator
     ) async -> OvernightAugmentResult {
@@ -24,8 +25,10 @@ extension SessionRecoveryCoordinator {
         if session.dataSourceSummary?.source?.usesDeviceBeats == true {
             return .alreadyMerged
         }
-        guard await reconnectStrapForAugment() else { return .notReachable }
-        guard let pulled = await pullStrapRecording(for: session) else { return .noStrapData }
+        let transfer = strapRecorder.beginTransfer()
+        defer { strapRecorder.endTransfer(transfer) }
+        guard await strapRecorder.reconnectForTransfer(transfer) else { return .notReachable }
+        guard let pulled = await pullStrapRecording(for: session, transfer: transfer) else { return .noStrapData }
         let strap = Self.withinNight(pulled, clock: session.startDate, endingBy: strapBound(of: session))
         let (strapRR, existing) = (strap.points, session.rrSeries?.points ?? [])
         let selection = DataSourceSelector.selectBestSource(
@@ -141,13 +144,6 @@ extension SessionRecoveryCoordinator {
         stored.sleepEndMs = before.sleepEndMs
     }
 
-    /// Reconnect so the strap's stored recording is reachable (BLE likely
-    /// dropped overnight).
-    private func reconnectStrapForAugment() async -> Bool {
-        strapRecorder.beginTransfer()
-        return await strapRecorder.reconnectForTransfer()
-    }
-
     /// Persist merged points + updated provenance. This must be written BEFORE
     /// re-analysis, because `SessionReanalysisCoordinator.reanalyzeSession` re-loads the archived session
     /// from disk (and re-archives the rescored result itself).
@@ -259,5 +255,15 @@ extension SessionRecoveryCoordinator {
             reconnectCount: session.dataSourceSummary?.reconnectCount ?? 0,
             deviceModel: session.dataSourceSummary?.deviceModel
         )
+    }
+}
+
+extension SessionRecoveryCoordinator {
+    enum OvernightAugmentResult {
+        case merged(source: String, beats: Int, score: Double?)
+        case notReachable   // strap couldn't be reconnected in the window
+        case noStrapData    // reconnected but no stored recording to pull
+        case alreadyMerged  // session already carries device/composite data
+        case failed
     }
 }

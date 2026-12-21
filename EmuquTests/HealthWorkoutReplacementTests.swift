@@ -198,12 +198,62 @@ final class HealthWorkoutReplacementTests: XCTestCase {
         XCTAssertFalse(gate.claimRead("sleep"), "one read at a time")
         XCTAssertFalse(gate.claimRead("sleep"), "requests during it run it once")
         XCTAssertTrue(gate.claimRead("vitals"), "another anchor has its own read")
-        XCTAssertTrue(gate.finishRead("sleep"), "the read runs again")
-        XCTAssertFalse(gate.finishRead("sleep"), "and then the key is free")
+        XCTAssertTrue(Self.runsAgain(gate.finishRead("sleep")), "the read runs again")
+        XCTAssertFalse(Self.runsAgain(gate.finishRead("sleep")), "and then the key is free")
         XCTAssertTrue(gate.claimRead("sleep"))
         XCTAssertFalse(gate.claimRead("sleep"))
-        XCTAssertFalse(gate.finishRead("sleep", canRerun: false), "a read that cannot run again frees the key")
+        XCTAssertFalse(Self.runsAgain(gate.finishRead("sleep", canRerun: false)), "a read that cannot run again frees the key")
         XCTAssertTrue(gate.claimRead("sleep"))
+    }
+
+    /// Every observer fire's completion is called once, when the read that
+    /// answers it has ended, and not before: HealthKit may suspend an app
+    /// woken in the background as soon as it is told the delivery is done.
+    func testEveryRequestIsSettledOnceByTheReadThatAnswersIt() {
+        let gate = HealthSampleWatch.ReadGate()
+        let settled = OSAllocatedUnfairLock(initialState: 0)
+        let settle: HealthSampleWatch.ReadGate.Settle = { settled.withLock { $0 += 1 } }
+        XCTAssertTrue(gate.claimRead("sleep", settle: settle))
+        XCTAssertFalse(gate.claimRead("sleep", settle: settle))
+        XCTAssertFalse(gate.claimRead("sleep", settle: settle))
+        XCTAssertTrue(Self.runsAgain(gate.finishRead("sleep")))
+        XCTAssertEqual(settled.withLock { $0 }, 0, "nothing settles while a read is still to run")
+        Self.settleAll(gate.finishRead("sleep"))
+        XCTAssertEqual(settled.withLock { $0 }, 3)
+        Self.settleAll(gate.finishRead("sleep"))
+        XCTAssertEqual(settled.withLock { $0 }, 3, "a free key settles nothing again")
+    }
+
+    /// A read that cannot run again (the store is gone) settles every
+    /// request waiting on it, so HealthKit is never left waiting.
+    func testAReadThatCannotRunAgainSettlesEveryRequest() {
+        let gate = HealthSampleWatch.ReadGate()
+        let settled = OSAllocatedUnfairLock(initialState: 0)
+        let settle: HealthSampleWatch.ReadGate.Settle = { settled.withLock { $0 += 1 } }
+        XCTAssertTrue(gate.claimRead("vitals", settle: settle))
+        XCTAssertFalse(gate.claimRead("vitals", settle: settle))
+        Self.settleAll(gate.finishRead("vitals", canRerun: false))
+        XCTAssertEqual(settled.withLock { $0 }, 2)
+    }
+
+    /// HealthKit's completion handler runs once, whichever of the read's end
+    /// and the deadline calls it first.
+    func testTheObserverCompletionRunsOnce() {
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let completion = HealthSampleWatch.ObserverCompletion({ calls.withLock { $0 += 1 } }, type: "sleep")
+        completion.call(because: "read and delivery finished")
+        completion.call(because: "deadline passed before the read finished")
+        XCTAssertEqual(calls.withLock { $0 }, 1)
+    }
+
+    private static func runsAgain(_ end: HealthSampleWatch.ReadGate.End) -> Bool {
+        if case .again = end { return true }
+        return false
+    }
+
+    private static func settleAll(_ end: HealthSampleWatch.ReadGate.End) {
+        guard case let .done(settles) = end else { return XCTFail("expected the key to be free") }
+        settles.forEach { $0() }
     }
 
     // MARK: - Fixtures

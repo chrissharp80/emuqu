@@ -5,7 +5,8 @@
 //  The readiness composite behind page 2 — how the number is arrived at,
 //  and what it is that helped or hurt it — plus the two value types the
 //  pages draw (GlanceRow, ScoreContribution). The drawing code lives in
-//  HolisticDailyReport+Pages.swift.
+//  HolisticDailyReport+TodayInOneGlancePage.swift and
+//  HolisticDailyReport+WhyYourScorePage.swift.
 //
 
 import CoreLocation

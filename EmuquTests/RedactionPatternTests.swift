@@ -171,17 +171,17 @@ final class RedactionPatternTests: XCTestCase {
 
     // MARK: - Coverage of the live source
 
-    /// Fails if `DebugLog.swift` grows a raw-string pattern this file does not
+    /// Fails if `DebugLogger+PHIRedaction.swift` grows a raw-string pattern this file does not
     /// know about. Without it, the compile test above would keep passing while
     /// covering less and less — the drift that lets a control go quietly inert.
     func testEveryLivePatternIsCoveredHere() throws {
         let source = try sourceOfDebugLog()
         let live = matches(of: ##"#"((?:[^"\n]|"(?!#))*)"#"##, in: source)
-        XCTAssertFalse(live.isEmpty, "Found no patterns in DebugLog.swift — the scraper broke, not the source")
+        XCTAssertFalse(live.isEmpty, "Found no patterns in DebugLogger+PHIRedaction.swift — the scraper broke, not the source")
         for pattern in live {
             XCTAssertTrue(
                 Self.patterns.contains(pattern),
-                "DebugLog.swift uses a redaction pattern this test does not cover. Add it to `patterns`: \(pattern)"
+                "DebugLogger+PHIRedaction.swift uses a redaction pattern this test does not cover. Add it to `patterns`: \(pattern)"
             )
         }
     }
@@ -197,8 +197,13 @@ final class RedactionPatternTests: XCTestCase {
     /// malformed pattern silently PASSES every numeric claim the assistant
     /// makes about that metric instead of checking it.
     private static let failOpenSources = [
-        "Emuqu/Sources/Utilities/DebugLog.swift",
-        "Emuqu/Sources/Assistant/MetricsVerifier.swift",
+        "Emuqu/Sources/Utilities/DebugLogger+PHIRedaction.swift",
+        "Emuqu/Sources/Assistant/MetricsVerifier+LiveWorkoutClaims.swift",
+        "Emuqu/Sources/Assistant/MetricsVerifier+TrainingLoadClaims.swift",
+        "Emuqu/Sources/Assistant/MetricsVerifier+OvernightClaims.swift",
+        "Emuqu/Sources/Assistant/MetricsVerifier+SleepClaims.swift",
+        "Emuqu/Sources/Assistant/MetricsVerifier+ClaimMatching.swift",
+        "Emuqu/Sources/Assistant/MetricsVerifier+ClaimPlacement.swift",
         "Emuqu/Sources/Assistant/MetricsVerifier+Scope.swift",
         "Emuqu/Sources/Assistant/MetricsVerifier+Turn.swift",
         "Emuqu/Sources/Assistant/TTSTextNormalizer.swift",
@@ -215,7 +220,7 @@ final class RedactionPatternTests: XCTestCase {
     /// source scrape would not see them. Named here so the next reader looking
     /// for "where are the fail-open regexes checked" finds all three.
     private static let failOpenCoveredElsewhere = [
-        "Emuqu/Sources/Assistant/MedicalTermLexicon.swift": "CoachVoiceGuardTests.testEveryConceptCompiles"
+        "Emuqu/Sources/Assistant/MedicalTermLexicon+GuardGroupings.swift": "CoachVoiceGuardTests.testEveryConceptCompiles"
     ]
 
     func testMedicalLexiconCoverageStillExists() {
@@ -258,7 +263,7 @@ final class RedactionPatternTests: XCTestCase {
     }
 
     private func sourceOfDebugLog() throws -> String {
-        try sourceOf("Emuqu/Sources/Utilities/DebugLog.swift")
+        try sourceOf("Emuqu/Sources/Utilities/DebugLogger+PHIRedaction.swift")
     }
 
     private func sourceOf(_ relativePath: String) throws -> String {
@@ -274,6 +279,22 @@ final class RedactionPatternTests: XCTestCase {
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, options: [], range: range).compactMap { match in
             Range(match.range(at: 1), in: text).map { String(text[$0]) }
+        }
+    }
+
+    /// Every kind of key the app stores is cut from an error message before
+    /// it reaches the log or the screen: each provider's, DeepSeek's in
+    /// OpenAI's form, and the Tavily web-search key.
+    func testEveryStoredKeyKindIsRedacted() {
+        let keys = [
+            "sk-ant-api03-abcdefghijklmnopqrstuvwxyz", "sk-proj-abcdefghijklmnopqrstuvwxyz", "sk-abcdefghijklmnopqrstuvwxyz0123",
+            "AIzaSyabcdefghijklmnopqrstuvwxyz", "xai-abcdefghijklmnopqrstuvwxyz", "tvly-abcdefghijklmnopqrstuvwxyz",
+            "tvly-dev-abcdefghijklmnopqrst"
+        ]
+        for key in keys {
+            let redacted = redactAPIKeys("request failed with key \(key) attached")
+            XCTAssertFalse(redacted.contains(key), redacted)
+            XCTAssertTrue(redacted.contains("[redacted]"), redacted)
         }
     }
 }

@@ -103,7 +103,7 @@ struct PrivacyPolicyView: View {
                 String(localized: "Workouts you record in Emuqu are written too, with their route, distance and active energy.", bundle: LanguageManager.appBundle),
                 String(localized: "Apple Health data is used only to run the app's features. It is never used for advertising or sold.", bundle: LanguageManager.appBundle),
                 String(localized: "It reaches a third party only through a feature described below: a cloud AI provider you have agreed to, or a lookup that sends a route.", bundle: LanguageManager.appBundle),
-                String(localized: "Routes of workouts imported from Apple Health go to OpenTopoData when you look up their elevation, and to Overpass when the assistant loads one you saved.", bundle: LanguageManager.appBundle)
+                String(localized: "Routes read from Apple Health, of an imported workout or of the Apple Watch workout a crashed one was rebuilt from, go to OpenTopoData when you look up their elevation, and to Overpass when the assistant loads one you saved.", bundle: LanguageManager.appBundle)
             ]
         )
     }
@@ -157,10 +157,13 @@ struct PrivacyPolicyView: View {
     }
 
     /// What goes to iCloud. Keep in step with `UserSettings.iCloudSyncEnabled`
-    /// (off by default), `CloudKitSyncManager+Push` and `CloudSessionPayload`:
+    /// (off by default), `CloudKitSyncManager+RecordPayload` and `CloudSessionPayload`:
     /// both payloads are encrypted by `CloudPayloadCodec`, and every reading
-    /// taken from Apple Health is left out of them (`CloudSessionPayload`);
-    /// the scores computed from those readings travel.
+    /// taken from Apple Health or the iPhone's pedometer, every figure that
+    /// gives one back, and the raw barometer trace are left out of them
+    /// (`CloudSessionPayload`); the scores and load computed from those
+    /// readings travel, and so do the elevation figures worked out from the
+    /// barometer, which measure the terrain rather than the body.
     private static var iCloudBlock: PolicyBlock {
         PolicyBlock(
             title: String(localized: "iCloud Sync", bundle: LanguageManager.appBundle),
@@ -169,11 +172,40 @@ struct PrivacyPolicyView: View {
                 String(localized: "It copies your recordings, their analysis and your settings to Apple's CloudKit private database in your own iCloud account.", bundle: LanguageManager.appBundle),
                 String(localized: "Each is encrypted on your device before upload, with a key kept in your iCloud Keychain, so neither Apple nor the developer can read it.", bundle: LanguageManager.appBundle),
                 String(localized: "Only the date of each recording, and the start time of a backup of a recording still in progress, stay readable, so the app can find and sync them.", bundle: LanguageManager.appBundle),
-                String(localized: "Readings from Apple Health are never uploaded; scores Emuqu computes from them are, encrypted on your iPhone first.", bundle: LanguageManager.appBundle),
-                String(localized: "Those readings are sleep, vitals, VO2 max, workouts from Apple Health, Apple Watch heart rate, and a birthday, sex or weight filled from Apple Health.", bundle: LanguageManager.appBundle),
-                String(localized: "Each device reads them from Apple Health itself.", bundle: LanguageManager.appBundle)
+                iCloudHealthRuleSentence,
+                iCloudReadingsSentence,
+                iCloudFiguresSentence,
+                String(localized: "Your iPhone's barometer measures the terrain, not you: the elevation gain and loss, grade and climbs Emuqu works out from it are uploaded, and its own second-by-second readings are not.", bundle: LanguageManager.appBundle),
+                String(localized: "Each device reads Apple Health itself and keeps the readings it took. A device that gets a workout from iCloud works out its heart-rate zones, max heart rate and calories again from its own settings and Apple Health.", bundle: LanguageManager.appBundle)
             ]
         )
+    }
+
+    /// Why no Apple Health or pedometer reading goes to iCloud.
+    private static var iCloudHealthRuleSentence: String {
+        String(localized: """
+            Apple's App Store rules (App Review Guideline 5.1.3) don't let apps keep health information in iCloud, so \
+            readings from Apple Health or your iPhone's pedometer are never uploaded, nor figures that would give one back; \
+            scores and training load Emuqu computes from them are, encrypted on your iPhone first.
+            """, bundle: LanguageManager.appBundle)
+    }
+
+    /// The readings iCloud never gets.
+    private static var iCloudReadingsSentence: String {
+        String(localized: """
+            Those readings are sleep, vitals, VO2 max, workouts from Apple Health, Apple Watch heart rate, a birthday, sex \
+            or weight filled from Apple Health, and the steps, cadence, step-counted distance and pace your iPhone's \
+            pedometer takes.
+            """, bundle: LanguageManager.appBundle)
+    }
+
+    /// The figures iCloud never gets because they give a reading back.
+    private static var iCloudFiguresSentence: String {
+        String(localized: """
+            Those figures are heart-rate zones and a maximum heart rate worked out from a birthday filled from Apple \
+            Health, calories worked out from a weight filled from it, and the METs and calories worked out from a pace the \
+            pedometer measured.
+            """, bundle: LanguageManager.appBundle)
     }
 
     /// The no-selling statement.
@@ -194,7 +226,7 @@ struct PrivacyPolicyView: View {
                 String(localized: "Apple Intelligence, the default, runs on your device.", bundle: LanguageManager.appBundle),
                 String(localized: "If you add your own API key for a cloud provider (Anthropic, OpenAI, Google, xAI or DeepSeek), your messages go directly to that provider.", bundle: LanguageManager.appBundle),
                 String(localized: "Each one carries your latest two readings with their recovery scores and Emuqu's analysis, your training load, and your location during a workout, and the provider can ask the app for more of your data to answer it.", bundle: LanguageManager.appBundle),
-                String(localized: "That can include heart rate, HRV, sleep, overnight vitals such as blood oxygen, training load and workouts, today's steps and distance, your profile, your location during workouts, while a Get Me Back trail runs or when you ask for directions, the start points of your recent trails and GPS workouts, and your saved home address when you ask to be led home.", bundle: LanguageManager.appBundle),
+                String(localized: "That can include heart rate, HRV, sleep, overnight vitals such as blood oxygen, training load and workouts, today's steps and distance, your profile, your location during workouts, while a Get Me Back trail runs or when you ask for directions, the start points of your recent trails and GPS workouts, and your saved home address when you ask to be led home; for DeepSeek and Gemini, without anything read from Apple Health.", bundle: LanguageManager.appBundle),
                 String(localized: "It can also include your notes, tags and morning check-ins, which may mention symptoms or mood, and the facts, notes and to-dos saved to the assistant's memory, which may mention health conditions.", bundle: LanguageManager.appBundle),
                 String(localized: "When the assistant looks up a contact or writes an email for you, it also includes the names, email addresses and notes of your saved email contacts and your default email recipients.", bundle: LanguageManager.appBundle),
                 String(localized: "Before anything is sent, Emuqu shows you exactly what that provider will receive and asks for your permission.", bundle: LanguageManager.appBundle),
@@ -203,9 +235,54 @@ struct PrivacyPolicyView: View {
                 String(localized: "Anthropic, OpenAI and xAI say they do not use what you send through their APIs to train their models, unless you have opted in to that in your account with them.", bundle: LanguageManager.appBundle),
                 String(localized: "Google does not use what you send with a paid Gemini API key to improve its products. With a free key, Google may use it, including health data, to improve its products and AI, and people may review it.", bundle: LanguageManager.appBundle),
                 String(localized: "DeepSeek says it may use what you send to train and improve its models; its privacy policy says you can opt out by emailing privacy@deepseek.com.", bundle: LanguageManager.appBundle),
+                trainingProvidersSentence,
                 String(localized: "DeepSeek processes and stores data in the People's Republic of China.", bundle: LanguageManager.appBundle)
             ]
         )
+    }
+
+    /// What DeepSeek and Gemini are not given, and why.
+    private static var trainingProvidersSentence: String {
+        String(localized: """
+            Because DeepSeek and Google's free Gemini tier may train on what they receive, and Emuqu can't tell a paid Gemini key \
+            from a free one, Apple's App Store rules (App Review Guidelines 5.1.2 and 5.1.3) don't allow Emuqu to send them \
+            anything it reads from Apple Health or your iPhone's pedometer, so it sends DeepSeek and Gemini none of it: \
+            no sleep, overnight vitals, steps, step-counted distance and pace or the METs worked out from it, VO2 max, Apple \
+            Watch heart rate, Apple Health workouts, or age, sex or weight filled from Apple Health. They get the heart rate and \
+            HRV your strap measures; the elevation gain and loss, grade and climbs Emuqu works out from your iPhone's barometer, \
+            which measure the terrain, not you, but not the barometer's own readings; and the scores and training load Emuqu \
+            computes, which can count your Apple Health sleep and workouts and the pace your pedometer measured. Memory saved \
+            before this version, and routes or pace Emuqu can't trace to their source, are not sent to them either.
+            """, bundle: LanguageManager.appBundle)
+    }
+
+    /// What the web-search check keeps out of a query.
+    private static var searchScreenSentence: String {
+        String(localized: """
+            Emuqu refuses any search query with a number in figures, or with a number, an age or a sex written in words in \
+            English or another language Emuqu is translated into, so no figure from your data, your age or your sex goes \
+            to Tavily or Anthropic's search in those languages.
+            """, bundle: LanguageManager.appBundle)
+    }
+
+    /// Where a search goes when no Tavily key is saved
+    /// (`WebSearchService.Route`).
+    private static var claudeSearchSentence: String {
+        String(localized: """
+            If you haven't added a Tavily key but have set up Claude, each search query goes to Anthropic with your \
+            Claude key instead, on its own, without your messages or data, and Anthropic runs the search, whichever AI \
+            provider answers.
+            """, bundle: LanguageManager.appBundle)
+    }
+
+    /// Which account each search runs under, and what the services with no
+    /// account see.
+    private static var searchAccountsSentence: String {
+        String(localized: """
+            Tavily searches run under your own Tavily key, and searches through Anthropic under your own Claude key. The \
+            weather, map, elevation and model-download services get no account or name, though like any web request they \
+            see your device's IP address.
+            """, bundle: LanguageManager.appBundle)
     }
 
     /// The non-AI services.
@@ -213,18 +290,19 @@ struct PrivacyPolicyView: View {
         PolicyBlock(
             title: String(localized: "Other Services", bundle: LanguageManager.appBundle),
             sentences: [
-                String(localized: "If you add a Tavily key for web search, the search queries the assistant writes go to Tavily.", bundle: LanguageManager.appBundle),
-                String(localized: "Tavily may use parts of those queries to improve its search results.", bundle: LanguageManager.appBundle),
-                String(localized: "If you turn on web search while using Claude, Anthropic runs the searches itself, with the queries the assistant writes.", bundle: LanguageManager.appBundle),
+                String(localized: "If you add a Tavily key for web search, the search queries the assistant writes go to Tavily, whichever AI provider answers.", bundle: LanguageManager.appBundle),
+                String(localized: "Tavily's terms let it keep those queries, use them to improve its service and train AI models, and pass them to other search providers such as Google.", bundle: LanguageManager.appBundle),
+                claudeSearchSentence,
+                searchScreenSentence,
                 String(localized: "Weather during outdoor workouts is looked up with your location rounded to about 1 km, sent to MET Norway (the Norwegian Meteorological Institute), whose weather data the app uses under the CC BY 4.0 licence.", bundle: LanguageManager.appBundle),
                 String(localized: "Heat tracking uses the weather saved with your workouts. While it is on, the weather lookup above runs during outdoor workouts even when the assistant is off.", bundle: LanguageManager.appBundle),
                 String(localized: "Overpass, an OpenStreetMap service, receives approximate coordinates: for trail discovery, the centre of the search, rounded to about 100 m.", bundle: LanguageManager.appBundle),
                 String(localized: "For nearby roads it receives the centre of the 250 m square you are in during an outdoor workout, or of each turn of a saved route the assistant loads for you.", bundle: LanguageManager.appBundle),
                 String(localized: "Overpass is asked at overpass.private.coffee, or at overpass-api.de when that one does not answer. Addresses are looked up with Apple's geocoder.", bundle: LanguageManager.appBundle),
                 String(localized: "Place searches, walking directions and the route map in a workout's PDF report use Apple Maps, which receives the area they cover.", bundle: LanguageManager.appBundle),
-                String(localized: "When you look up real elevation for a workout, including one imported from Apple Health, up to 100 of its route's points, rounded to about 11 m, are sent to OpenTopoData.", bundle: LanguageManager.appBundle),
-                String(localized: "If you choose WhisperKit for voice input, its speech model is downloaded once from Hugging Face (huggingface.co). Your voice is still transcribed on your device.", bundle: LanguageManager.appBundle),
-                String(localized: "Tavily and Anthropic searches run under your own key or account. The weather, map, elevation and model-download services get no account or name, though like any web request they see your device's IP address.", bundle: LanguageManager.appBundle)
+                String(localized: "When you look up real elevation for a workout, including one whose route came from Apple Health, up to 100 of its route's points, rounded to about 11 m, are sent to OpenTopoData.", bundle: LanguageManager.appBundle),
+                String(localized: "If you choose WhisperKit for voice input, a fixed version of its speech model is downloaded once from Hugging Face (huggingface.co) and checked before it is used. Your voice is still transcribed on your device.", bundle: LanguageManager.appBundle),
+                searchAccountsSentence
             ]
         )
     }
@@ -256,7 +334,7 @@ struct PrivacyPolicyView: View {
             title: String(localized: "How These Services Treat Your Data", bundle: LanguageManager.appBundle),
             sentences: [
                 String(
-                    localized: "These services are Anthropic, OpenAI, Google, xAI and DeepSeek for the AI assistant, Tavily for web search, and Apple for speech recognition, address lookup, Apple Maps place search and directions, and the route map in a workout's PDF report.",
+                    localized: "These services are Anthropic, OpenAI, Google, xAI and DeepSeek for the AI assistant, Tavily and Anthropic for web search, and Apple for speech recognition, address lookup, Apple Maps place search and directions, and the route map in a workout's PDF report.",
                     bundle: LanguageManager.appBundle
                 ),
                 String(localized: "They also include MET Norway for weather, Overpass for trails and nearby roads, OpenTopoData for elevation, and Hugging Face for the speech model download.", bundle: LanguageManager.appBundle),
