@@ -22,7 +22,7 @@
     "lowBloodOxygenPenalty": "The localized text of the SpO2 penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score; the penalty itself is spo2-flat-penalty.",
     "missingSleepPenalty": "The localized text of the missing-sleep penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score."
   },
-  "scoring_version": "v3.37.dec2026",
+  "scoring_version": "v3.38.dec2026",
   "entries": [
     {
       "id": "hrv-time-domain-arithmetic",
@@ -334,14 +334,29 @@
       "id": "session-effort-from-alpha1",
       "status": "awaiting-validation",
       "affects": [
-        "What a finished workout is called (easy, threshold, very hard) on the summary, the PDFs, the coach report and the daily report"
+        "What a finished workout is called (easy, threshold, very hard) on the summary, the PDFs, the coach report and the daily report",
+        "The workout report's headline, which names the minutes α1 measured below AT1 (α1 ≥ 0.75)"
       ],
       "evidence": "Product rule, not literature. The α1 bands are the app's existing 0.75 and 0.50 thresholds. Naming a session for its hard part rather than its longest band follows the session-goal approach (Seiler & Kjerland 2006), but the minimum times and shares (5 min and 10% under 0.50, 10 min and 25% under 0.75, or a majority) are design choices, as are the heart-rate bands (75% and 85% of max) timed the same way without α1. Adjusts no score.",
       "tests": [
-        "EmuquTests/SessionEffortTests.swift"
+        "EmuquTests/SessionEffortTests.swift",
+        "EmuquTests/WorkoutReportWordingTests.swift"
       ],
       "symbols": [],
-      "allowed_language": "Names the session's effort. Never a claim about a measured lactate or ventilatory threshold."
+      "allowed_language": "Names the session's effort and what α1 measured: minutes below AT1 (α1 ≥ 0.75) out of the minutes α1 was read. Never a heart-rate zone such as Z2 (the %HRmax zones are the zone chart's), and never a claim about a measured lactate or ventilatory threshold."
+    },
+    {
+      "id": "workout-calories-climb-term",
+      "status": "supported-transfer",
+      "affects": [
+        "The calories of a workout saved with its energy: the workout summary, the workout PDF, Flo's workout context and the Active Energy written to Apple Health"
+      ],
+      "evidence": "The ACSM metabolic equations' vertical component: walking VO2 = 0.1 x speed + 1.8 x speed x fractional grade + 3.5, running VO2 = 0.2 x speed + 0.9 x speed x fractional grade + 3.5 (mL/kg/min, speed in m/min), read from Table 1 of J Clin Med 2020;9(6):1889 (doi:10.3390/jcm9061889), which reproduces them; the ACSM Guidelines text itself was not opened. Speed x grade is meters climbed per minute, so 1.8 mL O2/kg per meter climbed walking and 0.9 running, added to the Compendium METs (Ainsworth et al. 2011), whose walking and running values are for level ground, at 5 kcal per liter of oxygen. The Compendium's hiking value already reflects typical terrain, so part of a hike's climb may be counted twice. The equations were set on treadmill walking and running at steady grades; this app applies them to the measured elevation gain of free-living walks, hikes and runs, and gives cycling, rowing and mixed training no climbing term. Workouts saved before it keep the calories they had.",
+      "tests": [
+        "EmuquTests/WorkoutEnergyClimbTests.swift"
+      ],
+      "symbols": [],
+      "allowed_language": "An estimate of active calories, labeled as estimated. Never a measurement of energy expenditure."
     },
     {
       "id": "vo2max-from-terrain-corrected-heart-rate",
@@ -357,6 +372,32 @@
         "priorPenalty"
       ],
       "allowed_language": "A fitness estimate from your workouts, with a range, labeled as estimated, still learning, a starting estimate or anchored by a test. Never a medical measurement, never lab-equivalent, never a diagnosis."
+    },
+    {
+      "id": "hrr-regression-tolerance",
+      "status": "awaiting-validation",
+      "affects": [
+        "which post-Stop HRR samples are stored (a later reading more than 10 bpm below the best drop is left out)",
+        "workout HRR card",
+        "PDF report HRR rows"
+      ],
+      "evidence": "No published source. HRRCaptureService.regressionToleranceBpm guards an inversion after Stop from movement or a passive-sampler spike, set from one observed case (1-min drop 45 bpm, 2-min drop 24 bpm). Cole 1999 defines recovery from peak exercise to one minute after cessation; whether recovery was measured walking or still is not stated in what has been read, so no movement-based rule replaces it.",
+      "tests": [
+        "EmuquTests/HRRMonotonicDropTests.swift"
+      ],
+      "allowed_language": "A contamination filter, app convention. Never a physiological limit."
+    },
+    {
+      "id": "hrr-minimum-stop-rate",
+      "status": "awaiting-validation",
+      "affects": [
+        "whether heart-rate recovery is captured after a workout (no capture when the rate at Stop is below 60 bpm)"
+      ],
+      "evidence": "No published source. HRRCaptureService.minimumStopHRForRecovery keeps near-rest stops out of the 12 bpm judgement, whose source (Cole 1999) is symptom-limited exercise.",
+      "tests": [
+        "EmuquTests/HRRCaptureServiceTests.swift"
+      ],
+      "allowed_language": "A capture floor, app convention. Never a clinical threshold."
     }
   ]
 }

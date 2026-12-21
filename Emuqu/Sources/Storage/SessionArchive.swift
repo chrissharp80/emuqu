@@ -860,15 +860,8 @@ final class ArchiveIndexState: @unchecked Sendable {
     /// counted. Caller holds `archiveLock`.
     func countRead(failure error: Error?) {
         totalReadAttempts += 1
-        guard let error else { return }
-        if let nsError = error as NSError?,
-           nsError.domain == NSCocoaErrorDomain,
-           nsError.code == 257 { // NSFileReadNoPermissionError
-            permissionDeniedReadFailures += 1
-        } else if let posix = (error as NSError?)?.userInfo[NSUnderlyingErrorKey] as? NSError,
-                  posix.domain == NSPOSIXErrorDomain, posix.code == 1 {
-            permissionDeniedReadFailures += 1
-        }
+        guard let error, ArchiveAccessFailure.isPermissionDenied(error) else { return }
+        permissionDeniedReadFailures += 1
     }
 
     /// Caller holds `archiveLock`.

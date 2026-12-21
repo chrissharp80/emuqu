@@ -127,7 +127,7 @@ extension WorkoutTicker {
             switch inputs.strapFeed {
             case .waitingForStrap: return .strapNotConnected
             case .stalled: return .strapSilent
-            case .settingUp, .live: return nil
+            case .settingUp, .live, .noContact: return nil
             }
         }
     }

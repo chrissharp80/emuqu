@@ -54,7 +54,7 @@ extension RoadGeocodingService {
 
     /// CLGeocoder can hang for tens of seconds on workout start, and
     /// Apple's geocoder has no client-tunable
-    /// timeout. `runWithTimeout` races a 5 s sleep task against the call;
+    /// timeout. `geocoderRequest` races a 5 s deadline against the call;
     /// on timeout we treat it as a failed lookup and let the next refresh
     /// try again. 5 s caps how long a wedged geocoder can starve the rest
     /// of the location pipeline (the cross-street search) —
@@ -64,26 +64,25 @@ extension RoadGeocodingService {
     /// AI-tool and one-shot paths and respects the rate floor and the
     /// backoff after kCLErrorNetwork.
     ///
-    /// `runWithTimeout` returns nil on EITHER timeout OR a thrown
-    /// CLGeocoder error (kCLErrorNetwork, kCLErrorGeocodeCanceled,
-    /// kCLErrorGeocodeFoundNoResult). One nil-handling path covers both —
-    /// `current` stays at its previous (slightly stale) value rather than
-    /// dropping to nil, so the AI continues to see road context until the
-    /// next refresh succeeds.
+    /// Every outcome without placemarks leaves `current` at its previous
+    /// (slightly stale) value rather than dropping it to nil, so the AI
+    /// continues to see road context until the next refresh succeeds. A
+    /// no-result answer counts toward the backoff (`logNoPlacemark`); the
+    /// app's own cancellation does not (`noteFailure`).
     private func reverseGeocode(_ location: CLLocation, lookupStartedAt: Date) async -> CLPlacemark? {
         let geocoderStartedAt = Date()
-        let placemarksOpt: [CLPlacemark]? = await queuedGeocoderCall {
+        let outcome = await queuedGeocoderCall {
             await self.geocoderRequest {
                 try await self.geocoder.reverseGeocodeLocation(location)
             }
         }
-        guard let placemarks = placemarksOpt else {
-            noteFailure(reason: "performLookup timeout/error")
-            debugLogExternal("[GeocodingLatency] CLGeocoder gave nothing back after \(String(format: "%.1f", Date().timeIntervalSince(geocoderStartedAt)))s (\(String(format: "%.1f", Date().timeIntervalSince(lookupStartedAt)))s including the tile search) — no road name this pass, backing off", cause: .os)
+        if case .noResult = outcome {
+            logNoPlacemark(geocoderStartedAt: geocoderStartedAt, lookupStartedAt: lookupStartedAt)
             return nil
         }
-        guard let placemark = placemarks.first else {
-            logNoPlacemark(geocoderStartedAt: geocoderStartedAt, lookupStartedAt: lookupStartedAt)
+        guard case let .placemarks(found) = outcome, let placemark = found.first else {
+            noteFailure(outcome, context: "performLookup")
+            debugLogExternal("[GeocodingLatency] CLGeocoder gave nothing back (\(outcome.logDescription)) after \(String(format: "%.1f", Date().timeIntervalSince(geocoderStartedAt)))s (\(String(format: "%.1f", Date().timeIntervalSince(lookupStartedAt)))s including the tile search) — no road name this pass", cause: .os)
             return nil
         }
         debugLog("[GeocodingLatency] geocoder resolved in \(String(format: "%.3f", Date().timeIntervalSince(geocoderStartedAt)))s (total \(String(format: "%.3f", Date().timeIntervalSince(lookupStartedAt)))s) — \(placemark.thoroughfare == nil ? "no road" : "road found")", level: .info)
@@ -97,7 +96,7 @@ extension RoadGeocodingService {
     /// The location is not logged: debugLog is user-exportable, and a
     /// coordinate even rounded to ~100 m identifies a home or a route.
     private func logNoPlacemark(geocoderStartedAt: Date, lookupStartedAt: Date) {
-        noteFailure(reason: "performLookup no placemark")
+        noteFailure(.noResult, context: "performLookup")
         debugLog("[RoadGeocoding] no placemark near the current location — failures=\(consecutiveFailures)", level: .warning)
         debugLog("[GeocodingLatency] geocoder no-placemark in \(String(format: "%.3f", Date().timeIntervalSince(geocoderStartedAt)))s (total \(String(format: "%.3f", Date().timeIntervalSince(lookupStartedAt)))s)", level: .info)
     }

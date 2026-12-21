@@ -1,4 +1,5 @@
 @testable import Emuqu
+import HealthKit
 import os
 import XCTest
 
@@ -135,7 +136,8 @@ final class MorningProcessingServiceTests: XCTestCase {
                 streamingBeats: 500,
                 deviceBeats: nil,
                 deviceId: "test-device",
-                isBackgroundRefinement: true, // skip sleep polling for test speed
+                isBackgroundRefinement: true,
+                sleepReadPolicy: .singleRead,
                 settings: defaultSettings,
                 trainingContext: nil,
                 cachedTrainingLoad: nil,
@@ -181,6 +183,7 @@ final class MorningProcessingServiceTests: XCTestCase {
                 deviceBeats: nil,
                 deviceId: nil,
                 isBackgroundRefinement: true,
+                sleepReadPolicy: .singleRead,
                 settings: defaultSettings,
                 trainingContext: nil,
                 cachedTrainingLoad: nil,
@@ -222,6 +225,7 @@ final class MorningProcessingServiceTests: XCTestCase {
                 deviceBeats: nil,
                 deviceId: nil,
                 isBackgroundRefinement: true,
+                sleepReadPolicy: .singleRead,
                 settings: defaultSettings,
                 trainingContext: nil,
                 cachedTrainingLoad: nil,
@@ -357,7 +361,7 @@ final class MorningProcessingServiceTests: XCTestCase {
         return MorningProcessingService.OvernightRequest(
             points: points, baseSession: baseSession, dataSource: "streaming", reconnectCount: 0,
             streamingBeats: points.count, deviceBeats: nil, deviceId: nil, isBackgroundRefinement: true,
-            settings: settings, trainingContext: nil, cachedTrainingLoad: nil, statusCallback: nil
+            sleepReadPolicy: .singleRead, settings: settings, trainingContext: nil, cachedTrainingLoad: nil, statusCallback: nil
         )
     }
 
@@ -377,6 +381,7 @@ final class MorningProcessingServiceTests: XCTestCase {
                 deviceBeats: nil,
                 deviceId: nil,
                 isBackgroundRefinement: true,
+                sleepReadPolicy: .singleRead,
                 settings: defaultSettings,
                 trainingContext: nil,
                 cachedTrainingLoad: nil,
@@ -445,13 +450,68 @@ final class MorningProcessingServiceTests: XCTestCase {
 
         let result = await service.pollForSleepData(
             series: series, effectiveStartDate: fixedSessionStart, totalBeats: points.count,
-            isBackgroundRefinement: true, sleepSchedule: defaultSettings.sleepSchedule, statusCallback: nil
+            isBackgroundRefinement: true, sleepReadPolicy: .singleRead,
+            sleepSchedule: defaultSettings.sleepSchedule, statusCallback: nil
         )
 
         XCTAssertNil(result.fetchedSleepData)
         XCTAssertNil(result.sleepStartMs)
         XCTAssertNil(result.wakeTimeMs)
         XCTAssertEqual(result.sleepBoundarySource, .recordingBounds)
+    }
+
+    /// Background refinement and the merge repair read Apple Health sleep
+    /// once and never wait.
+    func testSingleReadPolicyReadsSleepOnceWithoutWaiting() async {
+        let (fetches, sleeps) = await sleepReads(policy: .singleRead)
+        XCTAssertEqual(fetches, 1)
+        XCTAssertEqual(sleeps, 0)
+    }
+
+    /// A foreground morning pass keeps waiting for the Watch to sync: 15
+    /// reads, 14 waits between them.
+    func testWatchSyncPolicyKeepsWaitingForWatchSync() async {
+        let (fetches, sleeps) = await sleepReads(policy: .waitForWatchSync)
+        XCTAssertEqual(fetches, MorningProcessingService.watchSyncAttempts)
+        XCTAssertEqual(sleeps, MorningProcessingService.watchSyncAttempts - 1)
+    }
+
+    /// Runs the Apple Health sleep read against a mock with no sleep and
+    /// returns how many reads and waits it made.
+    private func sleepReads(policy: MorningProcessingService.SleepReadPolicy) async -> (fetches: Int, sleeps: Int) {
+        let mock = MockHealthKitService()
+        let waits = OSAllocatedUnfairLock(initialState: 0)
+        let counted = MorningProcessingService(
+            archive: archive, healthKit: mock, analysisPipeline: analysisPipeline, windowSelector: windowSelector,
+            artifactDetector: artifactDetector, verification: verification, baselineTracker: baselineTracker,
+            rawBackup: rawBackup, sleep: { _ in waits.withLock { $0 += 1 } }
+        )
+        let series = RRSeries(points: createRealisticPoints(count: 90), sessionId: UUID(), startDate: fixedSessionStart)
+        _ = await counted.pollHealthKitSleep(
+            series: series, effectiveStartDate: fixedSessionStart, recordingEnd: fixedSessionStart.addingTimeInterval(8 * 3600),
+            totalBeats: 90, policy: policy, statusCallback: nil
+        )
+        return (mock.sleepFetchCount, waits.withLock { $0 })
+    }
+
+    /// A sleep read that timed out and one Apple Health answered with a
+    /// refusal both leave the night with no sleep, as before; only the log
+    /// tells them apart.
+    func testAnUnansweredAndARefusedSleepReadBothLeaveNoSleep() async {
+        let session = createBaseSession(startDate: fixedSessionStart)
+        let end = fixedSessionStart.addingTimeInterval(8 * 3600)
+        healthKit.sleepError = HealthStoreError.queryTimedOut("test")
+        let timedOut = await service.freshSleepData(for: session, sessionEnd: end)
+        healthKit.sleepError = HKError(.errorAuthorizationNotDetermined)
+        let refused = await service.freshSleepData(for: session, sessionEnd: end)
+        XCTAssertNil(timedOut)
+        XCTAssertNil(refused)
+        await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+        let logged = AppDependencies.current.app.debugLogger.entries
+        let unanswered = "[MorningProcessingService] Recovery score sleep read unanswered"
+        let answeredNone = "[MorningProcessingService] Recovery score sleep read answered none"
+        XCTAssertTrue(logged.contains { $0.level == .warning && $0.message.contains(unanswered) })
+        XCTAssertTrue(logged.contains { $0.level == .info && $0.message.contains(answeredNone) })
     }
 
     // MARK: - computeRecoveryScore Tests (tested indirectly)
@@ -472,6 +532,7 @@ final class MorningProcessingServiceTests: XCTestCase {
                 deviceBeats: nil,
                 deviceId: nil,
                 isBackgroundRefinement: true,
+                sleepReadPolicy: .singleRead,
                 settings: defaultSettings,
                 trainingContext: nil,
                 cachedTrainingLoad: nil,

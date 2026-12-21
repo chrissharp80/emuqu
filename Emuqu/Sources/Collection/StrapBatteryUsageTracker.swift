@@ -113,8 +113,9 @@ final class StrapBatteryUsageTracker {
     }
 
     /// Compare cumulative recording hours against the device's spec runtime
-    /// to decide whether the displayed % is plausible. Anything past 70 % of
-    /// spec without a fresh device-reported change is flagged.
+    /// to decide whether the displayed % is plausible. Anything past
+    /// `staleShareOfRatedHours` of spec without a fresh device-reported
+    /// change is flagged.
     @MainActor
     func recomputeStaleness() {
         guard link.batteryLevel != nil, let deviceType = link.connectedDeviceType else {
@@ -122,10 +123,14 @@ final class StrapBatteryUsageTracker {
             return
         }
         let spec = deviceType.specRecordingHours
-        // 70 % of spec — gives a comfortable margin while still raising the
-        // flag well before the user wakes up to a dead strap.
-        link.isBatteryReadingStale = hoursRecordedSinceBatteryChanged > spec * 0.7
+        link.isBatteryReadingStale = hoursRecordedSinceBatteryChanged > spec * Self.staleShareOfRatedHours
     }
+
+    /// The share of the manual's rated hours (`specRecordingHours`) after
+    /// which a battery reading that has not changed is flagged stale. A
+    /// product choice, not a measured value: a margin that raises the flag
+    /// well before the strap is likely to die overnight.
+    static let staleShareOfRatedHours = 0.7
 
     /// The recording-hours counter resets only when the device reports a
     /// value DIFFERENT from the last one we recorded. Polar emits the

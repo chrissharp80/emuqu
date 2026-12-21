@@ -4,12 +4,12 @@ import SwiftUI
 /// Every metric in Engine Room has a tappable ⓘ that opens the Metric Guide
 /// article for that metric in a sheet.
 ///
-/// Self-contained glossary sheet keyed on the metric label.
+/// Self-contained glossary sheet keyed on the Engine Room metric.
 /// `MetricGuideView` (Help Center → Metric Guide) is an everything-at-once
 /// index; this sheet is the per-metric drill-in, opened from the Engine Room
 /// grid taps.
 struct MetricInfoSheet: View {
-    let metricLabel: String
+    let metric: EngineRoomMetric
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -41,10 +41,10 @@ struct MetricInfoSheet: View {
 
     private var metricHeadline: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(verbatim: HRVDetailV2View.localizedMetricName(metricLabel))
+            Text(verbatim: metric.localizedName)
                 .scaledFont(size: 28, weight: .semibold)
                 .foregroundStyle(AppTheme.textPrimary)
-            Text(verbatim: Self.entry(for: metricLabel).short)
+            Text(verbatim: Self.entry(for: metric).short)
                 .scaledFont(size: 17)
                 .foregroundStyle(AppTheme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -60,7 +60,7 @@ struct MetricInfoSheet: View {
                 .foregroundStyle(AppTheme.textSecondary)
                 .textCase(.uppercase)
                 .padding(.top, 8)
-            Text(verbatim: Self.entry(for: metricLabel).body)
+            Text(verbatim: Self.entry(for: metric).body)
                 .scaledFont(size: 15)
                 .foregroundStyle(AppTheme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -69,7 +69,7 @@ struct MetricInfoSheet: View {
 
     @ViewBuilder
     private var typicalRangeCallout: some View {
-        if let typical = Self.entry(for: metricLabel).typicalRange {
+        if let typical = Self.entry(for: metric).typicalRange {
             VStack(alignment: .leading, spacing: 6) {
                 Text(String(localized: "Typical range", bundle: LanguageManager.appBundle))
                     .scaledFont(size: 13, weight: .semibold)
@@ -84,59 +84,87 @@ struct MetricInfoSheet: View {
         }
     }
 
-    /// Glossary entries keyed by the verbatim labels used in the
-    /// Engine Room metric grids. Each entry: a one-line short, a
-    /// fuller body, and an optional typical range. Adding a new
-    /// metric to the grid requires adding it here too — that's
-    /// intentional, so the AI's "where does this number come from"
-    /// lives next to the number itself.
+    /// The per-metric copy: a one-line short, a fuller body, and an
+    /// optional typical range. The copy lives next to the number it explains.
     struct Entry {
         let short: String
         let body: String
         let typicalRange: String?
     }
 
-    /// Per-metric copy, keyed by every label the Engine Room uses for that
-    /// metric. A label missing here falls back to the Morning Results popover's
-    /// copy for the same metric, so every grid metric has an entry. A label in
-    /// both tables shows this table's copy, which is written separately and
-    /// can word a metric differently; SDNN's typical range is the popover's
-    /// own string, so the two screens quote one range for it. The values are factories rather than `Entry` values so the
-    /// localized strings resolve at read time — caching the built `Entry` would
-    /// freeze the copy in whichever language happened to be active the first
-    /// time this table was touched.
-    private static let entryFactories: [String: @MainActor () -> Entry] = [
-        "RMSSD": rmssdEntry,
-        "SDNN": sdnnEntry,
-        "pNN50": pnn50Entry,
-        "Mean RR": meanRREntry,
-        "Mean HR": meanHREntry,
-        "DFA α1": dfaAlpha1Entry,
-        "SD1": sd1Entry,
-        "SD2": sd2Entry,
-        "LF": lfPowerEntry,
-        "HF": hfPowerEntry,
-        "LF/HF": lfhfRatioEntry,
-        "Total Power": totalPowerEntry,
-        "Total power": totalPowerEntry,
-        "Stress": stressIndexEntry,
-        "Stress index": stressIndexEntry,
-        "Stress Index": stressIndexEntry,
-        "Baevsky SI": stressIndexEntry,
-        "Readiness": readinessEntry,
-        "Readiness score": readinessEntry,
-        "Artifacts": artifactsEntry,
-        "Nocturnal HR dip": nocturnalDipEntry,
-        "Window classification": windowClassificationEntry
-    ]
+    /// The copy for one grid metric. A metric this sheet has no copy of its
+    /// own for shows the Morning Results popover's copy for the same metric
+    /// (`popoverEntry`). The entries are built at read time so the localized
+    /// strings follow the active language.
+    @MainActor
+    static func entry(for metric: EngineRoomMetric) -> Entry {
+        switch metric {
+        case .timeDomain(let timeDomain): timeDomainEntry(timeDomain)
+        case .frequency(let frequency): frequencyEntry(frequency)
+        case .nonlinear(let nonlinear): nonlinearEntry(nonlinear)
+        case .ans(let ans): ansEntry(ans)
+        case .quality(let quality): qualityEntry(quality)
+        }
+    }
 
     @MainActor
-    static func entry(for label: String) -> Entry {
-        if let factory = entryFactories[label] { return factory() }
-        if let info = MetricExplanationPopover.info(forKey: label) {
-            return Entry(short: info.fullName, body: info.description, typicalRange: info.interpretation)
+    private static func timeDomainEntry(_ metric: EngineRoomMetric.TimeDomain) -> Entry {
+        switch metric {
+        case .rmssd: rmssdEntry()
+        case .sdnn: sdnnEntry()
+        case .pnn50: pnn50Entry()
+        case .meanRR: meanRREntry()
+        case .meanHR: meanHREntry()
+        case .sdsd, .hrRange, .sdHR, .triangularIndex: popoverEntry(.timeDomain(metric))
         }
-        return unknownEntry()
+    }
+
+    @MainActor
+    private static func frequencyEntry(_ metric: EngineRoomMetric.Frequency) -> Entry {
+        switch metric {
+        case .lf: lfPowerEntry()
+        case .hf: hfPowerEntry()
+        case .lfHfRatio: lfhfRatioEntry()
+        case .totalPower: totalPowerEntry()
+        case .lfNu, .hfNu: popoverEntry(.frequency(metric))
+        }
+    }
+
+    @MainActor
+    private static func nonlinearEntry(_ metric: EngineRoomMetric.Nonlinear) -> Entry {
+        switch metric {
+        case .dfaAlpha1: dfaAlpha1Entry()
+        case .sd1: sd1Entry()
+        case .sd2: sd2Entry()
+        case .sd1Sd2Ratio, .dfaAlpha2, .alpha1R2, .sampleEntropy, .approxEntropy: popoverEntry(.nonlinear(metric))
+        }
+    }
+
+    @MainActor
+    private static func ansEntry(_ metric: EngineRoomMetric.ANS) -> Entry {
+        switch metric {
+        case .stress: stressIndexEntry()
+        case .readiness: readinessEntry()
+        case .nocturnalHRDip: nocturnalDipEntry()
+        case .pns, .sns, .respirationRate: popoverEntry(.ans(metric))
+        }
+    }
+
+    @MainActor
+    private static func qualityEntry(_ metric: EngineRoomMetric.Quality) -> Entry {
+        switch metric {
+        case .artifacts: artifactsEntry()
+        case .windowClassification: windowClassificationEntry()
+        case .windowBeats: popoverEntry(.quality(metric))
+        }
+    }
+
+    /// The Morning Results popover's copy for `metric`, or the pointer to the
+    /// full glossary when it has none.
+    @MainActor
+    private static func popoverEntry(_ metric: EngineRoomMetric) -> Entry {
+        guard let info = MetricExplanationPopover.info(forKey: metric.englishKey) else { return unknownEntry() }
+        return Entry(short: info.fullName, body: info.description, typicalRange: info.interpretation)
     }
 
     private static func rmssdEntry() -> Entry {
@@ -287,7 +315,8 @@ struct MetricInfoSheet: View {
         )
     }
 
-    private static func unknownEntry() -> Entry {
+    /// The copy for a metric no glossary covers.
+    static func unknownEntry() -> Entry {
         Entry(
             short: String(localized: "Engine Room metric — see Settings → Metric Guide for the full glossary.", bundle: LanguageManager.appBundle),
             body: String(localized: "This metric isn't yet covered in the per-metric guide. Settings → Metric Guide has the full reference.", bundle: LanguageManager.appBundle),
@@ -303,25 +332,41 @@ struct MetricInfoSheet: View {
 /// see today's value in context. Reads from the lightweight session
 /// archive so opening the sheet is fast (no rrSeries decode).
 struct MetricCompareToHistorySheet: View {
-    let metricLabel: String
+    let metric: EngineRoomMetric
     let archive: SessionArchive
     @Environment(\.dismiss) private var dismiss
 
-    private struct Point: Identifiable {
+    struct Point: Identifiable, Equatable {
         let id: Date
         let date: Date
         let value: Double
     }
 
-    // Memoized via @State + .task. Building the points
-    // inline in the view body means
-    // every body recompute (sheet present, gesture, state change)
-    // re-walks the archive and re-decodes up to 30 sessions via
-    // `archive.retrieveLightweight`. Each lightweight retrieve is
-    // ~5-20 ms; iterating until 30 valid points = 100-500 ms per
-    // recompute, on main, blocking the sheet's responsiveness.
+    /// The readings the chart plots, oldest first, and how many of the
+    /// nights in the window could not be read. An unreadable night still
+    /// takes its place in the window, so the window stays the user's most
+    /// recent nights instead of reaching further back.
+    struct HistoryPoints: Equatable {
+        var points: [Point]
+        var unreadable: Int
+    }
+
+    /// What one archive entry adds to the window.
+    enum EntryReading: Equatable {
+        case point(Point)
+        case unreadable
+        case notInWindow
+    }
+
+    /// How many recent overnight readings the chart covers.
+    nonisolated static let windowNights = 30
+
+    // Memoized via @State + .task: the archive walk decodes up to 30
+    // sessions, so it runs once per sheet, off main, not per body recompute.
     @State private var pointsLoadCompleted = false
-    @State private var pts: [Point] = []
+    @State private var history = HistoryPoints(points: [], unreadable: 0)
+
+    private var pts: [Point] { history.points }
 
     var body: some View {
         NavigationStack {
@@ -333,19 +378,30 @@ struct MetricCompareToHistorySheet: View {
             .navigationTitle(Text(String(localized: "Compare to history", bundle: LanguageManager.appBundle)))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { historyDoneToolbarItem }
-            .task(id: metricLabel) { await loadPoints() }
+            .task(id: metric) { await loadPoints() }
         }
     }
 
     private var historyStack: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(verbatim: HRVDetailV2View.localizedMetricName(metricLabel))
+            Text(verbatim: metric.localizedName)
                 .scaledFont(size: 22, weight: .semibold)
                 .foregroundStyle(AppTheme.textPrimary)
             Text(String(localized: "Last 30 readings", bundle: LanguageManager.appBundle))
                 .font(.caption)
                 .foregroundStyle(AppTheme.textSecondary)
             historyChartSection
+            unreadableNotice
+        }
+    }
+
+    @ViewBuilder
+    private var unreadableNotice: some View {
+        if pointsLoadCompleted, history.unreadable > 0 {
+            Text(String(localized: "\(history.unreadable) nights couldn't be read and are left out.", bundle: LanguageManager.appBundle))
+                .font(.caption)
+                .foregroundStyle(AppTheme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -412,17 +468,11 @@ struct MetricCompareToHistorySheet: View {
         ForEach(pts) { p in
             PointMark(
                 x: .value("Date", p.date),
-                y: .value(metricLabel, p.value)
+                y: .value(metric.englishKey, p.value)
             )
             .symbolSize(40)
             .foregroundStyle(p.value < mean - sd || p.value > mean + sd ? AppTheme.wongCaution : AppTheme.primary)
         }
-    }
-
-    /// Labels with no numeric value to plot. The Engine Room hides the
-    /// "Compare to history" action for them.
-    static func canCompare(_ label: String) -> Bool {
-        label != "Window classification"
     }
 
     @ToolbarContentBuilder
@@ -432,136 +482,56 @@ struct MetricCompareToHistorySheet: View {
         }
     }
 
-    /// Off-main load on sheet present (and on metric-label change). Archive walk
+    /// Off-main load on sheet present (and on metric change). Archive walk
     /// + lightweight session decodes happen on the cooperative pool; the result
     /// is published once, on main.
     private func loadPoints() async {
         let archiveCapture = archive
-        let labelCapture = metricLabel
-        let loaded: [Point] = await Task.detached(priority: .userInitiated) {
-            Self.computePoints(metricLabel: labelCapture, archive: archiveCapture)
+        let metricCapture = metric
+        let loaded = await Task.detached(priority: .userInitiated) {
+            Self.computePoints(metric: metricCapture, entries: archiveCapture.store.entries) {
+                archiveCapture.retrieveLightweightOrLog($0)
+            }
         }.value
         if Task.isCancelled { return }
-        pts = loaded
+        history = loaded
         pointsLoadCompleted = true
     }
 
-    /// Walks the whole archive, newest first, and keeps the most recent 30
-    /// reliable overnight readings that carry the metric. Workout, Quick and
-    /// Breathe readings are left out so they cannot widen the ±1 SD band.
-    /// Static and nonisolated, archive passed in, so it runs from a
-    /// `Task.detached` without capturing `self`.
-    nonisolated private static func computePoints(metricLabel: String, archive: SessionArchive) -> [Point] {
-        let allEntries = archive.store.entries.sorted { $0.date > $1.date }
-        var collected: [Point] = []
-        for entry in allEntries {
-            if let point = pointValue(metricLabel: metricLabel, entry: entry, archive: archive) {
-                collected.append(point)
+    /// Walks the archive newest first and keeps the most recent
+    /// `windowNights` reliable overnight readings, counting a night whose
+    /// session could not be read as one of them. Workout, Quick and Breathe
+    /// readings are left out so they cannot widen the ±1 SD band.
+    /// `read` is the session read (nil when it failed).
+    nonisolated static func computePoints(
+        metric: EngineRoomMetric, entries: [SessionArchiveEntry], read: (UUID) -> HRVSession?
+    ) -> HistoryPoints {
+        var history = HistoryPoints(points: [], unreadable: 0)
+        for entry in entries.sorted(by: { $0.date > $1.date }) {
+            guard history.points.count + history.unreadable < windowNights else { break }
+            switch reading(metric: metric, entry: entry, read: read) {
+            case .point(let point): history.points.append(point)
+            case .unreadable: history.unreadable += 1
+            case .notInWindow: continue
             }
-            if collected.count >= 30 { break }
         }
-        return collected.reversed()
+        history.points.reverse()
+        return history
     }
 
     /// Reliable overnight entries only. Fast path first: the metrics the
-    /// index entry caches for an overnight (RMSSD, mean HR, stress index; its
-    /// SDNN is filled only for Breathe readings, so SDNN reads the session). Otherwise fall back to a lightweight
-    /// session read.
-    nonisolated private static func pointValue(metricLabel: String, entry: SessionArchiveEntry, archive: SessionArchive) -> Point? {
-        guard entry.sessionType == .overnight, entry.isReliableForHRVAggregates else { return nil }
-        if let v = fastValueStatic(for: metricLabel, entry: entry) {
-            return Point(id: entry.date, date: entry.date, value: v)
+    /// index entry caches (`EngineRoomMetric.indexValue`); otherwise a
+    /// lightweight session read. A night that has no value for the metric
+    /// is not in the window.
+    nonisolated static func reading(
+        metric: EngineRoomMetric, entry: SessionArchiveEntry, read: (UUID) -> HRVSession?
+    ) -> EntryReading {
+        guard entry.sessionType == .overnight, entry.isReliableForHRVAggregates else { return .notInWindow }
+        if let value = metric.indexValue(entry) {
+            return .point(Point(id: entry.date, date: entry.date, value: value))
         }
-        guard let session = try? archive.retrieveLightweight(entry.sessionId),
-              let result = session.analysisResult,
-              let v = Self.analysisValueStatic(for: metricLabel, result: result)
-        else { return nil }
-        return Point(id: entry.date, date: entry.date, value: v)
+        guard let session = read(entry.sessionId) else { return .unreadable }
+        guard let value = session.analysisResult.flatMap(metric.historyValue) else { return .notInWindow }
+        return .point(Point(id: entry.date, date: entry.date, value: value))
     }
-
-    nonisolated private static func fastValueStatic(for label: String, entry: SessionArchiveEntry) -> Double? {
-        switch label {
-        case "RMSSD": return entry.meanRMSSD
-        case "Mean HR": return entry.meanHR
-        case "Stress", "Stress index", "Stress Index", "Baevsky SI": return entry.stressIndex
-        default: return nil
-        }
-    }
-
-    nonisolated private static func analysisValueStatic(for label: String, result: HRVAnalysisResult) -> Double? {
-        timeDomainValue(for: label, result: result)
-            ?? frequencyValue(for: label, result: result)
-            ?? nonlinearValue(for: label, result: result)
-            ?? ansValue(for: label, result: result)
-            ?? qualityValue(for: label, result: result)
-    }
-
-    /// Labels match the Engine Room grid (`HRVDetailV2View+Charts.swift`) and
-    /// the longer forms other screens use. An estimated value is no point of
-    /// history (`HRVAnalysisResult.estimatedMetrics`).
-    nonisolated private static func timeDomainValue(for label: String, result: HRVAnalysisResult) -> Double? {
-        let td = result.timeDomain
-        switch label {
-        case "RMSSD": return td.rmssd
-        case "SDNN": return result.measuredSDNN
-        case "SDSD": return result.measured(td.sdsd, as: .sdsd)
-        case "Mean RR": return result.measured(td.meanRR, as: .meanRR)
-        case "Mean HR": return result.measured(td.meanHR, as: .meanHR)
-        case "HR range": return result.measured(td.maxHR - td.minHR, as: .hrRange)
-        case "SD HR": return result.measured(td.sdHR, as: .sdHR)
-        case "Min HR": return result.measured(td.minHR, as: .hrRange)
-        case "Max HR": return result.measured(td.maxHR, as: .hrRange)
-        case "pNN50": return result.measuredPNN50
-        case "HRV TI", "Triangular Index", "TINN": return td.triangularIndex
-        default: return nil
-        }
-    }
-
-    nonisolated private static func frequencyValue(for label: String, result: HRVAnalysisResult) -> Double? {
-        switch label {
-        case "LF": return result.frequencyDomain?.lf
-        case "HF": return result.frequencyDomain?.hf
-        case "LF/HF", "Balance": return result.frequencyDomain?.lfHfRatio
-        case "Total Power", "Total power": return result.frequencyDomain?.totalPower
-        case "LF n.u.": return result.frequencyDomain?.lfNu
-        case "HF n.u.": return result.frequencyDomain?.hfNu
-        case "VLF": return result.frequencyDomain?.vlf
-        default: return nil
-        }
-    }
-
-    nonisolated private static func nonlinearValue(for label: String, result: HRVAnalysisResult) -> Double? {
-        switch label {
-        case "SD1": return result.measured(result.nonlinear.sd1, as: .sd1)
-        case "SD2": return result.measured(result.nonlinear.sd2, as: .sd2)
-        case "SD1/SD2": return result.measured(result.nonlinear.sd1Sd2Ratio, as: .sd1Sd2Ratio)
-        case "DFA α1", "DFA α₁", "DFA alpha1": return result.nonlinear.dfaAlpha1
-        case "DFA α2", "DFA α₂", "DFA alpha2": return result.nonlinear.dfaAlpha2
-        case "α1 R²": return result.nonlinear.dfaAlpha1R2
-        case "SampEn", "Sample entropy": return result.nonlinear.sampleEntropy
-        case "ApEn", "Approx entropy": return result.nonlinear.approxEntropy
-        default: return nil
-        }
-    }
-
-    nonisolated private static func ansValue(for label: String, result: HRVAnalysisResult) -> Double? {
-        switch label {
-        case "Stress", "Stress index", "Stress Index", "Baevsky SI": return result.ansMetrics?.stressIndex
-        case "PNS", "PNS Index": return result.ansMetrics?.pnsIndex
-        case "SNS", "SNS Index": return result.ansMetrics?.snsIndex
-        case "Readiness", "Readiness score": return result.ansMetrics?.readinessScore
-        case "Resp rate", "Respiration rate": return result.ansMetrics?.respirationRate
-        case "Nocturnal HR dip": return result.ansMetrics?.nocturnalHRDip
-        default: return nil
-        }
-    }
-
-    nonisolated private static func qualityValue(for label: String, result: HRVAnalysisResult) -> Double? {
-        switch label {
-        case "Artifacts", "Artifact %": return result.artifactPercentage
-        case "Window beats": return result.measuredCleanBeatCount.map { Double($0) }
-        default: return nil
-        }
-    }
-
 }

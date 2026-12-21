@@ -147,7 +147,7 @@ extension WorkoutSessionLifecycle {
         stamps.mark("observeHR")
         queueStartAnnouncement(sport: sport)
         stamps.mark("announceQueue")
-        deferZwiftBroadcastAndGeocodingReset()
+        deferZwiftBroadcastAndResetGeocoding()
         stamps.mark("geocodingReset")
         launchDeferredStartWork(session: session, sport: sport, intervalPlan: intervalPlan)
         stamps.mark("tail")
@@ -157,7 +157,7 @@ extension WorkoutSessionLifecycle {
         resetCachedBaselinesAndLaunchBaselineTask(sport: sport)
         deferLocationTrackingStart(sport: sport)
         requestMotionAccessIfUndetermined(sport: sport)
-        deferPedometerStart(sport: sport)
+        startPedometer(sport: sport)
         reconnectOrDisconnectSecondarySensors(sport: sport)
         persistRecordingStateOffMain(session: session, startDate: session.startDate, sport: sport)
         launchStartTailTask(sport: sport, startDate: session.startDate, intervalPlan: intervalPlan)
@@ -282,21 +282,23 @@ extension WorkoutSessionLifecycle {
     /// disconnected workout records as `.none` and the analyzer doesn't
     /// expect HRV-grade data that was never captured.
     func makeStartProvenance(effectiveSource: HRSource) -> DeviceProvenance {
-        let identity: (id: String, model: String)
+        let identity: (id: String, model: String, type: PolarDeviceType?)
         switch effectiveSource {
         case .strap:
             identity = (
                 core.strapLink.connectedDeviceId ?? "unknown",
-                core.strapLink.connectedDeviceType?.displayName ?? "Polar device"
+                core.strapLink.connectedDeviceType?.displayName ?? "Polar device",
+                core.strapLink.connectedDeviceType
             )
         case .watch:
-            identity = ("apple-watch", "Apple Watch")
+            identity = ("apple-watch", "Apple Watch", nil)
         case .none:
-            identity = ("none", "No HR Source")
+            identity = ("none", "No HR Source", nil)
         }
         return DeviceProvenance.current(
             deviceId: identity.id,
             deviceModel: identity.model,
+            deviceType: identity.type,
             firmwareVersion: nil,
             recordingMode: .streaming
         )
@@ -327,6 +329,7 @@ extension WorkoutSessionLifecycle {
 
         lifecycle.currentSession = session
         lifecycle.sessionStartDate = startDate
+        lifecycle.startWork = StartWorkLedger(pending: [])
         capture.collectedPoints = []
         resetClockAndPauseState()
         workoutHR.reset()
@@ -382,17 +385,13 @@ extension WorkoutSessionLifecycle {
     /// the broker so the AI's `workout.live.timeline` tool can pull
     /// recent correlated HR / elevation / pace / power samples on
     /// demand without us shipping the buffer through the broker every
-    /// tick. `capture.workoutSamples` is @MainActor-isolated and the broker
-    /// may be asked from any thread (the fact resolver and the system-prompt
-    /// builder), so the buffer is read only on the main thread; a caller on
-    /// another thread gets no samples instead of an isolation trap. Cleared
-    /// at stop via broker.clear().
+    /// tick. The provider is `@MainActor`, as `capture.workoutSamples` is:
+    /// the broker calls it only from `publish`, on the recorder's main-actor
+    /// tick, and hands other threads the answer it kept. Cleared at stop via
+    /// broker.clear().
     private func installLiveWorkoutSamplesProvider() {
         services.liveWorkoutBroker.registerSamplesProvider { [weak capture] in
-            guard Thread.isMainThread else { return [] }
-            return MainActor.assumeIsolated {
-                capture?.workoutSamples ?? []
-            }
+            capture?.workoutSamples ?? []
         }
     }
 
@@ -476,10 +475,10 @@ extension WorkoutSessionLifecycle {
         }
     }
 
-    /// start() — owns `step=zwiftBroadcaster.start (deferred)` and the deferred geocoding reset (sync-breakdown `geocodingReset` span).
-    func deferZwiftBroadcastAndGeocodingReset() {
+    /// start() — owns `step=zwiftBroadcaster.start (deferred)` and the geocoding reset (sync-breakdown `geocodingReset` span).
+    func deferZwiftBroadcastAndResetGeocoding() {
         deferZwiftBroadcast()
-        deferGeocodingReset(services.roadGeocodingService)
+        resetGeocoding(services.roadGeocodingService)
     }
 
     /// Start advertising HR + power as a BLE peripheral if the user opted in.
@@ -539,8 +538,12 @@ extension WorkoutSessionLifecycle {
     func deferLocationTrackingStart(sport: Sport) {
         guard sport.usesGPS else { return }
         debugLog("[Recorder.start] step=location.startTracking (deferred)")
+        let ledger = lifecycle
+        ledger.startWork.pending.insert(.location)
         Task { @MainActor [weak self] in
-            guard let self, case .recording = lifecycle.phase else { return }
+            defer { ledger.startWork.pending.remove(.location) }
+            guard let self else { return }
+            guard case .recording = lifecycle.phase else { return }
             let lt0 = Date()
             sensors.location.startTracking()
             sensors.location.isPaused = lifecycle.isPaused
@@ -558,49 +561,36 @@ extension WorkoutSessionLifecycle {
     /// raises the prompt: CoreMotion has no explicit request call. Only for
     /// sports that use motion data — the pedometer sports and GPS sports,
     /// whose elevation comes from the barometer — and only while the answer
-    /// is still undetermined. Deferred like the pedometer start: the query is
-    /// an XPC round trip to coremotion.
+    /// is still undetermined. Called inline: the query answers through its
+    /// handler on a serial queue (`CMPedometer.h`), so it cannot hold up the
+    /// start.
     func requestMotionAccessIfUndetermined(sport: Sport) {
         guard Self.pedometerSports.contains(sport) || sport.usesGPS,
               CMPedometer.authorizationStatus() == .notDetermined,
               CMPedometer.isStepCountingAvailable() else { return }
-        Task { @MainActor in
-            let now = Date()
-            Self.motionAccessProbe.queryPedometerData(from: now, to: now) { @Sendable _, _ in }
-        }
+        let now = Date()
+        Self.motionAccessProbe.queryPedometerData(from: now, to: now) { @Sendable _, _ in }
     }
 
     /// Sports whose distance and cadence come from the pedometer.
     static let pedometerSports: Set<Sport> = [.walk, .run, .trailRun, .hike, .treadmill]
 
-    /// start() — owns `step=sensors.pedometer.start (deferred)` (sync-breakdown `tail` span).
+    /// start() — owns `step=sensors.pedometer.start` (sync-breakdown `tail` span).
     ///
     /// Pedometer runs for every motion-based sport. CMPedometer works
     /// indoors (no GPS) and is the source of truth for walk/run distance
     /// when GPS is unavailable or unreliable.
     ///
-    /// Deferred as belt-and-braces.
-    /// Even though pedometer.start logs ~2 ms,
-    /// CMPedometer.startUpdates makes
-    /// an XPC roundtrip to coremotion under the hood and that has
-    /// been observed to stall when the motion subsystem is contended
-    /// (post-app-launch, post-Watch-handoff). Belt-and-braces — the
-    /// first pedometer sample doesn't arrive for ~1 s anyway, so
-    /// moving the call off the sync path costs nothing if it's fast
-    /// and saves us if it's slow. Like the GPS start, the hop does nothing
-    /// once the workout has stopped.
-    func deferPedometerStart(sport: Sport) {
+    /// Called inline: `startUpdates` delivers its results on a serial queue
+    /// (`CMPedometer.h`), and the step log below measures the call itself.
+    func startPedometer(sport: Sport) {
         guard Self.pedometerSports.contains(sport) else { return }
-        debugLog("[Recorder.start] step=pedometer.start (deferred)")
-        Task { @MainActor [weak self] in
-            guard let self, case .recording = lifecycle.phase else { return }
-            let pt0 = Date()
-            sensors.pedometer.start()
-            let ptMs = Int(Date().timeIntervalSince(pt0) * 1000)
-            debugLog("[Recorder.start] step=pedometer.start deferred done (\(ptMs)ms)")
-            if ptMs > 100 {
-                debugLog("[Recorder.start] ⚠️ pedometer.start exceeded 100ms threshold", level: .warning)
-            }
+        let pt0 = Date()
+        sensors.pedometer.start()
+        let ptMs = Int(Date().timeIntervalSince(pt0) * 1000)
+        debugLog("[Recorder.start] step=pedometer.start done (\(ptMs)ms)")
+        if ptMs > 100 {
+            debugLog("[Recorder.start] ⚠️ pedometer.start exceeded 100ms threshold", level: .warning)
         }
     }
 
@@ -614,12 +604,9 @@ extension WorkoutSessionLifecycle {
     /// snapshot. If the device isn't in range / dead battery, the manager
     /// simply stays disconnected and the workout proceeds without it.
     ///
-    /// Same deferral pattern as location/pedometer. Foot-pod and
-    /// Concept2 reconnects are synchronous CoreBluetooth calls that can stall
-    /// the main thread on cold-start, which can leave the first start with no
-    /// voice and no HR. The reconnect doesn't need to finish before
-    /// `start()` returns — the manager publishes state when the device comes
-    /// online.
+    /// The Concept2 reconnect runs one main-actor hop later, like the GPS
+    /// start. It does not need to finish before `start()` returns: the
+    /// manager publishes state when the device comes online.
     ///
     /// Scope: the rower, and the foot-pod manager — which is also the reader
     /// for Cycling Power (0x1818) and FTMS Indoor Bike Data (0x2AD2), so a
@@ -634,7 +621,10 @@ extension WorkoutSessionLifecycle {
         else { return }
         debugLog("[Recorder.start] step=concept2.reconnectLast (deferred)")
         let concept2 = services.concept2Manager
+        let ledger = lifecycle
+        ledger.startWork.pending.insert(.secondarySensors)
         Task { @MainActor in
+            defer { ledger.startWork.pending.remove(.secondarySensors) }
             concept2.reconnectLast()
             debugLog("[Recorder.start] step=concept2.reconnectLast done")
         }
@@ -691,37 +681,39 @@ extension WorkoutSessionLifecycle {
 
     /// start() — the deferred tail task: diagnostics sampler, Watch workout session, interval plan, ticker.
     ///
-    /// Every remaining start-path
-    /// callee is deferred to a
-    /// `Task { @MainActor }`. Each is either non-essential to "the workout has
-    /// started" (diagnostics sampler, watch bridge, ticker) or fast on warm
-    /// state but slow on cold (`SystemDiagnostics` touches MetricKit/UIDevice,
-    /// `startTicker`'s scheduled Timer goes through the run-loop). Hopping them
-    /// lets start() return so SwiftUI can mount FitnessRecordingView — the
-    /// user-perceived "the app finally responded" event — before any of this
-    /// runs. Each step is timed so the debug log shows which one (if any)
-    /// is slow; it bails early on phase if the user already stopped the
-    /// workout before the Task got to run.
+    /// These steps run in a `Task { @MainActor }` after start() returns. None
+    /// is needed for "the workout has started" (diagnostics sampler, watch
+    /// bridge, ticker), so running them after it lets SwiftUI mount
+    /// FitnessRecordingView first. Each step is timed so the debug log shows
+    /// which one (if any) is slow; it bails early on phase if the user
+    /// already stopped the workout before the Task got to run.
     func launchStartTailTask(sport: Sport, startDate: Date, intervalPlan: IntervalPlan?) {
+        let ledger = lifecycle
+        ledger.startWork.pending.insert(.tail)
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            guard case .recording = lifecycle.phase else { return }
-            var stamps = StartStamps()
-            services.systemDiagnosticsManager.startSamplingDuringRecording(for: .workout)
-            stamps.mark("diag")
-            // Kick the paired Watch into its own HKWorkoutSession so the wrist
-            // HR is dense (1 Hz) and forwarded back here if the strap drops.
-            // No-op if no Watch is paired or reachable.
-            if !settingsProvider().watchDisplayOnlyMode {
-                watchBridge.startWatchWorkoutSession(sport: sport)
-            }
-            stamps.mark("watch")
-            loadIntervalPlan(intervalPlan, startAt: startDate)
-            stamps.mark("intervals")
-            ticker.startTicker()
-            stamps.mark("ticker")
-            debugLog("[Recorder.start] tail-task " + stamps.breakdown())
+            defer { ledger.startWork.pending.remove(.tail) }
+            self?.runStartTail(sport: sport, startDate: startDate, intervalPlan: intervalPlan)
         }
+    }
+
+    /// The tail task's body; does nothing once the workout has stopped.
+    private func runStartTail(sport: Sport, startDate: Date, intervalPlan: IntervalPlan?) {
+        guard case .recording = lifecycle.phase else { return }
+        var stamps = StartStamps()
+        services.systemDiagnosticsManager.startSamplingDuringRecording(for: .workout)
+        stamps.mark("diag")
+        // Kick the paired Watch into its own HKWorkoutSession so the wrist
+        // HR is dense (1 Hz) and forwarded back here if the strap drops.
+        // No-op if no Watch is paired or reachable.
+        if !settingsProvider().watchDisplayOnlyMode {
+            watchBridge.startWatchWorkoutSession(sport: sport)
+        }
+        stamps.mark("watch")
+        loadIntervalPlan(intervalPlan, startAt: startDate)
+        stamps.mark("intervals")
+        ticker.startTicker()
+        stamps.mark("ticker")
+        debugLog("[Recorder.start] tail-task " + stamps.breakdown())
     }
 
     /// Load an interval plan if provided. The controller's `onStepChange` hook
@@ -778,20 +770,14 @@ extension WorkoutSessionLifecycle {
 @MainActor
 /// Reset reverse-geocoding state so the new workout starts with a clean
 /// failure counter and no stale road context cached from a workout that
-/// ended hours ago in a different town.
-///
-/// Deferred for the same reason as the Zwift broadcaster. The reset writes
-/// to the @MainActor-isolated state of the service; if MainActor is
-/// contended, even a quick property setter can wait. Deferring removes the
-/// dependency.
-private func deferGeocodingReset(_ geocoding: RoadGeocodingService) {
-    Task { @MainActor in
-        let t0 = Date()
-        geocoding.reset()
-        let ms = Int(Date().timeIntervalSince(t0) * 1000)
-        if ms > 50 {
-            debugLog("[Recorder.start] step=geocodingReset deferred done (\(ms)ms) — slower than expected", level: .warning)
-        }
+/// ended hours ago in a different town. Called inline: the reset only
+/// writes the service's own main-actor state.
+private func resetGeocoding(_ geocoding: RoadGeocodingService) {
+    let t0 = Date()
+    geocoding.reset()
+    let ms = Int(Date().timeIntervalSince(t0) * 1000)
+    if ms > 50 {
+        debugLog("[Recorder.start] step=geocodingReset done (\(ms)ms) — slower than expected", level: .warning)
     }
 }
 

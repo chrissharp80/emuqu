@@ -1,30 +1,25 @@
-import CoreLocation
 import Foundation
-import PDFKit
 import UIKit
 
 // MARK: - Holistic Daily Report
 //
-// Combined workout + recovery PDF that tells the
-// dose-response story in a single document. Page 1 fuses today's
-// morning recovery state with today's training output and explains
-// the loop in plain English ("you absorbed the load" / "you pushed
-// the edge — back off tomorrow"). Page 2 breaks down a combined
-// readiness score into its contributions. Subsequent pages are the
-// upgraded WorkoutPDFReport pages, merged via PDFKit composition so
-// the deep-dive content reuses the existing renderer without
-// touching it.
+// The Daily report: one day in one PDF. Page 1 fuses the morning's recovery
+// state (HRV, sleep, training balance) with the day's training output and
+// explains the loop in plain English ("you absorbed the load" / "you pushed
+// the edge — back off tomorrow"). Page 2 breaks the combined readiness score
+// into its contributions. Then one summary page per workout that day, oldest
+// first: the workout report's executive summary
+// (`WorkoutPDFReport.drawExecutiveSummaryPage`), drawn in the same document,
+// not the workout's whole report.
 //
-// Why a separate file: this report has its own conceptual axis (the
-// LOOP — recovery × training × adaptation), and PDFKit composition
-// keeps the upstream renderer untouched. Adding the loop logic to
+// Why a separate file: this report has its own conceptual axis (the LOOP —
+// recovery × training × adaptation). Adding the loop logic to
 // WorkoutPDFReport would conflate single-session analysis with the
 // daily-state synthesis. They're different products.
 //
-// Fallback behaviour: with no overnight session this class still draws
-// both cover pages, page 1 showing a "No morning data" row. Callers that
-// want the standalone WorkoutPDFReport instead when there is no night
-// (WorkoutSessionLifecycle+Metrics, MainTabView+Reports) choose it themselves.
+// With no overnight session the cover pages still draw, page 1 showing a
+// "No morning data" row. The AI Coach email (WorkoutSessionLifecycle+Metrics)
+// sends the standalone WorkoutPDFReport instead when there is no night.
 /// Immutable after construction, so it is `Sendable` and renders on whatever
 /// task the caller detaches; the drawing APIs are thread-safe.
 final class HolisticDailyReport: Sendable {
@@ -52,8 +47,10 @@ final class HolisticDailyReport: Sendable {
 
     // MARK: Inputs
 
+    /// The workout the cover pages read: the day's first.
     let workoutSession: HRVSession
-    let workoutTrack: [CLLocation]
+    /// The workouts that get a summary page, oldest first.
+    let summarizedWorkouts: [HRVSession]
     /// Optional — if nil, the cover pages still render, with a "No morning
     /// data" row in place of the morning column.
     let overnightSession: HRVSession?
@@ -82,8 +79,7 @@ final class HolisticDailyReport: Sendable {
     /// `TrainingLoadRegistry.live(from:)` inside the renderer via
     /// `MainActor.assumeIsolated` traps. PDF generation runs from
     /// `Task.detached(priority: .userInitiated)` (WorkoutSessionLifecycle+Metrics'
-    /// coach report, ReportsListView.renderHolistic and
-    /// MainTabView+Reports.renderDailyReport), so `assumeIsolated`
+    /// coach report and `ReportBuilder.render`), so `assumeIsolated`
     /// triggers a fatal trap the moment the render touches training
     /// load. The caller captures the value on MainActor at
     /// construction time; renderers consume the stored snapshot.
@@ -94,7 +90,7 @@ final class HolisticDailyReport: Sendable {
 
     init(
         workoutSession: HRVSession,
-        workoutTrack: [CLLocation],
+        summarizedWorkouts: [HRVSession],
         overnightSession: HRVSession?,
         recentOvernightSessions: [HRVSession] = [],
         userMaxHR: Int,
@@ -109,7 +105,7 @@ final class HolisticDailyReport: Sendable {
         config: Config = Config()
     ) {
         self.workoutSession = workoutSession
-        self.workoutTrack = workoutTrack
+        self.summarizedWorkouts = summarizedWorkouts
         self.overnightSession = overnightSession
         self.recentOvernightSessions = recentOvernightSessions
         self.userMaxHR = userMaxHR
@@ -132,36 +128,25 @@ final class HolisticDailyReport: Sendable {
 
     // MARK: Entry point
 
-    /// Generates the combined PDF. Renders the unique pages 1+2 to a
-    /// temp file, generates the upgraded WorkoutPDFReport to another
-    /// temp, then merges via PDFKit so the final document is one
-    /// continuous PDF.
-    ///
-    /// Each temp is removed as soon as it exists, whatever fails after it:
-    /// the workout PDF can hold the GPS track and health data. The temps and
-    /// the combined report get complete file protection (`ExportFile`).
+    /// Draws the cover pages, then one summary page per workout, into one
+    /// PDF at `url` with complete file protection (`ExportFile`).
     func generate(to url: URL) async throws {
-        let workoutTempURL = try await renderWorkoutPDF()
-        defer { Self.removeTemp(workoutTempURL) }
-        let coverTempURL = try renderCoverPDF()
-        defer { Self.removeTemp(coverTempURL) }
-        try mergePDFs(cover: coverTempURL, workout: workoutTempURL, to: url)
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: config.pageSize))
+        let summaries = summarizedWorkouts.map { workoutSummaryReport($0) }
+        try renderer.writePDF(to: url) { ctx in
+            drawTodayInOneGlancePage(ctx: ctx)
+            drawWhyYourScorePage(ctx: ctx)
+            summaries.forEach { $0.drawExecutiveSummaryPage(ctx: ctx) }
+        }
         ExportFile.protect(url)
     }
 
-    private static func removeTemp(_ url: URL) {
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        _ = attempt("HolisticDailyReport.remove") { try FileManager.default.removeItem(at: url) }
-    }
-
-    /// The deep-dive half, rendered async because of the map snapshot.
-    private func renderWorkoutPDF() async throws -> URL {
-        // Render WorkoutPDFReport first (async because of map snapshot)
-        let workoutTempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("holistic-workout-\(UUID().uuidString.prefix(8)).pdf")
-        let workoutReport = WorkoutPDFReport(
-            session: workoutSession,
-            track: workoutTrack,
+    /// The workout report whose executive summary is that workout's page. Its
+    /// summary page draws no map, so it is given no track.
+    private func workoutSummaryReport(_ workout: HRVSession) -> WorkoutPDFReport {
+        WorkoutPDFReport(
+            session: workout,
+            track: [],
             userMaxHR: userMaxHR,
             userRestingHR: userRestingHR,
             userLTHR: userLTHR,
@@ -169,68 +154,6 @@ final class HolisticDailyReport: Sendable {
             units: units,
             hrrBaseline: hrrBaseline
         )
-        do {
-            try await workoutReport.generate(to: workoutTempURL)
-        } catch {
-            Self.removeTemp(workoutTempURL)
-            throw error
-        }
-        return workoutTempURL
-    }
-
-    /// Pages 1 and 2, which only this report draws.
-    private func renderCoverPDF() throws -> URL {
-        // Render the unique pages (1, 2) to a separate temp file
-        let coverTempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("holistic-cover-\(UUID().uuidString.prefix(8)).pdf")
-        let coverRenderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: config.pageSize))
-        do {
-            try coverRenderer.writePDF(to: coverTempURL) { ctx in
-                drawTodayInOneGlancePage(ctx: ctx)
-                drawWhyYourScorePage(ctx: ctx)
-            }
-        } catch {
-            Self.removeTemp(coverTempURL)
-            throw error
-        }
-        ExportFile.protect(coverTempURL)
-        return coverTempURL
-    }
-
-    /// Cover pages first, then the workout deep-dive pages.
-    private func mergePDFs(cover coverTempURL: URL, workout workoutTempURL: URL, to url: URL) throws {
-        // Merge: cover pages first, then workout deep-dive pages
-        guard let coverDoc = PDFDocument(url: coverTempURL),
-              let workoutDoc = PDFDocument(url: workoutTempURL)
-        else {
-            // PDFDocument failed to open one of the temps — fall back to just
-            // the workout PDF (still better than nothing), but log it: the
-            // user silently loses the loop-story + score pages otherwise.
-            debugLog("[HolisticDailyReport] ⚠️ PDFDocument failed to open a temp (cover=\(PDFDocument(url: coverTempURL) != nil), workout=\(PDFDocument(url: workoutTempURL) != nil)) — falling back to workout-only report", level: .warning)
-            try FileManager.default.copyItem(at: workoutTempURL, to: url)
-            return
-        }
-        let combined = PDFDocument()
-        let afterCover = appendPages(of: coverDoc, to: combined, from: 0)
-        _ = appendPages(of: workoutDoc, to: combined, from: afterCover)
-        if !combined.write(to: url) {
-            // Write failed — fall back to the workout-only PDF (logged: the
-            // combined report is incomplete when this fires).
-            debugLog("[HolisticDailyReport] ⚠️ combined PDF write failed — falling back to workout-only report", level: .warning)
-            try FileManager.default.copyItem(at: workoutTempURL, to: url)
-        }
-    }
-
-    /// Copies every page of `doc` into `combined`, starting at `index`, and
-    /// returns the next free index.
-    private func appendPages(of doc: PDFDocument, to combined: PDFDocument, from index: Int) -> Int {
-        var index = index
-        for i in 0 ..< doc.pageCount {
-            guard let page = doc.page(at: i) else { continue }
-            combined.insert(page, at: index)
-            index += 1
-        }
-        return index
     }
 
     // MARK: - Loop verdict (delegates to shared DailyLoopAnalysis)

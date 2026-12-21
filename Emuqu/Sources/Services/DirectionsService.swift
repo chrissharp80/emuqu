@@ -154,11 +154,14 @@ enum DirectionsService {
     }
 
     /// Read the breadcrumb origin off disk so this works whether or not the
-    /// recorder is currently engaged.
+    /// recorder is currently engaged. A trail the phone cannot read until it
+    /// is unlocked throws `trailNotReadableYet`, not `noBreadcrumbOrigin`.
     private static func breadcrumbOrigin(
         _ breadcrumbStore: BreadcrumbStore
     ) throws -> (label: String, coord: CLLocationCoordinate2D) {
-        guard let trail = breadcrumbStore.load(), let originFix = trail.origin else {
+        let read = breadcrumbStore.readActive()
+        if case .unreadableForNow = read { throw DirectionsError.trailNotReadableYet }
+        guard let trail = read.trail, let originFix = trail.origin else {
             throw DirectionsError.noBreadcrumbOrigin
         }
         let label = trail.label ?? trail.resolvedOriginLabel
@@ -217,6 +220,9 @@ enum DirectionsService {
 
 enum DirectionsError: Error {
     case noBreadcrumbOrigin
+    /// The active trail is on the phone but cannot be read until it is
+    /// unlocked (`ActiveTrailRead.unreadableForNow`).
+    case trailNotReadableYet
     case noPOIMatch
     case geocoderFailed(query: String)
     case noRoute

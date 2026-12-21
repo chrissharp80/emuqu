@@ -1,6 +1,7 @@
 import CoreLocation
 import Foundation
 import MapKit
+import os
 
 // MARK: - ActiveRouteSession
 //
@@ -27,41 +28,32 @@ import MapKit
 // want a tighter geometric off-route check; foot-mode users notice
 // "you missed the turn" via the arrow and visual world long before an
 // app does, so we keep it simple here.
+//
+// **Thread safety.** Every mutable field lives in one `RouteState` value
+// behind an `OSAllocatedUnfairLock`, so the voice coach's per-fix calls and the
+// assistant's reads can come from any thread. Steps hold plain coordinates
+// rather than `MKPolyline`, which is not Sendable.
 
-final class ActiveRouteSession: @unchecked Sendable {
+final class ActiveRouteSession: Sendable {
     static let shared = ActiveRouteSession()
 
     /// Internal step abstraction. Decouples the session from
     /// `MKRouteStep` so synthetic step lists (built from a saved
-    /// route's polyline by `SavedRouteStepBuilder`) can engage the
+    /// route's track by `SavedRouteStepBuilder`) can engage the
     /// same session as MKDirections-backed routes. Both code paths
     /// converge here.
     ///
     /// Exists so saved-route navigation can fire the
     /// same TurnAlertEngine / TurnMarkerEngine that
     /// `directions.routeTo` already drives.
-    struct InternalStep {
+    struct InternalStep: Sendable {
         let instructions: String
         let distance: CLLocationDistance
-        let polyline: MKPolyline
+        /// The step's path, in order. Empty when the step has no geometry.
+        let coordinates: [CLLocationCoordinate2D]
     }
 
-    private let lock = NSLock()
-    private var _steps: [InternalStep] = []
-    private var _totalDistance: CLLocationDistance = 0
-    private var _totalDuration: TimeInterval = 0
-    private var _destinationLabel: String = ""
-    private var _destinationCoord: CLLocationCoordinate2D?
-    private var _engagedAt: Date?
-    /// Index of the most recently entered step, sticky so we don't
-    /// jump backwards through the route when GPS jitter places the
-    /// user momentarily closer to an earlier step's polyline.
-    private var _currentStepIndex: Int = 0
-    /// Set once a fix lands more than `departureMeters` from the route's end.
-    /// A loop ends where it starts, so until the user has been away from the
-    /// end, being near it is the start, not the finish.
-    private var _hasLeftEnd = false
-    private static let departureMeters: CLLocationDistance = 50
+    private let state = OSAllocatedUnfairLock(initialState: RouteState())
 
     private init() {}
 
@@ -74,12 +66,8 @@ final class ActiveRouteSession: @unchecked Sendable {
         destinationLabel: String,
         destinationCoord: CLLocationCoordinate2D
     ) {
-        let normalized: [InternalStep] = route.steps.map { step in
-            InternalStep(
-                instructions: step.instructions,
-                distance: step.distance,
-                polyline: step.polyline
-            )
+        let normalized = route.steps.map {
+            InternalStep(instructions: $0.instructions, distance: $0.distance, polyline: $0.polyline)
         }
         engageInternal(
             steps: normalized,
@@ -91,7 +79,7 @@ final class ActiveRouteSession: @unchecked Sendable {
     }
 
     /// Engage a synthetic step list (e.g. from a saved route's
-    /// polyline). Same downstream behaviour as the MKDirections
+    /// track). Same downstream behaviour as the MKDirections
     /// path — `currentStep(for:)`, `snapshot()`, and the alert /
     /// marker engines see no difference.
     func engageSyntheticRoute(
@@ -117,15 +105,15 @@ final class ActiveRouteSession: @unchecked Sendable {
         destinationLabel: String,
         destinationCoord: CLLocationCoordinate2D
     ) {
-        lock.lock(); defer { lock.unlock() }
-        _steps = steps
-        _totalDistance = totalDistance
-        _totalDuration = totalDuration
-        _destinationLabel = destinationLabel
-        _destinationCoord = destinationCoord
-        _engagedAt = Date()
-        _currentStepIndex = 0
-        _hasLeftEnd = false
+        let engaged = RouteState(
+            steps: steps,
+            totalDistance: totalDistance,
+            totalDuration: totalDuration,
+            destinationLabel: destinationLabel,
+            destinationCoord: destinationCoord,
+            engagedAt: Date()
+        )
+        state.withLock { $0 = engaged }
     }
 
     /// Drop the active session. Called by the assistant's
@@ -134,32 +122,13 @@ final class ActiveRouteSession: @unchecked Sendable {
     /// does not drop it: the route stays engaged (and evaluated by the
     /// voice coach) until it is cleared or the app relaunches.
     func disengage() {
-        lock.lock(); defer { lock.unlock() }
-        _steps = []
-        _totalDistance = 0
-        _totalDuration = 0
-        _destinationLabel = ""
-        _destinationCoord = nil
-        _engagedAt = nil
-        _currentStepIndex = 0
-        _hasLeftEnd = false
+        state.withLock { $0 = RouteState() }
     }
 
     /// Public read of the engaged route's metadata. nil when no
     /// session is engaged.
     func snapshot() -> Snapshot? {
-        lock.lock(); defer { lock.unlock() }
-        guard !_steps.isEmpty, let coord = _destinationCoord else { return nil }
-        return Snapshot(
-            destinationLabel: _destinationLabel,
-            destinationLatitude: coord.latitude,
-            destinationLongitude: coord.longitude,
-            totalDistanceMeters: _totalDistance,
-            totalDurationSeconds: _totalDuration,
-            stepCount: _steps.count,
-            currentStepIndex: _currentStepIndex,
-            engagedAt: _engagedAt ?? Date()
-        )
+        state.withLock { $0.snapshot() }
     }
 
     /// The "upcoming" step is the one AFTER what the user is currently
@@ -171,12 +140,12 @@ final class ActiveRouteSession: @unchecked Sendable {
     /// flag move with `location`. A reader that only reports the route (an
     /// assistant tool) uses `peekStep(for:)`.
     func currentStep(for location: CLLocation) -> StepResult? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let progress = fixProgress(at: location) else { return nil }
-        _currentStepIndex = progress.stepIndex
-        _hasLeftEnd = progress.hasLeftEnd
-        return stepResult(at: location, progress: progress)
+        state.withLock { route in
+            guard let progress = route.fixProgress(at: location) else { return nil }
+            route.currentStepIndex = progress.stepIndex
+            route.hasLeftEnd = progress.hasLeftEnd
+            return route.stepResult(at: location, progress: progress)
+        }
     }
 
     /// `currentStep(for:)` without moving the route: the result is computed
@@ -186,124 +155,9 @@ final class ActiveRouteSession: @unchecked Sendable {
     /// and a sticky index moved past a turn by it would never come back, so
     /// that turn's alert would never play.
     func peekStep(for location: CLLocation) -> StepResult? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let progress = fixProgress(at: location) else { return nil }
-        return stepResult(at: location, progress: progress)
-    }
-
-    /// Where the user is along the route: the step index and whether they
-    /// have been away from the route's end.
-    private struct Progress {
-        let stepIndex: Int
-        let hasLeftEnd: Bool
-    }
-
-    /// The progress the stored one moves to at `location`: departure noted
-    /// first, then the step index advanced. Nil with no route. Must be
-    /// called with `lock` held.
-    private func fixProgress(at location: CLLocation) -> Progress? {
-        guard let lastStep = _steps.last else { return nil }
-        let hasLeftEnd = departed(from: location, lastStep: lastStep)
-        return Progress(stepIndex: advancedStepIndex(for: location, hasLeftEnd: hasLeftEnd), hasLeftEnd: hasLeftEnd)
-    }
-
-    /// Must be called with `lock` held.
-    private func stepResult(at location: CLLocation, progress: Progress) -> StepResult {
-        let index = progress.stepIndex
-        let upcomingStep = _steps[min(index + 1, _steps.count - 1)]
-        let ahead = distancesAhead(of: location, progress: progress)
-        return StepResult(
-            currentStepIndex: index,
-            currentInstruction: _steps[index].instructions,
-            upcomingInstruction: upcomingStep.instructions,
-            distanceToUpcomingStepMeters: ahead.toUpcoming,
-            remainingDistanceMeters: ahead.remaining,
-            destinationLabel: _destinationLabel,
-            arrived: hasArrived(at: location, progress: progress)
-        )
-    }
-
-    /// Distance to the next maneuver and to the destination. The next
-    /// maneuver is the start of the step after the current one; on the last
-    /// step it is the route's end (the destination). Remaining distance is
-    /// the straight line to the end of the current step plus every later
-    /// step's length. On a last step the user has not yet been away from (a
-    /// single-step loop, at its start) the step's full length counts instead,
-    /// so its end is not mistaken for the finish. Must be called with `lock`
-    /// held.
-    private func distancesAhead(of location: CLLocation, progress: Progress) -> (toUpcoming: Double, remaining: Double) {
-        let index = progress.stepIndex
-        let current = _steps[index]
-        let isLast = index == _steps.count - 1
-        let end = isLast ? routeEnd(current) : stepEnd(current)
-        let toEnd = end.map { Self.distance(from: location, to: $0) } ?? current.distance
-        guard !isLast else { return (toEnd, progress.hasLeftEnd ? toEnd : current.distance) }
-        let later = _steps.dropFirst(index + 1).reduce(0.0) { $0 + $1.distance }
-        let toNext = polylineDistance(from: location, to: _steps[index + 1].polyline, preferStart: true)
-        return (toNext, toEnd + later)
-    }
-
-    /// Within 25 m of the route's end, on its last step, after the user has
-    /// been away from the end — so a loop doesn't arrive at its start. Must
-    /// be called with `lock` held.
-    private func hasArrived(at location: CLLocation, progress: Progress) -> Bool {
-        guard progress.hasLeftEnd, progress.stepIndex == _steps.count - 1,
-              let lastStep = _steps.last, let end = routeEnd(lastStep) else { return false }
-        return Self.distance(from: location, to: end) <= 25
-    }
-
-    /// Whether the user has been away from the route's end, counting a fix
-    /// at `location`: once true, it stays true. Must be called with `lock`
-    /// held.
-    private func departed(from location: CLLocation, lastStep: InternalStep) -> Bool {
-        guard !_hasLeftEnd, let end = routeEnd(lastStep) else { return _hasLeftEnd }
-        return Self.distance(from: location, to: end) > Self.departureMeters
-    }
-
-    /// Where the route ends: the last point of the last step's polyline, else
-    /// the destination it was built for. Not `polyline.coordinate`, which is
-    /// the centre of the polyline's bounding box — halfway along a straight
-    /// final leg. Must be called with `lock` held.
-    private func routeEnd(_ lastStep: InternalStep) -> CLLocationCoordinate2D? {
-        stepEnd(lastStep) ?? _destinationCoord
-    }
-
-    /// The last point of a step's polyline; nil for an empty polyline.
-    private func stepEnd(_ step: InternalStep) -> CLLocationCoordinate2D? {
-        let count = step.polyline.pointCount
-        guard count > 0 else { return nil }
-        return step.polyline.points()[count - 1].coordinate
-    }
-
-    /// Find the closest step polyline to the user's current position. Steps
-    /// are short and ordered, so we walk forward from the current sticky
-    /// index — never back. That avoids GPS jitter causing "you're back at
-    /// step 1" false positives when the user briefly drifts near an earlier
-    /// turn. Must be called with `lock` held.
-    ///
-    /// The last step is out of reach until the user has been away from the
-    /// route's end (`hasLeftEnd`): on a loop the finish is the start, and
-    /// proximity alone would put the user on the last step at the first fix.
-    /// Returns the index; the caller decides whether to store it.
-    private func advancedStepIndex(for location: CLLocation, hasLeftEnd: Bool) -> Int {
-        let lastEnterable = hasLeftEnd ? _steps.count - 1 : max(0, _steps.count - 2)
-        let lookahead = min(lastEnterable, _currentStepIndex + 5)
-        guard _currentStepIndex <= lookahead else { return _currentStepIndex }
-        var bestIndex = _currentStepIndex
-        var bestDistance = Double.greatestFiniteMagnitude
-        for i in _currentStepIndex ... lookahead {
-            let dist = polylineDistance(from: location, to: _steps[i].polyline)
-            if dist < bestDistance {
-                bestDistance = dist
-                bestIndex = i
-            }
+        state.withLock { route in
+            route.fixProgress(at: location).map { route.stepResult(at: location, progress: $0) }
         }
-        return max(bestIndex, _currentStepIndex)
-    }
-
-    private static func distance(from location: CLLocation, to coord: CLLocationCoordinate2D) -> CLLocationDistance {
-        CLLocation(latitude: coord.latitude, longitude: coord.longitude).distance(from: location)
     }
 
     // MARK: - Public types
@@ -334,36 +188,163 @@ final class ActiveRouteSession: @unchecked Sendable {
         /// True when the user is within 25 m of the destination.
         let arrived: Bool
     }
+}
 
-    // MARK: - Private geometry
+// MARK: - Step from an MKPolyline
 
-    /// Distance from a point to a polyline. Returns the minimum
-    /// over the polyline's vertex coordinates — good enough for foot-
-    /// pace navigation. With `preferStart=true` we take the polyline's
-    /// FIRST coordinate specifically (used to compute "distance to
-    /// start of the upcoming step"; the user wants to know how far
-    /// until they need to turn, not how far the closest vertex of
-    /// the next leg is).
-    private func polylineDistance(
-        from location: CLLocation,
-        to polyline: MKPolyline,
-        preferStart: Bool = false
-    ) -> Double {
-        let pointCount = polyline.pointCount
-        guard pointCount > 0 else { return .greatestFiniteMagnitude }
-        let points = polyline.points()
-        if preferStart {
-            let coord = points[0].coordinate
-            return CLLocation(latitude: coord.latitude, longitude: coord.longitude)
-                .distance(from: location)
+extension ActiveRouteSession.InternalStep {
+    /// A step from an `MKPolyline` (an `MKRouteStep`'s geometry): the
+    /// polyline's points are copied into `coordinates`.
+    init(instructions: String, distance: CLLocationDistance, polyline: MKPolyline) {
+        let points = UnsafeBufferPointer(start: polyline.points(), count: polyline.pointCount)
+        self.init(instructions: instructions, distance: distance, coordinates: points.map(\.coordinate))
+    }
+}
+
+// MARK: - Route state
+
+/// Everything the session tracks for the engaged route. A value type held in
+/// the session's lock; every function here is pure over it.
+private struct RouteState: Sendable {
+    typealias InternalStep = ActiveRouteSession.InternalStep
+
+    var steps: [InternalStep] = []
+    var totalDistance: CLLocationDistance = 0
+    var totalDuration: TimeInterval = 0
+    var destinationLabel: String = ""
+    var destinationCoord: CLLocationCoordinate2D?
+    var engagedAt: Date?
+    /// Index of the most recently entered step, sticky so we don't
+    /// jump backwards through the route when GPS jitter places the
+    /// user momentarily closer to an earlier step's path.
+    var currentStepIndex: Int = 0
+    /// Set once a fix lands more than `departureMeters` from the route's end.
+    /// A loop ends where it starts, so until the user has been away from the
+    /// end, being near it is the start, not the finish.
+    var hasLeftEnd = false
+    static let departureMeters: CLLocationDistance = 50
+
+    /// Where the user is along the route: the step index and whether they
+    /// have been away from the route's end.
+    struct Progress {
+        let stepIndex: Int
+        let hasLeftEnd: Bool
+    }
+
+    func snapshot() -> ActiveRouteSession.Snapshot? {
+        guard !steps.isEmpty, let coord = destinationCoord else { return nil }
+        return ActiveRouteSession.Snapshot(
+            destinationLabel: destinationLabel,
+            destinationLatitude: coord.latitude,
+            destinationLongitude: coord.longitude,
+            totalDistanceMeters: totalDistance,
+            totalDurationSeconds: totalDuration,
+            stepCount: steps.count,
+            currentStepIndex: currentStepIndex,
+            engagedAt: engagedAt ?? Date()
+        )
+    }
+
+    /// The progress the stored one moves to at `location`: departure noted
+    /// first, then the step index advanced. Nil with no route.
+    func fixProgress(at location: CLLocation) -> Progress? {
+        guard let lastStep = steps.last else { return nil }
+        let hasLeftEnd = departed(from: location, lastStep: lastStep)
+        return Progress(stepIndex: advancedStepIndex(for: location, hasLeftEnd: hasLeftEnd), hasLeftEnd: hasLeftEnd)
+    }
+
+    func stepResult(at location: CLLocation, progress: Progress) -> ActiveRouteSession.StepResult {
+        let index = progress.stepIndex
+        let upcomingStep = steps[min(index + 1, steps.count - 1)]
+        let ahead = distancesAhead(of: location, progress: progress)
+        return ActiveRouteSession.StepResult(
+            currentStepIndex: index,
+            currentInstruction: steps[index].instructions,
+            upcomingInstruction: upcomingStep.instructions,
+            distanceToUpcomingStepMeters: ahead.toUpcoming,
+            remainingDistanceMeters: ahead.remaining,
+            destinationLabel: destinationLabel,
+            arrived: hasArrived(at: location, progress: progress)
+        )
+    }
+
+    /// Distance to the next maneuver and to the destination. The next
+    /// maneuver is the start of the step after the current one; on the last
+    /// step it is the route's end (the destination). Remaining distance is
+    /// the straight line to the end of the current step plus every later
+    /// step's length. On a last step the user has not yet been away from (a
+    /// single-step loop, at its start) the step's full length counts instead,
+    /// so its end is not mistaken for the finish.
+    private func distancesAhead(of location: CLLocation, progress: Progress) -> (toUpcoming: Double, remaining: Double) {
+        let index = progress.stepIndex
+        let current = steps[index]
+        let isLast = index == steps.count - 1
+        let end = isLast ? routeEnd(current) : current.coordinates.last
+        let toEnd = end.map { Self.distance(from: location, to: $0) } ?? current.distance
+        guard !isLast else { return (toEnd, progress.hasLeftEnd ? toEnd : current.distance) }
+        let later = steps.dropFirst(index + 1).reduce(0.0) { $0 + $1.distance }
+        let toNext = Self.distanceToStart(from: location, of: steps[index + 1].coordinates)
+        return (toNext, toEnd + later)
+    }
+
+    /// Within 25 m of the route's end, on its last step, after the user has
+    /// been away from the end — so a loop doesn't arrive at its start.
+    private func hasArrived(at location: CLLocation, progress: Progress) -> Bool {
+        guard progress.hasLeftEnd, progress.stepIndex == steps.count - 1,
+              let lastStep = steps.last, let end = routeEnd(lastStep) else { return false }
+        return Self.distance(from: location, to: end) <= 25
+    }
+
+    /// Whether the user has been away from the route's end, counting a fix
+    /// at `location`: once true, it stays true.
+    private func departed(from location: CLLocation, lastStep: InternalStep) -> Bool {
+        guard !hasLeftEnd, let end = routeEnd(lastStep) else { return hasLeftEnd }
+        return Self.distance(from: location, to: end) > Self.departureMeters
+    }
+
+    /// Where the route ends: the last point of the last step's path, else
+    /// the destination it was built for. Not the centre of the path's
+    /// bounding box, which is halfway along a straight final leg.
+    private func routeEnd(_ lastStep: InternalStep) -> CLLocationCoordinate2D? {
+        lastStep.coordinates.last ?? destinationCoord
+    }
+
+    /// Find the closest step path to the user's current position. Steps
+    /// are short and ordered, so we walk forward from the current sticky
+    /// index — never back. That avoids GPS jitter causing "you're back at
+    /// step 1" false positives when the user briefly drifts near an earlier
+    /// turn.
+    ///
+    /// The last step is out of reach until the user has been away from the
+    /// route's end (`hasLeftEnd`): on a loop the finish is the start, and
+    /// proximity alone would put the user on the last step at the first fix.
+    /// Returns the index; the caller decides whether to store it.
+    private func advancedStepIndex(for location: CLLocation, hasLeftEnd: Bool) -> Int {
+        let lastEnterable = hasLeftEnd ? steps.count - 1 : max(0, steps.count - 2)
+        let lookahead = min(lastEnterable, currentStepIndex + 5)
+        guard currentStepIndex <= lookahead else { return currentStepIndex }
+        let candidates = currentStepIndex ... lookahead
+        let nearest = candidates.min { lhs, rhs in
+            Self.nearestDistance(from: location, to: steps[lhs].coordinates)
+                < Self.nearestDistance(from: location, to: steps[rhs].coordinates)
         }
-        var best = Double.greatestFiniteMagnitude
-        for i in 0 ..< pointCount {
-            let coord = points[i].coordinate
-            let d = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
-                .distance(from: location)
-            if d < best { best = d }
-        }
-        return best
+        return max(nearest ?? currentStepIndex, currentStepIndex)
+    }
+
+    private static func distance(from location: CLLocation, to coord: CLLocationCoordinate2D) -> CLLocationDistance {
+        CLLocation(latitude: coord.latitude, longitude: coord.longitude).distance(from: location)
+    }
+
+    /// Distance from a point to a path: the minimum over the path's vertex
+    /// coordinates — good enough for foot-pace navigation.
+    private static func nearestDistance(from location: CLLocation, to path: [CLLocationCoordinate2D]) -> Double {
+        path.map { distance(from: location, to: $0) }.min() ?? .greatestFiniteMagnitude
+    }
+
+    /// Distance to a path's FIRST coordinate: "distance to the start of the
+    /// upcoming step" — how far until the user needs to turn, not how far the
+    /// closest vertex of the next leg is.
+    private static func distanceToStart(from location: CLLocation, of path: [CLLocationCoordinate2D]) -> Double {
+        path.first.map { distance(from: location, to: $0) } ?? .greatestFiniteMagnitude
     }
 }

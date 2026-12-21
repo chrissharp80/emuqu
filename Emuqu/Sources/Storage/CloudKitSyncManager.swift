@@ -28,6 +28,16 @@ final class CloudKitSyncManager {
     /// the main actor (each retry runs retrieve+decrypt+encode+compress
     /// per session).
     var schemaUnavailable = false
+    /// A stop on every upload after a container-wide save failure
+    /// (`CloudErrorKind.containerWide`); nil while uploads may run.
+    /// `saveUpload` refuses while it holds, for the batch push and the
+    /// direct upload alike.
+    var pushStop: PushStop?
+    /// Sessions whose record iCloud refused, with the `CKError.Code` raw
+    /// value (`CloudErrorKind.heldBack`). Not tried again until the session
+    /// is edited (`uploadSession`) or the app relaunches; counted in
+    /// Settings, and the sync is not "Up to date" while any is held.
+    var heldBackByServer: [UUID: Int] = [:]
     /// Uploaded sessions the previous pull's listing did not contain. Only a
     /// session missing from two listings in a row is queued again: the query
     /// index updates asynchronously, so one just saved by the push can be
@@ -180,6 +190,7 @@ final class CloudKitSyncManager {
             .subtracting(state.uploadedSessionIds)
             .subtracting(state.quarantinedSessionIds)
             .subtracting(state.localOnlySessionIds)
+            .subtracting(heldBackByServer.keys)
     }
 
     /// How many sessions still wait to go up (`outstandingUploadIds`).
@@ -205,6 +216,12 @@ final class CloudKitSyncManager {
     /// (`recordsAwaitingKeyCount`).
     var isUpToDate: Bool {
         syncState == .idle && archive.hasCompleteIndex && uploadsWaitingCount == 0 && recordsAwaitingKeyCount == 0
+            && heldBackByServer.isEmpty
+    }
+
+    /// How many sessions iCloud refused and this iPhone holds (`heldBackByServer`).
+    var heldBackCount: Int {
+        heldBackByServer.count
     }
 
     /// Count of sessions QUARANTINED from sync due to a permanent prep failure
@@ -299,7 +316,8 @@ final class CloudKitSyncManager {
     /// that wait. Checked here, right before the request, nothing starts
     /// after that. A save already sent cannot be called back.
     func saveUpload(_ record: CKRecord) async throws -> CKRecord {
-        guard cloudUploadsAllowed, !schemaUnavailable, isAccountConfirmed, !Task.isCancelled else {
+        guard cloudUploadsAllowed, !schemaUnavailable, isAccountConfirmed, !Task.isCancelled,
+              !(pushStop?.holds(at: Date()) ?? false) else {
             throw CloudUploadStopped()
         }
         return try await privateDB.save(record)
@@ -457,6 +475,7 @@ final class CloudKitSyncManager {
         // save that's guaranteed to fail with the same error.
         guard !schemaUnavailable else { return }
         guard Self.takesDirectUpload(session) else { return }
+        heldBackByServer[archive.archivedId(of: session.id)] = nil
         await syncSerializer.run { [self] in
             guard cloudUploadsAllowed, !schemaUnavailable, archive.hasCompleteIndexes, await accountGuard.confirmAccount() == .confirmed else { return }
             let sessionId = archive.archivedId(of: session.id)
@@ -924,7 +943,7 @@ final class CloudKitSyncManager {
                 syncError: lastPullErrorMessage ?? lastPushErrorMessage ?? lastDeletionErrorMessage,
                 bookkeepingUnsaved: state.hasUnsavedBookkeeping,
                 indexComplete: archive.hasCompleteIndex,
-                waitingUploads: uploadsWaitingCount,
+                waitingUploads: uploadsWaitingCount + heldBackCount,
                 awaitingKey: recordsAwaitingKeyCount
             ))
         }
@@ -976,25 +995,5 @@ final class CloudKitSyncManager {
             debugLog("[CloudKit] Full sync ran with \(uploadsWaitingCount) session(s) still waiting to upload (index complete: \(archive.hasCompleteIndex)), not stamped", level: .warning)
             syncState = .idle
         }
-    }
-
-    /// Run full sync only when enough time has passed since the last successful sync.
-    /// Helps avoid expensive full-history pull churn on every app activation.
-    func performFullSyncIfNeeded(minInterval: TimeInterval) async {
-        guard settings.iCloudSyncEnabled else {
-            debugLog("[CloudKit] performFullSyncIfNeeded skipped — iCloud Sync setting OFF")
-            await scrubHealthReadingsWhileSyncOff()
-            return
-        }
-        guard syncState != .syncing else {
-            debugLog("[CloudKit] performFullSyncIfNeeded skipped — already syncing")
-            return
-        }
-        if let last = lastSyncDate, Date().timeIntervalSince(last) < minInterval {
-            debugLog("[CloudKit] performFullSyncIfNeeded skipped — last sync \(Int(Date().timeIntervalSince(last)))s ago < minInterval \(Int(minInterval))s")
-            return
-        }
-        debugLog("[CloudKit] performFullSyncIfNeeded triggering full sync (lastSyncDate=\(lastSyncDate.map { "\(Int(Date().timeIntervalSince($0)))s ago" } ?? "never"))")
-        await performFullSync()
     }
 }

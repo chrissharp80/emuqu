@@ -116,8 +116,7 @@ extension HeartRateHealthQueries {
     ///
     /// Bounded read (single source of truth). A night-window HR read feeds
     /// nadir/stat analysis in the morning pipeline; on timeout proceed with
-    /// none (→ `calculateHRStats` returns nil via its `count >= 10` guard)
-    /// rather than freezing the morning on a slow store.
+    /// none rather than freezing the morning on a slow store.
     func fetchHeartRateSamplesDetailed(from start: Date, to end: Date) async throws -> [HeartRateSample] {
         guard access.isAvailable else { throw HealthKitManager.HealthKitError.notAvailable }
         guard let hrType = HKTypes.quantity(.heartRate) else { return [] }
@@ -198,30 +197,6 @@ extension HeartRateHealthQueries {
     nonisolated static func answeredSamples(_ results: [HKSample]?, _ error: (any Error)?) -> [HKQuantitySample]? {
         if let error, !TrainingHealthQueries.answersAsNone(error) { return nil }
         return results as? [HKQuantitySample] ?? []
-    }
-
-    /// Calculate HR statistics from HealthKit samples during a recording
-    /// Returns (mean, min, max, nadir time) or nil if insufficient data
-    func calculateHRStats(from start: Date, to end: Date) async throws -> HeartRateStats? {
-        let samples = try await fetchHeartRateSamples(from: start, to: end)
-
-        guard samples.count >= 10 else {
-            debugLog("[HealthKitManager] Insufficient HR samples for stats: \(samples.count)")
-            return nil
-        }
-
-        let hrValues = samples.map(\.hr)
-        let mean = hrValues.reduce(0, +) / Double(hrValues.count)
-        let min = hrValues.min() ?? 0
-        let max = hrValues.max() ?? 0
-
-        // Find nadir (lowest HR) timestamp
-        guard let nadirSample = samples.min(by: { $0.hr < $1.hr }) else {
-            return nil
-        }
-        let nadirTime = nadirSample.date
-
-        return HeartRateStats(mean: mean, min: min, max: max, nadirTime: nadirTime)
     }
 
     // MARK: - HR Writes

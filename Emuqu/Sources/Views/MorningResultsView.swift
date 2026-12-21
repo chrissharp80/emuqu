@@ -1,5 +1,4 @@
 import Charts
-import MessageUI
 import QuickLook
 import SwiftUI
 
@@ -60,6 +59,12 @@ struct MorningResultsView: View {
     /// only when it was.
     var onUnlinkSegment: ((UUID) async -> Bool)?
 
+    /// Keep for a reading not yet saved (an import). When set, the report
+    /// shows a Done toolbar button that hands the Tags & Notes edits over
+    /// (`saveTagsAndNotesIfChanged`) and then calls it, so the caller saves
+    /// a reading that already carries them.
+    var onKeep: (() -> Void)?
+
     /// Linked segment time ranges for split-night recordings. Nil for standalone sessions.
     var linkedSegments: [LinkedSegmentInfo]?
 
@@ -67,7 +72,8 @@ struct MorningResultsView: View {
 
     // UI-only state (not shared with VM)
     @State var exportURL: IdentifiableURL?
-    @State var emailURL: IdentifiableURL?
+    /// The Reports screen, open on this night's report (Export PDF).
+    @State var reportRequest: ReportRequest?
     @State var showingReanalyzeConfirmation = false
     /// The window method picked from the Analysis Window menu, waiting for
     /// the confirmation: picking one re-scores and re-saves the reading.
@@ -77,8 +83,6 @@ struct MorningResultsView: View {
     @State var reanalysisDeclined = false
     @State var isManualWindowMode = false
     @HeapState var manualResult: HRVAnalysisResult?
-    @State var showReportSectionPicker = false
-    @State var showEmailSectionPicker = false
     @State var showingDeleteConfirmation = false
     @State var showingDiscardConfirmation = false
     @State var showingUnlinkConfirmation = false
@@ -166,7 +170,8 @@ struct MorningResultsView: View {
         onUpdateSleep: ((SleepData) -> Void)? = nil,
         onAdjustSleep: ((SleepData) -> Void)? = nil,
         onUnlinkSegment: ((UUID) async -> Bool)? = nil,
-        linkedSegments: [LinkedSegmentInfo]? = nil
+        linkedSegments: [LinkedSegmentInfo]? = nil,
+        onKeep: (() -> Void)? = nil
     ) {
         self.session = session
         self.result = result
@@ -182,6 +187,7 @@ struct MorningResultsView: View {
         self.onAdjustSleep = onAdjustSleep
         self.onUnlinkSegment = onUnlinkSegment
         self.linkedSegments = linkedSegments
+        self.onKeep = onKeep
         _vm = State(wrappedValue: MorningResultsViewModel(
             session: session,
             result: result,
@@ -213,11 +219,6 @@ struct MorningResultsView: View {
     private func resultsStack(_ breakdown: RecoveryScoreCalculator.ScoreBreakdown) -> some View {
         ZStack {
             readableOrUnreadableBody(breakdown)
-
-            // PDF Generation Loading Overlay
-            if vm.isGeneratingPDF {
-                reanalysis.pdfLoadingOverlay
-            }
 
             // Reanalysis Loading Overlay
             if vm.isReanalyzing {
@@ -455,7 +456,7 @@ struct MorningResultsView: View {
             cards.dataSourceSummaryCard(summary)
             // Streaming-only night → offer to pull the strap's
             // full-night internal recording and re-merge + re-score.
-            if summary.selectedSource == "streaming" {
+            if summary.source == .streaming {
                 reanalysis.overnightStrapMergeCard
             }
         }
@@ -464,9 +465,9 @@ struct MorningResultsView: View {
     // First-score explainer sheet (surfaces the existing
     // Help article rather than building new copy).
     //
-    // The PDF preview and the mail composer share ONE `.sheet(item:)`: two
-    // stacked `.sheet(item:)` modifiers on one view can drop the second on
-    // present (see FitnessTabView's summary sheet).
+    // The RR export's preview and the Reports screen share ONE
+    // `.sheet(item:)`: two stacked `.sheet(item:)` modifiers on one view can
+    // drop the second on present (see FitnessTabView's summary sheet).
     private func withSheets(_ content: some View) -> some View {
         content
             .sheet(isPresented: $showingScoreExplainer) {
@@ -475,7 +476,7 @@ struct MorningResultsView: View {
             .sheet(item: reportFileSheetBinding) { sheet in
                 switch sheet {
                 case .preview(let identifiable): PDFPreviewView(url: identifiable.url)
-                case .mail(let identifiable): reportMailComposer(identifiable)
+                case .reports(let request): ReportsSheet(request: request)
                 }
             }
     }
@@ -483,21 +484,11 @@ struct MorningResultsView: View {
     /// The export shown, preview first. Dismissing clears the one shown.
     private var reportFileSheetBinding: Binding<ReportFileSheet?> {
         Binding(
-            get: { exportURL.map(ReportFileSheet.preview) ?? emailURL.map(ReportFileSheet.mail) },
+            get: { exportURL.map(ReportFileSheet.preview) ?? reportRequest.map(ReportFileSheet.reports) },
             set: { newValue in
                 guard newValue == nil else { return }
-                if exportURL != nil { exportURL = nil } else { emailURL = nil }
+                if exportURL != nil { exportURL = nil } else { reportRequest = nil }
             }
-        )
-    }
-
-    /// The report's mail composer, addressed from the user's recovery-report
-    /// defaults (`RecoveryReportMailComposer`).
-    private func reportMailComposer(_ identifiable: IdentifiableURL) -> some View {
-        RecoveryReportMailComposer(
-            settings: dependencies.app.settingsManager.settings,
-            reportDate: session.endDate ?? session.startDate,
-            attachmentURL: identifiable.url
         )
     }
 
@@ -669,15 +660,14 @@ struct MorningResultsView: View {
             // A swipe-dismiss or a parent's own Done closes the sheet without
             // the in-card Done button; tag and note edits are handed over here.
             .onDisappear { saveTagsAndNotesIfChanged() }
+            .toolbar { keepToolbarItem }
     }
 
-    /// Deletes each exported PDF / RR CSV from tmp once its preview or mail
-    /// sheet closes (it is plaintext health data), and reports an export that
-    /// produced no file.
+    /// Deletes the exported RR CSV from tmp once its preview closes (it is
+    /// plaintext health data), and reports an export that produced no file.
     private func withExportHandling(_ content: some View) -> some View {
         content
             .onChange(of: exportURL) { old, new in removeExportFile(old, replacedBy: new) }
-            .onChange(of: emailURL) { old, new in removeExportFile(old, replacedBy: new) }
             .alert(
                 String(localized: "Export failed", bundle: LanguageManager.appBundle),
                 isPresented: Binding(get: { exportErrorMessage != nil }, set: { if !$0 { exportErrorMessage = nil } }),
@@ -763,17 +753,45 @@ struct MorningResultsView: View {
     }
 }
 
+// MARK: - Keep
+
+extension MorningResultsView {
+    /// Done for a caller that keeps an unsaved reading (`onKeep`): the edits
+    /// are handed over first, then the caller saves.
+    @ToolbarContentBuilder
+    private var keepToolbarItem: some ToolbarContent {
+        if let onKeep {
+            ToolbarItem(placement: .confirmationAction) { keepButton(onKeep) }
+        }
+    }
+
+    private func keepButton(_ onKeep: @escaping () -> Void) -> some View {
+        Button(String(localized: "Done", bundle: LanguageManager.appBundle)) {
+            Self.keep(handOver: { saveTagsAndNotesIfChanged() }, onKeep: onKeep)
+        }
+    }
+
+    /// Done's order for a kept reading: the Tags & Notes edits are handed
+    /// over (`handOver`) before the caller saves (`onKeep`), so the reading
+    /// saved carries them.
+    static func keep(handOver: () -> Void, onKeep: () -> Void) {
+        handOver()
+        onKeep()
+    }
+}
+
 // MARK: - Identifiable URL Wrapper
 
-/// What the report's single file sheet shows: the PDF/CSV preview or the
-/// mail composer, each with its file.
+/// What the report's single sheet shows: the RR CSV preview with its file,
+/// or the Reports screen on this night's report.
 enum ReportFileSheet: Identifiable {
     case preview(IdentifiableURL)
-    case mail(IdentifiableURL)
+    case reports(ReportRequest)
 
     var id: UUID {
         switch self {
-        case .preview(let file), .mail(let file): file.id
+        case .preview(let file): file.id
+        case .reports(let request): request.id
         }
     }
 }

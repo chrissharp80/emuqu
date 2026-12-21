@@ -646,15 +646,16 @@ extension AssistantTurnRouter {
     private func publishAppleDispatcher(provider: AIProvider, factRegistry: FactResolverRegistry) {
         guard provider.id == .apple else { return }
         owner.services.appleToolDispatcher.setRegistry(factRegistry)
-        owner.services.appleToolDispatcher.armWebSearchEscalation(webSearchEscalationTarget() != nil)
+        owner.services.appleToolDispatcher.armWebSearchEscalation(webSearchEscalationTarget(decidedProvider: provider.id) != nil)
     }
 
     /// The model an Apple turn moves to when Apple's model asks for
     /// `web_search`, under the routing mode, consent and web-search settings
-    /// as they are now (`TurnRouter.webSearchEscalation`); nil keeps the turn
-    /// on Apple.
-    func webSearchEscalationTarget() -> (provider: AIProvider, model: ModelOption)? {
-        guard let target = TurnRouter.webSearchEscalation(inputs: makeTurnRouterInputs(tierStage: nil), access: webSearchAccess())
+    /// as they are now (`TurnRouter.webSearchEscalation`), for an attempt
+    /// decided to `decidedProvider`; nil keeps the turn on Apple.
+    func webSearchEscalationTarget(decidedProvider: ProviderID) -> (provider: AIProvider, model: ModelOption)? {
+        let inputs = makeTurnRouterInputs(tierStage: nil)
+        guard let target = TurnRouter.webSearchEscalation(inputs: inputs, access: webSearchAccess(), decidedProvider: decidedProvider)
         else { return nil }
         return (liveProvider(for: target.id), target.model)
     }
@@ -775,7 +776,7 @@ extension AssistantTurnRouter {
     ///
     /// Returns true when one of them answered.
     private func escalateForWebSearch(_ attempt: StreamAttempt) async -> Bool {
-        await runWebSearchEscalation(attempt, target: webSearchEscalationTarget())
+        await runWebSearchEscalation(attempt, target: webSearchEscalationTarget(decidedProvider: attempt.provider.id))
     }
 
     /// `escalateForWebSearch` with its target resolved: `target`, then Apple

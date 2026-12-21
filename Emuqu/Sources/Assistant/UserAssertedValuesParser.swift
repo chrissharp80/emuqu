@@ -98,7 +98,7 @@ enum UserCorrectionDetector {
     /// parseable here, not only ATL/CTL/TSB. The set is
     /// alphanumeric tokens (case-insensitive) followed by an optional
     /// connector (is/of/=/:/was/being) and a number.
-    private static let knownMetrics: [String] = [
+    static let knownMetrics: [String] = [
         // Training load
         "atl", "ctl", "tsb", "acwr", "trimp", "hrtss", "powertss",
         // HRV
@@ -237,7 +237,7 @@ enum UserCorrectionDetector {
         for metric: String, in text: String, connectorRequired: Bool = false
     ) -> ExtractedValue? {
         let pattern = valuePattern(for: metric, connectorRequired: connectorRequired)
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
+        guard let regex = DebugLogger.compiledPattern(pattern, purpose: .userValues) else {
             return nil
         }
         let ns = text as NSString
@@ -276,7 +276,7 @@ enum UserCorrectionDetector {
     /// The "metric [connector] number" regex for one metric. A unit-like name
     /// (`unitLikeMetrics`) must not follow a number; `pace` also accepts a
     /// min:sec number.
-    private static func valuePattern(for metric: String, connectorRequired: Bool) -> String {
+    static func valuePattern(for metric: String, connectorRequired: Bool) -> String {
         let escaped = NSRegularExpression.escapedPattern(for: metric)
         let notAfterNumber = unitLikeMetrics.contains(metric) ? "(?<![\\d.])(?<![\\d.]\\s)(?<![\\d.]\\s\\s)" : ""
         let digits = metric == "pace" ? "(\\d{1,2}:[0-5]\\d|-?\\d+(?:\\.\\d+)?)" : "(-?\\d+(?:\\.\\d+)?)"

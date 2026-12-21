@@ -79,7 +79,8 @@ extension WorkoutRecorder {
         capture.collectedPoints = strapAtStop.points
         cancelStrapSubscriptionsAfterStop()
         let finished = await runFinalize(
-            rrPoints: capture.collectedPoints, stopDate: stopDate, startedAt: finalizeStartedAt
+            rrPoints: capture.collectedPoints, droppedByWindow: strapAtStop.droppedByWindow,
+            stopDate: stopDate, startedAt: finalizeStartedAt
         )
         await settleAfterFinalize(finished: finished.session, saveOutcome: finished.saveOutcome, startedAt: finalizeStartedAt)
         await finishAfterSave(hrrRun, finished: finished, stopStrap: strapAtStop.stopAfterSave)
@@ -92,6 +93,7 @@ extension WorkoutRecorder {
         _ hrrRun: HRRCaptureRun, finished: (session: HRVSession, saveOutcome: WorkoutSaveOutcome), stopStrap: Bool
     ) async {
         launchHRRRearchive(hrrRun, finished: finished.session)
+        launchActiveEnergyWriteBack(finished: finished.session)
         lifecycle.endWorkoutCorrelation()
         guard stopStrap else { return }
         await core.strapRecorder.stopRecordingAfterSave(streamHoldsIt: finished.saveOutcome == .saved)
@@ -126,7 +128,8 @@ extension WorkoutRecorder {
     ///
     /// With the rate comes whether it is the Watch's wrist HR
     /// (`stopHeartRateIsWrist`), which the recovery measured from it carries.
-    private func heartRateAtStop(stopDate: Date, now: Date) -> (hr: Int, fromWatch: Bool) {
+    /// The rate is nil when there is none to measure from.
+    private func heartRateAtStop(stopDate: Date, now: Date) -> (hr: Int?, fromWatch: Bool) {
         let readingTimes = [signals.lastStrapHRAt, capture.watchRouted.lastAt, watchBridge.latestWatchHRAt]
         let lastRow = capture.workoutSamples.last(where: { $0.heartRate != nil })
         let hr = Self.heartRateAtStop(
@@ -161,22 +164,22 @@ extension WorkoutRecorder {
     /// The rate at Stop: the live reading, else the last per-second sample
     /// with one, but only while some source (the strap, the Watch-routed
     /// strap, the Watch's wrist HR) sent a reading within `stopHRMaxAgeSec`
-    /// of Stop. Otherwise 0, which skips the capture: a recovery measured
+    /// of Stop. Otherwise nil, which skips the capture: a recovery measured
     /// from a rate the strap stopped sending minutes earlier is not one.
-    /// Also 0 for a stop dated more than `stopHRMaxAgeSec` before `now` (a
+    /// Also nil for a stop dated more than `stopHRMaxAgeSec` before `now` (a
     /// Watch End that arrived late): the rate on display is the one at
     /// arrival, and the recovery window after the stop has already passed.
-    nonisolated static func heartRateAtStop(live: Int?, lastSampled: Int?, lastReadingAt: Date?, stopDate: Date, now: Date) -> Int {
+    nonisolated static func heartRateAtStop(live: Int?, lastSampled: Int?, lastReadingAt: Date?, stopDate: Date, now: Date) -> Int? {
         guard now.timeIntervalSince(stopDate) <= stopHRMaxAgeSec else {
             debugLog("[Recorder.stop] stop dated \(Int(now.timeIntervalSince(stopDate))) s ago: heart-rate recovery is not measured")
-            return 0
+            return nil
         }
         guard let lastReadingAt, stopDate.timeIntervalSince(lastReadingAt) <= stopHRMaxAgeSec else {
             debugLog("[Recorder.stop] no heart rate within \(Int(stopHRMaxAgeSec)) s of Stop: heart-rate recovery is not measured")
-            return 0
+            return nil
         }
         if let live, live > 0 { return live }
-        return lastSampled ?? 0
+        return lastSampled
     }
 
     /// Post-finalize housekeeping: battery accounting, breadcrumb archive,
@@ -220,11 +223,11 @@ extension WorkoutRecorder {
     /// `hrrSamples` is empty here — it's populated asynchronously after the
     /// archive by `launchHRRRearchive`.
     private func runFinalize(
-        rrPoints: [RRPoint], stopDate: Date, startedAt: Date
+        rrPoints: [RRPoint], droppedByWindow: [RRPoint], stopDate: Date, startedAt: Date
     ) async -> (session: HRVSession, saveOutcome: WorkoutSaveOutcome) {
         debugLog("[Recorder.stop] step=finalizeSession (rrPoints=\(rrPoints.count), elapsed=\(String(format: "%.2f", Date().timeIntervalSince(startedAt)))s)")
         let finished = await finalizer.finalizeSession(rrPoints: rrPoints, stopDate: stopDate, hrrSamples: [])
-        noteOwnStrapDownloadSaved(finished.saveOutcome, stopDate: stopDate)
+        noteOwnStrapDownloadSaved(finished.saveOutcome, of: finished.session.id, droppedByWindow: droppedByWindow, stopDate: stopDate)
         // Used once, by this finalize.
         capture.wristHROffsets = []
         lifecycle.liveSnapshotAtStop = nil
@@ -237,9 +240,24 @@ extension WorkoutRecorder {
     /// since its start is another session's (a strap-only nap beside it),
     /// still to be saved, and marking it saved let the next arming clear the
     /// strap's only copy.
-    func noteOwnStrapDownloadSaved(_ outcome: WorkoutSaveOutcome, stopDate: Date) {
+    ///
+    /// The downloaded beats the workout window left out (strap beats after a
+    /// stop dated before the download) are kept as a backup first
+    /// (`RawRRBackup.keepDroppedBeats`); when that write fails the recording
+    /// is not marked saved, so the strap keeps its copy.
+    func noteOwnStrapDownloadSaved(
+        _ outcome: WorkoutSaveOutcome, of workoutId: UUID, droppedByWindow: [RRPoint], stopDate: Date
+    ) {
         guard outcome == .saved, lifecycle.activeHRSource == .strap else { return }
-        core.strapRecorder.device.noteDownloadsSaved(recordedSince: lifecycle.sessionStartDate ?? stopDate)
+        let workoutStart = lifecycle.sessionStartDate ?? stopDate
+        let deviceId = core.strapRecorder.linkState.connectedDeviceId
+        guard core.rawBackup.keepDroppedBeats(
+            droppedByWindow, leftOutOf: workoutId, workoutStart: workoutStart, deviceId: deviceId
+        ).isOnDisk else {
+            debugLog("[Recorder.stop] Strap recording not marked saved: the beats the workout window left out are not on disk, so the strap keeps its copy", level: .warning)
+            return
+        }
+        core.strapRecorder.device.noteDownloadsSaved(recordedSince: workoutStart)
     }
 
     /// stop() — teardown fan-out: ticker, GPS, pedometer, Zwift advertisement, Watch session, live broker, AI cache, cue audio session, diagnostics sampler.
@@ -384,7 +402,9 @@ extension WorkoutRecorder {
     /// needs once the workout is saved.
     struct HRRCaptureRun: Sendable {
         let stopDate: Date
-        let reference: HRRReference
+        /// Nil when there was no rate at Stop: no capture ran, and the
+        /// samples resolve to none.
+        let reference: HRRReference?
         /// The capture, measured from the rate at Stop
         /// (`HRRCaptureService.captureHRR`); nil when it read nothing and an
         /// Apple Health tier went unanswered.
@@ -422,26 +442,53 @@ extension WorkoutRecorder {
     /// `endHR` is the rate at Stop and whether it was the Watch's wrist HR;
     /// the reference the drops are shown from is fixed here
     /// (`hrrReference(baseline:stopHR:stopFromWatch:samples:wristOffsets:)`,
-    /// `[HRRSample].measured(from:)`).
-    func startHRRCapture(stopDate: Date, endHR: (hr: Int, fromWatch: Bool)) -> HRRCaptureRun {
+    /// `[HRRSample].measured(from:)`). With no rate at Stop no capture runs:
+    /// the run has no reference and its samples resolve to none, which the
+    /// write-back still stores so the card leaves "capturing…".
+    func startHRRCapture(stopDate: Date, endHR: (hr: Int?, fromWatch: Bool)) -> HRRCaptureRun {
+        markHRRCapturing(stopDate: stopDate)
+        let ownStreamStart = lifecycle.activeHRSource == .strap ? lifecycle.ownedStrapStreamStart : nil
+        let strap = lifecycle.activeHRSource == .strap
+            ? StrapAfterHRR(stream: core.strapStream, recording: core.strapRecording, discovery: core.strapDiscovery, streamStart: ownStreamStart) : nil
+        guard let stopHR = endHR.hr else {
+            debugLog("[Recorder.stop] no rate at Stop — heart-rate recovery capture skipped")
+            return HRRCaptureRun(stopDate: stopDate, reference: nil, samples: Task { [] }, strap: strap)
+        }
         let reference = Self.hrrReference(
-            stopHR: endHR.hr, stopFromWatch: endHR.fromWatch,
+            stopHR: stopHR, stopFromWatch: endHR.fromWatch,
             samples: capture.workoutSamples, wristOffsets: capture.wristHROffsets
         )
-        let ownStreamStart = lifecycle.activeHRSource == .strap ? lifecycle.ownedStrapStreamStart : nil
-        let captureService = HRRCaptureService(
+        let captureService = makeHRRCaptureService(ownStreamStart: ownStreamStart)
+        let samples = Task.detached(priority: .userInitiated) {
+            await captureService.captureHRR(stopDate: stopDate, stopHR: stopHR)
+        }
+        return HRRCaptureRun(stopDate: stopDate, reference: reference, samples: samples, strap: strap)
+    }
+
+    /// The capture service for this workout's recovery window
+    /// (`HRRSample.captureWindowSec`).
+    private func makeHRRCaptureService(ownStreamStart: Date?) -> HRRCaptureService {
+        HRRCaptureService(
             strapLink: core.strapLink, strapStream: core.strapStream,
             ownStreamStart: ownStreamStart,
             access: core.healthAccess,
             heartRate: core.heartRate,
-            captureWindowSec: 120
+            captureWindowSec: HRRSample.captureWindowSec
         )
-        let strap = lifecycle.activeHRSource == .strap
-            ? StrapAfterHRR(stream: core.strapStream, recording: core.strapRecording, discovery: core.strapDiscovery, streamStart: ownStreamStart) : nil
-        let samples = Task.detached(priority: .userInitiated) {
-            await captureService.captureHRR(stopDate: stopDate, stopHR: reference.stopHR)
-        }
-        return HRRCaptureRun(stopDate: stopDate, reference: reference, samples: samples, strap: strap)
+    }
+
+    /// stop() — records that the stopping workout's recovery capture is
+    /// running, for the summary card and Flo (`WorkoutLifecycle.hrrCaptures`).
+    /// The write-back sets the terminal state on every exit.
+    private func markHRRCapturing(stopDate: Date) {
+        guard let id = lifecycle.currentSession?.id else { return }
+        lifecycle.hrrCaptures[id] = .capturing(stopDate: stopDate)
+    }
+
+    /// The write-back's terminal state for the capture of `sessionId`.
+    @MainActor
+    func settleHRRCapture(_ state: HRRCaptureState, sessionId: UUID) {
+        lifecycle.hrrCaptures[sessionId] = state
     }
 
     /// stop() — once the workout is saved, waits for the capture started at
@@ -458,6 +505,20 @@ extension WorkoutRecorder {
         }
     }
 
+    /// stop() — once the workout is saved, writes its active energy when the
+    /// weight in effect on its date is known (`WorkoutEnergyWriteBack`). End
+    /// does not wait on it; the views refresh when it writes.
+    func launchActiveEnergyWriteBack(finished: HRVSession) {
+        let job = WorkoutEnergyWriteBack.job(for: finished, settings: settingsProvider())
+        let reader = core.bodyMass
+        let archive = core.archive
+        let recordingCore = core
+        Task(priority: .utility) {
+            guard await WorkoutEnergyWriteBack.run(job, readAppleHealth: { await reader.bodyMassHistory() }, archive: archive) else { return }
+            recordingCore.notifyArchiveChanged()
+        }
+    }
+
     /// stop() — body of the detached HRR write-back: wait for the capture,
     /// measure it from the workout's reference, tear down the strap stream,
     /// re-archive with hrrSamples, fire the voice interjection + optional
@@ -469,12 +530,13 @@ extension WorkoutRecorder {
     /// samples for the minute after stop). A capture that came back nil (an
     /// Apple Health read failed or timed out, and nothing was read) is not
     /// written: the samples stay missing, as for a capture that never ran,
-    /// and the card says HRR was not captured once the window and its grace
-    /// pass (`WorkoutStatsCards.hrrNeverCaptured`). When the archive copy
+    /// and the card says Apple Health didn't answer. Every exit sets the
+    /// capture's terminal state (`WorkoutLifecycle.hrrCaptures`) before any
+    /// further guard, so none is left capturing. When the archive copy
     /// cannot take them (the update throws, or the session is not in the
     /// archive) the samples still reach the summary on screen
     /// (`showUnsavedHRR`), so the card never stays on "capturing…".
-    nonisolated private func rearchiveCapturedHRR(
+    nonisolated func rearchiveCapturedHRR(
         _ run: HRRCaptureRun,
         archive: SessionArchive,
         sessionId: UUID
@@ -485,6 +547,7 @@ extension WorkoutRecorder {
             await releaseStrapAfterHRR(strap)
         }
         guard let samples = Self.hrrSamplesToWrite(captured, run: run, before: nextStart) else {
+            await MainActor.run { self.settleHRRCapture(.healthUnanswered, sessionId: sessionId) }
             await finishWithoutHRR(archive: archive, sessionId: sessionId)
             return
         }
@@ -493,6 +556,7 @@ extension WorkoutRecorder {
             return
         }
         await MainActor.run {
+            self.settleHRRCapture(.stored, sessionId: sessionId)
             self.announceHRRAndStageReport(samples: samples, finalSession: finalSession)
         }
         debugLog("[WorkoutRecorder] HRR capture complete: \(samples.count) samples")
@@ -518,9 +582,12 @@ extension WorkoutRecorder {
     /// What the write-back stores: the capture's samples taken before the
     /// next workout began, measured from the workout's reference; nil for a
     /// capture that came back nil (it read nothing and an Apple Health tier
-    /// went unanswered), which is not written.
+    /// went unanswered), which is not written. A run with no reference (no
+    /// rate at Stop) captured nothing, and writes none.
     nonisolated static func hrrSamplesToWrite(_ captured: [HRRSample]?, run: HRRCaptureRun, before nextStart: Date?) -> [HRRSample]? {
-        captured.map { hrrSamples($0, stopDate: run.stopDate, before: nextStart).measured(from: run.reference) }
+        guard let captured else { return nil }
+        guard let reference = run.reference else { return [] }
+        return hrrSamples(captured, stopDate: run.stopDate, before: nextStart).measured(from: reference)
     }
 
     /// The samples taken before the next workout began. The Watch's heart
@@ -564,6 +631,7 @@ extension WorkoutRecorder {
     /// is still showing this session, and the copy kept for a save retry.
     @MainActor
     private func showUnsavedHRR(_ samples: [HRRSample], sessionId: UUID) {
+        settleHRRCapture(.notStored, sessionId: sessionId)
         session.keepHRRSamples(samples, for: sessionId)
         guard var shown = lifecycle.finishedSession, shown.id == sessionId else { return }
         shown.workoutMetadata?.hrrSamples = samples

@@ -315,6 +315,28 @@ enum StrapRecordingPolicy {
             && strapIsFree && !state.recorderHeld && state.holdsRecordingNoSessionOwns
     }
 
+    // MARK: - Clearing a Verity Sense
+
+    /// What a Verity Sense said about its PPI recording when asked before a clear.
+    enum VerityRecordingAnswer: Equatable {
+        /// The status read failed.
+        case unanswered
+        case recording
+        case stopped
+    }
+
+    /// The answer in a status read: `.ppi` missing from it counts as
+    /// stopped, as the SDK's own stop counts it (`stopOfflineRecording` in
+    /// `PolarBleApiImpl+OfflineRecording.swift`).
+    static func verityRecordingAnswer(ppiRunning: Bool?) -> VerityRecordingAnswer {
+        ppiRunning == true ? .recording : .stopped
+    }
+
+    /// Only a sensor that answered that it is not recording is cleared.
+    static func verityMayClear(_ answer: VerityRecordingAnswer) -> Bool {
+        answer == .stopped
+    }
+
     // MARK: - Arming the strap's own recording
 
     /// Why the strap refused to start recording.
@@ -325,17 +347,34 @@ enum StrapRecordingPolicy {
         /// The strap holds a recording that could not be downloaded, and
         /// starting would delete it.
         case undownloadedRecordingOnStrap
+        /// The SDK answered that the strap does not offer the recording
+        /// (`PolarErrors.operationNotSupported`). On an H10 that answer is a
+        /// lookup of the advertised name in a table that answers no when it
+        /// failed to load, so it is never kept: the arming tries again as
+        /// for `retryable`, and the next link asks again.
+        case notSupportedByStrap
         /// Anything that can clear up: not ready yet, a busy strap, a link
         /// that dropped.
         case retryable
     }
 
     static func startRefusal(for error: Error) -> StartRefusal {
-        switch error as? PolarManager.PolarError {
+        if StrapErrorClassifier.isNotSupported(error) { return .notSupportedByStrap }
+        return switch error as? PolarManager.PolarError {
         case .strapBatteryTooLow?: .batteryTooLow
         case .strapHoldsUndownloadedRecording?: .undownloadedRecordingOnStrap
+        case .strapMayNotRecordToOwnMemory?: .notSupportedByStrap
         default: .retryable
         }
+    }
+
+    /// Whether to tell the user the strap may not record to its own memory:
+    /// only when both of the strap's own answers on one link say no, the
+    /// start refused as not offered and a feature read that answered
+    /// without offline PPI. A read that could not be made (`nil`) says
+    /// nothing. Nothing is skipped or stopped either way.
+    static func strapMayNotRecordToOwnMemory(refusal: StartRefusal, offersOfflinePpi: Bool?) -> Bool {
+        refusal == .notSupportedByStrap && offersOfflinePpi == false
     }
 
     /// After a battery refusal, another attempt is only worth making once

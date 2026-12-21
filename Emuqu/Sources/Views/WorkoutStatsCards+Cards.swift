@@ -415,13 +415,6 @@ extension WorkoutStatsCards {
         }
     }
 
-    /// Seconds after Stop that the recorder captures heart-rate recovery
-    /// (`WorkoutRecorder+Stop`). Both countdowns on the summary use it.
-    static let hrrCaptureWindowSec = 120
-    /// Extra time allowed for the recorder to write the samples back before
-    /// a missing capture is reported as not captured.
-    static let hrrWriteGraceSec = 30
-
     /// When the HRR capture stopped (or would have): the session's end, or
     /// start + last sample offset for older sessions without an end date.
     var hrrStopDate: Date {
@@ -430,12 +423,10 @@ extension WorkoutStatsCards {
             ?? session.startDate
     }
 
-    /// No samples, and at `now` the window (plus write grace) has passed:
-    /// the capture never happened — app suspended in the window, a failed
-    /// write, or an imported session — so the card must not spin forever.
-    func hrrNeverCaptured(at now: Date) -> Bool {
-        session.workoutMetadata?.hrrSamples == nil
-            && now.timeIntervalSince(hrrStopDate) > Double(Self.hrrCaptureWindowSec + Self.hrrWriteGraceSec)
+    /// What the HRR card shows: the workout's readings, or where this
+    /// process's capture for it stands (`HRRCardState.resolve`).
+    var hrrCardState: HRRCardState {
+        HRRCardState.resolve(samples: hrrReadings, capture: hrrCapture)
     }
 
     /// Top-of-sheet "keep the strap on" banner. Renders ONLY while the
@@ -448,7 +439,7 @@ extension WorkoutStatsCards {
     @ViewBuilder
     var hrrCaptureBanner: some View {
         if session.workoutMetadata?.hrrSamples == nil,
-           Date().timeIntervalSince(hrrStopDate) < Double(Self.hrrCaptureWindowSec) {
+           Date().timeIntervalSince(hrrStopDate) < Double(HRRSample.captureWindowSec) {
             let stoppedAt = hrrStopDate
             TimelineView(.periodic(from: stoppedAt, by: 1.0)) { ctx in
                 hrrCountdownTick(now: ctx.date, stoppedAt: stoppedAt)
@@ -458,7 +449,7 @@ extension WorkoutStatsCards {
 
     @ViewBuilder
     private func hrrCountdownTick(now: Date, stoppedAt: Date) -> some View {
-        let remaining = Self.hrrCaptureWindowSec - Int(now.timeIntervalSince(stoppedAt))
+        let remaining = HRRSample.captureWindowSec - Int(now.timeIntervalSince(stoppedAt))
         if remaining > 0 {
             hrrCountdownRow(remaining: remaining)
         }
@@ -508,25 +499,26 @@ extension WorkoutStatsCards {
     /// than an opaque spinner, the
     /// header shows a live `MM:SS remaining` countdown and the HR at Stop is
     /// rendered inline so the user can sanity-check the drop once numbers
-    /// arrive. While the capture is open the whole card is redrawn once a
-    /// second, so when the window and its write grace pass with no samples
-    /// written back, the countdown, spinner and "keep the strap on" text give
-    /// way to the not-captured state on their own; when the capture finishes
-    /// or fails the countdown is replaced by the usual summary chip.
+    /// arrive. While this process's capture is running the whole card is
+    /// redrawn once a second for the countdown; it leaves the capturing state
+    /// when the recorder sets the capture's terminal state
+    /// (`WorkoutLifecycle.hrrCaptures`), not on a timer, and the countdown is
+    /// replaced by the usual summary chip.
     @ViewBuilder
     var hrrCard: some View {
-        if session.workoutMetadata?.hrrSamples != nil || hrrNeverCaptured(at: Date()) {
-            hrrCardBody(now: Date())
-        } else {
+        if case .capturing = hrrCardState {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 hrrCardBody(now: ctx.date)
             }
+        } else {
+            hrrCardBody(now: Date())
         }
     }
 
     private func hrrCardBody(now: Date) -> some View {
         let hrrSamples = hrrReadings
-        let captureFinished = hrrSamples != nil || hrrNeverCaptured(at: now)
+        let state = hrrCardState
+        let captureFinished = state.isFinished
         return VStack(alignment: .leading, spacing: 10) {
             hrrCardHeader(
                 captureFinished: captureFinished,
@@ -536,7 +528,7 @@ extension WorkoutStatsCards {
             )
             hrrReferenceRow
             hrrValueRow(hrrSamples, captureFinished: captureFinished)
-            hrrNarrativeBlock(hrrSamples, captureFinished: captureFinished)
+            hrrNarrativeBlock(hrrSamples, state: state)
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -664,13 +656,15 @@ extension WorkoutStatsCards {
     /// reactivation), and say so plainly while the window is still open or when
     /// the capture came back empty.
     @ViewBuilder
-    private func hrrNarrativeBlock(_ hrrSamples: [HRRSample]?, captureFinished: Bool) -> some View {
+    private func hrrNarrativeBlock(_ hrrSamples: [HRRSample]?, state: HRRCardState) -> some View {
         if hrrSamples?.bestAtOneMinute != nil, hrrMeasuredFromPeak {
             hrrNarrativeText(Self.hrrFromPeakNarrative)
         } else if let drop = hrrSamples?.bestAtOneMinute.map(stopReferencedDrop) {
             hrrNarrativeText(Self.hrrNarrative(drop: drop))
-        } else if !captureFinished {
+        } else if !state.isFinished {
             hrrNarrativeText(String(localized: "Keep the strap on for about 2 minutes after Stop — your autonomic recovery rate is the HR drop at +1 min and +2 min. We'll fill this in automatically when the window closes.", bundle: LanguageManager.appBundle))
+        } else if state == .healthUnanswered {
+            hrrNarrativeText(String(localized: "Heart rate recovery wasn't captured: Apple Health didn't answer in the minutes after Stop.", bundle: LanguageManager.appBundle))
         } else if hrrSamples == nil || (hrrSamples?.isEmpty == true && hrAtStop == nil) {
             // With no heart rate at Stop the recorder does not run the
             // capture at all, so the strap is not blamed for the window after.
@@ -726,7 +720,7 @@ extension WorkoutStatsCards {
     /// `hrrStopDate`. The format is a localized key of its own (minutes and
     /// zero-padded seconds), so it is not `formatMMSS`.
     private func hrrCountdownChip(now: Date) -> some View {
-        let captureEnd = hrrStopDate.addingTimeInterval(Double(Self.hrrCaptureWindowSec))
+        let captureEnd = hrrStopDate.addingTimeInterval(Double(HRRSample.captureWindowSec))
         let remaining = max(0, Int(captureEnd.timeIntervalSince(now)))
         return HStack(spacing: 4) {
             ProgressView().scaleEffect(0.7)
@@ -897,5 +891,35 @@ extension WorkoutStatsCards {
         case .watchSamples: String(localized: "via Apple Watch", bundle: LanguageManager.appBundle)
         case .healthKitComputed: String(localized: "via Apple Health", bundle: LanguageManager.appBundle)
         }
+    }
+}
+
+/// What the heart-rate-recovery card shows for a workout.
+enum HRRCardState: Equatable {
+    /// The workout's readings (possibly none, when the capture got no signal).
+    case readings([HRRSample])
+    /// This process's capture is running; it began at `stopDate`.
+    case capturing(stopDate: Date)
+    /// The capture read nothing and Apple Health did not answer.
+    case healthUnanswered
+    /// No readings, and no capture is running.
+    case notCaptured
+
+    /// Readings when the workout has them; otherwise where this process's
+    /// capture stands. With no capture recorded here none can be running
+    /// (captures live for the process), so it is not captured at once.
+    static func resolve(samples: [HRRSample]?, capture: HRRCaptureState?) -> HRRCardState {
+        if let samples { return .readings(samples) }
+        switch capture {
+        case .capturing(let stopDate)?: return .capturing(stopDate: stopDate)
+        case .healthUnanswered?: return .healthUnanswered
+        case .stored?, .notStored?, nil: return .notCaptured
+        }
+    }
+
+    /// Whether the card has left the capturing state.
+    var isFinished: Bool {
+        if case .capturing = self { return false }
+        return true
     }
 }

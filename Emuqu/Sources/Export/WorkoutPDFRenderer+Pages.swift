@@ -267,11 +267,11 @@ extension WorkoutPDFRenderer {
         return "—"
     }
 
-    /// Active energy from the per-tick METs (`WorkoutEnergy`), the figure
-    /// written to Apple Health's Active Energy; paused time burns nothing here.
+    /// The workout's active energy (`WorkoutEnergy.activeKilocalories(of:)`),
+    /// the figure written to Apple Health's Active Energy; paused time burns
+    /// nothing here.
     func calorieString() -> String {
-        guard let samples = report.session.workoutMetadata?.samples,
-              let kcal = WorkoutEnergy.activeKilocalories(samples: samples, bodyWeightKg: report.userBodyWeightKg)
+        guard let kcal = WorkoutEnergy.activeKilocalories(of: report.session.workoutMetadata, settingsWeightKg: report.userBodyWeightKg)
         else { return "—" }
         return String(format: "%.0f kcal", locale: LanguageManager.appLocale, kcal)
     }
@@ -506,7 +506,7 @@ extension WorkoutPDFRenderer {
     private func alphaVerdict(stats: Alpha1Stats, durationMin: Int, bundle: Bundle) -> (label: String, blurb: String, kind: Verdict)? {
         switch stats.effort {
         case .easy?:
-            return easyAlphaVerdict(stats: stats, durationMin: durationMin, bundle: bundle)
+            return easyAlphaVerdict(stats: stats, bundle: bundle)
         case .threshold?:
             return (
                 String(localized: "Threshold work — productive load", bundle: bundle),
@@ -524,15 +524,17 @@ extension WorkoutPDFRenderer {
         }
     }
 
-    /// The easy band's verdict: "the whole way" only when no α1 time fell
-    /// below 0.75.
-    private func easyAlphaVerdict(stats: Alpha1Stats, durationMin: Int, bundle: Bundle) -> (label: String, blurb: String, kind: Verdict) {
+    /// The easy band's verdict, named by what α1 measured: the minutes below
+    /// AT1 (α1 ≥ 0.75) out of the minutes α1 was read. "Every minute" only
+    /// when no α1 time fell below 0.75. The %HRmax zones are page 3's.
+    private func easyAlphaVerdict(stats: Alpha1Stats, bundle: Bundle) -> (label: String, blurb: String, kind: Verdict) {
         let wholeWay = stats.secondsBetween == 0 && stats.secondsAboveAT2 == 0
+        let easyMin = stats.secondsBelowAT1 / 60
         return (
             String(localized: "Easy aerobic — building base", bundle: bundle),
             wholeWay
-                ? String(localized: "\(durationMin)-min Z2 work, α1 stayed above 0.75 the whole way. Body absorbed the load cleanly.", bundle: bundle)
-                : String(localized: "\(durationMin)-min Z2 work, α1 above 0.75 for most of it. Body absorbed the load cleanly.", bundle: bundle),
+                ? String(localized: "\(easyMin) min easy, below AT1 (α1 ≥ 0.75) every minute α1 was read. Body absorbed the load cleanly.", bundle: bundle)
+                : String(localized: "\(easyMin) of \(stats.totalSec / 60) min easy, below AT1 (α1 ≥ 0.75). Body absorbed the load cleanly.", bundle: bundle),
             .good
         )
     }
@@ -769,7 +771,7 @@ extension WorkoutPDFRenderer {
         let stats = alpha1Stats()
         if stats.totalSec > 60 {
             if stats.secondsAboveAT2 == 0, stats.secondsBetween == 0 {
-                out.append(String(localized: "DFA α1 stayed above 0.75 the whole way — pure aerobic-base territory, exactly what Z2 work targets.", bundle: bundle))
+                out.append(String(localized: "DFA α1 stayed at or above 0.75, below AT1, every minute it was read — easy aerobic-base work.", bundle: bundle))
             } else if stats.effort == .hard {
                 let hardMin = stats.secondsAboveAT2 / 60
                 out.append(String(localized: "Spent \(hardMin) min above LT2 (α1 < 0.50) — banking VO2max-stimulus minutes.", bundle: bundle))
@@ -833,10 +835,32 @@ extension WorkoutPDFRenderer {
         if stats.effort == .threshold {
             return String(localized: "Threshold session today — tomorrow easy aerobic only (Z1-Z2, 30-60 min). Two consecutive threshold days rarely produces extra adaptation.", bundle: bundle)
         }
-        if stats.secondsBelowAT1 > 1200 {
-            return String(localized: "Long aerobic session — body's primed for either another easy day or a quality session tomorrow depending on TSB. Either is sustainable.", bundle: bundle)
+        if stats.secondsBelowAT1 > Self.longAerobicSeconds {
+            return longAerobicAdvice(bundle: bundle)
         }
         return String(localized: "Light session — no recovery debt. Train as planned tomorrow.", bundle: bundle)
+    }
+
+    /// More than 20 minutes below AT1 counts as a long aerobic session: a
+    /// product rule, not a published cut-off.
+    static let longAerobicSeconds = 1_200
+
+    /// Tomorrow after a long easy session, from the training-load balance
+    /// brought into it (`HRVSession.trainingSnapshot`), shown with its value:
+    /// below the heavy-fatigue line (`TrainingAdviceGate.heavyFatigueTSB`)
+    /// tomorrow stays easy; otherwise either an easy day or a quality session
+    /// fits. The line is judged on the whole number shown. Without a saved
+    /// snapshot it says so instead of naming a TSB.
+    func longAerobicAdvice(bundle: Bundle) -> String {
+        guard let tsb = report.session.trainingSnapshot?.tsb, tsb.isFinite else {
+            return String(localized: "Long aerobic session — no training-load balance (TSB) was saved with it, so let tomorrow morning's reading choose between another easy day and a quality session.", bundle: bundle)
+        }
+        let whole = tsb.rounded()
+        let shown = String(format: "%+.0f", locale: LanguageManager.appLocale, whole)
+        if whole < TrainingAdviceGate.heavyFatigueTSB {
+            return String(localized: "Long aerobic session on a training-load balance (TSB) of \(shown) — heavy accumulated fatigue, so keep tomorrow easy.", bundle: bundle)
+        }
+        return String(localized: "Long aerobic session on a training-load balance (TSB) of \(shown) — either another easy day or a quality session tomorrow is sustainable.", bundle: bundle)
     }
 }
 

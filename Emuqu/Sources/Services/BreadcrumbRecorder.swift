@@ -56,6 +56,11 @@ final class BreadcrumbRecorder: NSObject {
     /// Authorization status surfaced for UI gating ("you need to allow
     /// location for this to work").
     private(set) var authorizationStatus: CLAuthorizationStatus
+    /// True while the active trail file is on disk but cannot be read yet
+    /// (the phone has not been unlocked since it started). `engage()` refuses
+    /// meanwhile so it cannot write an empty trail over it; the read is
+    /// retried when protected data may be available.
+    private(set) var isWaitingForTrailUnlock = false
 
     // MARK: Private
 
@@ -80,19 +85,60 @@ final class BreadcrumbRecorder: NSObject {
 
     /// The trail store and the ambient location cache, resolved on use.
     private let services: BreadcrumbServices
+    /// Where the protected-data notifications that retry the trail read are
+    /// observed; a test posts them on its own center.
+    private let unlockCenter: NotificationCenter
+    private let unlockObservers = NotificationTokens()
 
-    init(services: BreadcrumbServices) {
+    init(services: BreadcrumbServices, unlockCenter: NotificationCenter = .default) {
         self.services = services
+        self.unlockCenter = unlockCenter
         authorizationStatus = manager.authorizationStatus
         super.init()
         configureLocationManager()
         // Restore prior trail (if any) so the user can pick up where
         // they left off across an app kill / day rollover, and keep
         // recording it when the kill interrupted a recent one.
-        activeTrail = services.breadcrumbStore.load()
+        applyActiveRead(services.breadcrumbStore.readActive())
+    }
+
+    deinit {
+        unlockObservers.removeAll(from: unlockCenter)
+    }
+
+    /// Takes what the active-trail read found: a trail is restored (and
+    /// resumed when recent), a file not readable yet waits for an unlock.
+    private func applyActiveRead(_ read: ActiveTrailRead) {
+        if case .unreadableForNow = read {
+            waitForTrailUnlock()
+            return
+        }
+        stopWaitingForTrailUnlock()
+        activeTrail = read.trail
         if let trail = activeTrail, Date().timeIntervalSince(Self.lastActivity(of: trail)) < Self.resumeWindowSeconds {
             resume()
         }
+    }
+
+    /// Observes protected data becoming available to read the trail again.
+    private func waitForTrailUnlock() {
+        guard !isWaitingForTrailUnlock else { return }
+        isWaitingForTrailUnlock = true
+        unlockObservers.observeProtectedDataMayBeAvailable(on: unlockCenter) { [weak self] in
+            Task { @MainActor in self?.retryActiveRead() }
+        }
+    }
+
+    private func stopWaitingForTrailUnlock() {
+        guard isWaitingForTrailUnlock else { return }
+        isWaitingForTrailUnlock = false
+        unlockObservers.removeAll(from: unlockCenter)
+    }
+
+    /// Reads the active trail again once the phone may be unlocked.
+    private func retryActiveRead() {
+        guard isWaitingForTrailUnlock else { return }
+        applyActiveRead(services.breadcrumbStore.readActive())
     }
 
     private func configureLocationManager() {
@@ -115,14 +161,34 @@ final class BreadcrumbRecorder: NSObject {
 
     // MARK: - Public control
 
-    func engage(label: String? = nil) {
+    /// What `engage(label:)` did.
+    enum EngageOutcome: Equatable {
+        /// A fresh trail is recording.
+        case engaged
+        /// Location access was asked for; the grant finishes the engage.
+        case awaitingLocationPermission
+        /// Location access is refused; nothing started.
+        case locationNotAllowed
+        /// The trail on disk cannot be read until the phone is unlocked;
+        /// nothing started and the file is left as it is.
+        case trailNotReadableYet
+    }
+
+    @discardableResult
+    func engage(label: String? = nil) -> EngageOutcome {
+        guard !isWaitingForTrailUnlock else { return .trailNotReadableYet }
         let status = manager.authorizationStatus
         if status == .notDetermined {
             pendingEngage = (label, true)
             manager.requestWhenInUseAuthorization()
-            return
+            return .awaitingLocationPermission
         }
-        guard status == .authorizedWhenInUse || status == .authorizedAlways else { return }
+        guard status == .authorizedWhenInUse || status == .authorizedAlways else { return .locationNotAllowed }
+        startFreshTrail(label: label)
+        return .engaged
+    }
+
+    private func startFreshTrail(label: String?) {
         // Fresh trail — origin will be set when the first fix arrives.
         let trail = BreadcrumbTrail(
             startedAt: Date(), origin: nil, fixes: [],

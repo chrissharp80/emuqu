@@ -141,7 +141,7 @@ final class BeatTimelineTests: XCTestCase {
     func testAWorkoutsVeritySenseRecordingIsCutAtTheStopByRealTime() {
         let samples = night(600, rejectEvery: 10)
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let bounded = boundedToWorkoutWindow(memory(samples), startDate: start, stopDate: start.addingTimeInterval(300))
+        let bounded = boundedToWorkoutWindow(memory(samples), startDate: start, stopDate: start.addingTimeInterval(300)).kept
         XCTAssertEqual(bounded.count, keptStarts(samples).filter { $0 <= 300_000 }.count)
     }
 

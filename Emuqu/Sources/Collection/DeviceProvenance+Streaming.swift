@@ -10,6 +10,7 @@ extension DeviceProvenance {
         DeviceProvenance.current(
             deviceId: link.connectedDeviceId ?? "unknown",
             deviceModel: link.connectedDeviceType?.displayName ?? "Polar device",
+            deviceType: link.connectedDeviceType,
             firmwareVersion: nil,
             recordingMode: .streaming
         )

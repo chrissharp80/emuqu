@@ -89,6 +89,10 @@ struct ScoreRing: View {
     /// The word VoiceOver reads with the score, when the screen shows another
     /// than the verdict's.
     var spokenWord: String?
+    /// Called with the state whose ring reveal finished: at the end of the
+    /// fill animation, at once under Reduce Motion, and at once on a
+    /// re-appear whose ring is already revealed.
+    var onRevealed: @MainActor (DisplayState) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var revealedFraction: Double = 0
@@ -250,23 +254,46 @@ struct ScoreRing: View {
 
     // MARK: - Animation
 
+    /// A ring that is already revealed (a return from a drill-in) reports
+    /// at once: re-setting the fraction to 1 animates nothing, so no
+    /// completion is relied on for it.
     private func animateOnAppear() {
-        guard !reduceMotion else {
-            revealedFraction = 1
-            if case let .default(score, _) = state { displayedScore = score }
+        guard revealedFraction < 1 else {
+            onRevealed(state)
             return
         }
-        // easeOutQuart (4th-order polynomial), not
-        // SwiftUI's default cubic .easeOut. Custom timing curve below
-        // approximates `1 - (1-t)^4`. Using SwiftUI's `Animation.timingCurve`
-        // with control points calibrated against the easeOutQuart Bezier
-        // approximation (https://easings.net/#easeOutQuart).
-        let easeOutQuart = Animation.timingCurve(0.25, 1, 0.5, 1, duration: revealDuration)
-        withAnimation(easeOutQuart) {
-            revealedFraction = 1
+        guard !reduceMotion else {
+            revealWithoutMotion()
+            return
         }
+        revealRing()
         if case let .default(score, _) = state {
             revealScore(score)
+        }
+    }
+
+    /// Reduce Motion: the ring and number are shown at once.
+    private func revealWithoutMotion() {
+        revealedFraction = 1
+        if case let .default(score, _) = state { displayedScore = score }
+        onRevealed(state)
+    }
+
+    /// easeOutQuart (4th-order polynomial), not SwiftUI's default cubic
+    /// .easeOut: the timing curve's control points approximate
+    /// `1 - (1-t)^4` (https://easings.net/#easeOutQuart).
+    private var easeOutQuart: Animation {
+        Animation.timingCurve(0.25, 1, 0.5, 1, duration: revealDuration)
+    }
+
+    /// Fills the ring and reports the revealed state when the fill is
+    /// logically complete.
+    private func revealRing() {
+        let revealing = state
+        withAnimation(easeOutQuart, completionCriteria: .logicallyComplete) {
+            revealedFraction = 1
+        } completion: {
+            onRevealed(revealing)
         }
     }
 
@@ -341,12 +368,11 @@ struct ScoreRing: View {
     /// re-reveal: SwiftUI's `.contentTransition(.numericText)` on the Text
     /// handles the per-digit transition; we just animate the underlying value.
     private func rollScore(to newScore: Int) {
-        let easeOutQuart = Animation.timingCurve(0.25, 1, 0.5, 1, duration: revealDuration)
         guard revealedFraction < 0.99 else {
             withAnimation(.easeInOut(duration: 0.25)) { displayedScore = newScore }
             return
         }
-        withAnimation(easeOutQuart) { revealedFraction = 1 }
+        revealRing()
         withAnimation(digitRoll) {
             displayedScore = newScore
         }

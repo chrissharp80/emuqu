@@ -23,8 +23,6 @@ import UIKit
 struct KeyboardCaptureView: View {
     @Environment(\.dependencies) var dependencies
     private var perf: KeyboardPerfSignpost { dependencies.app.keyboardPerfSignpost }
-    @State private var elapsed: TimeInterval = 0
-    @State private var elapsedTimer: Timer?
     @State private var sharePresented = false
     /// The last Stop on this screen wrote no trace (nothing was recorded, or
     /// the file could not be written). Said on screen, so an older trace in
@@ -41,13 +39,6 @@ struct KeyboardCaptureView: View {
         .navigationTitle(String(localized: "Keyboard performance", bundle: LanguageManager.appBundle))
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $sharePresented) { traceShareSheet }
-        .onAppear {
-            if perf.isCapturing { installElapsedTimer() }
-        }
-        .onDisappear {
-            elapsedTimer?.invalidate()
-            elapsedTimer = nil
-        }
     }
 
     @ViewBuilder
@@ -91,7 +82,7 @@ struct KeyboardCaptureView: View {
             Image(systemName: "record.circle.fill")
                 .foregroundStyle(.red)
                 .symbolEffect(.pulse)
-            Text(verbatim: formattedElapsed(elapsed))
+            elapsedText
                 .font(.system(.body, design: .rounded).monospacedDigit())
             Spacer()
             Text(Self.eventsText(perf.currentEventCount()))
@@ -99,6 +90,24 @@ struct KeyboardCaptureView: View {
                 .foregroundStyle(AppTheme.textSecondary)
         }
     }
+
+    /// The capture's running time, redrawn by the timeline while the row is
+    /// on screen; the row goes when the capture stops. With no published
+    /// start the row says it is capturing, with no clock.
+    @ViewBuilder
+    private var elapsedText: some View {
+        if let start = perf.captureStartedAt {
+            TimelineView(.periodic(from: start, by: Self.elapsedRedrawSec)) { context in
+                Text(verbatim: formattedElapsed(context.date.timeIntervalSince(start)))
+            }
+        } else {
+            Text(String(localized: "Capturing…", bundle: LanguageManager.appBundle))
+        }
+    }
+
+    /// How often the running time is redrawn: twice a second, so the shown
+    /// whole second is never more than half a second behind.
+    private static let elapsedRedrawSec: TimeInterval = 0.5
 
     private var traceSectionRows: some View {
         Button(String(localized: "Stop capture", bundle: LanguageManager.appBundle), role: .destructive) {
@@ -169,47 +178,13 @@ struct KeyboardCaptureView: View {
 
     // MARK: - Actions
 
-    /// Times from now: `perf.captureStartedAt` is published by a main-actor
-    /// task that has not run yet, so it still holds the previous capture's
-    /// start.
     private func startCapture() {
-        let start = Date()
         guard perf.startCapture() else { return }
         lastStopWroteNoTrace = false
-        installElapsedTimer(since: start)
     }
 
     private func stopCapture() {
         lastStopWroteNoTrace = perf.stopCaptureAndExportTrace() == nil
-        elapsedTimer?.invalidate()
-        elapsedTimer = nil
-        elapsed = 0
-    }
-
-    /// `Timer.scheduledTimer` adds the timer to the *current* run loop
-    /// in default mode; we're called from a SwiftUI button on @MainActor,
-    /// so the closure fires on the main run loop. The closure parameter
-    /// is `@Sendable`, so we bridge into the main actor explicitly.
-    /// `start` defaults to the running capture's published start, which is
-    /// current by the time the screen re-appears.
-    private func installElapsedTimer(since capturedStart: Date? = nil) {
-        let start = capturedStart ?? perf.captureStartedAt ?? Date()
-        elapsed = Date().timeIntervalSince(start)
-        elapsedTimer?.invalidate()
-        elapsedTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
-            MainActor.assumeIsolated { tickElapsed(since: start) }
-        }
-    }
-
-    /// Stops itself once the capture ends, so a dismissed sheet doesn't leave
-    /// a timer running.
-    @MainActor
-    private func tickElapsed(since start: Date) {
-        elapsed = Date().timeIntervalSince(start)
-        guard !perf.isCapturing else { return }
-        elapsedTimer?.invalidate()
-        elapsedTimer = nil
-        elapsed = 0
     }
 
     // MARK: - Formatting

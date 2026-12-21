@@ -1,9 +1,8 @@
 import CoreLocation
-import MessageUI
 import SwiftUI
 
-// Tab ordering and the Send-report toolbar menu. Members are internal rather
-// than `private` because Swift's `private` does not reach across files.
+// Tab ordering. Members are internal rather than `private` because Swift's
+// `private` does not reach across files.
 
 extension MainTabView {
     // MARK: - More tab
@@ -170,7 +169,7 @@ extension MainTabView {
         let cal = Calendar.current
         let overnight = DashboardSessionPolicy.latestOvernightComplete(in: sessions, calendar: cal)
         // Same legacy fallback as the hero (`DashboardV2View.displayedScore`).
-        let hero = (overnight?.recoveryScore ?? overnight?.readinessScore).map { ScoreVerdict.safeDisplayScore($0 * 10) }
+        let hero = (overnight?.recoveryScore ?? overnight?.readinessScore).flatMap { ScoreVerdict.shownScore($0 * 10) }
         let hrv = overnight?.analysisResult.map { Int($0.timeDomain.rmssd.rounded()) }
         let sleepMin = (overnight?.sleepSnapshot ?? DashboardSessionPolicy.latestWithSleep(in: sessions)?.sleepSnapshot)?.nightSleepMinutes
         let recent = DashboardSessionPolicy.recentDays(from: sessions, today: Date(), calendar: cal)
@@ -203,140 +202,5 @@ extension MainTabView {
         // dashboard-sessions loader all observe that signal and refresh
         // themselves — no manual session write needed.
         await dependencies.collection.sessionReanalysis.reanalyzeSession(session, method: method)
-    }
-
-    // MARK: - Send report (Dashboard toolbar menu)
-
-    /// The night the dashboard hero shows (same `DashboardSessionPolicy`
-    /// selector). Drives the "Send recovery report" menu item — disabled
-    /// when nil so the user doesn't tap an action that has no data.
-    var mostRecentOvernight: HRVSession? {
-        DashboardSessionPolicy.latestOvernightComplete(in: sessions, calendar: .current)
-    }
-
-    /// Most-recent workout session in the dashboard slice.
-    var mostRecentWorkout: HRVSession? {
-        sessions.first(where: { $0.sessionType == .workout })
-    }
-
-    /// Most-recent (workout, night-before) pair, if any. The daily holistic
-    /// report needs both halves; without an overnight the day collapses to a
-    /// workout-only PDF, which the `.workout` menu item already covers.
-    ///
-    /// The night is the latest reliable overnight that started within the 36 h
-    /// before the workout, the same lookback the Coach report uses, so a
-    /// 23:00 bedtime pairs with the next day's training and a workout is never
-    /// paired with the night after it.
-    func mostRecentDailyPair() -> (workout: HRVSession, overnight: HRVSession)? {
-        let nights = sessions.filter { $0.sessionType == .overnight && $0.isReliableForHRVAggregates }
-        for workout in sessions where workout.sessionType == .workout {
-            let earliest = workout.startDate.addingTimeInterval(-36 * 3600)
-            let night = nights
-                .filter { $0.startDate >= earliest && $0.startDate < workout.startDate }
-                .max { $0.startDate < $1.startDate }
-            if let night { return (workout, night) }
-        }
-        return nil
-    }
-
-    /// The training-load refresh happens inside the detached task
-    /// so the report reflects archive writes since the last cache refresh
-    /// (plain `live()` could freeze a stale TSB/ACWR). See
-    /// `TrainingLoadRegistry.liveRefreshed(from:)`.
-    ///
-    /// A recovery or daily report reads its baseline nights from the
-    /// archive's index, so it is refused while that index did not load
-    /// (`HistoryExportGate`); a workout report reads only its workout.
-    func prepareAndSendReport(_ kind: SendReportKind) {
-        guard preparingReportKind == nil else { return }
-        preparingReportKind = kind
-        reportPrepError = nil
-        let (inputs, metrics) = (sendReportInputs(for: kind), dependencies.analysis.trainingMetricsCache)
-        let archive = dependencies.storage.sessionArchive
-        if kind != .workout, let refusal = HistoryExportGate.refusal(indexComplete: archive.hasCompleteIndex) {
-            return finishReportPreparation(.failed(refusal))
-        }
-        Task.detached(priority: .userInitiated) {
-            let outcome = await Self.renderReport(
-                kind: kind,
-                inputs: Self.withFullSessions(inputs, kind: kind, archive: archive),
-                liveLoadSnapshot: await TrainingLoadRegistry.liveRefreshed(from: metrics, reading: inputs.reading)
-            )
-            await MainActor.run { finishReportPreparation(outcome) }
-        }
-    }
-
-    /// Everything `renderReport` needs, captured on the main actor before the
-    /// detached render starts. Internal rather than private because
-    /// `renderReport` lives in `MainTabView+Reports.swift` and Swift's
-    /// `private` does not reach across files.
-    struct SendReportInputs {
-        let recovery: HRVSession?
-        let workout: HRVSession?
-        let pair: (workout: HRVSession, overnight: HRVSession)?
-        /// The night the report's advice is about.
-        var reading: HRVSession? { recovery ?? pair?.overnight }
-        let recentOvernight: [HRVSession]
-        let baselineStats: BaselineTracker.RecoveryBaselineStats?
-        let maxHR: Int
-        let restingHR: Int
-        let lthr: Int
-        let units: UnitsPreference
-        let sleepSchedule: SleepSchedule
-        var temperatureUnit: TemperatureUnit = .regionDefault
-        /// The settings the reports draw with (body weight, units, the
-        /// recovery report's sections).
-        let settings: UserSettings
-    }
-
-    /// The baseline is the one the reported night was scored against
-    /// (`reportBaselineStats`): the daily report's overnight for `.daily`,
-    /// otherwise the recovery night.
-    func sendReportInputs(for kind: SendReportKind) -> SendReportInputs {
-        let settings = dependencies.app.settingsManager.settings
-        let recovery = mostRecentOvernight
-        let pair = mostRecentDailyPair()
-        return SendReportInputs(
-            recovery: recovery,
-            workout: mostRecentWorkout,
-            pair: pair,
-            recentOvernight: sessions.filter { $0.sessionType == .overnight && $0.isReliableForHRVAggregates },
-            baselineStats: reportBaselineStats(night: kind == .daily ? pair?.overnight : recovery, settings: settings),
-            maxHR: settings.effectiveMaxHR,
-            restingHR: settings.effectiveRestingHR,
-            lthr: settings.effectiveLTHR,
-            units: UnitsPreferenceStore.current.resolved,
-            sleepSchedule: settings.sleepSchedule,
-            temperatureUnit: settings.temperatureUnit, settings: settings
-        )
-    }
-
-    /// The baseline as it stood for the reported night: the nights before it
-    /// (`recoveryBaselineStats(excludingNightOf:)`), not every stored night,
-    /// the reported and later ones included. With no night, the current
-    /// baseline.
-    private func reportBaselineStats(night: HRVSession?, settings: UserSettings) -> BaselineTracker.RecoveryBaselineStats? {
-        let tracker = collector.baselineTracker
-        guard let night else { return tracker.recoveryBaselineStats }
-        return tracker.recoveryBaselineStats(excludingNightOf: night, sleepSchedule: settings.sleepSchedule)
-    }
-
-    @MainActor
-    func finishReportPreparation(_ outcome: RenderOutcome) {
-        preparingReportKind = nil
-        switch outcome {
-        case .ok(let url):
-            pendingReportMailURL = IdentifiableURL(url: url)
-        case .failed(let message):
-            reportPrepError = message
-        }
-    }
-
-    /// Two-state outcome from `renderReport` so the call site doesn't
-    /// have to bridge `Result<URL, String>` (String isn't Error) and
-    /// doesn't pay for typed-error ceremony just to surface a message.
-    enum RenderOutcome {
-        case ok(URL)
-        case failed(String)
     }
 }

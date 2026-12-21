@@ -60,6 +60,7 @@ extension DeviceRecordingSession {
         DeviceProvenance.current(
             deviceId: strapLink.connectedDeviceId ?? "unknown",
             deviceModel: strapLink.connectedDeviceType?.displayName ?? "Polar device",
+            deviceType: strapLink.connectedDeviceType,
             firmwareVersion: nil,
             recordingMode: .deviceInternal
         )
@@ -112,7 +113,7 @@ extension DeviceRecordingSession {
         let recording: StrapRecording
         let placement: DownloadPlacement
         do {
-            recording = try await strapRecorder.fetchRecording(recordedSince: base?.startDate, budget: .attended)
+            recording = try await strapRecorder.fetchArmedRecording(recordedSince: base?.startDate, budget: .attended)
             placement = try await self.placement(for: recording, base: base)
         } catch {
             return await makeFailedSession(from: base ?? HRVSession(), error: error)
@@ -175,7 +176,7 @@ extension DeviceRecordingSession {
         guard !devicePoints.isEmpty else { return }
         let backupId: UUID?
         if backupRawData(devicePoints, sessionId: placement.sessionId, startDate: placement.startDate) {
-            strapRecorder.device.noteSaved(recording)
+            strapRecorder.device.noteSaved(recording, beatsWritten: devicePoints.count)
             backupId = placement.sessionId
         } else {
             backupId = strapRecorder.device.rescuedBackupId(of: recording)
@@ -199,9 +200,9 @@ extension DeviceRecordingSession {
             sessionId: placement.sessionId, sessionStart: placement.startDate
         )
         let points = selection?.points ?? devicePoints
-        debugLog("[RRCollector] Downloaded \(devicePoints.count) beats; archived night held \(archived.count) — using \(selection?.normalizedSource ?? "internal") (\(points.count) beats)")
+        debugLog("[RRCollector] Downloaded \(devicePoints.count) beats; archived night held \(archived.count) — using \((selection?.source ?? .internal).rawValue) (\(points.count) beats)")
         return (points, sourceSummary(
-            source: selection?.normalizedSource ?? "internal", devicePoints: devicePoints,
+            source: (selection?.source ?? .internal).rawValue, devicePoints: devicePoints,
             archivedCount: archived.count, totalCount: points.count, existing: placement.existing
         ))
     }
@@ -229,7 +230,7 @@ extension DeviceRecordingSession {
         let analyzingSession = await beginAnalyzingSession(placement: placement, series: series)
         let flags = artifactDetector.detectArtifacts(in: series)
         let verifyResult = verification.verify(series, flags: flags)
-        let sleepContext = await sleepContext(for: placement, series: series, recordingEnd: analyzingSession.endDate ?? Date())
+        let sleepContext = await sleepContextOrUnknown(for: placement, series: series, recordingEnd: analyzingSession.endDate ?? Date())
         await morning.fetchTrainingLoadIfEnabled()
         let windowResult = selectWindow(
             for: analyzingSession, in: series, flags: flags,
@@ -460,12 +461,31 @@ extension DeviceRecordingSession {
     /// user's sleep window, re-counted from this recording's start: Health's
     /// window would leave the stored boundaries and the analysis describing
     /// another sleep than the one kept and shown.
-    func sleepContext(for placement: DownloadPlacement, series: RRSeries, recordingEnd: Date) async -> SleepBoundaryContext {
+    /// Throws when Health left the sleep read unanswered (`fetchSleepContext`).
+    func sleepContext(for placement: DownloadPlacement, series: RRSeries, recordingEnd: Date) async throws -> SleepBoundaryContext {
         if let existing = placement.existing, existing.sleepUserAdjusted == true,
            let kept = Self.userSleepContext(of: existing, onto: series.startDate) {
             return kept
         }
-        return await fetchSleepContext(sessionStart: series.startDate, recordingEnd: recordingEnd)
+        return try await fetchSleepContext(sessionStart: series.startDate, recordingEnd: recordingEnd)
+    }
+
+    /// `sleepContext`, or no sleep bounds (logged) when Health left the read
+    /// unanswered. The beats are already on disk, so the night is analysed
+    /// and kept; its bounds stay unknown. For a night that ended within the
+    /// sleep refresh's reach (`DeterministicIntent.todaysOvernightEntry`), the refresh fills them
+    /// and rescores when Health answers
+    /// (`SleepRefreshPolicy.fillsUnknownSleepBounds`); an older night keeps
+    /// them unknown.
+    private func sleepContextOrUnknown(
+        for placement: DownloadPlacement, series: RRSeries, recordingEnd: Date
+    ) async -> SleepBoundaryContext {
+        do {
+            return try await sleepContext(for: placement, series: series, recordingEnd: recordingEnd)
+        } catch {
+            debugLog("[RRCollector] HealthKit sleep read unanswered for window selection; bounds left unknown: \(error)", level: .warning)
+            return SleepBoundaryContext()
+        }
     }
 
     /// `existing`'s own sleep window counted from `start`; nil when it has none.
@@ -482,11 +502,18 @@ extension DeviceRecordingSession {
     }
 
     /// Sleep boundaries from HealthKit for window selection, over the
-    /// recording's own span.
-    func fetchSleepContext(sessionStart: Date, recordingEnd: Date) async -> SleepBoundaryContext {
+    /// recording's own span. No bounds when Health answers with none
+    /// (`TrainingHealthQueries.answersAsNone`); any other read error, a
+    /// timeout or a locked store, is rethrown, so an unanswered read is never
+    /// kept as a night with no sleep.
+    func fetchSleepContext(sessionStart: Date, recordingEnd: Date) async throws -> SleepBoundaryContext {
         var context = SleepBoundaryContext()
-        guard let sleepData = try? await sleepQueries.fetchSleepData(for: sessionStart, recordingEnd: recordingEnd) else {
-            debugLog("[RRCollector] Could not fetch HealthKit sleep data for window selection", level: .warning)
+        let sleepData: SleepData
+        do {
+            sleepData = try await sleepQueries.fetchSleepData(for: sessionStart, recordingEnd: recordingEnd)
+        } catch {
+            guard TrainingHealthQueries.answersAsNone(error) else { throw error }
+            debugLog("[RRCollector] HealthKit answered with no sleep for window selection")
             return context
         }
         context.sleepStartMs = sleepData.sleepStart.map { MillisecondOffset.between($0, and: sessionStart, fallback: 0) }

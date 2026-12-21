@@ -372,7 +372,7 @@ extension WorkoutFinalizer {
             elevationLossMeters: metadata.elevationLossMeters,
             meanHR: rrPoints.isEmpty ? nil : 60_000.0 / (rrPoints.reduce(0.0) { $0 + Double($1.rr_ms) } / Double(rrPoints.count)),
             userMaxHR: userMaxHR,
-            bodyWeightKg: settings.effectiveBodyWeightKg,
+            bodyWeightKg: settings.effectiveBodyWeightKg, activeKilocalories: metadata.activeKilocalories,
             samples: metadata.samples ?? [],
             splits: metadata.splits ?? [],
             load: metadata.preferredTrainingLoad(ftp: .current(settings), heartRate: WorkoutLoadRestingHR.anchors)?.value,

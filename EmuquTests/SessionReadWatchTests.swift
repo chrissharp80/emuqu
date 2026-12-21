@@ -53,4 +53,47 @@ final class SessionReadWatchTests: XCTestCase {
         XCTAssertNil(read)
         XCTAssertEqual(failures.count, 1)
     }
+
+    /// A workout the start baselines cannot read is counted as a failed read,
+    /// not dropped from them unseen.
+    func testTheWorkoutStartBaselinesCountAnUnreadableWorkout() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SessionReadWatchTests-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let archive = SessionArchive(directory: directory)
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        let workout = HRVSession(
+            id: UUID(), startDate: start, endDate: start.addingTimeInterval(3600),
+            state: .complete, sessionType: .workout, rrSeries: nil, analysisResult: nil, artifactFlags: nil
+        )
+        _ = try archive.archive(workout, skipSameNightMerge: true)
+        try Data("not a session".utf8).write(to: directory.appendingPathComponent("\(workout.id.uuidString).json"))
+
+        let failures = SessionReadFailures()
+        let read = SessionReadWatch.$failures.withValue(failures) {
+            WorkoutSessionLifecycle.recentLightweightSessions(archive: archive)
+        }
+
+        XCTAssertTrue(read.isEmpty)
+        XCTAssertEqual(failures.count, 1)
+    }
+
+    /// A read refused with POSIX EACCES underneath counts as permission denied,
+    /// as EPERM and Cocoa no-permission already do; a decode failure does not.
+    func testAPermissionDeniedReadIsCountedForEveryNoPermissionShape() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SessionReadWatchTests-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let state = SessionArchive(directory: directory).state
+        let underlying = { (code: Int32) in
+            NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError,
+                    userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(code))])
+        }
+        let refused: [any Error] = [
+            NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError), underlying(EPERM), underlying(EACCES)
+        ]
+        refused.forEach { state.countRead(failure: $0) }
+        state.countRead(failure: DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "corrupt")))
+
+        XCTAssertEqual(state.totalReadAttempts, 4)
+        XCTAssertEqual(state.permissionDeniedReadFailures, 3)
+    }
 }

@@ -856,23 +856,29 @@ private struct TrailRow: View {
 
 // MARK: - SearchLocationProbe
 //
-// Lightweight CoreLocation wrapper just for the discover sheet — gets
-// a single fix and drops the request when the sheet closes. We don't
-// need continuous tracking for trail search; one location is enough.
+// Lightweight CoreLocation wrapper just for the discover sheet: it keeps
+// location updates running until the first fix, then stops them, and drops
+// the request when the sheet closes. Trail search needs one location, not
+// continuous tracking.
 @MainActor
 @Observable
-private final class SearchLocationProbe: NSObject, CLLocationManagerDelegate {
+final class SearchLocationProbe: NSObject, CLLocationManagerDelegate {
+    /// What a location failure means for the wait.
+    enum FailureOutcome: Equatable {
+        /// No fix yet; Core Location keeps trying (`kCLErrorLocationUnknown`).
+        case keepWaiting
+        /// Location access is denied, so no fix will arrive.
+        case denied
+        /// Any other failure: updates stop and the sheet offers "Try again".
+        case gaveUp
+    }
+
     var currentLocation: CLLocation?
     /// Location access is denied or restricted, so no fix will arrive.
     var isDenied = false
-    /// Transient failures (no fix yet) retry a few times before giving up.
-    @ObservationIgnored private var retryCount = 0
-    private static let maxRetries = 5
-    /// Every retry failed; the sheet offers "Try again" instead of waiting.
+    /// Core Location failed for a reason other than no fix yet; the sheet
+    /// offers "Try again" instead of waiting.
     var gaveUp = false
-    /// The pending retry, cancelled when the sheet closes so no location
-    /// request fires after it.
-    @ObservationIgnored private var retryTask: Task<Void, Never>?
     /// Built on first use: the view constructs this probe as `@State`, and
     /// SwiftUI evaluates that initial value on every parent render.
     @ObservationIgnored private lazy var manager: CLLocationManager = {
@@ -885,54 +891,62 @@ private final class SearchLocationProbe: NSObject, CLLocationManagerDelegate {
     func start() {
         let status = manager.authorizationStatus
         isDenied = Self.isDenied(status)
-        retryCount = 0
         gaveUp = false
         if status == .notDetermined {
             manager.requestWhenInUseAuthorization()
         }
-        manager.requestLocation()
+        manager.startUpdatingLocation()
+    }
+
+    func stop() {
+        manager.stopUpdatingLocation()
+    }
+
+    /// `kCLErrorLocationUnknown` is the "no fix yet, still trying" error of
+    /// continuous updates (`CLError.h`); denied access ends the wait; any
+    /// other failure gives up.
+    nonisolated static func outcome(for code: CLError.Code?) -> FailureOutcome {
+        switch code {
+        case .locationUnknown?: .keepWaiting
+        case .denied?: .denied
+        default: .gaveUp
+        }
     }
 
     nonisolated private static func isDenied(_ status: CLAuthorizationStatus) -> Bool {
         status == .denied || status == .restricted
     }
 
-    private func handleFailure(denied: Bool) {
-        if denied {
+    private func handleFailure(_ outcome: FailureOutcome) {
+        switch outcome {
+        case .keepWaiting:
+            return
+        case .denied:
             isDenied = true
-            return
-        }
-        guard retryCount < Self.maxRetries else {
+        case .gaveUp:
             gaveUp = true
-            return
-        }
-        retryCount += 1
-        retryTask = Task {
-            await sleepQuietly(3_000_000_000, context: "trail search location retry")
-            guard !Task.isCancelled else { return }
-            manager.requestLocation()
+            manager.stopUpdatingLocation()
         }
     }
 
-    func stop() {
-        retryTask?.cancel()
-        retryTask = nil
+    /// The first fix is all trail search needs, so updates stop with it.
+    private func receive(_ location: CLLocation) {
+        currentLocation = location
         manager.stopUpdatingLocation()
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
         Task { @MainActor in
-            self.currentLocation = loc
+            self.receive(loc)
         }
     }
 
-    /// Denied access shows the Settings hint; anything else (usually no fix
-    /// yet) retries after a short wait.
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        let denied = (error as? CLError)?.code == .denied
+        let outcome = Self.outcome(for: (error as? CLError)?.code)
+        debugLog("[DiscoverTrails] location failed (\(outcome)): \(error.localizedDescription)")
         Task { @MainActor in
-            self.handleFailure(denied: denied)
+            self.handleFailure(outcome)
         }
     }
 
@@ -942,7 +956,7 @@ private final class SearchLocationProbe: NSObject, CLLocationManagerDelegate {
         let authorized = status == .authorizedWhenInUse || status == .authorizedAlways
         Task { @MainActor in
             self.isDenied = denied
-            if authorized { manager.requestLocation() }
+            if authorized { self.manager.startUpdatingLocation() }
         }
     }
 }

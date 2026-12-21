@@ -20,9 +20,16 @@ import os
 // MARK: - Device Type Detection
 
 /// Identifies which Polar device is connected to select the correct SDK APIs
-enum PolarDeviceType: String, Codable {
+enum PolarDeviceType: String, Codable, CaseIterable {
     case h10
     case veritySense
+
+    /// The strap a stored model name names, by exact match against the names
+    /// this app writes for a strap recording (`displayName`). Nil for any
+    /// other name: an unknown or non-Polar name is never taken for either strap.
+    static func recorded(modelName: String) -> PolarDeviceType? {
+        allCases.first { $0.displayName == modelName }
+    }
 
     /// Detect device type from the BLE advertised name
     static func from(deviceName: String) -> PolarDeviceType {
@@ -40,6 +47,14 @@ enum PolarDeviceType: String, Codable {
         }
     }
 
+    /// Whether this strap's overnight recording is offline PPI: the only
+    /// recording a strap's offline data-type list
+    /// (`getAvailableOfflineRecordingDataTypes`) can confirm or rule out. An
+    /// H10 records exercises, which that list never names.
+    var recordsOfflinePpi: Bool {
+        self == .veritySense
+    }
+
     var icon: String {
         switch self {
         case .h10: "heart.fill"
@@ -48,9 +63,10 @@ enum PolarDeviceType: String, Codable {
     }
 
     /// Manufacturer-quoted runtime per battery / charge cycle. Used to judge
-    /// when a stale "100%" reading has likely lapped reality. The H10 spec is
-    /// ~400 hours of training time on its CR2025 cell (Polar product page).
-    /// Verity Sense quotes ~30 hours of streaming on a single charge.
+    /// when a stale "100%" reading has likely lapped reality. The Polar H10
+    /// user manual's technical specifications give a battery lifetime of
+    /// 400 h on its CR2025 cell; the Polar Verity Sense user manual gives up
+    /// to 30 h on one charge.
     /// These are upper bounds — temperature, signal margin, and the cell's
     /// shelf life all shorten them. We only use them to flag staleness, not
     /// to render a "battery left" gauge, so being approximate is fine.
@@ -213,6 +229,10 @@ final class PolarManager: NSObject {
         /// an arming waits it out (`StrapErrorClassifier.isNotReadyYet`), and
         /// Recover asks the user to try again then.
         case strapBusyWithTransfer
+        /// Both of the strap's own answers on one link said it does not
+        /// record to its own memory (`StrapRecordingPolicy.strapMayNotRecordToOwnMemory`).
+        /// A notice only: the arming keeps trying.
+        case strapMayNotRecordToOwnMemory
 
         var errorDescription: String? {
             switch self {
@@ -229,6 +249,7 @@ final class PolarManager: NSObject {
             case let .strapBatteryTooLow(percent): Self.batteryTooLowDescription(percent: percent)
             case .strapHoldsUndownloadedRecording: String(localized: "The strap holds a recording that hasn't been downloaded, so its own recording wasn't started (that would delete it). Recover it from the Record screen; tonight records from the live stream.", bundle: LanguageManager.appBundle)
             case .strapBusyWithTransfer: String(localized: "A download from the strap is still running. Try again once it finishes.", bundle: LanguageManager.appBundle)
+            case .strapMayNotRecordToOwnMemory: String(localized: "This strap may not record to its own memory. Tonight records from the live stream.", bundle: LanguageManager.appBundle)
             }
         }
 

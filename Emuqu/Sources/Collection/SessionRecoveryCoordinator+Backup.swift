@@ -1,6 +1,5 @@
 import CoreLocation
 import Foundation
-import os
 
 // Backup and corrupted-session recovery: restoring from the app's own
 // on-disk backups. These delegate to `SessionRecoveryService` rather than
@@ -322,7 +321,7 @@ extension SessionRecoveryCoordinator {
             keepUnsavedDownload(strap?.recording)
             return nil
         }
-        if let strap { strapRecorder.device.noteSaved(strap.recording) }
+        if let strap { noteSaved(strap.recording, leavingOut: outcome.droppedTail, of: outcome.session) }
         await MainActor.run {
             archiveSignal.notifyChanged()
             // Surface for review/trim instead of silently keeping a
@@ -383,6 +382,21 @@ extension SessionRecoveryCoordinator {
         debugLog("[Recovery] The session could not be saved with the strap's \(recording.points.count) beats — \(keptAside ? "kept as a rescue backup" : "the rescue backup failed")", level: .warning)
     }
 
+    /// The strap's recording is on the saved record once the beats the save
+    /// left out (`WorkoutRecoveryService.Outcome.droppedTail`) are on disk
+    /// (`RawRRBackup.keepDroppedBeats`). When they could not be written it is
+    /// not marked saved, so the next arming rescues it instead of clearing
+    /// the strap's only copy of them.
+    private func noteSaved(_ recording: StrapRecording, leavingOut dropped: [RRPoint], of workout: HRVSession) {
+        let deviceId = strapRecorder.linkState.connectedDeviceId
+        let kept = rawBackup.keepDroppedBeats(dropped, leftOutOf: workout.id, workoutStart: workout.startDate, deviceId: deviceId)
+        guard kept.isOnDisk else {
+            debugLog("[Recovery] Strap recording not marked saved: the beats the workout left out are not on disk, so the strap keeps its copy", level: .warning)
+            return
+        }
+        strapRecorder.device.noteSaved(recording, beatsWritten: recording.points.count)
+    }
+
     /// The last moment the workout's own backup records: its newest GPS fix
     /// or sample, else its start.
     static func lastKnownMoment(of backup: WorkoutTrackBackup.Recovered) -> Date {
@@ -418,23 +432,26 @@ extension SessionRecoveryCoordinator {
     ///
     /// True when the card closed; false when it stays up because nothing was
     /// saved, so the card can say so.
+    ///
+    /// When a strap recording made during the workout is marked saved
+    /// (`StrapDownloadLedger.savedRecordingStarted`), the beats the trim cuts
+    /// are written first as a backup (`RawRRBackup.keepDroppedBeats`): the
+    /// next arming may clear the strap's copy of them. A trim whose backup
+    /// fails is not made. With no such recording the cut is the user's own
+    /// choice and nothing is written. A rebuild that
+    /// then fails discards that backup, since the archive still holds those
+    /// beats, so a retry does not leave a second copy.
     @discardableResult
     func retrimRecoveredWorkout(sessionId: UUID, endSec: Double) async -> Bool {
-        guard let clipped = archivedBeats(of: sessionId, upTo: endSec) else { return false }
         guard archive.store.exists(sessionId) else {
             closeRecoveredWorkoutReview(sessionId)
             return true
         }
-        let outcome = await WorkoutRecoveryService.recover(
-            sessionId: sessionId, reason: .appCrashed,
-            archive: archive, rawBackup: rawBackup, cloudSyncManager: cloudSyncManager,
-            workoutTrackBackup: services.workoutTrackBackup, savedRouteStore: services.savedRouteStore, settingsManager: settingsManager,
-            overrideRRPoints: clipped,
-            discardBackupsOnAccept: true, // user confirmed — safe to clean up
-            overrideEndSec: endSec
-        )
-        guard let outcome, outcome.wasArchived else {
-            debugLog("[Recovery] Trim of recovered workout \(sessionId.uuidString.prefix(8)) failed — keeping the review card", level: .error)
+        guard let cut = archivedBeats(of: sessionId, upTo: endSec) else { return false }
+        let tail = keepStrapBeatsTheTrimCuts(cut, of: sessionId)
+        guard tail.isOnDisk else { return false }
+        guard await rebuildTrimmed(sessionId, keeping: cut.kept, endSec: endSec) else {
+            discardTrimTail(tail)
             return false
         }
         archiveSignal.notifyChanged()
@@ -442,17 +459,79 @@ extension SessionRecoveryCoordinator {
         return true
     }
 
-    /// The archived workout's beats up to `endSec`: none when the session is
-    /// no longer in the archive or has no beats, nil (logged) when the
-    /// archive could not read it. `endSec` is on the wall clock, as the trim
-    /// card shows the workout, so the beats are cut on it too
-    /// (`WorkoutAnalyzer.rrPoints(_:endingAt:sessionStart:)`): their own
-    /// clock stands still through a strap dropout.
-    private func archivedBeats(of sessionId: UUID, upTo endSec: Double) -> [RRPoint]? {
+    /// The trim's rebuild; true once it is archived.
+    private func rebuildTrimmed(_ sessionId: UUID, keeping kept: [RRPoint], endSec: Double) async -> Bool {
+        let outcome = await WorkoutRecoveryService.recover(
+            sessionId: sessionId, reason: .appCrashed,
+            archive: archive, rawBackup: rawBackup, cloudSyncManager: cloudSyncManager,
+            workoutTrackBackup: services.workoutTrackBackup, savedRouteStore: services.savedRouteStore, settingsManager: settingsManager,
+            overrideRRPoints: kept,
+            discardBackupsOnAccept: true, // user confirmed — safe to clean up
+            overrideEndSec: endSec
+        )
+        guard let outcome, outcome.wasArchived else {
+            debugLog("[Recovery] Trim of recovered workout \(sessionId.uuidString.prefix(8)) failed — keeping the review card", level: .error)
+            return false
+        }
+        return true
+    }
+
+    /// The trim's cut, kept as a backup only when the strap's copy of it may
+    /// be cleared: a recording begun during the workout is marked saved.
+    private func keepStrapBeatsTheTrimCuts(_ cut: TrimCut, of workoutId: UUID) -> RawRRBackup.DroppedBeatsBackup {
+        let ledger = strapRecorder.device.downloadLedger
+        guard ledger.savedRecordingStarted(from: cut.workoutStart, through: cut.workoutEnd) else { return .noneDropped }
+        return rawBackup.keepDroppedBeats(cut.dropped, leftOutOf: workoutId, workoutStart: cut.workoutStart, deviceId: nil)
+    }
+
+    /// Removes the tail backup of a trim whose rebuild failed. A discard that
+    /// fails is logged: it leaves one duplicate row in Lost Sessions, no
+    /// lost beats.
+    private func discardTrimTail(_ tail: RawRRBackup.DroppedBeatsBackup) {
+        guard case let .kept(id) = tail else { return }
         do {
-            guard let session = try archive.retrieve(sessionId) else { return [] }
-            return WorkoutAnalyzer.rrPoints(
-                session.rrSeries?.points ?? [], endingAt: session.startDate.addingTimeInterval(endSec), sessionStart: session.startDate
+            try rawBackup.discardBackup(id)
+        } catch {
+            debugLog("[Recovery] Could not discard the trim's tail backup \(id.uuidString.prefix(8)) after the rebuild failed: \(error)", level: .warning)
+        }
+    }
+
+    /// The beats a trim at `endSec` keeps, and exactly the ones it cuts.
+    struct TrimCut {
+        let kept: [RRPoint]
+        let dropped: [RRPoint]
+        /// The workout's start, which `t_ms` counts from.
+        let workoutStart: Date
+        /// The archived workout's end, before the trim.
+        let workoutEnd: Date
+    }
+
+    /// `endSec` is on the wall clock, as the trim card shows the workout, so
+    /// the beats are cut on it too, by the test
+    /// `WorkoutAnalyzer.rrPoints(_:endingAt:sessionStart:)` makes: their own
+    /// clock stands still through a strap dropout. Each beat lands on one
+    /// side, so none is split or kept twice.
+    static func trimCut(_ points: [RRPoint], atSec endSec: Double, sessionStart: Date, sessionEnd: Date) -> TrimCut {
+        let endMs = Int64((sessionStart.addingTimeInterval(endSec).timeIntervalSince(sessionStart) * 1000).rounded())
+        let timed = Array(zip(points, WorkoutAnalyzer.gapCorrectedOffsetsMs(points)))
+        return TrimCut(
+            kept: timed.filter { $0.1 <= endMs }.map(\.0),
+            dropped: timed.filter { $0.1 > endMs }.map(\.0),
+            workoutStart: sessionStart, workoutEnd: sessionEnd
+        )
+    }
+
+    /// The archived workout's beats cut at `endSec` (`trimCut`); none kept or
+    /// cut for a workout with no beats. Nil (logged) when the archive could
+    /// not read it or no longer holds it, so the card stays up.
+    private func archivedBeats(of sessionId: UUID, upTo endSec: Double) -> TrimCut? {
+        do {
+            guard let session = try archive.retrieve(sessionId) else {
+                debugLog("[Recovery] Recovered workout \(sessionId.uuidString.prefix(8)) left the archive while being trimmed — keeping the review card", level: .warning)
+                return nil
+            }
+            return Self.trimCut(
+                session.rrSeries?.points ?? [], atSec: endSec, sessionStart: session.startDate, sessionEnd: session.endDate ?? session.startDate
             )
         } catch {
             debugLog("[Recovery] Could not read recovered workout \(sessionId.uuidString.prefix(8)) to trim it — keeping the review card: \(error)", level: .error)
@@ -574,13 +653,17 @@ extension SessionRecoveryCoordinator {
             keepUnsavedDownload(strap.recording)
             return .failed
         }
-        return await noteAugmented(outcome.session, from: strap, mergedCount: merged.count)
+        return await noteAugmented(outcome, from: strap, mergedCount: merged.count)
     }
 
     /// The augmented workout is in the archive with the strap's beats, so
-    /// the strap's copy is on the saved record.
-    private func noteAugmented(_ session: HRVSession, from strap: PulledStrapRecording, mergedCount: Int) async -> StrapAugmentResult {
-        strapRecorder.device.noteSaved(strap.recording)
+    /// the strap's copy goes on the saved record once the beats the
+    /// auto-trim cut are on disk too (`noteSaved(_:leavingOut:of:)`).
+    private func noteAugmented(
+        _ outcome: WorkoutRecoveryService.Outcome, from strap: PulledStrapRecording, mergedCount: Int
+    ) async -> StrapAugmentResult {
+        let session = outcome.session
+        noteSaved(strap.recording, leavingOut: outcome.droppedTail, of: session)
         await MainActor.run { archiveSignal.notifyChanged() }
         let dur = (session.endDate ?? session.startDate).timeIntervalSince(session.startDate)
         return .merged(durationSec: dur, beats: session.rrSeries?.points.count ?? mergedCount)
@@ -886,66 +969,4 @@ private func newestWorkoutBackup(
         .filter { $0.captureDate >= cutoff && workoutTracks.retrieve($0.id) != nil }
         .max { $0.captureDate < $1.captureDate }?
         .id
-}
-
-/// Bound auto-recovery attempts per session. Recovering a large strap
-/// session is memory-heavy; if iOS kills the app mid-recovery BEFORE the
-/// crash flag clears, the next launch retries, a relaunch loop. After a few
-/// tries, stop auto-recovering and defer to the manual "Recover session" card
-/// so we quit fighting the OS. Data stays safe in the backups either way.
-///
-/// One dictionary holds the count of the workout being recovered only:
-/// recording an attempt drops any other workout's count and a recovery
-/// clears its own, so counts for workouts that never recover do not pile up.
-@MainActor
-private enum AutoRecoveryAttempts {
-    private static let key = "autoRecoverAttempts"
-    private static let limit = 3
-
-    static func remain(for sessionId: UUID) -> Bool {
-        let attempts = count(for: sessionId)
-        guard attempts < limit else {
-            debugLog("[RRCollector] Auto-recovery: \(sessionId.uuidString.prefix(8)) hit \(attempts) attempts — deferring to manual card to break the relaunch loop")
-            return false
-        }
-        return true
-    }
-
-    static func record(_ sessionId: UUID) {
-        let attempts = count(for: sessionId) + 1
-        UserDefaults.standard.set([sessionId.uuidString: attempts], forKey: key)
-        debugLog("[RRCollector] Auto-recovery: interrupted workout \(sessionId.uuidString.prefix(8)) — attempt \(attempts)")
-    }
-
-    static func clear(_ sessionId: UUID) {
-        guard count(for: sessionId) > 0 else { return }
-        UserDefaults.standard.removeObject(forKey: key)
-    }
-
-    private static func count(for sessionId: UUID) -> Int {
-        UserDefaults.standard.dictionary(forKey: key)?[sessionId.uuidString] as? Int ?? 0
-    }
-}
-
-/// The interrupted workout launch auto-recovery is working on. The launch
-/// alert's Save and Resume wait for it rather than rebuild the same workout
-/// alongside it from the phone's copy alone.
-enum InterruptedWorkoutAutoRecovery {
-    private static let running = OSAllocatedUnfairLock<Set<UUID>>(initialState: [])
-
-    static func begin(_ id: UUID) { running.withLock { _ = $0.insert(id) } }
-    /// Registers `id` unless a recovery of it is registered already; true
-    /// when this call registered it. The launch alert and launch
-    /// auto-recovery each claim the workout, so only one rebuilds it.
-    static func claim(_ id: UUID) -> Bool { running.withLock { $0.insert(id).inserted } }
-    static func end(_ id: UUID) { running.withLock { _ = $0.remove(id) } }
-    static func isRunning(_ id: UUID) -> Bool { running.withLock { $0.contains(id) } }
-
-    /// Returns once auto-recovery of `id` has finished, or after `limit`.
-    static func waitUntilDone(_ id: UUID, limit: TimeInterval = 150) async {
-        let deadline = Date().addingTimeInterval(limit)
-        while isRunning(id), Date() < deadline {
-            await sleepQuietly(500_000_000, context: "InterruptedWorkoutAutoRecovery.wait")
-        }
-    }
 }

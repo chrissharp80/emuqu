@@ -1,6 +1,5 @@
 import CoreLocation
 import Foundation
-import MapKit
 
 // MARK: - SavedRouteStepBuilder
 //
@@ -238,7 +237,7 @@ enum SavedRouteStepBuilder {
                     ? headingInstruction(coords: coords, startIdx: startIdx, name: names.start, segDistance: segDistance)
                     : turnInstruction(coords: coords, turnIdx: startIdx, names: names),
                 distance: segDistance,
-                polyline: polyline(for: segCoords)
+                coordinates: segCoords
             ))
         }
         return steps
@@ -253,7 +252,7 @@ enum SavedRouteStepBuilder {
         let text = endName.map {
             String(localized: "Arrive at \(routeName) — finish on \($0)", bundle: LanguageManager.appBundle)
         } ?? String(localized: "Arrive at \(routeName)", bundle: LanguageManager.appBundle)
-        return ActiveRouteSession.InternalStep(instructions: text, distance: 0, polyline: polyline(for: [end]))
+        return ActiveRouteSession.InternalStep(instructions: text, distance: 0, coordinates: [end])
     }
 
     /// First step — heading orientation. Picks a coord a bit further along to
@@ -276,16 +275,6 @@ enum SavedRouteStepBuilder {
     ) -> String {
         let delta = deflection(at: turnIdx, in: coords, windowMeters: turnClassificationWindowMeters)
         return turnPhrase(turnDirection(delta: delta), onto: names.byIndex[turnIdx])
-    }
-
-    /// Trackpoint coords are `CLLocationCoordinate2D`; `MKPolyline.init` wants
-    /// an UnsafePointer to a contiguous buffer — easiest via a let-binding +
-    /// `withUnsafeBufferPointer`.
-    private static func polyline(for segCoords: [CLLocationCoordinate2D]) -> MKPolyline {
-        segCoords.withUnsafeBufferPointer { buf -> MKPolyline in
-            guard let base = buf.baseAddress else { return MKPolyline() }
-            return MKPolyline(coordinates: base, count: buf.count)
-        }
     }
 
     // MARK: - Turn detection

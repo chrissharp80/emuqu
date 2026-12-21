@@ -25,7 +25,7 @@ extension PolarManager {
     /// app is back first (`strapReturnedToForeground`).
     func holdStrapForBackground(grace: TimeInterval = StrapLinkConstants.backgroundGraceSec) {
         linkRuntime.backgroundReleaseTask?.cancel()
-        guard connectionState == .connected, feedStatus == .live else {
+        guard connectionState == .connected, feedStatus.isDelivering else {
             endBackgroundHold()
             return
         }
@@ -41,7 +41,7 @@ extension PolarManager {
 
     private func keepsBackgroundHold(now: Date = Date()) -> Bool {
         guard let releaseAt = linkRuntime.backgroundReleaseAt else { return false }
-        return now < releaseAt && connectionState == .connected && feedStatus == .live
+        return now < releaseAt && connectionState == .connected && feedStatus.isDelivering
     }
 
     private func endBackgroundHold() {

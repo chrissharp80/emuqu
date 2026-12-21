@@ -79,7 +79,7 @@ final class FitnessTabUITests: XCTestCase {
         )
 
         // Best-effort here: the pre-flight comes up once the tab has bound
-        // its recorder (`FitnessTabView.bindRecorderOffTabSwap`, no hardware
+        // its recorder (`FitnessTabView.bindRecorder`, no hardware
         // needed), which may take longer than this short wait.
         // `testRoutePickerReachableForGPSSports` waits for it and fails
         // without it.

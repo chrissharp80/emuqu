@@ -529,6 +529,7 @@ final class StrapLinkCoordinator {
             linkedAt: runtime.linkedAt,
             settledAt: runtime.settledAt,
             lastSampleAt: runtime.lastSampleAt,
+            lastSampleContact: runtime.lastSampleContact,
             lastResubscribeAt: runtime.lastResubscribeAt,
             lastLinkResetAt: runtime.lastLinkResetAt,
             sessionActive: stream.isStreaming

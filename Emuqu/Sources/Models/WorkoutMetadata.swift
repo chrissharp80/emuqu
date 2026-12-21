@@ -333,6 +333,15 @@ struct WorkoutMetadata: Codable, Equatable {
     /// Heart-rate Training Stress Score (TrainingPeaks convention).
     var hrTSS: Double?
 
+    /// Active energy, kcal, written just after the workout was saved
+    /// (`WorkoutEnergyWriteBack`): the per-tick METs plus the climb, at the
+    /// body weight in effect on the workout's date
+    /// (`WorkoutEnergy.savedKilocalories`). Every calorie
+    /// figure for the workout reads it (`WorkoutEnergy.activeKilocalories(of:)`).
+    /// Nil for a workout saved without it, whose calories come from its
+    /// samples at the Settings weight.
+    var activeKilocalories: Double?
+
     // MARK: Pre-computed analysis snapshot
     //
     // Persistable, once-computed derivations of the session's raw
@@ -497,6 +506,14 @@ struct WorkoutMetadata: Codable, Equatable {
         /// is on the TSS scale by the time it is shown (`preferredTrainingLoad`,
         /// `effectiveLoad`), so every source reads "LOAD".
         var displayLabel: String { String(localized: "LOAD", bundle: LanguageManager.appBundle) }
+    }
+
+    /// The mean heart rate of the per-second samples, the readings each
+    /// split's heart rate is the mean of. Nil when no sample carries one.
+    var meanSampleHeartRate: Double? {
+        let readings = (samples ?? []).compactMap(\.heartRate)
+        guard !readings.isEmpty else { return nil }
+        return Double(readings.reduce(0, +)) / Double(readings.count)
     }
 
     /// METs-based load on the same TSS scale (100 = 1 h
@@ -747,7 +764,7 @@ struct WorkoutMetadata: Codable, Equatable {
         case gpsPolyline, gpsFixTimes, gpsSegmentStarts, distanceMeters, elevationGainMeters, elevationLossMeters
         case splits, laps, liveMarkers, pauseSpans, activeSeconds
         case samples, healthKitHROffsets, sensorTrace, effortTags
-        case hrrSamples, decouplingPercent, efficiencyFactor, luciaTRIMP, hrTSS
+        case hrrSamples, decouplingPercent, efficiencyFactor, luciaTRIMP, hrTSS, activeKilocalories
         case averagePowerWatts, normalizedPowerWatts, peakPowerWatts
         case powerTSS, intensityFactor, variabilityIndex, ftpAtTimeOfSession
         case strokeCount, averageSplitSecPer500m, dragFactor
@@ -791,6 +808,7 @@ struct WorkoutMetadata: Codable, Equatable {
         efficiencyFactor = try c.decodeIfPresent(Double.self, forKey: .efficiencyFactor)
         luciaTRIMP = try c.decodeIfPresent(Double.self, forKey: .luciaTRIMP)
         hrTSS = try c.decodeIfPresent(Double.self, forKey: .hrTSS)
+        activeKilocalories = try c.decodeIfPresent(Double.self, forKey: .activeKilocalories)
         averagePowerWatts = try c.decodeIfPresent(Double.self, forKey: .averagePowerWatts)
         normalizedPowerWatts = try c.decodeIfPresent(Double.self, forKey: .normalizedPowerWatts)
         peakPowerWatts = try c.decodeIfPresent(Int.self, forKey: .peakPowerWatts)
@@ -866,6 +884,7 @@ struct WorkoutMetadata: Codable, Equatable {
         try c.encodeIfPresent(decouplingPercent, forKey: .decouplingPercent)
         try c.encodeIfPresent(efficiencyFactor, forKey: .efficiencyFactor)
         try c.encodeIfPresent(luciaTRIMP, forKey: .luciaTRIMP)
+        try c.encodeIfPresent(activeKilocalories, forKey: .activeKilocalories)
     }
 
     /// Power-meter derived metrics, plus the rowing-specific set.

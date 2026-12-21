@@ -357,4 +357,70 @@ final class SettingsNavigationUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Delete All My Data"].waitForExistence(timeout: UITestTiming.s(5)),
                       "Delete All My Data must open from the search route — \(UITestFind.onScreen(app))")
     }
+
+    // MARK: - Tab visibility toggles
+
+    /// Whether a tab is in the tab bar.
+    private enum TabPresence {
+        case present
+        case absent
+    }
+
+    /// Settings → Training → Hide Fitness tab removes the Fitness tab from
+    /// the bar, and turning it off again restores it. The TabView is not
+    /// rebuilt for this toggle (its `.id` is the theme alone), so this guards
+    /// that the conditional tab still swaps.
+    func testHideFitnessTabToggleRemovesAndRestoresTab() {
+        let tab = (UITestID.tabFitness, UITestID.tabFitnessTitle)
+        flipSwitch(labeled: "Hide Fitness tab", onPage: UITestID.settingsTraining, pageLabel: "Training")
+        assertTab(tab, is: .absent)
+        flipSwitch(labeled: "Hide Fitness tab", onPage: UITestID.settingsTraining, pageLabel: "Training")
+        assertTab(tab, is: .present)
+    }
+
+    /// Settings → Advanced Data Controls → AI Assistant removes the Flo tab
+    /// when switched off and restores it when switched back on.
+    func testAIAssistantToggleRemovesAndRestoresCoachTab() {
+        let tab = (UITestID.tabCoach, UITestID.tabCoachTitle)
+        let page = (UITestID.settingsAdvancedDataControls, "Advanced Data Controls")
+        flipSwitch(labeled: "AI Assistant", onPage: page.0, pageLabel: page.1)
+        assertTab(tab, is: .absent)
+        flipSwitch(labeled: "AI Assistant", onPage: page.0, pageLabel: page.1)
+        assertTab(tab, is: .present)
+    }
+
+    /// Opens the Settings page, flips the switch whose label begins with
+    /// `label`, and returns to the Settings root.
+    private func flipSwitch(labeled label: String, onPage identifier: String, pageLabel: String) {
+        let row = scrolledIntoView(identifier: identifier, label: pageLabel)
+        guard tapWhenHittable(row, named: identifier) else { return }
+        let toggle = scrolledToSwitch(labeled: label)
+        // Waited for, not tapped: the one tap below flips it.
+        guard waitUntil(UITestTiming.s(5), { UITestFind.isSafelyHittable(toggle, in: app) }) else {
+            XCTFail("'\(label)' never became tappable — \(UITestFind.onScreen(app))")
+            return
+        }
+        let control = toggle.switches.firstMatch
+        (control.exists ? control : toggle).tap()
+        popToSettingsRoot()
+    }
+
+    /// The switch whose label begins with `label`, swiping the page up until
+    /// it is in the accessibility tree (a `List` leaves rows below the fold
+    /// out of it).
+    private func scrolledToSwitch(labeled label: String) -> XCUIElement {
+        let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        let maxSwipes = 8
+        for _ in 0 ..< maxSwipes where !toggle.waitForExistence(timeout: UITestTiming.s(1)) {
+            app.swipeUp()
+        }
+        return toggle
+    }
+
+    private func assertTab(_ tab: (identifier: String, title: String), is presence: TabPresence, line: UInt = #line) {
+        let tabBar = app.tabBars.firstMatch
+        let button = UITestFind.tabButton(in: tabBar, identifier: tab.identifier, title: tab.title)
+        let matches = waitUntil(UITestTiming.s(5)) { button.exists == (presence == .present) }
+        XCTAssertTrue(matches, "Tab '\(tab.identifier)' should be \(presence) — \(UITestFind.onScreen(app))", line: line)
+    }
 }

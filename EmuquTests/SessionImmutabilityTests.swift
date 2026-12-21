@@ -50,7 +50,7 @@ final class SessionImmutabilityTests: XCTestCase {
             config: config,
             useBaselineHRV: useBaselineHRV,
             referenceDate: anchor
-        ).compositeScore
+        ).scoredForTest.compositeScore
     }
 
     private func session(quality: HRVDataQuality?) -> HRVSession {
@@ -374,7 +374,7 @@ final class SessionImmutabilityTests: XCTestCase {
             // vitals sub-score weighs in.
             trainingContext: nil, config: rescoreContext(baseline: nil).scoringConfig,
             useBaselineHRV: useBaselineHRV, referenceDate: anchor
-        )
+        ).scoredForTest
     }
 
     /// A recording made awake (22:00 to 23:00, `.preSleep`) has a mean HR of
@@ -422,7 +422,7 @@ final class SessionImmutabilityTests: XCTestCase {
         let scored = ReanalysisService.rescoredBreakdown(
             of: night, result: depressedResult(), training: nil, referenceDate: anchor,
             context: rescoreContext(baseline: nil)
-        )
+        ).scoredForTest
         night.scoreBreakdown = scored
         night.recoveryScore = RecoveryScoreCalculator.toTenScale(scored.compositeScore)
         return night
@@ -462,7 +462,7 @@ final class SessionImmutabilityTests: XCTestCase {
         let after = ReanalysisService.rescoredBreakdown(
             of: night, result: depressedResult(), training: nil, referenceDate: anchor.addingTimeInterval(8 * 3600),
             context: inputs.context
-        )
+        ).scoredForTest
         XCTAssertNotEqual(night.scoreBreakdown?.compositeScore, before)
         XCTAssertEqual(night.scoreBreakdown?.compositeScore, after.compositeScore)
     }

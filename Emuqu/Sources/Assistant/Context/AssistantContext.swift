@@ -148,7 +148,7 @@ extension AssistantContext {
         if let line = analysisLiveStateLine() { out.append(line) }
         if let line = unreadableLine { out.append(line) }
         if let y = yesterday, let td = y.timeDomain {
-            let rec = y.recoveryScore.map { "\(RecoveryScoreCalculator.displayScore($0 * 10))/100" } ?? "—"
+            let rec = y.recoveryScore.map(Self.shownScoreText) ?? "—"
             let label = Self.liveStateDayLabel(y, now: now)
             out.append("\(label) recovery \(rec), HRV RMSSD \(formatNum(td.rmssd, 1))ms\(meanHRClause(td)).")
         }
@@ -208,7 +208,7 @@ extension AssistantContext {
         var bits: [String] = [Self.liveStateDayLabel(today, now: now)]
         if let score = today.recoveryScore {
             let tier = today.scoreTier.map { " (tier \($0))" } ?? ""
-            bits.append("recovery \(RecoveryScoreCalculator.displayScore(score * 10))/100" + tier + ";")
+            bits.append("recovery \(Self.shownScoreText(score))" + tier + ";")
         }
         if let td = today.timeDomain {
             bits.append("HRV RMSSD \(formatNum(td.rmssd, 1))ms\(sdnnClause(td))\(meanHRClause(td));")
@@ -518,7 +518,7 @@ extension AssistantContext {
         var out: [String] = []
         if let score = today.recoveryScore {
             out.append(
-                "Recovery score: \(RecoveryScoreCalculator.displayScore(score * 10))/100" +
+                "Recovery score: \(Self.shownScoreText(score))" +
                     (today.scoreTier.map { " (Tier \($0))" } ?? "")
             )
         }
@@ -577,8 +577,8 @@ extension AssistantContext {
         var out: [String] = []
         if let training = today.training { out.append(trainingLoadCore(training)) }
         if let feeling = today.morningFeeling {
-            let label = ["Terrible", "Poor", "OK", "Good", "Great"][max(0, min(4, feeling - 1))]
-            out.append("Self-rated feeling: \(feeling)/5 (\(label))")
+            let label = MorningFeelingScale.label(for: feeling).map { " (\($0))" } ?? ""
+            out.append("Self-rated feeling: \(feeling)/5\(label)")
         }
         return out
     }
@@ -616,7 +616,7 @@ extension AssistantContext {
         var out: [String] = []
         if let score = y.recoveryScore {
             let tier = y.scoreTier.map { " (Tier \($0))" } ?? ""
-            out.append("Recovery score: \(RecoveryScoreCalculator.displayScore(score * 10))/100" + tier)
+            out.append("Recovery score: \(Self.shownScoreText(score))" + tier)
         }
         if let td = y.timeDomain { out.append(hrvLine(td)) }
         if let oh = y.overnightHR { out.append(overnightHRLine(oh)) }
@@ -677,7 +677,7 @@ extension AssistantContext {
     /// night captured it, so a strap-only night still renders cleanly.
     private func earlierSessionLine(_ s: SessionSnapshotLite, dateFormatter: DateFormatter) -> String {
         var line = dateFormatter.string(from: s.date)
-        if let r = s.recoveryScore { line += " score \(RecoveryScoreCalculator.displayScore(r * 10))/100" }
+        if let r = s.recoveryScore { line += " score \(Self.shownScoreText(r))" }
         if let r = s.rmssd { line += " RMSSD \(formatNum(r, 1))ms" }
         if let h = s.meanHR { line += " HR \(formatNum(h, 0))bpm" }
         if let sl = s.sleepMinutes { line += " sleep \(sl / 60)h\(sl % 60)m" }
@@ -919,4 +919,29 @@ func formatNum(_ value: Double, _ digits: Int) -> String {
 func sleepEfficiencyClause(_ sleep: AssistantContext.SleepSnapshot) -> String {
     guard let efficiency = sleep.sleepEfficiency else { return "efficiency not measured" }
     return "efficiency \(formatNum(efficiency * 100, 0))%"
+}
+
+extension AssistantContext {
+    /// The 0–100 score a stored 0–10 score is shown as ("72/100"), or
+    /// "unavailable" for a non-finite one (`ScoreVerdict.shownScore`), so a
+    /// broken score is never told as 0.
+    static func shownScoreText(_ score10: Double) -> String {
+        ScoreVerdict.shownScore(score10 * 10).map { "\($0)/100" } ?? "unavailable"
+    }
+}
+
+/// The 1–5 morning-feeling rating's words, as the rating control writes it.
+enum MorningFeelingScale {
+    /// The words for ratings 1 through 5.
+    static let labels = ["Terrible", "Poor", "OK", "Good", "Great"]
+
+    /// The word for `rating`; nil (logged) for a stored rating outside 1–5,
+    /// which the rating control never writes. The stored value is untouched.
+    static func label(for rating: Int) -> String? {
+        guard labels.indices.contains(rating - 1) else {
+            debugLog("[MorningFeelingScale] stored feeling \(rating) is outside 1–5; shown without a label", level: .info)
+            return nil
+        }
+        return labels[rating - 1]
+    }
 }

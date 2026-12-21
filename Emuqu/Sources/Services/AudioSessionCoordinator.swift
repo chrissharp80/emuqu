@@ -7,8 +7,8 @@ import os
 // Single owner of `AVAudioSession` category transitions. Four claimants
 // (`Claimant`) declare what they need:
 //
-//   • `voice` — `VoiceConversationController`, `.playAndRecord` with a
-//     live mic tap during voice chats.
+//   • `voice` — `VoiceConversationController`, `.playAndRecord` in
+//     `.voiceChat` mode with a live mic tap during voice chats.
 //   • `dictation` — tap-to-talk in the Assistant composer, mic only.
 //   • `workoutCue` — `BackgroundAudioManager`, `.playback` with
 //     `.mixWithOthers`, held only from `beginCue()` to the last `endCue(_:)`
@@ -31,7 +31,10 @@ import os
 // category-wise.
 
 final class AudioSessionCoordinator: Sendable {
-    static let shared = AudioSessionCoordinator()
+    static let shared = AudioSessionCoordinator(
+        session: { AVAudioSession.sharedInstance() },
+        notifications: .default
+    )
 
     /// Caller identity. Used to track which subsystem is currently
     /// holding which claim so the coordinator can resolve the union.
@@ -56,14 +59,30 @@ final class AudioSessionCoordinator: Sendable {
 
     /// What kind of audio access a claimant needs.
     enum Mode {
-        /// Recording + playback. Required for voice chat.
+        /// Voice chat: recording + playback in `.voiceChat` mode, the mode
+        /// whose voice processing takes the app's own speech out of the
+        /// microphone signal (`AVAudioSessionTypes.h`: `.voiceChat` gives
+        /// echo cancellation together with the voice-processing I/O unit).
+        case conversation
+        /// Recording + playback in `.measurement` mode, the least processed
+        /// input. Dictation in the Assistant composer.
         case voiceRecord
         /// Playback only. Used by spoken cues and guides.
         case playback
     }
 
+    /// The category, mode and options that satisfy every live claim.
+    private struct ResolvedCategory {
+        let category: AVAudioSession.Category
+        let mode: AVAudioSession.Mode
+        let options: AVAudioSession.CategoryOptions
+    }
+
     private struct State {
         var claims: [Claimant: Mode] = [:]
+        /// True after a `setCategory` failed and until one succeeds. The next
+        /// interruption end re-applies the live claims while it is set.
+        var needsReapply = false
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -76,24 +95,50 @@ final class AudioSessionCoordinator: Sendable {
     /// and a session notification can re-enter on the same thread.
     private let applyLock = NSRecursiveLock()
 
-    private init() {}
+    /// The live audio session, read on every apply. The app passes
+    /// `AVAudioSession.sharedInstance()`; tests pass a stand-in.
+    private let session: @Sendable () -> any AudioCategorySession
+    private let notifications: NotificationCenter
+    private let observers = NotificationTokens()
 
-    /// Claim a mode. Idempotent — multiple calls with the same claim
-    /// are cheap (we only re-apply if the resolved category changes).
-    /// Thread-safe; can be called from any actor: the claim and the category
-    /// it resolves to are applied in order with every other claim/release.
-    func claim(_ claimant: Claimant, mode: Mode) {
-        state.withLock { $0.claims[claimant] = mode }
-        applyResolvedCategory()
+    /// `notifications` is the center the audio session posts its
+    /// interruption, resumption and media-reset notifications on.
+    init(session: @escaping @Sendable () -> any AudioCategorySession, notifications: NotificationCenter) {
+        self.session = session
+        self.notifications = notifications
+        observeInterruptionEnd()
+        observeMediaServicesReset()
+    }
+
+    deinit {
+        observers.removeAll(from: notifications)
+    }
+
+    /// Claim a mode and apply the category that satisfies every live claim.
+    /// Idempotent: when the live session already has that category nothing is
+    /// applied. Thread-safe; can be called from any actor: the claim and the
+    /// category it resolves to are applied in order with every other
+    /// claim/release.
+    ///
+    /// Throws `AudioSessionClaimError` when `setCategory` fails. The failed
+    /// claim is dropped, so the claimant holds nothing and must not use the
+    /// session; the remaining claims are re-applied at the next interruption
+    /// end, media-services reset, claim or release.
+    func claim(_ claimant: Claimant, mode: Mode) throws {
+        try applyLock.withLock { try applyClaim(claimant, mode: mode) }
     }
 
     /// Release a claim. Coordinator re-resolves; if no claimants
     /// remain, the session is left in its last category. The coordinator
     /// never activates or deactivates the session: each claimant deactivates
-    /// on its own tear-down when `hasActiveClaims()` is false.
+    /// on its own tear-down when `hasActiveClaims()` is false. A failed
+    /// re-apply is logged and retried at the next interruption end,
+    /// media-services reset, claim or release.
     func release(_ claimant: Claimant) {
-        _ = state.withLock { $0.claims.removeValue(forKey: claimant) }
-        applyResolvedCategory()
+        applyLock.withLock {
+            _ = state.withLock { $0.claims.removeValue(forKey: claimant) }
+            applyCurrentClaimsLoggingFailure(trigger: "release")
+        }
     }
 
     /// Whether any subsystem still holds a claim. Every claimant checks this
@@ -105,36 +150,24 @@ final class AudioSessionCoordinator: Sendable {
         state.withLock { !$0.claims.isEmpty }
     }
 
+    // MARK: - Resolve
+
     /// Strict superset rule: if anyone wants record, the whole session must be
     /// `.playAndRecord`. Otherwise `.playback` is enough for the playback
-    /// claimants.
-    ///
-    /// With no claimants left the session is untouched — callers do their own
-    /// deactivation as part of tear-down.
-    private func applyResolvedCategory() {
-        applyLock.withLock { applyCurrentClaims() }
+    /// claimants. A conversation claim picks `.voiceChat`, which wins over
+    /// dictation's `.measurement` when both are held.
+    private static func resolvedCategory(for claims: [Claimant: Mode]) -> ResolvedCategory {
+        let needsRecord = claims.values.contains { $0 != .playback }
+        return ResolvedCategory(
+            category: needsRecord ? .playAndRecord : .playback,
+            mode: resolvedMode(for: claims),
+            options: categoryOptions(needsRecord: needsRecord, ducks: claims[.breathingGuide] != nil)
+        )
     }
 
-    /// Must be called holding `applyLock`, so the claims it reads are the
-    /// ones it applies. `isRetry` marks the one deferred re-apply after a
-    /// failed `setCategory`.
-    private func applyCurrentClaims(isRetry: Bool = false) {
-        let snapshot = state.withLock { $0.claims }
-        guard !snapshot.isEmpty else { return }
-        let needsRecord = snapshot.values.contains(.voiceRecord)
-        let category: AVAudioSession.Category = needsRecord ? .playAndRecord : .playback
-        let options = Self.categoryOptions(
-            needsRecord: needsRecord,
-            ducks: snapshot[.breathingGuide] != nil
-        )
-        // Skip if the session is already in this state — important because
-        // voice's recognizer is sensitive to redundant setCategory calls
-        // (they reset the engine's mic tap). Compared against the LIVE
-        // session, not a record of our last call, so a category another
-        // component set directly is still corrected.
-        let session = AVAudioSession.sharedInstance()
-        if session.category == category, session.categoryOptions == options { return }
-        apply(category: category, mode: needsRecord ? .measurement : .default, options: options, isRetry: isRetry)
+    private static func resolvedMode(for claims: [Claimant: Mode]) -> AVAudioSession.Mode {
+        if claims.values.contains(.conversation) { return .voiceChat }
+        return claims.values.contains(.voiceRecord) ? .measurement : .default
     }
 
     /// `.mixWithOthers` so the user's audiobook / podcast keeps playing
@@ -156,30 +189,134 @@ final class AudioSessionCoordinator: Sendable {
         return ducks ? [.mixWithOthers, .duckOthers] : [.mixWithOthers]
     }
 
-    /// A throw here is common during interruptions. A first failure is
-    /// logged and the current claims are re-resolved once, a second later
-    /// (by then a voice claim may be gone, or the interruption over); if
-    /// that fails too, the session keeps its previous category until the
-    /// next `claim` or `release` re-resolves.
-    private func apply(
-        category: AVAudioSession.Category,
-        mode: AVAudioSession.Mode,
-        options: AVAudioSession.CategoryOptions,
-        isRetry: Bool
-    ) {
+    // MARK: - Apply
+
+    /// Must be called holding `applyLock`. Records the claim and applies the
+    /// resolved category; on failure the claim is dropped again.
+    private func applyClaim(_ claimant: Claimant, mode: Mode) throws {
+        state.withLock { $0.claims[claimant] = mode }
         do {
-            try AVAudioSession.sharedInstance().setCategory(category, mode: mode, options: options)
+            try applyCurrentClaims()
         } catch {
-            debugLog("[AudioSession] setCategory failed\(isRetry ? " again" : ", retrying in 1 s"): \(error.localizedDescription)", level: .warning)
-            guard !isRetry else { return }
-            scheduleRetry()
+            _ = state.withLock { $0.claims.removeValue(forKey: claimant) }
+            throw AudioSessionClaimError(requested: mode, underlying: error)
         }
     }
 
-    /// Re-resolve the current claims once, a second from now, as a retry.
-    private func scheduleRetry() {
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1) { [self] in
-            applyLock.withLock { applyCurrentClaims(isRetry: true) }
+    /// Must be called holding `applyLock`, so the claims it reads are the
+    /// ones it applies. With no claims the session is untouched — callers do
+    /// their own deactivation as part of tear-down.
+    ///
+    /// Skips `setCategory` when the session is already in the resolved state
+    /// — important because voice's recognizer is sensitive to redundant
+    /// setCategory calls (they reset the engine's mic tap). Compared against
+    /// the LIVE session, not a record of our last call, so a category another
+    /// component set directly, or a session reset by the media server, is
+    /// still corrected. A throw (common during interruptions) marks the
+    /// claims for re-apply and is rethrown.
+    private func applyCurrentClaims() throws {
+        let claims = state.withLock { $0.claims }
+        guard !claims.isEmpty else { return markApplied() }
+        let target = Self.resolvedCategory(for: claims)
+        let live = session()
+        if live.category == target.category, live.mode == target.mode, live.categoryOptions == target.options { return markApplied() }
+        do {
+            try live.setCategory(target.category, mode: target.mode, options: target.options)
+            markApplied()
+        } catch {
+            state.withLock { $0.needsReapply = true }
+            throw error
         }
     }
+
+    private func markApplied() {
+        state.withLock { $0.needsReapply = false }
+    }
+
+    /// Takes `applyLock` itself. For callers with no one to hand the error to:
+    /// a release and the session-event re-applies.
+    private func applyCurrentClaimsLoggingFailure(trigger: String) {
+        applyLock.withLock {
+            do {
+                try applyCurrentClaims()
+            } catch {
+                debugLog("[AudioSession] setCategory failed on \(trigger); re-applied at the next interruption end, media reset, claim or release: \(error.localizedDescription)", level: .warning)
+            }
+        }
+    }
+
+    // MARK: - Session events
+
+    /// Re-applies the live claims after an interruption ends, when a failed
+    /// apply left them unapplied. The category is re-applied whatever the
+    /// system recommends about resuming; the claimants decide about that.
+    /// Before iOS 27 the end is the interruption notification's `.ended`;
+    /// from iOS 27 it is the resumption recommendation, which replaces it.
+    private func observeInterruptionEnd() {
+        if #available(iOS 27, *) {
+            observe(AVAudioSession.resumptionRecommendationNotification) { coordinator, _ in
+                coordinator.reapplyIfMarked(trigger: "resumption recommendation")
+            }
+        } else {
+            observe(AVAudioSession.interruptionNotification) { coordinator, notification in
+                coordinator.reapplyIfInterruptionEnded(notification)
+            }
+        }
+    }
+
+    /// A media-services reset puts the session back to its defaults, so the
+    /// live claims are re-applied whether or not an earlier apply failed.
+    private func observeMediaServicesReset() {
+        observe(AVAudioSession.mediaServicesWereResetNotification) { coordinator, _ in
+            coordinator.applyCurrentClaimsLoggingFailure(trigger: "media services reset")
+        }
+    }
+
+    /// Runs `handler` on the posting thread for each `name`, holding the
+    /// coordinator weakly so the kept token doesn't keep it alive.
+    private func observe(
+        _ name: Notification.Name,
+        _ handler: @escaping @Sendable (AudioSessionCoordinator, Notification) -> Void
+    ) {
+        observers.add(notifications.addObserver(forName: name, object: nil, queue: nil) { [weak self] notification in
+            guard let self else { return }
+            handler(self, notification)
+        })
+    }
+
+    private func reapplyIfMarked(trigger: String) {
+        guard state.withLock({ $0.needsReapply }) else { return }
+        applyCurrentClaimsLoggingFailure(trigger: trigger)
+    }
+
+    private func reapplyIfInterruptionEnded(_ notification: Notification) {
+        let typeValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        guard typeValue.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .ended else { return }
+        reapplyIfMarked(trigger: "interruption end")
+    }
 }
+
+/// `setCategory` failed for a claim. The claim was dropped.
+struct AudioSessionClaimError: LocalizedError {
+    let requested: AudioSessionCoordinator.Mode
+    let underlying: any Error
+
+    var errorDescription: String? {
+        "Audio session category for \(requested) failed: \(underlying.localizedDescription)"
+    }
+}
+
+/// The parts of `AVAudioSession` the coordinator reads and sets. The app
+/// uses the shared `AVAudioSession`; tests use a stand-in.
+protocol AudioCategorySession {
+    var category: AVAudioSession.Category { get }
+    var mode: AVAudioSession.Mode { get }
+    var categoryOptions: AVAudioSession.CategoryOptions { get }
+    func setCategory(
+        _ category: AVAudioSession.Category,
+        mode: AVAudioSession.Mode,
+        options: AVAudioSession.CategoryOptions
+    ) throws
+}
+
+extension AVAudioSession: AudioCategorySession {}

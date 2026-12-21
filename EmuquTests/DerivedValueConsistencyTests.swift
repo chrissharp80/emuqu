@@ -118,7 +118,7 @@ final class DerivedValueConsistencyTests: XCTestCase {
                     sleepData: night(napMinutes: nil), vitals: vitals, typicalSleepHours: 7
                 ),
                 trainingContext: nil, config: boundaryInputs.context.scoringConfig, referenceDate: start
-            )
+            ).scoredForTest
             let facts = breakdown.factors.first { $0.label == "Vitals" }?.facts?.vitals
             XCTAssertEqual(facts?.sleepHR, c.scored ? c.restingHR : nil, c.name)
             XCTAssertEqual(facts?.sleepHRScore != nil, c.scored, c.name)

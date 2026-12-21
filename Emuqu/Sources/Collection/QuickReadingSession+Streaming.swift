@@ -36,6 +36,7 @@ extension QuickReadingSession {
         let session = HRVSession(sessionType: .quick, deviceProvenance: DeviceProvenance.current(
             deviceId: strapRecorder.linkState.connectedDeviceId ?? "unknown",
             deviceModel: strapRecorder.linkState.connectedDeviceType?.displayName ?? "Polar device",
+            deviceType: strapRecorder.linkState.connectedDeviceType,
             firmwareVersion: nil,
             recordingMode: .streaming
         ))
@@ -157,7 +158,7 @@ extension QuickReadingSession {
     func stopStreamingSession() async -> HRVSession? {
         guard streamingLifecycle.isStreamingMode else { return nil }
         if streamingLifecycle.isOvernightStreaming {
-            debugLog("[RRCollector] ⚠️ stopStreamingSession() called during overnight streaming - redirecting to stopOvernightStreaming()")
+            debugLog("[RRCollector] ⚠️ stopStreamingSession() called during overnight streaming - redirecting to stopOvernightStreaming()", level: .warning)
             return await overnightStreaming.stopOvernightStreaming()
         }
         let claim = sessionState.claimRecorder()

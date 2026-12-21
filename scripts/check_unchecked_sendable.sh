@@ -33,7 +33,6 @@ ALLOWLIST=(
     # WorkoutStartCue: the start announcement synthesizer is driven from one
     # detached task so it never queues behind the recording view's first mount.
     "Emuqu/Sources/Collection/WorkoutStartCue.swift"
-    "Emuqu/Sources/Services/ActiveRouteSession.swift"
     "Emuqu/Sources/Services/AmbientLocationService.swift"
     "Emuqu/Sources/Services/BreadcrumbStore.swift"
     # WatchConnectivityBridge+Session: WCSession's reply handler is not

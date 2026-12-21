@@ -168,6 +168,9 @@ extension FitnessSummaryCards {
             if let row = summary.hrRow {
                 routeHistoryRow(label: String(localized: "Avg HR", bundle: LanguageManager.appBundle), today: row.today, baseline: row.baseline, deltaCaption: row.deltaCaption)
             }
+            if summary.unreadableWorkouts > 0 {
+                routeHistoryUnreadableCaption(priorCount: summary.priorCount, unreadable: summary.unreadableWorkouts)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -192,6 +195,9 @@ extension FitnessSummaryCards {
 
     struct RouteHistorySummary {
         let priorCount: Int
+        /// Workouts the walk could not read; whether they were on this route
+        /// is unknowable, since the route name is only in the decoded session.
+        let unreadableWorkouts: Int
         let paceRow: ComparisonRow?
         let hrRow: ComparisonRow?
 
@@ -211,26 +217,44 @@ extension FitnessSummaryCards {
         unitsResolved: UnitsPreference,
         archive: SessionArchive
     ) -> RouteHistorySummary? {
-        let candidates = priorRuns(ofRoute: routeName, excluding: session.id, archive: archive)
+        let prior = priorRuns(ofRoute: routeName, excluding: session.id, archive: archive)
+        let candidates = prior.runs
         guard !candidates.isEmpty else { return nil }
         let baseline = RouteBaseline(priorRuns: candidates)
         return RouteHistorySummary(
             priorCount: candidates.count,
+            unreadableWorkouts: prior.unreadableWorkouts,
             paceRow: paceComparisonRow(session: session, baseline: baseline, unitsResolved: unitsResolved),
             hrRow: hrComparisonRow(session: session, baseline: baseline)
         )
     }
 
-    /// The most recent 20 other workouts the route recogniser matched to the
-    /// same named route. `entries` is newest first and the walk is lazy, so
-    /// decoding stops once 20 matches are found.
-    nonisolated private static func priorRuns(ofRoute routeName: String, excluding sessionId: UUID, archive: SessionArchive) -> [HRVSession] {
-        archive.store.entries.lazy
-            .filter { $0.sessionType == .workout && $0.sessionId != sessionId }
-            .compactMap { try? archive.retrieveLightweight($0.sessionId) }
-            .filter { $0.workoutMetadata?.recognizedRouteName == routeName }
-            .prefix(20)
-            .sorted { $0.startDate > $1.startDate }
+    /// The prior runs a route comparison is made from, and how many workouts
+    /// on the way could not be read.
+    struct PriorRuns {
+        let runs: [HRVSession]
+        let unreadableWorkouts: Int
+    }
+
+    /// How many prior runs of a route the comparison uses.
+    nonisolated static let routeComparisonRunLimit = 20
+
+    /// The most recent `routeComparisonRunLimit` other workouts the route
+    /// recogniser matched to the same named route, newest first. `entries` is
+    /// newest first, so decoding stops once enough matches are found. A
+    /// workout that cannot be read is counted, not skipped silently.
+    nonisolated static func priorRuns(ofRoute routeName: String, excluding sessionId: UUID, archive: SessionArchive) -> PriorRuns {
+        var runs: [HRVSession] = []
+        var unreadable = 0
+        for entry in archive.store.entries where entry.sessionType == .workout && entry.sessionId != sessionId {
+            guard runs.count < routeComparisonRunLimit else { break }
+            guard let run = archive.retrieveLightweightOrLog(entry.sessionId, caller: "FitnessSummaryCards.priorRuns") else {
+                unreadable += 1
+                continue
+            }
+            if run.workoutMetadata?.recognizedRouteName == routeName { runs.append(run) }
+        }
+        return PriorRuns(runs: runs.sorted { $0.startDate > $1.startDate }, unreadableWorkouts: unreadable)
     }
 
     /// Today's pace from this session's metadata, against the weighted baseline.
@@ -577,6 +601,15 @@ private func routeHistoryHeader(_ routeName: String, priorCount: Int) -> some Vi
             .font(.caption)
             .foregroundStyle(AppTheme.textTertiary)
     }
+}
+
+/// Says the comparison is based on the runs read, and how many workouts
+/// could not be read.
+@MainActor
+private func routeHistoryUnreadableCaption(priorCount: Int, unreadable: Int) -> some View {
+    Text(String(localized: "Runs compared: \(priorCount). Workouts that couldn't be read: \(unreadable).", bundle: LanguageManager.appBundle))
+        .font(.caption2)
+        .foregroundStyle(AppTheme.textTertiary)
 }
 
 @MainActor

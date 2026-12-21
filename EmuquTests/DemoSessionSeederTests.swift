@@ -250,6 +250,36 @@ final class DemoSessionSeederTests: XCTestCase {
         XCTAssertEqual(Set(sent), Set(sample.map(\.id)), "Every sample night, and only those, is deleted from iCloud")
     }
 
+    /// Ledger bytes that no longer decode: removal still finds the sample
+    /// nights by their tag, the bytes are kept aside rather than cleared, and
+    /// the settings baseline is left as it is, since the one from before the
+    /// sample nights is unknown.
+    func testAnUnreadableLedgerIsKeptAndRemovalStillWorks() async throws {
+        let collector = RRCollector(polarManager: PolarManager(), healthKit: HealthKitManager.forTests(), archive: archive, settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "DemoSessionSeederTests-\(UUID().uuidString)"))
+        var library = SampleDataLibrary(collector: collector) { _ in }
+        library.defaults = defaults
+        let garbage = Data("not a ledger".utf8)
+        defaults.set(garbage, forKey: SampleDataLibrary.ledgerKey)
+        let plans = Array(DemoSessionSeeder.nightPlans(now: noonToday, calendar: calendar).suffix(3))
+        let seeded = try await DemoSessionSeeder.seed(
+            plans, into: archive, pipeline: try stubPipeline(), finalize: { $0 }, progress: { _, _ in }
+        )
+        let baselineBefore = collector.settingsManager.settings.baselineRMSSD
+
+        let removed = try await library.remove()
+
+        XCTAssertEqual(removed, seeded.count)
+        XCTAssertEqual(defaults.data(forKey: SampleDataLibrary.undecodableLedgerKey), garbage)
+        XCTAssertEqual(collector.settingsManager.settings.baselineRMSSD, baselineBefore)
+    }
+
+    /// A ledger written with fewer fields decodes, each missing one at its default.
+    func testALedgerMissingFieldsStillDecodes() throws {
+        let ledger = try JSONDecoder().decode(SampleDataLibrary.Ledger.self, from: Data(#"{"sessionIds":[]}"#.utf8))
+        XCTAssertEqual(ledger, SampleDataLibrary.Ledger())
+    }
+
     // MARK: - Settings search
 
     func testSettingsSearchFindsSampleData() {

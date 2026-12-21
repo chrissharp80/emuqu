@@ -86,6 +86,59 @@ final class WorkoutRecoveryResolversTests: XCTestCase {
         XCTAssertTrue(resolved.isEmpty, "an explicit empty override must not fall back")
     }
 
+    // MARK: - resolvedRR: the beats the trim cut
+
+    /// The auto-trim's cut comes back exactly: kept and cut together are the
+    /// series it trimmed, in order, so a caller can keep the cut before it
+    /// marks the strap's recording saved.
+    func testTheAutoTrimReturnsExactlyTheBeatsItCut() {
+        let series = beats(count: 400, rrMs: 500) + beats(count: 400, rrMs: 1400, startingAt: 200_000)
+        let resolved = WorkoutRecoveryService.resolvedRR(
+            diskPoints: [], strapPoints: nil, overridePoints: series,
+            autoTrimOverride: true, sessionId: sessionID, startDate: start
+        )
+        XCTAssertFalse(resolved.droppedTail.isEmpty)
+        XCTAssertEqual((resolved.points + resolved.droppedTail).map(\.t_ms), series.map(\.t_ms))
+    }
+
+    /// A trim that cuts nothing returns no cut, so nothing is written and the
+    /// recording is marked saved as before.
+    func testATrimThatCutsNothingReturnsNoCut() {
+        let steady = beats(count: 400, rrMs: 500)
+        let resolved = WorkoutRecoveryService.resolvedRR(
+            diskPoints: [], strapPoints: nil, overridePoints: steady,
+            autoTrimOverride: true, sessionId: sessionID, startDate: start
+        )
+        XCTAssertTrue(resolved.droppedTail.isEmpty)
+        XCTAssertEqual(resolved.points.count, steady.count)
+    }
+
+    /// A crash recovery's merged beats report their cut the same way.
+    func testACrashRecoveryReportsTheBeatsItsTrimCut() {
+        let disk = beats(count: 400, rrMs: 500) + beats(count: 400, rrMs: 1400, startingAt: 200_000)
+        let resolved = WorkoutRecoveryService.resolvedRR(
+            diskPoints: disk, strapPoints: nil, overridePoints: nil,
+            autoTrimOverride: false, sessionId: sessionID, startDate: start
+        )
+        XCTAssertTrue(resolved.endIsFinal)
+        XCTAssertEqual((resolved.points + resolved.droppedTail).map(\.t_ms), disk.map(\.t_ms))
+    }
+
+    // MARK: - trimCut
+
+    /// A review trim keeps what `WorkoutAnalyzer.rrPoints(_:endingAt:sessionStart:)`
+    /// keeps, and cuts exactly the rest.
+    func testAReviewTrimCutsExactlyTheBeatsPastItsEnd() {
+        let points = beats(count: 600, rrMs: 1000)
+        let cut = SessionRecoveryCoordinator.trimCut(points, atSec: 300, sessionStart: start, sessionEnd: start.addingTimeInterval(600))
+        XCTAssertEqual(
+            cut.kept.map(\.t_ms),
+            WorkoutAnalyzer.rrPoints(points, endingAt: start.addingTimeInterval(300), sessionStart: start).map(\.t_ms)
+        )
+        XCTAssertEqual((cut.kept + cut.dropped).map(\.t_ms), points.map(\.t_ms))
+        XCTAssertEqual(cut.workoutStart, start)
+    }
+
     // MARK: - resolveRRPoints: single-source paths
 
     func testDiskOnlyIsUsedWhenNoStrapRecordingExists() {

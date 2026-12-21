@@ -2,8 +2,8 @@
 import XCTest
 
 /// The phone-side Watch transport rules that need no paired Watch: the
-/// send-timeout circuit breaker, and which queued user-info transfer a new one
-/// replaces.
+/// send-timeout circuit breaker, the live-state send gate, and which queued
+/// user-info transfer a new one replaces.
 final class WatchSendTransportTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_000_000)
 
@@ -46,6 +46,43 @@ final class WatchSendTransportTests: XCTestCase {
     func testTimeoutsWhileOpenDoNotExtendTheCooldown() {
         let held = breaker(timeoutsAt: [0, 1, 2, 10, 20])
         XCTAssertFalse(held.isOpen(at: start.addingTimeInterval(2 + WatchSendTimeoutBreaker.cooldown)))
+    }
+
+    // MARK: - Live-state send gate
+
+    /// A reply-carrying send closes the gate; a tick while it is out is
+    /// held; the reply (or the error, which settles the same way) opens it.
+    func testAReplyCarryingSendHoldsLaterTicksUntilItSettles() {
+        var gate = WatchLiveStateSendGate()
+        XCTAssertEqual(gate.admit(.repliesToLiveState), .awaitingReply)
+        XCTAssertEqual(gate.admit(.repliesToLiveState), .heldForReply)
+        gate.settle()
+        XCTAssertEqual(gate.admit(.repliesToLiveState), .awaitingReply)
+    }
+
+    func testTwoTicksWhileASendIsOutMakeOneSend() {
+        var gate = WatchLiveStateSendGate()
+        let modes = (0..<3).map { _ in gate.admit(.repliesToLiveState) }
+        XCTAssertEqual(modes.filter { $0 == .awaitingReply }.count, 1)
+        XCTAssertEqual(modes.filter { $0 == .heldForReply }.count, 2)
+    }
+
+    /// An older Watch build that never advertised replies keeps today's send
+    /// with no reply handler on every tick, guarded by the timeout breaker.
+    func testAWatchWithoutTheKeyKeepsTheSendWithoutReply() {
+        var gate = WatchLiveStateSendGate()
+        let capability = WatchLiveStateCapability.from(watchContext: ["type": "stopWorkoutFromWatch"])
+        XCTAssertEqual(capability, .sendWithoutReply)
+        XCTAssertEqual(gate.admit(capability), .withoutReply)
+        XCTAssertEqual(gate.admit(capability), .withoutReply)
+        XCTAssertFalse(gate.isSendInFlight)
+    }
+
+    func testTheContextKeyMarksAWatchThatReplies() {
+        let context: [String: Any] = [WatchLiveStateCapability.replySupportKey: true, "ts": 1.0]
+        XCTAssertEqual(WatchLiveStateCapability.from(watchContext: context), .repliesToLiveState)
+        let off: [String: Any] = [WatchLiveStateCapability.replySupportKey: false]
+        XCTAssertEqual(WatchLiveStateCapability.from(watchContext: off), .sendWithoutReply)
     }
 
     // MARK: - Superseded user-info transfers

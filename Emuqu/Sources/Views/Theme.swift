@@ -452,23 +452,23 @@ enum AppTheme {
     // MARK: - Data Source Helpers
 
     /// Color for the given data-source key.
-    @MainActor static func dataSourceColor(_ source: String) -> Color {
+    @MainActor static func dataSourceColor(_ source: DataSource?) -> Color {
         switch source {
-        case "composite": softGold
-        case "internal": sage
-        case "streaming": primary
-        default: textSecondary
+        case .composite?: softGold
+        case .internal?: sage
+        case .streaming?: primary
+        case nil: textSecondary
         }
     }
 
     /// Human-readable label for the given data-source key.
-    static func dataSourceLabel(_ source: String) -> String {
+    static func dataSourceLabel(_ source: DataSource?) -> String {
         switch source {
-        case "composite": String(localized: "Streamed + Strap", bundle: LanguageManager.appBundle)
-        case "internal": String(localized: "Strap", bundle: LanguageManager.appBundle)
-        case "streaming": String(localized: "Streamed", bundle: LanguageManager.appBundle)
+        case .composite?: String(localized: "Streamed + Strap", bundle: LanguageManager.appBundle)
+        case .internal?: String(localized: "Strap", bundle: LanguageManager.appBundle)
+        case .streaming?: String(localized: "Streamed", bundle: LanguageManager.appBundle)
         // Not shown raw: the key is internal English text.
-        default: String(localized: "Unknown", bundle: LanguageManager.appBundle)
+        case nil: String(localized: "Unknown", bundle: LanguageManager.appBundle)
         }
     }
 

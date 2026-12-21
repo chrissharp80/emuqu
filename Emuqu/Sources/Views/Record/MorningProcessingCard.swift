@@ -244,7 +244,7 @@ struct MorningProcessingCard: View {
             // The shared wording (`AppTheme.dataSourceLabel`), as the morning
             // report's data-source card shows it. An unrecognised raw tag has
             // no translation; show no row rather than untranslated English.
-            ["composite", "internal", "streaming"].contains(source) ? AppTheme.dataSourceLabel(source) : nil
+            DataSource(rawValue: source).map { AppTheme.dataSourceLabel($0) }
         }
     }
 

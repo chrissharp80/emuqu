@@ -98,7 +98,14 @@ final class AmbientLocationService: NSObject, @unchecked Sendable {
     /// foreground. The stream runs only in the foreground (`stop()` on
     /// background), at a hundred metres' accuracy behind a 50 m filter, so a
     /// still user costs little.
+    ///
+    /// Must run on the main thread: Core Location calls the delegate on the
+    /// run loop of the thread that created the manager. `EmuquApp.init`
+    /// touches the service on main in every launch, so it is built there
+    /// before any off-main reader; the assertion catches an off-main first
+    /// touch in debug builds and UI tests.
     init(roadGeocoding: @escaping @MainActor @Sendable () -> RoadGeocodingService) {
+        assert(Thread.isMainThread, "AmbientLocationService must be created on the main thread")
         self.roadGeocoding = roadGeocoding
         super.init()
         manager.delegate = self

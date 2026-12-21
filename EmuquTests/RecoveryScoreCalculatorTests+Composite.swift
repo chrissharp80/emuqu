@@ -25,7 +25,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: defaultConfig
-        )
+        ).scoredForTest
         XCTAssertEqual(breakdown.tier, 1)
         XCTAssertEqual(breakdown.factors.count, 1)
         XCTAssertEqual(breakdown.factors.first?.label, "HRV")
@@ -47,7 +47,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: ctx,
             config: breakConfig
-        )
+        ).scoredForTest
         // Training should be excluded due to training break
         XCTAssertEqual(breakdown.tier, 1)
     }
@@ -64,7 +64,7 @@ extension RecoveryScoreCalculatorTests {
         let rested = TrainingContext(atl: 5, ctl: 50, tsb: 45, yesterdayTrimp: 0, vo2Max: nil, daysSinceHardWorkout: 9, recentWorkouts: nil)
         let loaded = TrainingContext(atl: 120, ctl: 40, tsb: -80, yesterdayTrimp: 300, vo2Max: nil, daysSinceHardWorkout: 0, recentWorkouts: nil)
         let scores = [nil, rested, loaded].map {
-            RecoveryScoreCalculator.calculateWithBreakdown(inputs, trainingContext: $0, config: defaultConfig).compositeScore
+            RecoveryScoreCalculator.calculateWithBreakdown(inputs, trainingContext: $0, config: defaultConfig).scoredForTest.compositeScore
         }
         XCTAssertEqual(Set(scores).count, 1, "Training context changed the composite: \(scores)")
     }
@@ -84,7 +84,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: noSleepConfig
-        )
+        ).scoredForTest
         XCTAssertEqual(breakdown.tier, 1)
     }
 
@@ -119,7 +119,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: defaultConfig
-        )
+        ).scoredForTest
 
         XCTAssertEqual(breakdown.tier, 3)
         let byLabel = Dictionary(uniqueKeysWithValues: breakdown.factors.map { ($0.label, $0) })
@@ -163,7 +163,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: defaultConfig
-        )
+        ).scoredForTest
         let byLabel = Dictionary(uniqueKeysWithValues: breakdown.factors.map { ($0.label, $0) })
         let vitalsFactor = try? XCTUnwrap(byLabel["Vitals"])
         XCTAssertNotNil(vitalsFactor)
@@ -187,7 +187,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: defaultConfig
-        )
+        ).scoredForTest
         XCTAssertEqual(breakdown.tier, 2)
         let labels = Set(breakdown.factors.map(\.label))
         XCTAssertEqual(labels, ["HRV", "Sleep"])
@@ -223,7 +223,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: comebackConfig
-        )
+        ).scoredForTest
         let byLabel = Dictionary(uniqueKeysWithValues: breakdown.factors.map { ($0.label, $0) })
         XCTAssertEqual(byLabel["HRV"]?.weight ?? -1.0, 0.80, accuracy: 0.0001)
         XCTAssertEqual(byLabel["Sleep"]?.weight ?? -1.0, 0.20, accuracy: 0.0001)
@@ -383,7 +383,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: config
-        )
+        ).scoredForTest
 
         XCTAssertEqual(breakdown.tier, 2)
         let byLabel = Dictionary(uniqueKeysWithValues: breakdown.factors.map { ($0.label, $0) })
@@ -414,7 +414,7 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: config
-        )
+        ).scoredForTest
 
         XCTAssertEqual(breakdown.tier, 2)
         let byLabel = Dictionary(uniqueKeysWithValues: breakdown.factors.map { ($0.label, $0) })
@@ -503,6 +503,6 @@ extension RecoveryScoreCalculatorTests {
             ),
             trainingContext: nil,
             config: defaultConfig
-        )
+        ).scoredForTest
     }
 }

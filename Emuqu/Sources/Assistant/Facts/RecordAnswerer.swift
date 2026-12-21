@@ -302,6 +302,20 @@ extension RecordAnswerer {
 
     static let number = AnalyzeDataReport.analyzeDataNumber
 
+    /// The reply when an Apple Health read behind the answer failed or timed
+    /// out (`isUnanswered`): it says nothing about whether there is data.
+    static let healthUnanswered = "Apple Health couldn't be read just now. Try again in a moment."
+
+    /// Whether `value` is a Health-backed lookup that went unanswered rather
+    /// than one that found nothing: `.missing(.notYetComputed)`, the reason
+    /// an unanswered read carries (`HealthFactAnswer.unanswered`,
+    /// `UserProfileNamespace.profileFieldValue`). Any other missing reason
+    /// (an unknown key, partial data) is not a Health read that failed.
+    static func isUnanswered(_ value: FactValue) -> Bool {
+        guard case let .missing(reason, _) = value else { return false }
+        return reason == .notYetComputed
+    }
+
     static func string(_ value: FactValue) -> String? {
         if case let .string(text) = value { return text }
         return nil

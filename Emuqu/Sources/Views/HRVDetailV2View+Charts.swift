@@ -474,15 +474,15 @@ extension HRVDetailV2View {
     var timeDomainGrid: some View {
         let td = result.timeDomain
         return metricGrid([
-            ("Mean RR", String(format: "%.0f ms", locale: LanguageManager.appLocale, td.meanRR)),
-            ("SDNN", result.markingEstimate(String(format: "%.1f ms", locale: LanguageManager.appLocale, td.sdnn), for: .sdnn)),
-            ("RMSSD", String(format: "%.1f ms", locale: LanguageManager.appLocale, td.rmssd)),
-            ("pNN50", result.markingEstimate(String(format: "%.1f%%", locale: LanguageManager.appLocale, td.pnn50), for: .pnn50)),
-            ("SDSD", result.markingEstimate(String(format: "%.1f ms", locale: LanguageManager.appLocale, td.sdsd), for: .sdsd)),
-            ("HR range", result.markingEstimate(String(localized: "\(Int(td.minHR.rounded()))–\(Int(td.maxHR.rounded())) bpm", bundle: LanguageManager.appBundle), for: .hrRange)),
-            ("Mean HR", String(localized: "\(Int(td.meanHR.rounded())) bpm", bundle: LanguageManager.appBundle)),
-            ("SD HR", result.markingEstimate(String(format: "%.1f bpm", locale: LanguageManager.appLocale, td.sdHR), for: .sdHR)),
-            ("HRV TI", td.triangularIndex.map { String(format: "%.1f", locale: LanguageManager.appLocale, $0) } ?? "—")
+            (.timeDomain(.meanRR), String(format: "%.0f ms", locale: LanguageManager.appLocale, td.meanRR)),
+            (.timeDomain(.sdnn), result.markingEstimate(String(format: "%.1f ms", locale: LanguageManager.appLocale, td.sdnn), for: .sdnn)),
+            (.timeDomain(.rmssd), String(format: "%.1f ms", locale: LanguageManager.appLocale, td.rmssd)),
+            (.timeDomain(.pnn50), result.markingEstimate(String(format: "%.1f%%", locale: LanguageManager.appLocale, td.pnn50), for: .pnn50)),
+            (.timeDomain(.sdsd), result.markingEstimate(String(format: "%.1f ms", locale: LanguageManager.appLocale, td.sdsd), for: .sdsd)),
+            (.timeDomain(.hrRange), result.markingEstimate(String(localized: "\(Int(td.minHR.rounded()))–\(Int(td.maxHR.rounded())) bpm", bundle: LanguageManager.appBundle), for: .hrRange)),
+            (.timeDomain(.meanHR), String(localized: "\(Int(td.meanHR.rounded())) bpm", bundle: LanguageManager.appBundle)),
+            (.timeDomain(.sdHR), result.markingEstimate(String(format: "%.1f bpm", locale: LanguageManager.appLocale, td.sdHR), for: .sdHR)),
+            (.timeDomain(.triangularIndex), td.triangularIndex.map { String(format: "%.1f", locale: LanguageManager.appLocale, $0) } ?? "—")
         ])
     }
 
@@ -490,12 +490,12 @@ extension HRVDetailV2View {
     var frequencyDomainGrid: some View {
         if let fd = result.frequencyDomain {
             metricGrid([
-                ("LF", String(format: "%.0f ms²", locale: LanguageManager.appLocale, fd.lf)),
-                ("HF", String(format: "%.0f ms²", locale: LanguageManager.appLocale, fd.hf)),
-                ("Total power", String(format: "%.0f ms²", locale: LanguageManager.appLocale, fd.totalPower)),
-                ("LF n.u.", fd.lfNu.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-                ("HF n.u.", fd.hfNu.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-                ("LF/HF", fd.lfHfRatio.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—")
+                (.frequency(.lf), String(format: "%.0f ms²", locale: LanguageManager.appLocale, fd.lf)),
+                (.frequency(.hf), String(format: "%.0f ms²", locale: LanguageManager.appLocale, fd.hf)),
+                (.frequency(.totalPower), String(format: "%.0f ms²", locale: LanguageManager.appLocale, fd.totalPower)),
+                (.frequency(.lfNu), fd.lfNu.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+                (.frequency(.hfNu), fd.hfNu.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+                (.frequency(.lfHfRatio), fd.lfHfRatio.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—")
             ])
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -513,14 +513,14 @@ extension HRVDetailV2View {
     var nonlinearGrid: some View {
         let nl = result.nonlinear
         return metricGrid([
-            ("SD1", result.markingEstimate(String(format: "%.1f ms", locale: LanguageManager.appLocale, nl.sd1), for: .sd1)),
-            ("SD2", result.markingEstimate(String(format: "%.1f ms", locale: LanguageManager.appLocale, nl.sd2), for: .sd2)),
-            ("SD1/SD2", result.markingEstimate(String(format: "%.2f", locale: LanguageManager.appLocale, nl.sd1Sd2Ratio), for: .sd1Sd2Ratio)),
-            ("DFA α1", nl.dfaAlpha1.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-            ("DFA α2", nl.dfaAlpha2.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-            ("α1 R²", nl.dfaAlpha1R2.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-            ("SampEn", nl.sampleEntropy.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-            ("ApEn", nl.approxEntropy.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—")
+            (.nonlinear(.sd1), result.markingEstimate(String(format: "%.1f ms", locale: LanguageManager.appLocale, nl.sd1), for: .sd1)),
+            (.nonlinear(.sd2), result.markingEstimate(String(format: "%.1f ms", locale: LanguageManager.appLocale, nl.sd2), for: .sd2)),
+            (.nonlinear(.sd1Sd2Ratio), result.markingEstimate(String(format: "%.2f", locale: LanguageManager.appLocale, nl.sd1Sd2Ratio), for: .sd1Sd2Ratio)),
+            (.nonlinear(.dfaAlpha1), nl.dfaAlpha1.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+            (.nonlinear(.dfaAlpha2), nl.dfaAlpha2.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+            (.nonlinear(.alpha1R2), nl.dfaAlpha1R2.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+            (.nonlinear(.sampleEntropy), nl.sampleEntropy.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+            (.nonlinear(.approxEntropy), nl.approxEntropy.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—")
         ])
     }
 
@@ -528,12 +528,12 @@ extension HRVDetailV2View {
     var ansGrid: some View {
         if let ans = result.ansMetrics {
             metricGrid([
-                ("Stress", ans.stressIndex.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-                ("PNS", ans.pnsIndex.map { String(format: "%+.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-                ("SNS", ans.snsIndex.map { String(format: "%+.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-                ("Resp rate", ans.respirationRate.map { String(format: "%.1f br/min", locale: LanguageManager.appLocale, $0) } ?? "—"),
-                ("Readiness", ans.readinessScore.map { String(format: "%.1f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-                ("Nocturnal HR dip", ans.nocturnalHRDip.map { String(format: "%.0f%%", locale: LanguageManager.appLocale, $0) } ?? "—")
+                (.ans(.stress), ans.stressIndex.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+                (.ans(.pns), ans.pnsIndex.map { String(format: "%+.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+                (.ans(.sns), ans.snsIndex.map { String(format: "%+.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+                (.ans(.respirationRate), ans.respirationRate.map { String(format: "%.1f br/min", locale: LanguageManager.appLocale, $0) } ?? "—"),
+                (.ans(.readiness), ans.readinessScore.map { String(format: "%.1f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+                (.ans(.nocturnalHRDip), ans.nocturnalHRDip.map { String(format: "%.0f%%", locale: LanguageManager.appLocale, $0) } ?? "—")
             ])
         } else {
             Text(String(localized: "ANS indexes unavailable for this reading.", bundle: LanguageManager.appBundle))
@@ -547,55 +547,33 @@ extension HRVDetailV2View {
     /// numbers are the RMSSD / α1 already in the grid.
     var qualityGrid: some View {
         metricGrid([
-            ("Window beats", result.cleanBeatCountText),
-            ("Artifacts", String(format: "%.1f%%", locale: LanguageManager.appLocale, result.artifactPercentage)),
-            ("Window classification", result.displayWindowClassification ?? "—")
+            (.quality(.windowBeats), result.cleanBeatCountText),
+            (.quality(.artifacts), String(format: "%.1f%%", locale: LanguageManager.appLocale, result.artifactPercentage)),
+            (.quality(.windowClassification), result.displayWindowClassification ?? "—")
         ])
-    }
-
-    /// On-screen names for the grid's English metric keys. The English key
-    /// still drives the info sheet and the compare sheet; abbreviations
-    /// (RMSSD, SDNN, LF…) are the same in every language.
-    static func localizedMetricName(_ key: String) -> String {
-        let bundle = LanguageManager.appBundle
-        switch key {
-        case "Mean RR": return String(localized: "Mean RR", bundle: bundle)
-        case "HR range": return String(localized: "HR range", bundle: bundle)
-        case "Mean HR": return String(localized: "Mean HR", bundle: bundle)
-        case "SD HR": return String(localized: "SD HR", bundle: bundle)
-        case "Total power": return String(localized: "Total Power", bundle: bundle)
-        case "Stress": return String(localized: "Stress", bundle: bundle)
-        case "Resp rate": return String(localized: "Respiratory rate", bundle: bundle)
-        case "Readiness": return String(localized: "Readiness", bundle: bundle)
-        case "Nocturnal HR dip": return String(localized: "Nocturnal HR dip", bundle: bundle)
-        case "Window beats": return String(localized: "Window beats", bundle: bundle)
-        case "Artifacts": return String(localized: "Artifacts", bundle: bundle)
-        case "Window classification": return String(localized: "Window classification", bundle: bundle)
-        default: return key
-        }
     }
 
     /// Every metric row carries a tappable
     /// ⓘ that opens the Metric Guide article in a sheet, AND a
     /// long-press → "Compare to history" sheet that plots the metric's
     /// trend against the user's recent baseline.
-    func metricGrid(_ entries: [(String, String)]) -> some View {
+    func metricGrid(_ entries: [(EngineRoomMetric, String)]) -> some View {
         let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
         return LazyVGrid(columns: cols, spacing: 8) {
             ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
-                metricCell(name: entry.0, value: entry.1)
+                metricCell(metric: entry.0, value: entry.1)
             }
         }
     }
 
     /// Long-press opens "Compare to history"; VoiceOver users get the same
     /// sheet as a named custom action.
-    private func metricCell(name: String, value: String) -> some View {
+    private func metricCell(metric: EngineRoomMetric, value: String) -> some View {
         HStack(spacing: 6) {
-            Text(verbatim: Self.localizedMetricName(name))
+            Text(verbatim: metric.localizedName)
                 .font(.system(size: dt12))
                 .foregroundStyle(AppTheme.textTertiary)
-            metricInfoButton(name: name)
+            metricInfoButton(metric: metric)
             Spacer(minLength: 4)
             Text(verbatim: value)
                 .font(.system(size: dt13, weight: .medium).monospacedDigit())
@@ -606,29 +584,29 @@ extension HRVDetailV2View {
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.cardBackground))
         .contentShape(Rectangle())
-        .onLongPressGesture(minimumDuration: 0.5) { openCompare(name) }
-        .accessibilityActions { compareAction(name) }
+        .onLongPressGesture(minimumDuration: 0.5) { openCompare(metric) }
+        .accessibilityActions { compareAction(metric) }
     }
 
     /// VoiceOver's route to "Compare to history", absent where there is
     /// nothing to plot.
     @ViewBuilder
-    private func compareAction(_ name: String) -> some View {
-        if MetricCompareToHistorySheet.canCompare(name) {
-            Button(String(localized: "Compare to history", bundle: LanguageManager.appBundle)) { openCompare(name) }
+    private func compareAction(_ metric: EngineRoomMetric) -> some View {
+        if metric.isPlottable {
+            Button(String(localized: "Compare to history", bundle: LanguageManager.appBundle)) { openCompare(metric) }
         }
     }
 
     /// Metrics with nothing to plot (the window classification) have no
     /// history sheet.
-    private func openCompare(_ name: String) {
-        guard MetricCompareToHistorySheet.canCompare(name) else { return }
-        compareSheetMetric = name
+    private func openCompare(_ metric: EngineRoomMetric) {
+        guard metric.isPlottable else { return }
+        compareSheetMetric = metric
     }
 
-    private func metricInfoButton(name: String) -> some View {
+    private func metricInfoButton(metric: EngineRoomMetric) -> some View {
         Button {
-            infoSheetMetric = name
+            infoSheetMetric = metric
         } label: {
             Image(systemName: "info.circle")
                 .font(.system(size: dt11))
@@ -640,7 +618,7 @@ extension HRVDetailV2View {
         // 44 pt tap target that lays out at the glyph's size, so the grid
         // cells don't grow.
         .padding(-14)
-        .accessibilityLabel(Text(String(localized: "About \(Self.localizedMetricName(name))", bundle: LanguageManager.appBundle)))
+        .accessibilityLabel(Text(String(localized: "About \(metric.localizedName)", bundle: LanguageManager.appBundle)))
     }
 
     // MARK: - Banners

@@ -15,7 +15,7 @@ extension ArchiveStore {
     @discardableResult
     func _archive(_ session: HRVSession, skipSameNightMerge: Bool = false) throws -> SessionArchiveEntry {
         try guardWritable(session)
-        let session = try preservingRRSeries(session)
+        let session = try copyToWrite(session)
         if let handled = try sameNightMerge(of: session, skipSameNightMerge: skipSameNightMerge) {
             return handled
         }
@@ -45,56 +45,67 @@ extension ArchiveStore {
         }
     }
 
-    /// Defensive rrSeries preservation. Many callers
-    /// (sleep refresh, morning feeling, subjective rescore,
-    /// sleep-snapshot writes) load sessions via
-    /// `retrieveLightweight` for performance, mutate a small field,
-    /// and re-archive the result. The lightweight load sets
-    /// `rrSeries = nil` on purpose, so re-archiving it as-is would
-    /// OVERWRITE the on-disk file with a copy that has no rrSeries,
-    /// permanently destroying the strap's beat-by-beat data (HRV detail
-    /// charts then show "No RR series" for a strap recording).
+    /// The copy `_archive` writes for `session`: `session` itself, or, when
+    /// writing it would drop beats the stored copy holds, the fuller copy.
     ///
-    /// So when incoming.rrSeries is nil and an existing file has a
-    /// non-nil rrSeries, the existing rrSeries is spliced back onto the
-    /// incoming session before encoding. The caller's intent is "update
-    /// the metadata I touched, leave the rest", not "drop the heavyweight
-    /// payload."
+    /// A session can reach the archive without its beats: one read through
+    /// `retrieveLightweight` (which leaves `rrSeries` nil on purpose), a
+    /// rebuilt copy, or an iCloud copy. Writing that copy as it is would
+    /// overwrite the night's beats with nothing. That write is refused
+    /// (`BeatWriteCheck.wouldDropStoredBeats`), and the copy saved instead is
+    /// `session` with the stored beats, logged as a warning with both counts,
+    /// so the change the caller made is kept and no night fails to save.
     ///
-    /// The splice must not fail SILENTLY when
-    /// `_retrieve` throws (stale index hash after an interrupted
-    /// write, decrypt failure, EPERM): the re-archive would then
-    /// overwrite the file with rrSeries=nil, permanently
-    /// destroying the night's beat data. The common failure
-    /// is a stale HASH with perfectly decodable bytes, so fall
-    /// back to the hash-agnostic reader; the write below then
-    /// heals the index hash too.
-    ///
-    /// When neither reader can open the file, the write goes ahead only if
-    /// the stored bytes were read and decrypted and still did not decode:
-    /// that file is corrupt, and the beats in it are gone already. A read or
-    /// decrypt failure (file locked, encryption key unreachable) throws
-    /// instead, so the intact beats are not overwritten by a beat-less copy.
-    private func preservingRRSeries(_ session: HRVSession) throws -> HRVSession {
-        guard session.rrSeries == nil, state.index.contains(where: { $0.sessionId == session.id }) else {
+    /// A stored file that cannot be read or decrypted now (file locked,
+    /// encryption key unreachable) throws that read error, so intact beats
+    /// are not overwritten. One that was read and decrypted but does not
+    /// decode is written over, logged as an error: its beats are already
+    /// gone.
+    private func copyToWrite(_ session: HRVSession) throws -> HRVSession {
+        switch try beatWriteCheck(session) {
+        case .writable:
             return session
+        case let .wouldDropStoredBeats(stored):
+            debugLog("[Archive] refused a write of \(session.id.uuidString.prefix(8)) with no beats over \(stored.points.count) stored beats; saving the fuller copy", level: .warning)
+            var fuller = session
+            fuller.rrSeries = stored
+            return fuller
         }
-        var session = session
+    }
+
+    /// Whether writing `session` keeps the beats its stored copy holds.
+    enum BeatWriteCheck {
+        case writable
+        /// `session` has no beats and the stored copy holds these.
+        case wouldDropStoredBeats(RRSeries)
+    }
+
+    /// `copyToWrite`'s check. Throws when the stored copy cannot be read or
+    /// decrypted now, so its beats cannot be known to be safe to drop.
+    private func beatWriteCheck(_ session: HRVSession) throws -> BeatWriteCheck {
+        guard session.rrSeries == nil, state.index.contains(where: { $0.sessionId == session.id }) else {
+            return .writable
+        }
         switch storedRRSeries(for: session.id) {
-        case .preserved(let beats, let viaRawDecode):
-            session.rrSeries = beats
-            guard viaRawDecode else { break }
-            debugLog("[Archive] rrSeries splice: hash-checked retrieve failed for \(session.id.uuidString.prefix(8)); raw decode salvaged \(beats.points.count) beats — re-archive heals the hash", level: .warning)
-        case .noBeatsStored:
-            break
-        case .unreadable:
-            if let readError = storedBytesError(for: session.id) {
-                debugLog("[Archive] rrSeries splice: stored file for \(session.id.uuidString.prefix(8)) cannot be read or decrypted now (\(readError)); not re-archiving over its beats", level: .error)
-                throw readError
+        case let .preserved(beats, viaRawDecode):
+            if viaRawDecode {
+                debugLog("[Archive] hash-checked read of \(session.id.uuidString.prefix(8)) failed; the raw reader found \(beats.points.count) beats, and this write heals the hash", level: .warning)
             }
-            debugLog("[Archive] ⚠️ rrSeries splice FAILED for \(session.id.uuidString.prefix(8)) — existing file read and decrypted but does not decode; re-archiving without beat data (it was already unrecoverable on disk)", level: .error)
+            return .wouldDropStoredBeats(beats)
+        case .noBeatsStored:
+            return .writable
+        case .unreadable:
+            try throwIfStoredBytesUnreadable(session.id)
+            debugLog("[Archive] stored copy of \(session.id.uuidString.prefix(8)) read and decrypted but does not decode; writing without beat data (they were already unrecoverable on disk)", level: .error)
+            return .writable
         }
-        return session
+    }
+
+    /// Throws the error reading or decrypting the stored file of `id`, if any.
+    private func throwIfStoredBytesUnreadable(_ id: UUID) throws {
+        guard let readError = storedBytesError(for: id) else { return }
+        debugLog("[Archive] stored file for \(id.uuidString.prefix(8)) cannot be read or decrypted now (\(readError)); not writing over its beats", level: .error)
+        throw readError
     }
 
     /// The error reading or decrypting the stored file's bytes, or nil when
@@ -352,24 +363,24 @@ extension ArchiveStore {
         do {
             return try SessionArchive.sessionDecoder.decode(HRVSession.self, from: plaintext)
         } catch {
-            debugLog("[Archive] ERROR: Could not decode session \(id): \(error)")
+            debugLog("[Archive] ERROR: Could not decode session \(id): \(error)", level: .error)
             throw error
         }
     }
 
     /// The session file's bytes as stored. Resolves both relative (new) and
     /// absolute (legacy) index paths.
-    private func readSessionBytes(for entry: SessionArchiveEntry, id: UUID) throws -> Data {
+    func readSessionBytes(for entry: SessionArchiveEntry, id: UUID) throws -> Data {
         let fileURL = state.resolveFileURL(for: entry)
         guard state.fileManager.fileExists(atPath: fileURL.path) else {
-            debugLog("[Archive] ERROR: File not found for session \(id)")
+            debugLog("[Archive] ERROR: File not found for session \(id)", level: .error)
             debugLog("[Archive] Session date: \(entry.date)")
             throw SessionArchive.ArchiveError.fileNotFound
         }
         do {
             return try Data(contentsOf: fileURL)
         } catch {
-            debugLog("[Archive] ERROR: Could not read file for session \(id): \(error)")
+            debugLog("[Archive] ERROR: Could not read file for session \(id): \(error)", level: .error)
             throw error
         }
     }
@@ -389,7 +400,7 @@ extension ArchiveStore {
             do {
                 return try encryption.decrypt(rawBytes)
             } catch {
-                debugLog("[Archive] ERROR: decrypt failed for session \(id): \(error)")
+                debugLog("[Archive] ERROR: decrypt failed for session \(id): \(error)", level: .error)
                 throw error
             }
         }
@@ -979,7 +990,7 @@ extension ArchiveStore {
 private func verifyHash(of rawBytes: Data, against entry: SessionArchiveEntry, id: UUID) throws {
     let hashString = SessionArchive.SessionFileCodec.sha256Hex(rawBytes)
     guard hashString != entry.fileHash else { return }
-    debugLog("[Archive] ERROR: Hash mismatch for session \(id)")
+    debugLog("[Archive] ERROR: Hash mismatch for session \(id)", level: .error)
     debugLog("[Archive] Expected: \(entry.fileHash)")
     debugLog("[Archive] Actual:   \(hashString)")
     debugLog("[Archive] File size: \(rawBytes.count) bytes")

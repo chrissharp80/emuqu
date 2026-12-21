@@ -61,7 +61,7 @@ final class VitalsBackfillTests: XCTestCase {
                 enableSleepIntegration: false, penalizeMissingSleep: false, userAge: 40
             ),
             referenceDate: Date()
-        )
+        ).scoredForTest
     }
 
     /// An accepted overnight session that ended `daysAgo` days ago, scored,
@@ -318,6 +318,25 @@ final class VitalsBackfillTests: XCTestCase {
         XCTAssertEqual(double(record, "respiratory_rate_bpm"), 14)
         XCTAssertNil(double(record, "oxygen_saturation_percent"))
         XCTAssertNil(string(record, "data_source"))
+    }
+
+    /// With no stored snapshot, a live read that does not finish in time is
+    /// unanswered, not "no vitals".
+    func testFloSaysALiveVitalsReadThatTimedOutWasNotAnswered() async {
+        let session = night(endedDaysAgo: 1, vitals: nil)
+        let reading = health
+
+        let record = await VitalsNamespace.completedVitalsRecord(for: session, timeout: 0.05) { _ in
+            do {
+                try await Task.sleep(for: .seconds(1))
+            } catch {
+                // swallow-ok: the read only has to outlast the timeout.
+            }
+            return reading
+        }
+
+        guard case let .missing(reason, _) = record else { return XCTFail("expected missing, got \(record)") }
+        XCTAssertEqual(reason, .notYetComputed)
     }
 }
 

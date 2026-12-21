@@ -77,13 +77,13 @@ enum UITestLaunchArguments {
         static func plantIfRequested(into collector: RRCollector) async {
             guard UITestLaunchArguments.seedsArchive, collector.archive.state.index.isEmpty else { return }
             let points = syntheticOvernightPoints()
-            // Background-refinement mode: the sleep-boundary poll makes one
-            // HealthKit attempt instead of fifteen, since no Watch will ever
-            // deliver data to a test simulator, and no status is shown.
+            // One Apple Health sleep read, since no Watch will ever deliver
+            // data to a test simulator; background-refinement mode shows no
+            // status.
             let session = await collector.morning.processOvernightData(
                 points: points, baseSession: baseSession(ending: Date(), points: points),
                 dataSource: "streaming", reconnectCount: 0, streamingBeats: points.count,
-                isBackgroundRefinement: true
+                sleepReadPolicy: .singleRead, isBackgroundRefinement: true
             )
             archive(session, into: collector)
         }

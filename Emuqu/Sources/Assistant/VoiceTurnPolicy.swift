@@ -49,13 +49,10 @@ enum VoiceTurnPolicy {
     /// The recogniser errors that mean "the task died, but the session is
     /// healthy" — the only ones worth restarting for.
     ///
-    /// Everything else is either fatal or better handled by the long-idle,
+    /// Everything else is either fatal or better handled by the
     /// first-partial and stalled-transcript watchdogs in `+Audio.swift`, which
     /// can tell a dead task from a healthy-but-quiet one.
-    static let restartableRecognitionErrors: Set<String> = [
-        "kAFAssistantErrorDomain:1110",
-        "kLSRErrorDomain:301"
-    ]
+    static let restartableRecognitionErrors: Set<RecognitionErrorKind> = [.noSpeech, .cancelled]
 
     /// Whether a recognition failure should be retried.
     ///
@@ -68,7 +65,7 @@ enum VoiceTurnPolicy {
         errorCode: Int,
         state: VoiceConversationController.State
     ) -> Bool {
-        guard restartableRecognitionErrors.contains("\(errorDomain):\(errorCode)") else { return false }
+        guard restartableRecognitionErrors.contains(RecognitionErrorKind(domain: errorDomain, code: errorCode)) else { return false }
         return state == .listening
     }
 

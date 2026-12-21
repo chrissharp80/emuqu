@@ -41,6 +41,9 @@ struct SampleDataLibrary {
 
     /// Where the ledger lives in `defaults`.
     static let ledgerKey = "sampleData.ledger.v1"
+    /// Where ledger bytes that no longer decode are kept before the ledger
+    /// is written over or cleared.
+    static let undecodableLedgerKey = "sampleData.ledger.v1.undecodable"
 
     init(collector: RRCollector, cloudSync: CloudKitSyncManager) {
         self.init(collector: collector) { await cloudSync.uploadDeletion($0) }
@@ -104,7 +107,7 @@ struct SampleDataLibrary {
         await rebuildBaseline()
         restoreSettingsBaselineIfNeeded()
         guard loadLedger().sessionIds.isEmpty else { return }
-        defaults.removeObject(forKey: Self.ledgerKey)
+        clearLedger()
     }
 
     /// The app's own analysis: window selection within the estimated sleep,
@@ -176,7 +179,7 @@ struct SampleDataLibrary {
         await rebuildBaseline()
         guard removed.count == ids.count else { throw SampleDataError.incompleteRemoval(remaining: ids.count - removed.count) }
         restoreSettingsBaselineIfNeeded()
-        defaults.removeObject(forKey: Self.ledgerKey)
+        clearLedger()
         return removed.count
     }
 
@@ -211,9 +214,12 @@ struct SampleDataLibrary {
         baselineTracker.rebuildFromSessions(sessions, sleepSchedule: settingsManager.settings.sleepSchedule)
     }
 
+    /// Records the settings baseline before the first sample night. Not when
+    /// the ledger could not be read: sample nights may already have moved the
+    /// settings baseline, so the prior one stays unknown.
     private func recordPriorBaselineIfNeeded() {
         var ledger = loadLedger()
-        guard !ledger.hasPriorBaseline else { return }
+        guard !ledger.hasPriorBaseline, !ledger.priorBaselineUnknown else { return }
         let settings = settingsManager.settings
         ledger.priorBaselineRMSSD = settings.baselineRMSSD
         ledger.priorBaselineHR = settings.baselineHR
@@ -226,6 +232,10 @@ struct SampleDataLibrary {
     /// sample nights' value would otherwise stay behind.
     private func restoreSettingsBaselineIfNeeded() {
         let ledger = loadLedger()
+        guard !ledger.priorBaselineUnknown else {
+            debugLog("[SampleData] Prior settings baseline unknown (ledger was unreadable) — not restored", level: .warning)
+            return
+        }
         guard ledger.hasPriorBaseline, !baselineTracker.hasValidBaseline else { return }
         var settings = settingsManager.settings
         settings.baselineRMSSD = ledger.priorBaselineRMSSD
@@ -241,19 +251,44 @@ struct SampleDataLibrary {
         var priorBaselineRMSSD: Double?
         var priorBaselineHR: Double?
         var hasPriorBaseline = false
+        /// The ledger this one replaced could not be read, so the settings
+        /// baseline from before the first sample night is unknown.
+        var priorBaselineUnknown = false
     }
 
-    func loadLedger() -> Ledger {
-        guard let data = defaults.data(forKey: Self.ledgerKey) else { return Ledger() }
+    /// What the stored ledger bytes hold.
+    enum LedgerRead {
+        case absent
+        case loaded(Ledger)
+        case undecodable(Data, Error)
+    }
+
+    func readLedger() -> LedgerRead {
+        guard let data = defaults.data(forKey: Self.ledgerKey) else { return .absent }
         do {
-            return try JSONDecoder().decode(Ledger.self, from: data)
+            return .loaded(try JSONDecoder().decode(Ledger.self, from: data))
         } catch {
-            debugLog("[SampleData] Ledger unreadable, starting a new one: \(error.localizedDescription)", level: .warning)
+            return .undecodable(data, error)
+        }
+    }
+
+    /// The ledger to work from: an empty one when none is stored, and for
+    /// bytes that do not decode an empty one whose prior baseline is unknown.
+    /// Removal still finds the sample nights by their tag.
+    func loadLedger() -> Ledger {
+        switch readLedger() {
+        case .absent:
             return Ledger()
+        case let .loaded(ledger):
+            return ledger
+        case let .undecodable(_, error):
+            debugLog("[SampleData] Ledger unreadable; seeded ids and prior baseline unknown: \(error.localizedDescription)", level: .warning)
+            return Ledger(priorBaselineUnknown: true)
         }
     }
 
     private func saveLedger(_ ledger: Ledger) {
+        setAsideUndecodableLedger()
         do {
             defaults.set(try JSONEncoder().encode(ledger), forKey: Self.ledgerKey)
         } catch {
@@ -261,10 +296,36 @@ struct SampleDataLibrary {
         }
     }
 
+    private func clearLedger() {
+        setAsideUndecodableLedger()
+        defaults.removeObject(forKey: Self.ledgerKey)
+    }
+
+    /// Keeps ledger bytes that do not decode under `undecodableLedgerKey`
+    /// before anything writes over or clears them.
+    private func setAsideUndecodableLedger() {
+        guard case let .undecodable(data, error) = readLedger() else { return }
+        defaults.set(data, forKey: Self.undecodableLedgerKey)
+        debugLog("[SampleData] Unreadable ledger kept under \(Self.undecodableLedgerKey): \(error.localizedDescription)", level: .warning)
+    }
+
     private func appendToLedger(_ ids: [UUID]) {
         var ledger = loadLedger()
         ledger.sessionIds += ids
         saveLedger(ledger)
+    }
+}
+
+extension SampleDataLibrary.Ledger {
+    /// Every field may be missing, so a ledger written with fewer fields
+    /// still decodes, each absent field at its default.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        sessionIds = try container.decodeIfPresent([UUID].self, forKey: .sessionIds) ?? []
+        priorBaselineRMSSD = try container.decodeIfPresent(Double.self, forKey: .priorBaselineRMSSD)
+        priorBaselineHR = try container.decodeIfPresent(Double.self, forKey: .priorBaselineHR)
+        hasPriorBaseline = try container.decodeIfPresent(Bool.self, forKey: .hasPriorBaseline) ?? false
+        priorBaselineUnknown = try container.decodeIfPresent(Bool.self, forKey: .priorBaselineUnknown) ?? false
     }
 }
 

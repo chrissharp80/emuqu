@@ -600,7 +600,7 @@ extension ArchiveMigrations {
             debugLog("[Archive] dedupe: quarantined duplicate \(id.uuidString.prefix(8)) → QuarantinedDuplicates/")
             return destination
         } catch {
-            debugLog("[Archive] ⚠️ Failed to quarantine duplicate session file \(id.uuidString.prefix(8)): \(error)")
+            debugLog("[Archive] ⚠️ Failed to quarantine duplicate session file \(id.uuidString.prefix(8)): \(error)", level: .warning)
             return nil
         }
     }
@@ -905,7 +905,7 @@ extension ArchiveMigrations {
             try writeArchiveBytes(result.bytes, to: fileURL, format: result.format, sessionID: session.id)
             return result.hash
         } catch {
-            debugLog("[Archive] ⚠️ Failed to write re-linked session \(id.uuidString.prefix(8)): \(error)")
+            debugLog("[Archive] ⚠️ Failed to write re-linked session \(id.uuidString.prefix(8)): \(error)", level: .warning)
             return nil
         }
     }

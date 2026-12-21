@@ -7,8 +7,8 @@ import Foundation
 // Get Me Back trail (the Fitness tab card, with its safety disclaimer the
 // first time), importing a workout Apple Health has and Emuqu doesn't (the
 // import sheet), the recording left on the Polar strap (the Record tab's
-// Recover Data), and a PDF report attached to an email the user sends
-// themselves (the Send Report menu).
+// Recover Data), and a report opened on the Reports screen (the Dashboard's
+// report menu).
 struct AppTaskNamespace: FactNamespaceResolver {
     let namespace = "app"
     let services: FactServices
@@ -24,7 +24,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
         'list_health_imports' (workouts in Apple Health from the last 30 days that Emuqu doesn't have: from Strava, Garmin, another watch), 'import_health_workout' with `date` YYYY-MM-DD \
         and optional `sport` (imports that one: heart rate, distance and route, no HRV or α1; asks first); \
         'strap_status' (whether a recording is waiting on the Polar strap), 'download_strap_recording' (downloads it, which stops a recording still running on the strap; asks first; the user then reviews and accepts it on the Record tab); \
-        'email_report' with `kind` 'recovery' (the latest night) or 'workout' (the latest workout): makes the PDF the Send Report menu makes and opens an email with it attached for the user to send. \
+        'open_report' with `kind` 'recovery' (the latest night), 'workout' (the latest workout) or 'daily' (the latest day with a workout): opens the Reports screen on that report, where the user previews, emails or copies it. \
         Returns what was done; say it in a few words, and never claim a step the result doesn't show.
         """
 
@@ -38,7 +38,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
         "import_health_workout": .confirmed,
         "strap_status": .readOnly,
         "download_strap_recording": .confirmed,
-        "email_report": .unconfirmed(reason: "opens an email with the report attached, which the user sends or cancels themselves")
+        "open_report": .unconfirmed(reason: "opens the Reports screen on the report; nothing is made or sent until the user taps there")
     ])
 
     private var appTaskEntry: FactEntry {
@@ -51,7 +51,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
                 ActionParam("label", "For start_trail: an optional name for the trail", required: false),
                 ActionParam("date", "For import_health_workout: YYYY-MM-DD", required: false),
                 ActionParam("sport", "For import_health_workout: optional sport", required: false),
-                ActionParam("kind", "For email_report: 'recovery' or 'workout'", required: false)
+                ActionParam("kind", "For open_report: 'recovery', 'workout' or 'daily'", required: false)
             ],
             writes: Self.appTaskWrites
         ) { args in await appTaskRun(args) }
@@ -68,7 +68,7 @@ struct AppTaskNamespace: FactNamespaceResolver {
         case "import_health_workout": return await AppTaskHealthImport(services: services).appTaskHealthImportOne(date: args["date"], sport: args["sport"])
         case "strap_status": return await AppTaskStrap(services: services).appTaskStrapStatus()
         case "download_strap_recording": return await AppTaskStrap(services: services).appTaskStrapDownload()
-        case "email_report": return await AppTaskReport(services: services).appTaskReportEmail(kind: args["kind"])
+        case "open_report": return AppTaskReport(services: services).appTaskOpenReport(kind: args["kind"])
         default: return .missing(reason: .invalidParameter, detail: "unknown `do`; see the tool description")
         }
     }
@@ -106,7 +106,9 @@ struct AppTaskNamespace: FactNamespaceResolver {
             UserDefaults.standard.set(true, forKey: FitnessTabView.getMeBackDisclaimerSeenKey)
         }
         let kept = Self.trailLabel(label, latestUserMessage: services.assistantViewModel.turns.last { $0.role == .user }?.text)
-        recorder.engage(label: kept)
+        guard recorder.engage(label: kept) != .trailNotReadableYet else {
+            return .missing(reason: .unreadable, detail: ActiveTrailRead.unlockToContinueDetail)
+        }
         var result: [String: FactValue] = [
             "done": .string(recorder.isEngaged ? "started Get Me Back: a pin is dropped here and the way back is being recorded" : "asked for location permission; Get Me Back starts once it is allowed"),
             "how_to_follow": .string("the Fitness tab's Get Me Back card shows a compass arrow and the distance back to the start")

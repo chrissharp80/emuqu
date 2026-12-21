@@ -333,7 +333,7 @@ struct OvernightHRVChartCanvas: View {
         /// only the 30–70% band peak, which samples outside the band can
         /// exceed), and at least 100 ms.
         private static func axisTop(_ stats: OvernightStats) -> Double {
-            let plottedMax = max(stats.peakRMSSD, stats.rollingRMSSD.map(\.rmssd).max() ?? 0)
+            let plottedMax = max(stats.peak?.rmssd ?? 0, stats.rollingRMSSD.map(\.rmssd).max() ?? 0)
             return max(plottedMax * 1.2, 100)
         }
 
@@ -552,10 +552,12 @@ struct OvernightHRVChartCanvas: View {
         return segments
     }
 
-    /// Dashed vertical line, circle, and value label at the night's peak RMSSD.
+    /// Dashed vertical line, circle, and value label at the night's peak
+    /// RMSSD; nothing when the night has no peak.
     private func drawPeakMarker(_ context: inout GraphicsContext, _ geo: ChartGeometry) {
-        let peakX = geo.x(forMs: stats.peakHRVTimeMs)
-        let peakY = geo.y(forRMSSD: stats.peakRMSSD)
+        guard let peak = stats.peak else { return }
+        let peakX = geo.x(forMs: peak.timeMs)
+        let peakY = geo.y(forRMSSD: peak.rmssd)
         context.stroke(
             verticalLine(atX: peakX, height: geo.size.height),
             with: .color(AppTheme.primary.opacity(0.5)),
@@ -564,7 +566,7 @@ struct OvernightHRVChartCanvas: View {
         let peakCircle = Path(ellipseIn: CGRect(x: peakX - 6, y: peakY - 6, width: 12, height: 12))
         context.fill(peakCircle, with: .color(AppTheme.primary))
         context.stroke(peakCircle, with: .color(.white), lineWidth: 2)
-        let peakText = Text("\(Int(stats.peakRMSSD.rounded()))")
+        let peakText = Text("\(Int(peak.rmssd.rounded()))")
             .font(.caption.bold())
             .foregroundColor(AppTheme.primary)
         context.draw(peakText, at: CGPoint(x: peakX, y: peakY - 16))

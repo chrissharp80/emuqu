@@ -458,9 +458,9 @@ final class AppleFoundationProvider: AIProvider {
                 AssistantSystemPrompt.appleInstructions(fromComposed: systemPrompt, settings: services.settingsManager.settings)
             }
             let isChatTurn = systemPrompt.contains(AssistantSystemPrompt.Composed.cacheSplitMarker)
-            let (tools, toolTokens) = await fittingTools(isChatTurn ? allTools : [], for: messages, budget: attempt.toolTokenBudget, services: services)
-            let instructions = withLengthRule(composed, cap: instructionRoom(for: attempt, toolTokens: toolTokens, question: messages.last))
-            let fixedTokens = AppleContextCompactor.estimateTokens(instructions) + toolTokens
+            let fitting = await fittingTools(isChatTurn ? allTools : [], for: messages, budget: attempt.toolTokenBudget, services: services)
+            let prefix = await measuredPrefix(composed: composed, tools: fitting, question: messages.last, attempt: attempt)
+            let (tools, toolTokens, instructions, fixedTokens) = (fitting.tools, prefix.toolTokens, prefix.instructions, prefix.fixedTokens)
             let transcript = attempt.keepsHistory
                 ? AppleContextCompactor.compactedPromptInput(messages: messages, systemPromptTokens: fixedTokens)
                 : Array(messages.suffix(1))
@@ -474,21 +474,6 @@ final class AppleFoundationProvider: AIProvider {
                 isChatTurn: isChatTurn, previousExchange: AppleExchange.before(latestQuestionIn: messages),
                 latestQuestionID: messages.last { $0.role == .user }?.id, services: services
             )
-        }
-
-        /// What the device's window leaves the instructions of `attempt`.
-        private static func instructionRoom(for attempt: AppleContextCompactor.Attempt, toolTokens: Int, question: ChatTurn?) -> Int {
-            let questionTokens = AppleContextCompactor.estimateTokens(question?.text ?? "")
-            return AppleContextCompactor.instructionRoom(for: attempt, toolTokens: toolTokens, questionTokens: questionTokens)
-        }
-
-        /// The composed instructions cut to `cap`, then the reply-length rule,
-        /// which is kept whole whatever the cut.
-        private static func withLengthRule(_ composed: String, cap: Int) -> String {
-            let rule = AppleReplyTrimmer.lengthRule
-            let room = cap == Int.max ? cap : cap - AppleContextCompactor.estimateTokens(rule) - 1
-            let cut = AppleContextCompactor.truncate(composed, toTokens: room, note: AppleContextCompactor.instructionsCutNote)
-            return cut + "\n\n" + rule
         }
 
         /// Leases a session, hands the tool-result allowance to the

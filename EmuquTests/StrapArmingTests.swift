@@ -36,6 +36,9 @@ final class StrapArmingTests: XCTestCase {
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(
             defaults: UserDefaults(suiteName: "StrapArmingTests-\(UUID().uuidString)") ?? .standard
         )
+        manager.deviceRecording.verityLedger = VerityRecordingLedger(
+            defaults: UserDefaults(suiteName: "StrapArmingTests-verity-\(UUID().uuidString)") ?? .standard
+        )
         return manager
     }
 
@@ -104,6 +107,53 @@ final class StrapArmingTests: XCTestCase {
         try await waitUntil { collector.overnightRun.deviceBackupActive }
 
         XCTAssertEqual(starts(radio), 2, "armed on the retry, with no link change")
+    }
+
+    // MARK: - A strap that may not record to its own memory
+
+    private func showsOwnMemoryNotice(_ collector: RRCollector) -> Bool {
+        if case .strapMayNotRecordToOwnMemory? = collector.sessionState.lastError as? PolarManager.PolarError { return true }
+        return false
+    }
+
+    /// An H10 refused as not offered: its offline data-type list never names
+    /// what it records (exercises), so it is not asked and no notice shows.
+    /// The arming keeps trying on its interval.
+    func testAnH10RefusalShowsNoNoticeAndArmingKeepsTrying() async throws {
+        let radio = FakeStrapRadio()
+        radio.refuse("startRecording", times: 1_000, with: PolarErrors.operationNotSupported)
+        radio.answerOfflineTypes([.acc])
+        let collector = armingNight(radio)
+
+        try await waitUntil { self.starts(radio) >= 3 }
+        XCTAssertFalse(showsOwnMemoryNotice(collector), "an H10 was told it may not record to its own memory")
+        XCTAssertEqual(radio.calls.filter { $0 == .availableOfflineTypes }.count, 0)
+        XCTAssertFalse(collector.overnightRun.deviceBackupActive)
+    }
+
+    /// Only a strap whose overnight recording is offline PPI is asked for
+    /// its offline data types.
+    func testOnlyAVeritySenseRecordsOfflinePpi() {
+        XCTAssertTrue(PolarDeviceType.veritySense.recordsOfflinePpi)
+        XCTAssertFalse(PolarDeviceType.h10.recordsOfflinePpi)
+    }
+
+    /// Nothing about a strap that said "not offered" is kept: it is asked
+    /// again and arms.
+    func testANotOfferedAnswerIsNotKeptAcrossLinks() async throws {
+        let radio = FakeStrapRadio()
+        radio.refuse("startRecording", times: 1, with: PolarErrors.operationNotSupported)
+        let collector = armingNight(radio)
+        try await waitUntil { collector.overnightRun.deviceBackupActive }
+        XCTAssertEqual(starts(radio), 2)
+    }
+
+    func testTheSDKsNotSupportedAnswerIsItsOwnRefusal() {
+        XCTAssertEqual(StrapRecordingPolicy.startRefusal(for: PolarErrors.operationNotSupported), .notSupportedByStrap)
+        XCTAssertEqual(StrapRecordingPolicy.startRefusal(for: PolarErrors.deviceError(description: "busy")), .retryable)
+        XCTAssertTrue(StrapRecordingPolicy.strapMayNotRecordToOwnMemory(refusal: .notSupportedByStrap, offersOfflinePpi: false))
+        XCTAssertFalse(StrapRecordingPolicy.strapMayNotRecordToOwnMemory(refusal: .notSupportedByStrap, offersOfflinePpi: nil))
+        XCTAssertFalse(StrapRecordingPolicy.strapMayNotRecordToOwnMemory(refusal: .retryable, offersOfflinePpi: false))
     }
 
     // MARK: - The end of the night
@@ -388,6 +438,25 @@ final class StrapArmingTests: XCTestCase {
         XCTAssertTrue(StrapRecordingCoordinator.strapWillNotHandOver(BlePsFtpException.responseError(errorCode: 106)))
         XCTAssertTrue(StrapRecordingCoordinator.strapWillNotHandOver(PolarManager.PolarError.noRecordingFound))
         XCTAssertFalse(StrapRecordingCoordinator.strapWillNotHandOver(PolarErrors.deviceError(description: "transfer failed")))
+    }
+
+    /// Only PFTP 103 and 106 mean the strap will not hand a file over. Any
+    /// other file-transfer answer, such as 201 or 205, stays a retryable
+    /// failure, so an H10 exercise is never marked refused and cleared on it.
+    func testOnlyNoSuchFileAndNotPermittedMeanTheStrapWillNotHandOver() {
+        XCTAssertFalse(StrapRecordingCoordinator.strapWillNotHandOver(BlePsFtpException.responseError(errorCode: 201)))
+        XCTAssertFalse(StrapRecordingCoordinator.strapWillNotHandOver(BlePsFtpException.responseError(errorCode: 205)))
+        XCTAssertEqual(StrapRecordingCoordinator.classify(BlePsFtpException.responseError(errorCode: 201)), .transient)
+    }
+
+    /// The SDK's `listExercises` rethrows any error as
+    /// `deviceError(description: "\(error)")`, so its not-ready refusal reaches
+    /// the app only as text. Built here exactly as the SDK builds it, from the
+    /// SDK's own enum: an SDK version that names or describes the case
+    /// differently fails this test instead of turning a retry into a failure.
+    func testTheSDKsWrappedNotReadyRefusalReadsAsNotReady() {
+        let wrapped = PolarErrors.deviceError(description: "\(PolarErrors.notificationNotEnabled)")
+        XCTAssertTrue(StrapErrorClassifier.isNotReadyYet(wrapped))
     }
 
     /// The same night: the arming waited 50 minutes on that file, so the

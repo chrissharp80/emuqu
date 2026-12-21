@@ -140,7 +140,8 @@ enum WorkoutStartCue {
     /// The voice lookup is a blocking call that cancellation cannot
     /// interrupt, so cancellation is checked once it returns: when the
     /// watchdog has already given up on the cue, it is skipped rather than
-    /// spoken late.
+    /// spoken late. A cue whose playback claim failed is skipped too;
+    /// `beginCue()` logs it.
     private static func buildAndSpeakStartUtterance(
         phrase: String,
         lang: String,
@@ -154,7 +155,8 @@ enum WorkoutStartCue {
             debugLog("[announceStart] voice prep outran the watchdog (\(Int(s1.timeIntervalSince(s0) * 1000))ms) — cue skipped, not spoken late")
             return
         }
-        releaser.track(utterance, token: audio.beginCue(), on: audio)
+        guard let token = audio.beginCue() else { return }
+        releaser.track(utterance, token: token, on: audio)
         var speakErr: NSError?
         let speakOK = FRSafeSpeak(announceSynthesizer, utterance, &speakErr)
         let s2 = Date()

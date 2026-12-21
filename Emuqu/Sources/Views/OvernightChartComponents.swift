@@ -463,10 +463,12 @@ struct OvernightHRChartCanvas: View {
         return (linePath, fillPath)
     }
 
-    /// Dashed vertical line, circle, and value label at the night's HR nadir.
+    /// Dashed vertical line, circle, and value label at the night's HR
+    /// nadir; nothing when the night has no heart rate.
     private func drawNadirMarker(_ context: inout GraphicsContext, _ geo: HRChartGeometry) {
-        let nadirX = geo.x(forMs: stats.nadirTimeMs)
-        let nadirY = geo.y(forHR: stats.nadirHR)
+        guard let nadir = stats.nadir else { return }
+        let nadirX = geo.x(forMs: nadir.timeMs)
+        let nadirY = geo.y(forHR: nadir.hr)
         context.stroke(
             verticalLine(atX: nadirX, height: geo.size.height),
             with: .color(AppTheme.mist.opacity(0.5)),
@@ -475,7 +477,7 @@ struct OvernightHRChartCanvas: View {
         let nadirCircle = Path(ellipseIn: CGRect(x: nadirX - 6, y: nadirY - 6, width: 12, height: 12))
         context.fill(nadirCircle, with: .color(AppTheme.mist))
         context.stroke(nadirCircle, with: .color(.white), lineWidth: 2)
-        let nadirText = Text("\(Int(stats.nadirHR.rounded()))")
+        let nadirText = Text("\(Int(nadir.hr.rounded()))")
             .font(.caption.bold())
             .foregroundColor(AppTheme.mist)
         context.draw(nadirText, at: CGPoint(x: nadirX, y: nadirY - 16))

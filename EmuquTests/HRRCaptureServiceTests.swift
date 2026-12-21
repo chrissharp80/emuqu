@@ -51,7 +51,7 @@ final class HRRCaptureServiceTests: XCTestCase {
     func testKeepsLeadingValidSampleEvenIfLaterContaminated() {
         // Three samples, only the middle is contaminated. Contamination per
         // the documented contract means MORE than the 10 bpm
-        // `regressionTolerance` below the running max — smaller dips are
+        // `regressionToleranceBpm` below the running max — smaller dips are
         // micro-movement noise and are deliberately kept (see the companion
         // boundary test below). The original fixture used drop=10 against
         // max=20 — exactly AT tolerance, which the service correctly keeps —
@@ -128,9 +128,9 @@ final class HRRCaptureServiceTests: XCTestCase {
         let hr = WorkoutRecorder.heartRateAtStop(
             live: nil, lastSampled: 172, lastReadingAt: stop.addingTimeInterval(-120), stopDate: stop, now: stop
         )
-        XCTAssertEqual(hr, 0)
-        XCTAssertEqual(
-            WorkoutRecorder.heartRateAtStop(live: 172, lastSampled: 172, lastReadingAt: nil, stopDate: stop, now: stop), 0,
+        XCTAssertNil(hr)
+        XCTAssertNil(
+            WorkoutRecorder.heartRateAtStop(live: 172, lastSampled: 172, lastReadingAt: nil, stopDate: stop, now: stop),
             "no source ever sent a reading"
         )
     }
@@ -161,13 +161,26 @@ final class HRRCaptureServiceTests: XCTestCase {
     func testAStopDatedEarlierThanArrivalGivesNoStopRate() {
         let now = Date()
         let tap = now.addingTimeInterval(-40 * 60)
-        XCTAssertEqual(
-            WorkoutRecorder.heartRateAtStop(live: 150, lastSampled: 150, lastReadingAt: now, stopDate: tap, now: now), 0
+        XCTAssertNil(
+            WorkoutRecorder.heartRateAtStop(live: 150, lastSampled: 150, lastReadingAt: now, stopDate: tap, now: now)
         )
         XCTAssertEqual(
             WorkoutRecorder.heartRateAtStop(live: 150, lastSampled: 150, lastReadingAt: now, stopDate: now.addingTimeInterval(-1), now: now),
             150,
             "a live Watch End arrives within a second of the tap and keeps its recovery"
         )
+    }
+
+    /// With no rate at Stop no capture runs, yet the run resolves to no
+    /// samples and the write-back stores them as empty, so the card leaves
+    /// "capturing…".
+    @MainActor
+    func testNoStopRateResolvesToAnEmptyWriteBack() async {
+        let run = WorkoutRecorder.HRRCaptureRun(
+            stopDate: Date(timeIntervalSince1970: 1_700_000_000), reference: nil, samples: Task { [] }, strap: nil
+        )
+        let captured = await run.samples.value
+        XCTAssertEqual(captured?.count, 0)
+        XCTAssertEqual(WorkoutRecorder.hrrSamplesToWrite(captured, run: run, before: nil)?.count, 0)
     }
 }

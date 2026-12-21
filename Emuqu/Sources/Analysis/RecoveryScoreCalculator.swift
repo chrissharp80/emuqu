@@ -252,7 +252,10 @@ enum RecoveryScoreCalculator {
     /// it tells you what fraction of your own readings you're above.
     /// NOTE: Not used for recovery scoring — see zToRecoveryScore.
     static func zToPercentileScore(_ z: Double) -> Double {
-        guard !z.isNaN else { return ScoringBounds.neutralScore }
+        guard !z.isNaN else {
+            debugLog("[RecoveryScoreCalculator] zToPercentileScore: NaN z mapped to the neutral midpoint", level: .error)
+            return ScoringBounds.neutralScore
+        }
         let clamped = max(-3.0, min(3.0, z))
         return 0.5 * (1.0 + erf(clamped / sqrt(2.0))) * 100.0
     }
@@ -382,7 +385,10 @@ enum RecoveryScoreCalculator {
         // NaN only: +/-infinity IS a well-ordered value ("infinitely above /
         // below baseline") and the endpoint guards below give it the honest
         // answer. NaN has no ordering, which is exactly why it fell through.
-        guard !z.isNaN else { return ScoringBounds.neutralScore }
+        guard !z.isNaN else {
+            debugLog("[RecoveryScoreCalculator] zToRecoveryScore: NaN z mapped to the neutral midpoint", level: .error)
+            return ScoringBounds.neutralScore
+        }
         if z <= lowest.z { return lowest.score }
         if z >= highest.z { return highest.score }
         return interpolate(z, in: bands) ?? highest.score
@@ -517,7 +523,7 @@ enum RecoveryScoreCalculator {
         config: ScoringConfiguration,
         ansBalance: Double? = nil,
         referenceDate: Date = Date()
-    ) -> ScoreBreakdown {
+    ) -> ScoreOutcome {
         // Training metrics are still computed for the parallel Load &
         // Trajectory surface (see TrainingMetricsCache + TrainingDetailView)
         // but do not feed the recovery composite. _ = silences the
@@ -543,7 +549,7 @@ enum RecoveryScoreCalculator {
         perceivedReadiness: Double? = nil,
         ansBalance: Double? = nil,
         referenceDate: Date = Date()
-    ) -> ScoreBreakdown {
+    ) -> ScoreOutcome {
         _ = trainingContext // see doc comment above
         // An unusable recording's HR is never sleep HR. The baseline stands in
         // only when there is one; with none, the recording scores as it stands.
@@ -554,11 +560,11 @@ enum RecoveryScoreCalculator {
         ).substitutingBaseline(standIn)
         // ANS balance was computed from the same unusable recording, so it is
         // dropped with the recording's other session-specific modifiers.
-        let breakdown = computeBreakdown(
+        let pass = computeBreakdown(
             night.substitutingHRV(effective), config: config,
             ansBalance: standIn == nil ? ansBalance : nil, referenceDate: referenceDate
         )
-        guard standIn != nil, let perceived = perceivedReadiness else { return breakdown }
+        guard standIn != nil, let perceived = perceivedReadiness, let breakdown = pass.breakdown else { return pass }
         return blendingPerceivedReadiness(
             perceived, vitals: night.vitals,
             missingSleep: missingSleepPenaltyApplies(night, tier: breakdown.tier, config: config),
@@ -636,10 +642,10 @@ enum RecoveryScoreCalculator {
         vitals: RecoveryVitals?,
         missingSleep: Bool,
         into breakdown: ScoreBreakdown
-    ) -> ScoreBreakdown {
+    ) -> ScoreOutcome {
         let updatedFactors = blendedFactors(perceived, in: breakdown)
-        return ScoreBreakdown(
-            compositeScore: composeFinalScore(
+        return outcome(
+            composite: composeFinalScore(
                 weightedSum: updatedFactors.reduce(0.0) { $0 + $1.contribution },
                 vitals: vitals, missingSleep: missingSleep
             ),
@@ -694,14 +700,41 @@ enum RecoveryScoreCalculator {
     /// the perceived-readiness path cannot diverge from it. Every deduction
     /// made here is one the breakdown's `penalties` lists, so
     /// the breakdown names each point taken off.
-    private static func composeFinalScore(
+    ///
+    /// Nil when the weighted sum is not a finite number. The clamp would
+    /// otherwise turn it into a real-looking bound (`max(0, .nan)` is 0), so
+    /// the night is left unscored and the cause is logged as an error.
+    static func composeFinalScore(
         weightedSum: Double,
         vitals: RecoveryVitals?,
         missingSleep: Bool
-    ) -> Double {
+    ) -> Double? {
+        guard weightedSum.isFinite else {
+            debugLog("[RecoveryScoreCalculator] composeFinalScore: non-finite weighted sum \(weightedSum); night not scored", level: .error)
+            return nil
+        }
         let deduction = missingSleep ? RecoveryScoreConstants.missingSleepPenalty : 0
         let clamped = min(ScoringBounds.maxScore, max(ScoringBounds.minScore, weightedSum - deduction))
         return VitalsScoring.applyVitalsOverrides(score: clamped, vitals: vitals)
+    }
+
+    /// The outcome of a pass whose factors are known: scored with
+    /// `composite`, or not scored when `composite` is nil. A factor whose
+    /// contribution is not finite is named in the log.
+    private static func outcome(
+        composite: Double?, tier: Int, factors: [ScoreFactor], penalties: [String], spo2PenaltyApplied: Bool
+    ) -> ScoreOutcome {
+        guard let composite else {
+            let labels = factors.filter { !$0.contribution.isFinite }.map(\.label)
+            debugLog("[RecoveryScoreCalculator] tier \(tier) not scored; non-finite factors: \(labels)", level: .error)
+            return .notScored(NotScored(
+                tier: tier, factors: factors, penalties: penalties, spo2PenaltyApplied: spo2PenaltyApplied
+            ))
+        }
+        return .scored(ScoreBreakdown(
+            compositeScore: composite, tier: tier, factors: factors,
+            penalties: penalties, spo2PenaltyApplied: spo2PenaltyApplied
+        ))
     }
 
     /// Core breakdown logic shared by both calculateWithBreakdown() overloads.
@@ -719,7 +752,7 @@ enum RecoveryScoreCalculator {
         config: ScoringConfiguration,
         ansBalance: Double?,
         referenceDate: Date
-    ) -> ScoreBreakdown {
+    ) -> ScoreOutcome {
         let inputs = rawInputs.scoringWristTemperatureAgainstBaseline().scoringOnlyStrapSleepHR()
         let vitalsScore = VitalsScoring.calculateVitalsScore(vitals: inputs.vitals, baselineStats: inputs.baselineStats)
         let (composite, tier, factors) = ScoreDetailBuilder.buildTierComposite(tierInputs(
@@ -728,8 +761,8 @@ enum RecoveryScoreCalculator {
         let missingSleep = missingSleepPenaltyApplies(inputs, tier: tier, config: config)
         let finalComposite = composeFinalScore(weightedSum: composite, vitals: inputs.vitals, missingSleep: missingSleep)
         logScoreTriage(tier: tier, composite: finalComposite, hasHRV: inputs.rmssd != nil, hasSleep: inputs.sleepData != nil, hasVitals: vitalsScore != nil, comebackModeActive: config.isComebackModeActive)
-        return ScoreBreakdown(
-            compositeScore: finalComposite, tier: tier, factors: factors,
+        return outcome(
+            composite: finalComposite, tier: tier, factors: factors,
             penalties: VitalsScoring.vitalsPenaltyDescriptions(inputs.vitals) + (missingSleep ? [missingSleepPenaltyDescription] : []),
             spo2PenaltyApplied: inputs.vitals?.isSpO2Concerning ?? false
         )
@@ -784,7 +817,7 @@ enum RecoveryScoreCalculator {
     /// status.
     private static func logScoreTriage(
         tier: Int,
-        composite: Double,
+        composite: Double?,
         hasHRV: Bool,
         hasSleep: Bool,
         hasVitals: Bool,
@@ -792,7 +825,7 @@ enum RecoveryScoreCalculator {
     ) {
         #if DEBUG
         debugLog(
-            "[Score] tier=\(tier) composite=\(composite) hasHRV=\(hasHRV) hasSleep=\(hasSleep) hasVitals=\(hasVitals) comeback=\(comebackModeActive)",
+            "[Score] tier=\(tier) composite=\(composite.map { "\($0)" } ?? "not scored") hasHRV=\(hasHRV) hasSleep=\(hasSleep) hasVitals=\(hasVitals) comeback=\(comebackModeActive)",
             level: .info
         )
         #endif

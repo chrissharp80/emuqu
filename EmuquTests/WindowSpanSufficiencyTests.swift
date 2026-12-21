@@ -168,6 +168,27 @@ final class WindowSpanSufficiencyTests: XCTestCase {
         }
     }
 
+    /// A result is a whole-recording analysis by its stored `windowSelection`,
+    /// with no reason line needed; one saved without the selection reads as
+    /// the reason line says, as before.
+    func testTheStoredSelectionDecidesAWholeRecordingAnalysis() {
+        var typed = analysis(rmssd: 40, artifactPercentage: 20)
+        typed.windowSelectionReason = nil
+        typed.windowSelection = .wholeRecording
+        XCTAssertTrue(typed.analysedWholeRecording)
+        XCTAssertTrue(typed.isNoisyWholeRecording)
+
+        var legacy = analysis(rmssd: 40, artifactPercentage: 20)
+        legacy.windowSelection = nil
+        legacy.windowSelectionReason = HRVAnalysisResult.wholeRecordingReason
+        XCTAssertTrue(legacy.analysedWholeRecording)
+
+        var window = analysis(rmssd: 40, artifactPercentage: 20)
+        window.windowSelection = WindowSelection(method: .manual, valueMs: 40, alpha1: nil, hrCVPercent: nil, positionPercent: 50)
+        window.windowSelectionReason = nil
+        XCTAssertFalse(window.analysedWholeRecording)
+    }
+
     /// A whole-recording analysis noisier than the selector's 15% ceiling is
     /// scored on the baseline and kept out of it, above or below it; at the
     /// ceiling, and for a window, it is trusted as before.

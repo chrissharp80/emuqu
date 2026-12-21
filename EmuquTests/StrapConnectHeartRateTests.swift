@@ -240,7 +240,7 @@ final class StrapConnectHeartRateTests: XCTestCase {
         XCTAssertFalse(manager.setupSlowedByAnotherApp, "called out before the setup had its ten seconds")
         manager.linkEvents.evaluateFeedHealth(now: linkedAt.addingTimeInterval(11))
         XCTAssertTrue(manager.setupSlowedByAnotherApp, "a shared link showing nothing was not called out")
-        manager.link.noteSample()
+        manager.link.noteSample(at: Date(), skinContact: .notReported)
         XCTAssertFalse(manager.setupSlowedByAnotherApp, "a beat did not take the notice back")
         manager.linkRuntime.cancelLinkTasks()
         discovery.cancelConnection()

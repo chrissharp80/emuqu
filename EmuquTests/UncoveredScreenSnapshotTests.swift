@@ -162,10 +162,13 @@ final class UncoveredScreenSnapshotTests: XCTestCase {
     // MARK: - Record panels
 
     func testOvernightRecordingPanelRenders() {
+        // The panel reads the persisted recording marker; another test can leave one behind.
+        isolateFromHostRecordingState()
         assertSnapshot(of: hosted(panels().overnightRecordingSection), named: "uncovered-panel-overnight")
     }
 
     func testQuickReadingPanelRenders() {
+        isolateFromHostRecordingState()
         assertSnapshot(of: hosted(panels().quickReadingSection), named: "uncovered-panel-quick-reading")
     }
 
@@ -177,17 +180,14 @@ final class UncoveredScreenSnapshotTests: XCTestCase {
         let controls = MorningReanalysisControls(
             vm: MorningResultsViewModel(session: session, result: result),
             sessionBox: HeapValue(session),
-            result: result,
-            recentSessions: (0 ..< 4).map { SnapshotFixtures.overnightSession(dayOffset: -$0) },
+            resultBox: HeapValue(result),
             collector: SnapshotFixtures.collector(),
             sessionReanalysis: AppDependencies.current.collection.sessionReanalysis,
-            trainingMetricsCache: AppDependencies.current.analysis.trainingMetricsCache,
             settingsManager: AppDependencies.current.app.settingsManager,
             onReanalyze: nil,
             onReanalyzeAt: nil,
             onApplyManualResult: nil,
             exportURL: .constant(nil),
-            emailURL: .constant(nil),
             isManualWindowMode: .constant(false),
             manualResult: .constant(nil),
             manualPickMessage: .constant(nil),
@@ -265,8 +265,8 @@ final class UncoveredScreenSnapshotTests: XCTestCase {
 extension UncoveredScreenSnapshotTests {
     private var tall: CGSize { CGSize(width: SnapshotTesting.defaultSize.width, height: 2_400) }
 
-    private func check(_ view: some View, _ name: String, line: UInt = #line) {
-        assertRenders(of: hosted(view), named: "stack-\(name)", size: tall, line: line)
+    private func check<V: View>(_ view: @autoclosure () -> V, _ name: String, line: UInt = #line) {
+        assertRenders(of: hosted(view()), named: "stack-\(name)", size: tall, line: line)
     }
 
     // MARK: Settings and More
@@ -279,7 +279,7 @@ extension UncoveredScreenSnapshotTests {
     func testMetricExplanationsFitsThePhoneStack() { check(MetricExplanationsView(), "metric-explanations") }
     func testSampleDataFitsThePhoneStack() { check(SampleDataPage(), "sample-data") }
     func testTermsOfUseFitsThePhoneStack() { check(TermsOfUseView(), "terms") }
-    func testTrialReminderFitsThePhoneStack() { check(TrialReminderView(), "trial-reminder") }
+    func testTrialReminderFitsThePhoneStack() { check(TrialReminderView(onEvent: { _ in }), "trial-reminder") }
     func testAvatarPickerFitsThePhoneStack() { check(AvatarPickerView(settingsManager: SettingsManager.shared), "avatar-picker") }
 
     func testLongestLicenseFitsThePhoneStack() throws {
@@ -330,7 +330,7 @@ extension UncoveredScreenSnapshotTests {
     }
 
     func testCompareToHistoryFitsThePhoneStack() {
-        check(MetricCompareToHistorySheet(metricLabel: "RMSSD", archive: SnapshotFixtures.collector().archive), "compare-history")
+        check(MetricCompareToHistorySheet(metric: .timeDomain(.rmssd), archive: SnapshotFixtures.collector().archive), "compare-history")
     }
 
     func testTagPickerFitsThePhoneStack() {
@@ -355,7 +355,7 @@ extension UncoveredScreenSnapshotTests {
     func testGPXPreviewFitsThePhoneStack() {
         let payload = GPXPreviewPayload(
             url: FileManager.default.temporaryDirectory.appendingPathComponent("run.gpx"),
-            track: SnapshotFixtures.track(points: 240), session: SnapshotFixtures.workoutSession()
+            track: SnapshotFixtures.track(points: 240), session: SnapshotFixtures.workoutSession(), unreadableNewer: 0
         )
         check(GPXPreviewSheet(payload: payload, onSend: {}), "gpx-preview")
     }

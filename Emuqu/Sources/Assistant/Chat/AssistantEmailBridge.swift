@@ -10,8 +10,9 @@ import Foundation
 //   1. AI emits a tool_use call to `assistant_email_compose`
 //   2. The action's closure stages an `AssistantEmailDraft` on this
 //      bridge via `stage(_:)`
-//   3. The app's root view observes `pendingDraft` and
-//      presents the MailComposerView in a sheet
+//   3. The app's root view observes `pendingDraft`, builds a
+//      `MailDraft` from it (`MailDraft.make`, which reads any
+//      attachment) and presents the MailComposerView in a sheet
 //   4. The user reviews, edits recipients, taps Send (or Cancel)
 //   5. The chat dismisses the sheet and clears the draft
 //
@@ -31,9 +32,10 @@ struct AssistantEmailDraft: Equatable, Identifiable {
     let ccRecipients: [String]
     /// Optional file to attach. Used by the AI Coach Report flow to
     /// ship the epic multi-page PDF alongside the conversational
-    /// email body. MailComposerView reads the data lazily and
-    /// attaches as application/pdf using the URL's last path
-    /// component as the filename.
+    /// email body. `MailDraft.make` reads the data before the
+    /// composer opens and attaches it typed by the file's
+    /// extension, using the URL's last path component as the
+    /// filename.
     let attachmentURL: URL?
 
     init(subject: String, body: String, recipients: [String], ccRecipients: [String] = [], attachmentURL: URL? = nil) {

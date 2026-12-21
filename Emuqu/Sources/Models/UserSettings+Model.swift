@@ -88,13 +88,13 @@ struct UserSettings: Codable, Equatable {
     /// it themselves.
     var homeAddress: String?
 
-    /// Resolved body weight: the user's entry when set, else a 75 kg
-    /// population baseline (labelled "est" in the UI so no one mistakes it
-    /// for a measurement). There is no HealthKit body-mass read. Always a
-    /// usable number, so calorie math never has to handle nil.
+    /// Resolved body weight: the user's entry when set, else the population
+    /// baseline (labelled "est" in the UI so no one mistakes it for a
+    /// measurement). A workout saved with its energy used the weight in
+    /// effect on its date instead (`BodyWeightInEffect`).
     var effectiveBodyWeightKg: Double {
         if let kg = bodyWeightKg, kg > 0 { return kg }
-        return 75.0
+        return BodyWeightInEffect.populationBaselineKg
     }
 
     /// User's maximum heart rate (bpm). Used for workout HR-zone classification

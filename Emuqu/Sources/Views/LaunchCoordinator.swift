@@ -113,7 +113,9 @@ final class LaunchCoordinator {
         releaseSlot()
     }
 
-    private func awaitHousekeepingOpen() async {
+    /// Returns once the housekeeping phase is open: the dashboard reported
+    /// its first data load, or the ceiling fired. Takes no concurrency slot.
+    func awaitHousekeepingOpen() async {
         if housekeepingOpen { return }
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             if housekeepingOpen { c.resume() } else { housekeepingWaiters.append(c) }

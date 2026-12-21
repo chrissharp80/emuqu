@@ -5,17 +5,30 @@ import SwiftUI
 // MARK: - Overnight Stats Model
 
 struct OvernightStats {
-    let nadirHR: Double
-    let nadirIndex: Int
-    let nadirTimeMs: Int64
-    let nadirTimeFormatted: String
-    let minHR: Double
-    let maxHR: Double
+    /// A heart-rate point of the night: where it sits on the beats' axis and
+    /// its clock time.
+    struct HRPoint {
+        let hr: Double
+        let index: Int
+        let timeMs: Int64
+        let timeFormatted: String
+    }
+
+    /// The night's peak rolling RMSSD inside the search band.
+    struct PeakHRV {
+        let rmssd: Double
+        let index: Int
+        let timeMs: Int64
+        let timeFormatted: String
+    }
+
+    /// The lowest sleeping heart rate; nil when no beat yielded a heart rate.
+    let nadir: HRPoint?
+    /// The highest sleeping heart rate; nil when no beat yielded a heart rate.
+    let maxHR: Double?
     let avgHR: Double
-    let peakRMSSD: Double
-    let peakHRVIndex: Int
-    let peakHRVTimeMs: Int64
-    let peakHRVTimeFormatted: String
+    /// Nil when no rolling RMSSD fell inside the search band.
+    let peak: PeakHRV?
     let avgRMSSD: Double
     let rollingRMSSD: [(index: Int, rmssd: Double)]
     let hrValues: [(index: Int, hr: Double)]
@@ -67,29 +80,22 @@ struct OvernightStats {
     /// when the night has no known sleep or too few asleep beats.
     var asleepMeanHR: Double?
 
+    /// The lowest sleeping heart rate, the bottom of the night's range.
+    var minHR: Double? { nadir?.hr }
+
     /// Return a copy with HealthKit HR data and updated chart bounds.
     ///
-    /// Updates the summary fields too, not just the chart payload. If
-    /// `minHR` / `maxHR` / `nadirHR` / `avgHR` stayed
-    /// at whatever the RR-derived path produced, then when the strap
-    /// recorded RR-only (no `point.hr` field) and the RR-window
-    /// fallback yielded no usable HR samples, the summary card would sit at
-    /// 0-0 bpm even though the chart renders real Apple Watch
-    /// data right next to it. So: if the existing summary is zero,
-    /// derive min / max / nadir / avg from the HK samples too. The
-    /// derive min / max / nadir / avg from the HK samples too, so the
-    /// chart and the summary agree about which session they're
-    /// and its VoiceOver label never read "at" with no time after it.
-    /// `sessionStart` is the date the samples' `timeMs` offsets count from.
+    /// Updates the summary fields too, not just the chart payload: when the
+    /// strap recorded RR only and no usable HR came out of it, the nadir, max
+    /// and mean come from the HK samples, so the summary and the chart beside
+    /// it describe the same night. `sessionStart` is the date the samples'
+    /// `timeMs` offsets count from.
     func withHealthKitHR(
         _ hr: [(timeMs: Int64, hr: Double)], sessionStart: Date, chartStartMs: Int64, chartEndMs: Int64
     ) -> OvernightStats {
-        let s = resolvedHRSummary(from: hr)
+        let s = resolvedHRSummary(from: hr, sessionStart: sessionStart)
         return OvernightStats(
-            nadirHR: s.nadir, nadirIndex: nadirIndex, nadirTimeMs: s.nadirTimeMs,
-            nadirTimeFormatted: resolvedNadirTimeFormatted(s, sessionStart: sessionStart), minHR: s.min, maxHR: s.max, avgHR: s.avg,
-            peakRMSSD: peakRMSSD, peakHRVIndex: peakHRVIndex, peakHRVTimeMs: peakHRVTimeMs,
-            peakHRVTimeFormatted: peakHRVTimeFormatted, avgRMSSD: avgRMSSD,
+            nadir: s.nadir, maxHR: s.max, avgHR: s.avg, peak: peak, avgRMSSD: avgRMSSD,
             rollingRMSSD: rollingRMSSD, hrValues: hrValues, allHrValues: allHrValues,
             allRollingRMSSD: allRollingRMSSD, windowStartIndex: windowStartIndex,
             windowEndIndex: windowEndIndex, windowStartMs: windowStartMs, windowEndMs: windowEndMs,
@@ -104,35 +110,24 @@ struct OvernightStats {
         )
     }
 
-    /// The five HR summary fields, backfilled from HK samples when the
-    /// RR-derived path produced none. `OvernightStats` uses let-bound fields,
-    /// so the caller builds a fresh instance from the union of values.
-    private func resolvedHRSummary(from hr: [(timeMs: Int64, hr: Double)]) -> HRSummary {
-        let needsBackfill = (minHR == 0 || maxHR == 0 || nadirHR == 0) && !hr.isEmpty
-        guard needsBackfill else {
-            return HRSummary(min: minHR, max: maxHR, nadir: nadirHR, nadirTimeMs: nadirTimeMs, avg: avgHR)
-        }
+    /// The HR summary fields, filled from HK samples when the RR-derived path
+    /// produced none (no nadir or no max). `OvernightStats` uses let-bound
+    /// fields, so the caller builds a fresh instance from the result.
+    private func resolvedHRSummary(from hr: [(timeMs: Int64, hr: Double)], sessionStart: Date) -> HRSummary {
+        let own = HRSummary(nadir: nadir, max: maxHR, avg: avgHR)
+        guard nadir == nil || maxHR == nil, let lowest = hr.min(by: { $0.hr < $1.hr }) else { return own }
         let sorted = hr.map(\.hr).sorted()
-        return HRSummary(
-            min: sorted.first ?? 0,
-            max: sorted.last ?? 0,
-            nadir: sorted.first ?? 0,
-            nadirTimeMs: hr.min(by: { $0.hr < $1.hr })?.timeMs ?? nadirTimeMs,
-            avg: Self.trimmedMean(sorted)
+        let when = sessionStart.addingTimeInterval(TimeInterval(lowest.timeMs) / 1000)
+        let nadirPoint = HRPoint(
+            hr: lowest.hr, index: nadir?.index ?? 0, timeMs: lowest.timeMs,
+            timeFormatted: OvernightChartFormatters.clockTimeFormatter.string(from: when)
         )
-    }
-
-    private func resolvedNadirTimeFormatted(_ summary: HRSummary, sessionStart: Date) -> String {
-        guard nadirTimeFormatted.isEmpty, summary.nadir > 0 else { return nadirTimeFormatted }
-        let date = sessionStart.addingTimeInterval(TimeInterval(summary.nadirTimeMs) / 1000)
-        return OvernightChartFormatters.clockTimeFormatter.string(from: date)
+        return HRSummary(nadir: nadirPoint, max: sorted.last, avg: Self.trimmedMean(sorted))
     }
 
     struct HRSummary {
-        let min: Double
-        let max: Double
-        let nadir: Double
-        let nadirTimeMs: Int64
+        let nadir: HRPoint?
+        let max: Double?
         let avg: Double
     }
 
@@ -149,9 +144,7 @@ struct OvernightStats {
     }
 
     static let empty = OvernightStats(
-        nadirHR: 0, nadirIndex: 0, nadirTimeMs: 0, nadirTimeFormatted: "",
-        minHR: 0, maxHR: 0, avgHR: 0,
-        peakRMSSD: 0, peakHRVIndex: 0, peakHRVTimeMs: 0, peakHRVTimeFormatted: "",
+        nadir: nil, maxHR: nil, avgHR: 0, peak: nil,
         avgRMSSD: 0, rollingRMSSD: [], hrValues: [],
         allHrValues: [], allRollingRMSSD: [],
         windowStartIndex: 0, windowEndIndex: 0,
@@ -165,4 +158,11 @@ struct OvernightStats {
         healthKitHR: [],
         organizedRecoveryZones: []
     )
+}
+
+extension OvernightStats {
+    /// A stat card's number, or "—" when the night has none.
+    static func wholeNumberOrDash(_ value: Double?) -> String {
+        value.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—"
+    }
 }

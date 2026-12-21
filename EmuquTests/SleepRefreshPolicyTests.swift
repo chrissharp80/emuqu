@@ -131,6 +131,28 @@ final class SleepRefreshPolicyTests: XCTestCase {
         XCTAssertFalse(verdict.napCreditFilled)
     }
 
+    /// A night whose sleep read for window selection went unanswered is kept
+    /// with no bounds beside the snapshot the morning read. A later fetch with
+    /// the same minutes and a start fills the bounds and rescores it.
+    func testAFetchWithAStartFillsANightStoredWithoutSleepBounds() {
+        let prior = makeSleep(startOffsetMin: 10, minutes: 400)
+        let session = makeSession(sleepSnapshot: prior)
+        let fresh = makeSleep(startOffsetMin: 10, minutes: 400)
+        let verdict = SleepRefreshPolicy.sleepRefreshVerdict(session: session, fresh: fresh)
+        XCTAssertTrue(verdict.shouldUpdate)
+        XCTAssertTrue(verdict.needsRescore)
+        XCTAssertTrue(verdict.sleepBoundsFilled)
+        var refreshed = session
+        SleepRefreshPolicy.applyAutoRefresh(fresh, to: &refreshed)
+        XCTAssertEqual(refreshed.sleepStartMs, 10 * 60_000)
+    }
+
+    /// A night the user set by hand is never filled this way.
+    func testAUserAdjustedNightWithoutBoundsIsNotFilled() {
+        let session = makeSession(sleepSnapshot: makeSleep(startOffsetMin: 10, minutes: 400), sleepUserAdjusted: true)
+        XCTAssertFalse(SleepRefreshPolicy.fillsUnknownSleepBounds(session: session, fresh: makeSleep(startOffsetMin: 10, minutes: 400)))
+    }
+
     func testATwentyMinuteDeltaRescores() {
         let prior = makeSleep(startOffsetMin: 10, minutes: 400)
         let session = makeSession(sleepSnapshot: prior, sleepStartMs: 10 * 60_000)

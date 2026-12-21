@@ -50,7 +50,7 @@ struct ScoreBreakdownCard: View {
     /// The same label and detail the row shows.
     private func factorAccessibilityLabel(_ factor: RecoveryScoreCalculator.ScoreFactor) -> String {
         let label = RecoveryDetailCopy.factorName(factor.label)
-        let score = RecoveryScoreCalculator.displayScore(factor.score)
+        let score = Self.shownFactorScore(factor)
         let impact = switch factor.impact {
         case .positive: String(localized: "positive", bundle: LanguageManager.appBundle)
         case .neutral: String(localized: "neutral", bundle: LanguageManager.appBundle)
@@ -72,7 +72,7 @@ struct ScoreBreakdownCard: View {
                     .foregroundColor(AppTheme.textPrimary)
             }
             Spacer()
-            Text("\(RecoveryScoreCalculator.displayScore(factor.score))")
+            Text(verbatim: Self.shownFactorScore(factor))
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundColor(factorColor(factor.impact))
             Text("\u{00D7} \(Self.weightPercent(factor))%")
@@ -84,6 +84,11 @@ struct ScoreBreakdownCard: View {
     /// A factor's weight as the whole percent shown on screen and read by
     /// VoiceOver: rounded, not truncated, the way the recovery-score detail
     /// screen rounds it, so one factor never shows two weights.
+    /// The factor's 0–100 score as shown, "—" when it is not a finite number.
+    static func shownFactorScore(_ factor: RecoveryScoreCalculator.ScoreFactor) -> String {
+        ScoreVerdict.shownScore(factor.score).map { "\($0)" } ?? "—"
+    }
+
     static func weightPercent(_ factor: RecoveryScoreCalculator.ScoreFactor) -> Int {
         Int((factor.weight * 100).rounded())
     }

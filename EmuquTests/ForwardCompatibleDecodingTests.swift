@@ -81,6 +81,57 @@ final class ForwardCompatibleDecodingTests: XCTestCase {
         XCTAssertEqual(decoded.sourceSchemaVersion, HRVSession.currentSchemaVersion + 1)
     }
 
+    func testSessionWithUnknownStrapTypeDecodesAndReadsAsNewer() throws {
+        let json = try sessionJSON(HRVSession(deviceProvenance: provenance())) { object in
+            var nested = object["deviceProvenance"] as? [String: Any] ?? [:]
+            nested["deviceType"] = "oh1"
+            object["deviceProvenance"] = nested
+        }
+        let decoded = try JSONDecoder().decode(HRVSession.self, from: json)
+        XCTAssertNotNil(decoded.deviceProvenance?.deviceType)
+        XCTAssertNil(decoded.deviceProvenance?.deviceType?.type)
+        XCTAssertEqual(decoded.sourceSchemaVersion, HRVSession.currentSchemaVersion + 1)
+    }
+
+    func testSessionWithAKnownStrapTypeReadsAsCurrent() throws {
+        var stored = provenance()
+        stored.deviceType = StoredDeviceType(.veritySense)
+        let decoded = try JSONDecoder().decode(HRVSession.self, from: JSONEncoder().encode(HRVSession(deviceProvenance: stored)))
+        XCTAssertEqual(decoded.deviceProvenance?.deviceType?.type, .veritySense)
+        XCTAssertEqual(decoded.sourceSchemaVersion, HRVSession.currentSchemaVersion)
+    }
+
+    // MARK: - Which strap a stored recording names
+
+    private func provenance(model: String, type: PolarDeviceType? = nil) -> DeviceProvenance {
+        let base = provenance()
+        return DeviceProvenance(
+            deviceId: base.deviceId, deviceModel: model, firmwareVersion: nil, recordingMode: .streaming,
+            appVersion: base.appVersion, osVersion: base.osVersion, capturedAt: base.capturedAt,
+            deviceType: type.map(StoredDeviceType.init)
+        )
+    }
+
+    /// The stored type answers before the name.
+    func testTheStoredStrapTypeAnswersFirst() {
+        XCTAssertEqual(provenance(model: "Polar device", type: .veritySense).recordedOnVeritySense, true)
+        XCTAssertEqual(provenance(model: "Polar Verity Sense", type: .h10).recordedOnVeritySense, false)
+    }
+
+    /// Without a type, only the exact names this app writes answer.
+    func testAStoredNameThisAppWritesAnswersWithoutAType() {
+        XCTAssertEqual(provenance(model: "Polar H10").recordedOnVeritySense, false)
+        XCTAssertEqual(provenance(model: "Polar Verity Sense").recordedOnVeritySense, true)
+    }
+
+    /// Any other name makes no claim, so the caller asks the live strap. It is
+    /// never taken for an H10.
+    func testAnUnknownNameMakesNoClaim() {
+        XCTAssertNil(provenance(model: "Polar device").recordedOnVeritySense)
+        XCTAssertNil(provenance(model: "Elite HRV").recordedOnVeritySense)
+        XCTAssertNil(provenance(model: "Polar OH1 1234").recordedOnVeritySense)
+    }
+
     func testSessionWithUnknownSleepBoundarySourceDecodesAndReadsAsNewer() throws {
         var session = HRVSession()
         session.sleepSnapshot = sleep()

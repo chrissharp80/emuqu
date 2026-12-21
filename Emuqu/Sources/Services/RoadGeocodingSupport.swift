@@ -3,7 +3,7 @@ import Foundation
 
 // The bearing helper: a free function `RoadGeocodingService` uses that does
 // not belong to it. The geocoder's
-// deadlines go through `runWithTimeout` (`Deadline.swift`).
+// deadlines go through `Deadline.race` (`Deadline.swift`).
 
 // MARK: - Bearing helper
 //

@@ -35,6 +35,9 @@ final class StrapSessionOwnershipTests: XCTestCase {
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(
             defaults: UserDefaults(suiteName: "StrapSessionOwnershipTests-\(UUID().uuidString)") ?? .standard
         )
+        manager.deviceRecording.verityLedger = VerityRecordingLedger(
+            defaults: UserDefaults(suiteName: "StrapSessionOwnershipTests-verity-\(UUID().uuidString)") ?? .standard
+        )
         return RRCollector.withoutCloudAcceptance(polarManager: manager, archive: archive)
     }
 
@@ -251,10 +254,10 @@ final class StrapSessionOwnershipTests: XCTestCase {
         ledger.markDownloaded(recordingStartedAt: napStart)
         recorder.lifecycle.sessionStartDate = Date().addingTimeInterval(-3600)
         recorder.lifecycle.activeHRSource = .watch
-        recorder.noteOwnStrapDownloadSaved(.saved, stopDate: Date())
+        recorder.noteOwnStrapDownloadSaved(.saved, of: UUID(), droppedByWindow: [], stopDate: Date())
         XCTAssertFalse(ledger.wasSaved(recordingStartedAt: napStart), "a nap still to be saved went on the saved record")
         recorder.lifecycle.activeHRSource = .strap
-        recorder.noteOwnStrapDownloadSaved(.saved, stopDate: Date())
+        recorder.noteOwnStrapDownloadSaved(.saved, of: UUID(), droppedByWindow: [], stopDate: Date())
         XCTAssertTrue(ledger.wasSaved(recordingStartedAt: napStart))
     }
 

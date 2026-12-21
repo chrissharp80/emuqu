@@ -33,7 +33,11 @@ extension MorningSessionPipeline {
         // failed fetch logged) and vitals with the strap's nocturnal RHR.
         let snapshots = await morningProcessingService.scoringHealthData(for: session, result: result)
         let training = await scoringTrainingContext(result: result, sessionEnd: sessionEnd)
-        let breakdown = scoreBreakdown(session: session, result: result, sleep: snapshots.sleep, vitals: snapshots.vitals, training: training)
+        // An unscored pass (`RecoveryScoreCalculator` logs why) yields nil,
+        // which every caller treats as "keep what the session has".
+        guard let breakdown = scoreBreakdown(
+            session: session, result: result, sleep: snapshots.sleep, vitals: snapshots.vitals, training: training
+        ).breakdown else { return nil }
         return RecoveryScoreOutcome(
             score: RecoveryScoreCalculator.toTenScale(breakdown.compositeScore),
             breakdown: breakdown,
@@ -42,12 +46,12 @@ extension MorningSessionPipeline {
         )
     }
 
-    /// The composite breakdown with the acceptance path's inputs: baseline
+    /// The scoring pass with the acceptance path's inputs: baseline
     /// stand-in from `classifyHRVQuality`, perceived readiness, ANS balance,
     /// and the session's end as the reference date.
     private func scoreBreakdown(
         session: HRVSession, result: HRVAnalysisResult, sleep: SleepData?, vitals: RecoveryVitals?, training: TrainingContext?
-    ) -> RecoveryScoreCalculator.ScoreBreakdown {
+    ) -> RecoveryScoreCalculator.ScoreOutcome {
         let sessionEnd = session.endDate ?? session.startDate
         let baselineStats = scoring.scoringBaselineStats(for: session)
         let quality = SessionAcceptanceService.classifyHRVQuality(

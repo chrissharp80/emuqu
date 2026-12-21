@@ -176,6 +176,9 @@ enum ScoreBreakdownCopy {
     private static func bandMessage(
         _ breakdown: Breakdown, weakest: Factor?, strongest: Factor?, advice: TrainingAdviceGate.Assessment?
     ) -> String {
+        guard breakdown.compositeScore.isFinite else {
+            return String(localized: "Your recovery score is unavailable.", bundle: NarrativeLanguage.bundle)
+        }
         let shown = breakdown.compositeScore.rounded()
         if shown >= 75 { return strongBandMessage(breakdown, weakest: weakest, advice: advice) }
         if shown >= 60 { return decentBandMessage(weakest: weakest, strongest: strongest) }

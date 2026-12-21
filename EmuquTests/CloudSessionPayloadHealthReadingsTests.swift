@@ -444,6 +444,7 @@ final class CloudSessionPayloadHealthReadingsTests: XCTestCase {
         result.windowEndMs = 301_000
         result.windowMeanHR = 58
         result.windowSelectionReason = "No consolidated recovery detected"
+        result.windowSelection = WindowSelection(method: .organizedRecovery, valueMs: 48, alpha1: 0.9, hrCVPercent: 4, positionPercent: 50)
         result.windowRelativePosition = 0.5
         result.isOrganizedRecovery = true
         result.windowClassification = "Organized Recovery"

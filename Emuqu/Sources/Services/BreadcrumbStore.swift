@@ -147,11 +147,51 @@ struct BreadcrumbTrail: Codable, Equatable, Sendable {
 //     back to where I parked for yesterday's run" without having to
 //     have engaged Get Me Back beforehand.
 
+/// What reading the active trail file found.
+enum ActiveTrailRead {
+    /// No active trail file: no Get Me Back trail is engaged.
+    case none
+    /// The engaged trail.
+    case trail(BreadcrumbTrail)
+    /// The file is there but cannot be read or opened yet (the phone has not
+    /// been unlocked since it started, or the disk is full); it may be intact
+    /// and reads later (`ArchiveAccessFailure.mayClear`).
+    case unreadableForNow(any Error)
+    /// The file is there and never reads (corrupt, undecodable, or sealed
+    /// with a key this install cannot open). It is set aside before the next
+    /// write so its bytes are kept.
+    case unreadable(any Error)
+
+    /// What Flo is told while the active trail cannot be read yet.
+    static let unlockToContinueDetail = "Unlock your phone to continue your trail: the active Get Me Back trail is kept on the phone but cannot be read until it has been unlocked once since it started"
+
+    /// The trail, when the read found one.
+    var trail: BreadcrumbTrail? {
+        guard case let .trail(trail) = self else { return nil }
+        return trail
+    }
+}
+
 final class BreadcrumbStore: @unchecked Sendable {
     static let shared = BreadcrumbStore()
 
+    /// What the last read of the active file means for the next write.
+    /// Touched only on `queue`.
+    private enum ActiveFileHold {
+        /// Writes go ahead.
+        case none
+        /// The file could not be read yet: writes and archiving are skipped
+        /// so a trail that may be intact is not replaced.
+        case untilReadable
+        /// The file never reads: it is moved to `undecodableActiveURL`
+        /// before the next write replaces it.
+        case setAsideBeforeWrite
+    }
+
     private let activeURL: URL
     private let archiveURL: URL
+    private let seal: JSONFileSeal
+    private var activeFileHold: ActiveFileHold = .none
     private let queue = DispatchQueue(
         label: "com.chrissharp.flowrecovery.breadcrumbstore",
         qos: .utility
@@ -168,6 +208,7 @@ final class BreadcrumbStore: @unchecked Sendable {
         _ = attempt("BreadcrumbStore.create") { try fm.createDirectory(at: baseURL, withIntermediateDirectories: true) }
         activeURL = baseURL.appendingPathComponent("active.json")
         archiveURL = baseURL.appendingPathComponent("archive.json")
+        seal = .app
         Self.migrateLegacyTrailIfNeeded(in: baseURL, to: activeURL)
     }
 
@@ -196,35 +237,58 @@ final class BreadcrumbStore: @unchecked Sendable {
     }
 
     /// Test seam: a store rooted at a custom URL, for unit tests. `fileURL`
-    /// is the active trail; the archive is `archive.json` beside it.
-    init(fileURL: URL) {
+    /// is the active trail; the archive is `archive.json` beside it. `seal`
+    /// lets a test fail opening as a locked keychain does.
+    init(fileURL: URL, seal: JSONFileSeal = .app) {
         self.activeURL = fileURL
         self.archiveURL = fileURL.deletingLastPathComponent()
             .appendingPathComponent("archive.json")
+        self.seal = seal
         let parent = fileURL.deletingLastPathComponent()
         _ = attempt("BreadcrumbStore.create") { try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true) }
     }
 
     // MARK: Active trail
 
-    /// Read the active (in-progress) trail off disk. Returns nil when
-    /// no Get-Me-Back session is currently engaged.
-    /// The file is opened with the app's key (sealed, or plain JSON from a
-    /// build that did not seal it). A file that is present but unreadable,
-    /// unopenable (the key locked among them) or undecodable also reads as
-    /// no trail, and is logged rather than passed over in silence.
-    func load() -> BreadcrumbTrail? {
+    /// Read the active (in-progress) trail off disk, opened with the store's
+    /// seal (sealed, or plain JSON from a build that did not seal it). A file
+    /// that cannot be read or opened is split by `ArchiveAccessFailure.mayClear`
+    /// into for-now and for-good, logged, and held from being written over
+    /// (`ActiveFileHold`).
+    func readActive() -> ActiveTrailRead {
         queue.sync {
-            guard let data = Self.contentsIfPresent(activeURL) else { return nil }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            do {
-                return try JSONFileSeal.app.openJSON(BreadcrumbTrail.self, from: data, with: decoder)
-            } catch {
-                debugLog("[BreadcrumbStore] active trail present but failed to decode, reading it as no trail: \(error)", level: .error)
-                return nil
-            }
+            let read = Self.readActiveFile(activeURL, seal: seal)
+            activeFileHold = Self.hold(after: read)
+            return read
         }
+    }
+
+    /// Reads and opens the active file. Runs on `queue`.
+    private static func readActiveFile(_ url: URL, seal: JSONFileSeal) -> ActiveTrailRead {
+        guard FileManager.default.fileExists(atPath: url.path) else { return .none }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            return .trail(try seal.openJSON(BreadcrumbTrail.self, from: Data(contentsOf: url), with: decoder))
+        } catch {
+            let forNow = ArchiveAccessFailure.mayClear(error)
+            debugLog("[BreadcrumbStore] active trail present but \(forNow ? "not readable yet" : "unreadable"): \(error)", level: .error)
+            return forNow ? .unreadableForNow(error) : .unreadable(error)
+        }
+    }
+
+    /// The write hold a read leaves behind.
+    private static func hold(after read: ActiveTrailRead) -> ActiveFileHold {
+        switch read {
+        case .none, .trail: .none
+        case .unreadableForNow: .untilReadable
+        case .unreadable: .setAsideBeforeWrite
+        }
+    }
+
+    /// Where an active file that never reads is kept, beside it.
+    private var undecodableActiveURL: URL {
+        activeURL.deletingLastPathComponent().appendingPathComponent("active.undecodable.json")
     }
 
     /// The file's bytes. Nil when it is absent (normal) or present but
@@ -245,13 +309,16 @@ final class BreadcrumbStore: @unchecked Sendable {
     /// `.completeUntilFirstUserAuthentication` so the recorder can
     /// keep writing while the phone is locked and in the pocket. A seal with
     /// no key reachable writes nothing (logged): the file keeps the previous
-    /// fix's trail and the next fix writes again.
+    /// fix's trail and the next fix writes again. Nothing is written while
+    /// the last read could not open the file yet; a file that never reads is
+    /// set aside first (`ActiveFileHold`).
     func save(_ trail: BreadcrumbTrail) {
-        queue.async { [activeURL] in
+        queue.async { [self] in
+            guard releaseActiveFileForWrite() else { return }
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             encoder.outputFormatting = [.sortedKeys]
-            guard let data = attempt("breadcrumbs.active.seal", { try JSONFileSeal.app.sealJSON(trail, with: encoder) }) else { return }
+            guard let data = attempt("breadcrumbs.active.seal", { try seal.sealJSON(trail, with: encoder) }) else { return }
             Self.ensureParentDirectory(of: activeURL)
             attempt("breadcrumbs.active.write") {
                 try data.write(
@@ -273,15 +340,47 @@ final class BreadcrumbStore: @unchecked Sendable {
     /// reachable, a full disk) leaves the file behind the recorder, and the
     /// recorder drops its copy once the file is gone, so archiving the file
     /// alone would lose the fixes after that save.
+    ///
+    /// Nothing is archived or removed while the file cannot be read yet; a
+    /// file that never reads is set aside rather than removed.
     func archiveActive(live: BreadcrumbTrail? = nil) {
-        guard let active = Self.fuller(load(), live) else { return }
-        queue.async { [archiveURL, activeURL] in
-            guard Self.appendToArchive(active, at: archiveURL) else {
+        let read = readActive()
+        if case .unreadableForNow = read { return }
+        guard let active = Self.fuller(read.trail, live) else { return }
+        queue.async { [self] in
+            guard Self.appendToArchive(active, at: archiveURL, seal: seal) else {
                 debugLog("[BreadcrumbStore] archiving the active trail failed; keeping it as the active trail", level: .error)
                 return
             }
+            guard releaseActiveFileForWrite() else { return }
             Self.removeIfPresent(activeURL)
         }
+    }
+
+    /// Whether the active file may be written over or removed now, setting
+    /// aside one that never reads first. False (logged) while the last read
+    /// could not open it yet, or when setting it aside failed. Runs on `queue`.
+    private func releaseActiveFileForWrite() -> Bool {
+        switch activeFileHold {
+        case .none:
+            return true
+        case .untilReadable:
+            debugLog("[BreadcrumbStore] active trail not readable yet; leaving it as it is", level: .warning)
+            return false
+        case .setAsideBeforeWrite:
+            guard Self.moveAside(activeURL, to: undecodableActiveURL) else { return false }
+            activeFileHold = .none
+            return true
+        }
+    }
+
+    /// Moves `url` to `destination`, replacing an earlier copy kept there.
+    /// True when `url` is gone. Runs on `queue`.
+    private static func moveAside(_ url: URL, to destination: URL) -> Bool {
+        guard removeIfPresent(destination) else { return false }
+        let moved = attempt("BreadcrumbStore.setAside") { try FileManager.default.moveItem(at: url, to: destination) } != nil
+        if moved { debugLog("[BreadcrumbStore] unreadable active trail kept as \(destination.lastPathComponent)", level: .warning) }
+        return moved
     }
 
     /// Permanent delete of the active trail. Used by the sleep-prompt
@@ -289,9 +388,14 @@ final class BreadcrumbStore: @unchecked Sendable {
     /// data, not just file it away, and by Delete All My Data. Runs behind
     /// any queued write, so a fix saved just before is removed too. True when
     /// no active trail is left; false (logged) when the file is still there.
+    /// A removed file lifts any write hold the last read left.
     @discardableResult
     func clear() -> Bool {
-        queue.sync { Self.removeIfPresent(activeURL) }
+        queue.sync {
+            guard Self.removeIfPresent(activeURL) else { return false }
+            activeFileHold = .none
+            return true
+        }
     }
 
     /// Cheap "is there an active trail" check without deserialising the
@@ -321,7 +425,7 @@ final class BreadcrumbStore: @unchecked Sendable {
         queue.sync {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            return Self.decodeArchive(at: archiveURL, using: decoder) ?? []
+            return Self.decodeArchive(at: archiveURL, using: decoder, seal: seal) ?? []
         }
     }
 
@@ -337,11 +441,11 @@ final class BreadcrumbStore: @unchecked Sendable {
     /// The same holds for a file that is present and cannot be read or
     /// opened at all — before the first unlock (file protection or the key),
     /// or an I/O error: it is not an empty archive.
-    private static func decodeArchive(at url: URL, using decoder: JSONDecoder) -> [BreadcrumbTrail]? {
+    private static func decodeArchive(at url: URL, using decoder: JSONDecoder, seal: JSONFileSeal) -> [BreadcrumbTrail]? {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         guard let data = contentsIfPresent(url) else { return nil }
         do {
-            return try JSONFileSeal.app.openJSON([BreadcrumbTrail].self, from: data, with: decoder)
+            return try seal.openJSON([BreadcrumbTrail].self, from: data, with: decoder)
         } catch {
             debugLog("[BreadcrumbStore] archive present but failed to open or decode — refusing to overwrite it: \(error)", level: .error)
             return nil
@@ -357,8 +461,8 @@ final class BreadcrumbStore: @unchecked Sendable {
     }
 
     func archive(_ trail: BreadcrumbTrail) {
-        queue.async { [archiveURL] in
-            Self.appendToArchive(trail, at: archiveURL)
+        queue.async { [archiveURL, seal] in
+            Self.appendToArchive(trail, at: archiveURL, seal: seal)
         }
     }
 
@@ -368,12 +472,12 @@ final class BreadcrumbStore: @unchecked Sendable {
     /// encoding, sealing (no key reachable) or the write failed. Runs on
     /// `queue`.
     @discardableResult
-    private static func appendToArchive(_ trail: BreadcrumbTrail, at archiveURL: URL) -> Bool {
+    private static func appendToArchive(_ trail: BreadcrumbTrail, at archiveURL: URL, seal: JSONFileSeal) -> Bool {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let existing = decodeArchive(at: archiveURL, using: decoder) else { return false }
+        guard let existing = decodeArchive(at: archiveURL, using: decoder, seal: seal) else { return false }
         // Newest-first ordering so callers don't have to re-sort.
-        return writeArchive(capped([trail] + existing), to: archiveURL)
+        return writeArchive(capped([trail] + existing), to: archiveURL, seal: seal)
     }
 
     /// Remove every archived trail filed from the workout `sessionId`, when
@@ -386,21 +490,21 @@ final class BreadcrumbStore: @unchecked Sendable {
         queue.sync {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            guard let existing = Self.decodeArchive(at: archiveURL, using: decoder) else { return false }
+            guard let existing = Self.decodeArchive(at: archiveURL, using: decoder, seal: seal) else { return false }
             let kept = existing.filter { $0.sessionId != sessionId }
             guard kept.count != existing.count else { return true }
-            return Self.writeArchive(kept, to: archiveURL)
+            return Self.writeArchive(kept, to: archiveURL, seal: seal)
         }
     }
 
     /// Write `trails` as the archive, sealed with the app's key, creating its
     /// folder if a purge removed it. False (logged) when encoding, sealing
     /// (no key reachable) or the write failed. Runs on `queue`.
-    private static func writeArchive(_ trails: [BreadcrumbTrail], to archiveURL: URL) -> Bool {
+    private static func writeArchive(_ trails: [BreadcrumbTrail], to archiveURL: URL, seal: JSONFileSeal) -> Bool {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
-        guard let data = attempt("breadcrumbs.archive.seal", { try JSONFileSeal.app.sealJSON(trails, with: encoder) }) else { return false }
+        guard let data = attempt("breadcrumbs.archive.seal", { try seal.sealJSON(trails, with: encoder) }) else { return false }
         let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         ensureParentDirectory(of: archiveURL)
         return attempt("breadcrumbs.archive.write") { try data.write(to: archiveURL, options: options) } != nil

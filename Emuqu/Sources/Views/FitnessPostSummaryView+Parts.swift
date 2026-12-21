@@ -30,15 +30,16 @@ extension FitnessPostSummaryView {
             reanalyzing: $reanalyzing, reanalyzeError: $reanalyzeError,
             elevResmoothing: $elevResmoothing, elevResmoothPreview: $elevResmoothPreview,
             elevResmoothError: $elevResmoothError, routeHistory: $routeHistory,
-            pdfURL: $pdfURL, pdfGenerating: $pdfGenerating,
-            pdfSharePresented: $pdfSharePresented,
-            pdfMailPresented: $pdfMailPresented, pdfMailError: $pdfMailError, reportShare: $reportShare
+            reportRequest: $reportRequest, reportShare: $reportShare
         )
     }
 
     /// The statistics-card builders for the session currently rendered.
     var stats: WorkoutStatsCards {
-        WorkoutStatsCards(session: session, settingsManager: settingsManager, track: track)
+        WorkoutStatsCards(
+            session: session, settingsManager: settingsManager, track: track,
+            hrrCapture: dependencies.app.recorderBox.recorder?.lifecycle.hrrCaptures[session.id]
+        )
     }
 
     /// The threshold-card builders for the session currently rendered.

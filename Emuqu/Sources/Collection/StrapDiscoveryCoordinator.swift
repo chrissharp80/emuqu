@@ -59,7 +59,7 @@ struct StrapDiscoveryCoordinator {
                 return nil
             }
             guard let api = link.radio.strapAPI else {
-                debugLog("[PolarManager] ERROR: api is nil, cannot scan")
+                debugLog("[PolarManager] ERROR: api is nil, cannot scan", level: .error)
                 state.lastError = PolarManager.PolarError.sdkNotAvailable
                 return nil
             }

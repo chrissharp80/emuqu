@@ -39,7 +39,7 @@ final class SensorSheetUITests: XCTestCase {
     /// Fitness tab's recorder exists. `FitnessTabUITests` skips on its
     /// absence; this suite waits as long and then fails, because the recorder
     /// is bound unconditionally on the tab's first appearance
-    /// (`FitnessTabView.bindRecorderOffTabSwap`) — a pill still missing after
+    /// (`FitnessTabView.bindRecorder`) — a pill still missing after
     /// that wait is the sheet's only route in being gone, not a slow start.
     private func openSensorSheet() {
         openFitnessTab()

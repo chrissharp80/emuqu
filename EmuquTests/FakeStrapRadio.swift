@@ -4,7 +4,7 @@ import PolarBleSdk
 
 /// A strap that isn't there.
 ///
-/// Answers the nineteen calls the app makes on the strap (`StrapRadio`) from
+/// Answers the twenty calls the app makes on the strap (`StrapRadio`) from
 /// a script, so the sequences that only ever ran on a chest — arming the H10's
 /// overnight recording, the morning fetch, a Verity night — can be driven in a
 /// test. It records what was asked of it, in order, so a test can assert the
@@ -29,6 +29,7 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         case startOfflineRecording
         case stopOfflineRecording
         case offlineRecordingStatus
+        case availableOfflineTypes
         case listOfflineRecordings
         case getOfflineRecord(path: String)
         case removeOfflineRecord(path: String)
@@ -39,6 +40,7 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
     private struct OfflineRow: Sendable {
         let path: String
         let date: Date
+        var size: UInt = 1024
     }
 
     private struct State {
@@ -49,7 +51,13 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         var exerciseData: [String: PolarExerciseData] = [:]
         var offlineEntries: [OfflineRow] = []
         var offlineData: [String: PolarOfflineRecordingData] = [:]
+        /// Sub-files whose read comes back empty, which the SDK skips with
+        /// only a trace.
+        var emptySubFiles: Set<String> = []
         var offlineOngoing: [PolarDeviceDataType: Bool] = [:]
+        /// What the strap's feature list answers; nil throws, as a strap
+        /// whose measurement service is not up does.
+        var offlineTypes: Set<PolarDeviceDataType>?
         var hrSamples: [[StrapHRSample]] = []
         var hrPeripheralIds: [UUID?] = []
         var ppiSamples: [PolarPpiData] = []
@@ -124,6 +132,26 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
             $0.offlineEntries.append(OfflineRow(path: path, date: date))
             $0.offlineData[path] = .ppiOfflineRecordingData((timeStamp: 0, samples: samples), startTime: date)
         }
+    }
+
+    /// What the strap answers when asked which types it records offline;
+    /// nil makes the read throw.
+    func answerOfflineTypes(_ types: Set<PolarDeviceDataType>?) {
+        withState { $0.offlineTypes = types }
+    }
+
+    /// The listed size of the sub-file at `path`, as a recording still being
+    /// written grows.
+    func setOfflineSize(path: String, bytes: UInt) {
+        withState { fake in
+            guard let index = fake.offlineEntries.firstIndex(where: { $0.path == path }) else { return }
+            fake.offlineEntries[index].size = bytes
+        }
+    }
+
+    /// The sub-file at `path` reads back empty, and the SDK skips it.
+    func serveEmpty(path: String) {
+        withState { _ = $0.emptySubFiles.insert(path) }
     }
 
     func setOfflineRecordingOngoing(_ ongoing: Bool, feature: PolarDeviceDataType = .ppi) {
@@ -313,6 +341,12 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         return withState { $0.offlineOngoing }
     }
 
+    func getAvailableOfflineRecordingDataTypes(_: String) async throws -> Set<PolarDeviceDataType> {
+        record(.availableOfflineTypes)
+        guard let types = withState({ $0.offlineTypes }) else { throw PolarErrors.notificationNotEnabled }
+        return types
+    }
+
     func listOfflineRecordings(_: String) -> AsyncThrowingStream<PolarOfflineRecordingEntry, Error> {
         record(.listOfflineRecordings)
         if let error = refusalIfDue("listOfflineRecordings") {
@@ -322,22 +356,41 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         return AsyncThrowingStream { continuation in
             for row in rows {
                 continuation.yield(PolarOfflineRecordingEntry(
-                    path: row.path, size: 1024, date: row.date, type: .ppi
+                    path: row.path, size: row.size, date: row.date, type: .ppi
                 ))
             }
             continuation.finish()
         }
     }
 
-    func getOfflineRecord(
+    /// Reports progress as the SDK does: zero, the bytes of every sub-file
+    /// of the recording that did not read back empty, then the listed size
+    /// whatever arrived, then the recording.
+    func getOfflineRecordWithProgress(
         _: String, entry: PolarOfflineRecordingEntry, secret _: PolarRecordingSecret?
-    ) async throws -> PolarOfflineRecordingData {
+    ) -> AsyncThrowingStream<PolarOfflineRecordingResult, Error> {
         record(.getOfflineRecord(path: entry.path))
-        if let error = refusalIfDue("getOfflineRecord") { throw error }
-        guard let data = withState({ $0.offlineData[entry.path] }) else {
-            throw PolarErrors.deviceError(description: "no such recording")
+        if let error = refusalIfDue("getOfflineRecord") {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
         }
-        return data
+        let path = entry.path
+        let size = Int64(entry.size)
+        return AsyncThrowingStream { continuation in
+            // Read where it is handed over: `PolarOfflineRecordingData` is not Sendable.
+            let (data, received) = self.withState { fake -> (PolarOfflineRecordingData?, Int64) in
+                let key = StrapOfflineRecordingEntries.recordingKey(forPath: path)
+                let read = fake.offlineEntries.filter {
+                    StrapOfflineRecordingEntries.recordingKey(forPath: $0.path) == key && !fake.emptySubFiles.contains($0.path)
+                }
+                return (fake.offlineData[path], read.reduce(0) { $0 + Int64($1.size) })
+            }
+            guard let data else { return continuation.finish(throwing: PolarErrors.deviceError(description: "no such recording")) }
+            for bytes in [0, received, size] {
+                continuation.yield(.progress(PolarOfflineRecordingProgress(bytesDownloaded: bytes, totalBytes: size, progressPercent: 0)))
+            }
+            continuation.yield(.complete(data))
+            continuation.finish()
+        }
     }
 
     func removeOfflineRecord(_: String, entry: PolarOfflineRecordingEntry) async throws {

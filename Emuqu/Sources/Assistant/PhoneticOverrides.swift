@@ -196,7 +196,7 @@ enum PhoneticOverrides {
     /// RESOLVED string (what TTS will see). NSRange is UTF-16 based, so
     /// lengths come from `NSString` to match NSAttributedString's indexing.
     private static func stripAuthoredMarkup(_ input: String) -> (String, [Hint]) {
-        guard let regex = try? NSRegularExpression(pattern: markupPattern) else { return (input, []) }
+        guard let regex = DebugLogger.compiledPattern(markupPattern, purpose: .speechText) else { return (input, []) }
         var hints: [Hint] = []
         var out = ""
         var cursor = input.startIndex
@@ -227,7 +227,7 @@ enum PhoneticOverrides {
     /// original word boundary, which is what we want — it keeps a single rule
     /// from firing twice on the same span via different surface forms.
     private static func applyDomainRule(_ rule: DomainRule, to out: inout String, hints: inout [Hint]) {
-        guard let ruleRegex = try? NSRegularExpression(pattern: rule.phrasePattern) else { return }
+        guard let ruleRegex = DebugLogger.compiledPattern(rule.phrasePattern, purpose: .speechText) else { return }
         let nsScan = out as NSString
         let phraseMatches = ruleRegex.matches(in: out, range: NSRange(location: 0, length: nsScan.length))
         for phraseMatch in phraseMatches {
@@ -329,7 +329,7 @@ enum PhoneticOverrides {
     /// `replacingMatches(in:options:range:withTemplate:)` doesn't exist, so we
     /// iterate manually.
     private static func expandZips(in text: String, pattern: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        guard let regex = DebugLogger.compiledPattern(pattern, purpose: .speechText) else { return text }
         var out = text
         let ns = out as NSString
         let matches = regex.matches(in: out, range: NSRange(location: 0, length: ns.length))

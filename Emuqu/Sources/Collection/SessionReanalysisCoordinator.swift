@@ -88,12 +88,13 @@ final class SessionReanalysisCoordinator {
 
     /// Install the saved-session listeners: the rescore request, the CloudKit
     /// snapshot backfill (which also drains what an earlier launch left
-    /// queued), HealthKit sleep arrival, and the vitals backfill's. The
-    /// composition root calls it once, on the instance it builds at launch.
+    /// queued), HealthKit sleep arrival, unlock, and the vitals backfill's.
+    /// The composition root calls it once, on the instance it builds at launch.
     func startListening() {
         installRescoreListener()
         installCloudKitSnapshotBackfillListener()
         observeHealthKitSleep()
+        observeUnlockForHealthRereads(on: .default)
         vitalsBackfill.startListening()
     }
 
@@ -205,7 +206,7 @@ final class SessionReanalysisCoordinator {
     /// (updated, skipped) where skipped counts sessions with manual window
     /// overrides.
     func reanalyzeAllSessions(
-        from: Date? = nil, to: Date? = nil, progress: @escaping (Int, Int) -> Void = { _, _ in }
+        from: Date? = nil, to: Date? = nil, progress: @escaping @MainActor (Int, Int) -> Void = { _, _ in }
     ) async -> (updated: Int, skipped: Int) {
         await service.reanalyzeAllSessions(
             sessions: archivedSessions, from: from, to: to,
@@ -221,7 +222,7 @@ final class SessionReanalysisCoordinator {
     ///   2. Backfills a `sleepSnapshot` from HRV/RR data when none existed before
     ///   3. Recalculates the recovery score with the updated sleep data
     /// It never writes sleep to Apple Health.
-    func retroApplySleepSettings(progress: @escaping (Int, Int) -> Void = { _, _ in }) async -> Int {
+    func retroApplySleepSettings(progress: @escaping @MainActor (Int, Int) -> Void = { _, _ in }) async -> Int {
         await service.retroApplySleepSettings(sessions: archivedSessions, progress: progress)
     }
 
@@ -229,7 +230,7 @@ final class SessionReanalysisCoordinator {
     /// archived sessions, for sessions whose ATL/CTL/TSB drifted from the
     /// frozen morning values.
     func repairTrainingSnapshots(
-        progress: @escaping (Int, Int) -> Void = { _, _ in }
+        progress: @escaping @MainActor (Int, Int) -> Void = { _, _ in }
     ) async -> ReanalysisService.TrainingRepairResult {
         await service.repairTrainingSnapshots(sessions: archivedSessions, progress: progress)
     }

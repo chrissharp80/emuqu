@@ -131,20 +131,39 @@ struct BiometricsSettingsPage: View {
     /// hasn't already set an explicit value. Idempotent: rerunning is
     /// safe and won't clobber overrides. Permission-denied reads come
     /// back as nil and don't fail the whole operation — partial fills
-    /// are honest about what landed.
+    /// are honest about what landed, and a field Apple Health did not answer
+    /// (the read failed or timed out) is named as not read.
     ///
     /// Authorization is request-once-per-app; the existing app-level request
     /// covers these types, so this never re-prompts.
     func fillFromAppleHealth() async {
         isFillingFromHealthKit = true
         defer { isFillingFromHealthKit = false }
-        let profile = await dependencies.collection.healthKitManager.profile.fetchBiometricProfile()
+        let read = await dependencies.collection.healthKitManager.profile.fetchBiometricProfileRead()
         var settings = settingsManager.settings
-        let filled = Self.fill(&settings, from: profile)
+        let filled = Self.fill(&settings, from: read.profile)
         if !filled.isEmpty { settingsManager.settings = settings }
-        fillFeedback = filled.isEmpty
+        fillFeedback = Self.fillFeedback(filled: filled, unanswered: read.unanswered)
+    }
+
+    /// What the fill reports: the fields it filled (or that there was
+    /// nothing new), then the fields Apple Health did not answer.
+    static func fillFeedback(filled: [String], unanswered: Set<BiometricField>) -> String {
+        let outcome = filled.isEmpty
             ? String(localized: "Nothing to fill — Apple Health had nothing new.", bundle: LanguageManager.appBundle)
             : String(localized: "Filled: \(filled.joined(separator: ", ")).", bundle: LanguageManager.appBundle)
+        let unread = BiometricField.allCases.filter(unanswered.contains).map(fieldName)
+        guard !unread.isEmpty else { return outcome }
+        let notRead = String(localized: "Couldn't read \(unread.joined(separator: ", ")) from Apple Health just now.", bundle: LanguageManager.appBundle)
+        return outcome + " " + notRead
+    }
+
+    private static func fieldName(_ field: BiometricField) -> String {
+        switch field {
+        case .weight: String(localized: "weight", bundle: LanguageManager.appBundle)
+        case .sex: String(localized: "biological sex", bundle: LanguageManager.appBundle)
+        case .dateOfBirth: String(localized: "birthday", bundle: LanguageManager.appBundle)
+        }
     }
 
     /// Fills the empty profile fields from Apple Health and marks each one it

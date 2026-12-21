@@ -402,3 +402,43 @@ enum AppleBackgroundAllowance {
         #endif
     }
 }
+
+// MARK: - Prefix token counts
+
+/// Counts the tokens of a turn's fixed prefix (instructions, tool
+/// descriptions, question): with the device model's own count
+/// (`SystemLanguageModel.tokenCount(for:)`, iOS 26.4+) where it answers, else
+/// the estimate (`AppleContextCompactor.estimateTokens`). A count that throws
+/// is logged and the estimate used.
+struct PrefixTokenCounter: Sendable {
+    let countText: @Sendable (String) async throws -> Int
+    let countTools: @Sendable ([ToolSpec]) async throws -> Int
+
+    /// Estimates only: for devices without the model's count.
+    static let estimating = PrefixTokenCounter(
+        countText: { AppleContextCompactor.estimateTokens($0) },
+        countTools: { $0.reduce(0) { $0 + AppleToolCatalog.estimatedTokens(for: $1) } }
+    )
+
+    /// Tokens of `text`, the prompt part named `part` in the log.
+    func tokens(of text: String, part: String) async -> Int {
+        do {
+            return try await countText(text)
+        } catch {
+            debugLog("[AppleCompactor] tokenCount failed for \(part): \(error.localizedDescription) — using estimate", level: .warning)
+            return AppleContextCompactor.estimateTokens(text)
+        }
+    }
+
+    /// Tokens of the descriptions of `tools`; `estimate` when the count
+    /// throws. No tools take none.
+    func tokens(of tools: [ToolSpec], estimate: Int) async -> Int {
+        guard !tools.isEmpty else { return 0 }
+        do {
+            return try await countTools(tools)
+        } catch {
+            debugLog("[AppleCompactor] tokenCount failed for tools: \(error.localizedDescription) — using estimate", level: .warning)
+            return estimate
+        }
+    }
+}

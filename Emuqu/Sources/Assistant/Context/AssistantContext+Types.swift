@@ -121,7 +121,7 @@ extension AssistantContext {
         let sessionType: String // SessionType.rawValue
         /// The stored 0–10 composite, NOT the 0–100 score the user sees and
         /// the knowledge base describes: render it with
-        /// `RecoveryScoreCalculator.displayScore(score * 10)`.
+        /// `ScoreVerdict.shownScore(score * 10)` (nil for a non-finite score).
         let recoveryScore: Double?
         let scoreTier: Int? // 1, 2, or 3
         let scoreFactors: [ScoreFactorSnapshot]

@@ -197,7 +197,7 @@ final class CompletionClaimTests: XCTestCase {
         let (quarantined, localOnly) = (night(0), night(1))
         _ = try archive.archive(quarantined, skipSameNightMerge: true)
         _ = try archive.archive(localOnly, skipSameNightMerge: true)
-        manager.state.markQuarantined(quarantined.id)
+        manager.state.markQuarantined(quarantined.id, reason: .undecodable)
         manager.state.markLocalOnly(localOnly.id)
 
         XCTAssertEqual(manager.uploadsWaitingCount, 0)

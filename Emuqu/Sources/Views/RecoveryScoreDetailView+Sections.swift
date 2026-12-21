@@ -15,18 +15,27 @@ extension RecoveryScoreDetailView {
     }
 
     private var heroRing: some View {
-        ScoreRing(
-            state: .default(score: ScoreVerdict.safeDisplayScore(compositeScore), verdict: verdict),
-            size: .card
-        )
-        .frame(width: 140, height: 140)
+        ScoreRing(state: heroRingState, size: .card)
+            .frame(width: 140, height: 140)
     }
 
+    /// The score, or "Score unavailable" when the stored score is not a
+    /// finite number (`ScoreVerdict.shownScore`).
+    private var heroRingState: ScoreRing.DisplayState {
+        guard let score = ScoreVerdict.shownScore(compositeScore) else {
+            return .error(message: String(localized: "Score unavailable", bundle: LanguageManager.appBundle))
+        }
+        return .default(score: score, verdict: verdict)
+    }
+
+    /// The verdict word is left out when there is no score to name.
     private var heroVerdictText: some View {
         VStack(spacing: 4) {
-            Text(verbatim: verdict.localizedWord)
-                .font(.system(size: dt22, weight: .semibold))
-                .foregroundStyle(verdict.textColor)
+            if ScoreVerdict.shownScore(compositeScore) != nil {
+                Text(verbatim: verdict.localizedWord)
+                    .font(.system(size: dt22, weight: .semibold))
+                    .foregroundStyle(verdict.textColor)
+            }
             if let deltaText {
                 Text(verbatim: deltaText)
                     .font(.system(size: dt14))
@@ -388,7 +397,7 @@ extension RecoveryScoreDetailView {
                 .font(.system(size: dt15, weight: .semibold))
                 .foregroundStyle(AppTheme.textPrimary)
             Spacer()
-            Text(verbatim: "\(RecoveryScoreCalculator.displayScore(factor.score))")
+            Text(verbatim: ScoreVerdict.shownScore(factor.score).map { "\($0)" } ?? "—")
                 .font(.system(size: dt17, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(color)
             Text(verbatim: "× \(Int((factor.weight * 100).rounded()))%")
@@ -655,15 +664,14 @@ extension RecoveryScoreDetailView {
 /// state.
 @MainActor
 enum RecoveryDetailCopy {
-    /// `selectedSource` is an internal tag ("streaming", "internal",
-    /// "composite"), not display text.
-    static func dataSourceLabel(_ source: String) -> String {
+    /// The stored source tag (`DataSourceSummary.source`), not display text.
+    static func dataSourceLabel(_ source: DataSource?) -> String {
         switch source {
-        case "streaming": String(localized: "Streaming", bundle: LanguageManager.appBundle)
-        case "internal": String(localized: "Strap recording", bundle: LanguageManager.appBundle)
-        case "composite": String(localized: "Merged", bundle: LanguageManager.appBundle)
+        case .streaming?: String(localized: "Streaming", bundle: LanguageManager.appBundle)
+        case .internal?: String(localized: "Strap recording", bundle: LanguageManager.appBundle)
+        case .composite?: String(localized: "Merged", bundle: LanguageManager.appBundle)
         // Not shown raw: the tag is internal English text.
-        default: String(localized: "Unknown", bundle: LanguageManager.appBundle)
+        case nil: String(localized: "Unknown", bundle: LanguageManager.appBundle)
         }
     }
 
@@ -744,23 +752,19 @@ enum RecoveryDetailCopy {
         return String(localized: "−\(points) penalty: SpO₂ averaged \(Int(value.rounded()))%.", bundle: LanguageManager.appBundle)
     }
 
-    /// The method a stored result was selected by, from the fixed English
-    /// shapes `WindowSelector` writes (`peakSelectionReason`,
-    /// `manualSelectionReason`). Nil for the default organized-recovery
-    /// selection.
-    static func storedWindowMethod(_ reason: String?) -> WindowSelectionMethod? {
-        guard let reason else { return nil }
-        if reason.hasPrefix("Manual selection") { return .custom }
-        if reason.hasPrefix("Peak SDNN (Total Power") { return .peakTotalPower }
-        if reason.hasPrefix("Peak SDNN") { return .peakSDNN }
-        if reason.hasPrefix("Peak RMSSD") { return .peakRMSSD }
-        return nil
+    /// The method a stored result was selected by: from its stored
+    /// `windowSelection`, else from the English line older results carry
+    /// (`WindowSelectionReasonText.method`). Nil for the default
+    /// organized-recovery selection.
+    static func storedWindowMethod(_ selection: WindowSelection?, reason: String?) -> WindowSelectionMethod? {
+        guard let selection, selection.isKnown else { return WindowSelectionReasonText.method(reason) }
+        return selection.windowMethod
     }
 
     /// The window picker's starting segment: Best Recovery for the default
     /// selection; nil for any other method, whose window no segment names,
     /// so every segment is a tap that re-analyses.
-    static func initialSegment(forWindowReason reason: String?) -> RecoveryWindowSegment? {
-        storedWindowMethod(reason) == nil ? .bestRecovery : nil
+    static func initialSegment(for selection: WindowSelection?, reason: String?) -> RecoveryWindowSegment? {
+        storedWindowMethod(selection, reason: reason) == nil ? .bestRecovery : nil
     }
 }

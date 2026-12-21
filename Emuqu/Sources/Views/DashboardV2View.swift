@@ -65,12 +65,17 @@ struct DashboardV2View: View {
     /// dashboard's next appear — the pop back — is not counted as an open.
     @State private var returningFromDrillIn = false
     /// Score-reveal cascade trigger.
-    /// Flipped to true `revealDuration` after the dashboard appears
-    /// (600ms default, 400ms for Day-30+ users). The Today's Loop
+    /// Flipped to true when the hero ring reports its reveal finished
+    /// (`heroRevealed`), whatever state the ring shows. The Today's Loop
     /// slide-up + subjective chip fade observe this in the body.
     /// Stays true once flipped so re-renders during the conversation
     /// don't replay the entrance animation.
     @State private var cascadeRevealed: Bool = false
+    /// The score the hero ring last finished revealing, nil until a scored
+    /// ring has revealed since the dashboard appeared. The rating ask keys on
+    /// it (`ReviewPromptOnReveal`), so a loading or baseline ring cannot use
+    /// up the trigger.
+    @State private var revealedScore: Int?
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     /// Day-14 transition. One-time particle
@@ -168,8 +173,8 @@ struct DashboardV2View: View {
     /// for an overnight saved before scores were persisted — the same
     /// fallback the Recent strip uses for that night.
     var displayedScore: Int? {
-        if let s = latestOvernightComplete, let score = s.recoveryScore ?? s.readinessScore {
-            return ScoreVerdict.safeDisplayScore(score * 10)  // 0-10 → 0-100, non-finite-safe
+        if let score = heroStoredScore {
+            return ScoreVerdict.shownScore(score * 10)  // 0-10 → 0-100; nil when not finite
         }
         // Cold-start: the full sessions haven't decrypted yet (`sessions`
         // empty). Show the last-known score from the cache (else the index
@@ -182,6 +187,18 @@ struct DashboardV2View: View {
         // workouts / quick readings): the index seed applies the same
         // selection to the whole archive, so the ring is not left loading.
         return seedScore
+    }
+
+    /// The hero overnight's stored score on the 0-10 scale, with the same
+    /// `readinessScore` fallback as `displayedScore`.
+    var heroStoredScore: Double? {
+        latestOvernightComplete.flatMap { $0.recoveryScore ?? $0.readinessScore }
+    }
+
+    /// The hero overnight has a stored score that is not a finite number, so
+    /// the ring says "Score unavailable" instead of showing a number.
+    var heroScoreUnavailable: Bool {
+        heroStoredScore.map { ScoreVerdict.shownScore($0 * 10) == nil } ?? false
     }
 
     var verdict: ScoreVerdict? {
@@ -256,6 +273,7 @@ struct DashboardV2View: View {
         // and surfaces a "Re-analyzed." toast.
         .refreshable { await refreshDashboard() }
         .onChange(of: scrollToTopToken) { _, _ in scrollToTop(proxy) }
+        .onDisappear { revealedScore = nil }
     }
 
     /// Skip the scroll animation under Reduce Motion.
@@ -273,7 +291,7 @@ struct DashboardV2View: View {
     private var dashboardTopSentinel: some View {
         Color.clear.frame(height: 0).id("dashboardTopHidden")
             .onAppear { onDashboardAppear() }
-            .modifier(ReviewPromptOnAppear(isActive: isActive, baselineNights: baselineNights, hasScore: displayedScore != nil))
+            .modifier(ReviewPromptOnReveal(revealedScore: revealedScore, isActive: isActive, baselineNights: baselineNights))
             .onReceive(NotificationCenter.default.publisher(for: .pendingScoreChangeWritten)) {
                 applyPendingScoreChange($0)
             }
@@ -290,23 +308,22 @@ struct DashboardV2View: View {
         // by the auto-rescore listener, if it is recent and for the overnight
         // the hero shows.
         pendingScoreChange = PendingScoreChange.shown(forSession: latestOvernightComplete?.id)
-        scheduleCascadeReveal()
         celebrateDay14IfNeeded()
     }
 
-    /// Fire the cascade
-    /// AFTER the score ring's reveal completes. Users with a full baseline
-    /// get the snappier 400ms ring; everyone
-    /// else gets 600ms. We delay slightly past the
-    /// ring's full reveal so the loop card lands on
-    /// a settled hero, not a still-animating one.
-    private func scheduleCascadeReveal() {
-        guard !cascadeRevealed else { return }
-        let snappy = ScoreAppearancePolicy.stage(baselineNights: baselineNights) == .full
-        let ringDuration: Double = snappy ? 0.4 : 0.6
-        DispatchQueue.main.asyncAfter(deadline: .now() + ringDuration) {
-            cascadeRevealed = true
-        }
+    /// The hero ring finished revealing `state`. Any state starts the
+    /// cascade, so the loop card lands on a settled hero; only a scored ring
+    /// arms the rating ask.
+    func heroRevealed(_ state: ScoreRing.DisplayState) {
+        cascadeRevealed = true
+        revealedScore = Self.revealedScore(after: state, current: revealedScore)
+    }
+
+    /// The revealed score after the hero ring reveals `state`: a scored ring
+    /// sets it; any other state leaves it as it was.
+    nonisolated static func revealedScore(after state: ScoreRing.DisplayState, current: Int?) -> Int? {
+        if case let .default(score, _) = state { return score }
+        return current
     }
 
     /// Day-14 transition (`ScoreAppearancePolicy.provisionalBaselineNights`).
@@ -374,8 +391,8 @@ struct DashboardV2View: View {
 
     @ViewBuilder
     private var scoreChangedBannerIfNeeded: some View {
-        if let change = pendingScoreChange {
-            scoreChangedBanner(change)
+        if let change = pendingScoreChange, let shown = Self.shownScores(change) {
+            scoreChangedBanner(change, shown: shown)
                 .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
@@ -403,8 +420,8 @@ struct DashboardV2View: View {
     /// Today's Loop slides up from below over 300ms
     /// with a subtle bounce; the subjective chip
     /// fades in 200ms after that. Both gated on
-    /// `cascadeRevealed` (flipped after the ring's
-    /// reveal completes — 600ms or 400ms snappy mode).
+    /// `cascadeRevealed` (flipped when the hero ring
+    /// reports its reveal finished, `heroRevealed`).
     /// Reduce Motion bypasses both and shows static.
     @ViewBuilder
     private var revealedDashboardSections: some View {

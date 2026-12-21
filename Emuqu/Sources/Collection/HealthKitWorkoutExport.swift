@@ -327,6 +327,8 @@ enum HealthKitWorkoutExport {
 
     /// What goes into the workout's sample series besides the samples themselves.
     struct SampleOptions: Equatable {
+        /// The kg the per-tick Active Energy is worked out at
+        /// (`WorkoutEnergy.perTickScaleKg`).
         let bodyWeightKg: Double
         let writesHeartRate: Bool
         /// Distance and active energy. False when Apple Health supplied them.
@@ -335,12 +337,14 @@ enum HealthKitWorkoutExport {
 
     /// Which sample series a session's export writes. A session built from
     /// Apple Health data (`CloudSessionPayload.isHealthKitSourced`) writes
-    /// none, and Apple Watch heart rate is never written back.
+    /// none, and Apple Watch heart rate is never written back. The Active
+    /// Energy ticks add up to the workout's active energy
+    /// (`WorkoutEnergy.perTickScaleKg`); `bodyWeightKg` is the Settings weight.
     static func sampleOptions(for session: HRVSession, bodyWeightKg: Double, writesHeartRate: Bool) -> SampleOptions {
         let fromHealth = CloudSessionPayload.isHealthKitSourced(session)
         let watchHeartRate = CloudSessionPayload.hasAppleWatchHeartRate(session)
         return SampleOptions(
-            bodyWeightKg: bodyWeightKg,
+            bodyWeightKg: WorkoutEnergy.perTickScaleKg(for: session.workoutMetadata, settingsWeightKg: bodyWeightKg),
             writesHeartRate: writesHeartRate && !fromHealth && !watchHeartRate,
             writesDistanceAndEnergy: !fromHealth
         )

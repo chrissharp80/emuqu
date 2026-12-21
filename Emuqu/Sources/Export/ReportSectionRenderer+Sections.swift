@@ -622,7 +622,8 @@ extension ReportSectionRenderer {
         badgeColor: UIColor,
         y: CGFloat
     ) {
-        let scoreStr = String(format: "%.0f", locale: LanguageManager.appLocale, breakdown.compositeScore)
+        let scoreStr = ScoreVerdict.shownValue(breakdown.compositeScore)
+            .map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "--"
         let tierStr = String(localized: "Tier \(breakdown.tier)", bundle: LanguageManager.appBundle)
         let scoreBadgeAttr: [NSAttributedString.Key: Any] = [
             .font: UIFont.monospacedSystemFont(ofSize: 16, weight: .bold),
@@ -807,7 +808,7 @@ extension ReportSectionRenderer {
     /// more than a point under the weighted average — the condition the
     /// app's penalty message (`ScoreBreakdownCopy`) uses.
     private func showsWeightedAverageNote(_ breakdown: RecoveryScoreCalculator.ScoreBreakdown) -> Bool {
-        !breakdown.penalties.isEmpty && breakdown.gapFromFactors > 1
+        breakdown.compositeScore.isFinite && !breakdown.penalties.isEmpty && breakdown.gapFromFactors > 1
     }
 
     /// Transparency line: when vitals penalties took more than a point off the

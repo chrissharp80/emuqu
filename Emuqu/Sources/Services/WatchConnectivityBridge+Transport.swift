@@ -1,8 +1,9 @@
 import Foundation
+import os
 import WatchConnectivity
 
-// The bridge's user-info queueing rule and the small value types its
-// transport and control replies use.
+// The bridge's user-info queueing rule, its live-state send, and the small
+// value types its transport and control replies use.
 
 // MARK: - Superseded user-info transfers
 
@@ -40,6 +41,40 @@ extension WatchConnectivityBridge {
             MessageType.workoutSaveState.rawValue
         ]
         return replacesItsOwnType.contains(type) && queued == type
+    }
+}
+
+// MARK: - Live state sends
+
+extension WatchConnectivityBridge {
+    /// One `sendMessage` for a live tick. A Watch build that replies
+    /// (`WatchLiveStateCapability.repliesToLiveState`) gets one reply-carrying
+    /// send at a time (`WatchLiveStateSendGate`); ticks while it is out go by
+    /// the context write alone. An older Watch build gets today's send with no
+    /// reply handler, guarded by the timeout breaker.
+    nonisolated func sendLiveStateMessage(_ payload: [String: any Sendable], on session: WCSession) {
+        let capability = WatchLiveStateCapability.from(watchContext: session.receivedApplicationContext)
+        switch WatchLiveStateSendGate.inFlight.withLock({ $0.admit(capability) }) {
+        case .withoutReply:
+            session.sendMessage(payload, replyHandler: nil) { [weak self] error in
+                self?.fallBackToContext(payload, after: error)
+            }
+        case .awaitingReply:
+            sendAwaitingReply(payload, on: session)
+        case .heldForReply:
+            return
+        }
+    }
+
+    /// Exactly one of the two handlers runs (WCSession.h, `sendMessage`), so
+    /// each settles the gate once.
+    nonisolated func sendAwaitingReply(_ payload: [String: any Sendable], on session: WCSession) {
+        session.sendMessage(payload, replyHandler: { _ in
+            WatchLiveStateSendGate.inFlight.withLock { $0.settle() }
+        }, errorHandler: { [weak self] error in
+            WatchLiveStateSendGate.inFlight.withLock { $0.settle() }
+            self?.fallBackToContext(payload, after: error)
+        })
     }
 }
 
@@ -103,5 +138,57 @@ struct WatchSendTimeoutBreaker: Sendable, Equatable {
     mutating func noteTimeout(at now: Date) {
         timeouts += 1
         if timeouts >= Self.threshold, !isOpen(at: now) { openedAt = now }
+    }
+}
+
+/// What the Watch app says about its live-state channel, read from the
+/// application context it sends (`WCSession.receivedApplicationContext`).
+/// A Watch build that answers live-state messages puts
+/// `replySupportKey: true` there (`WatchSessionManager.advertiseLiveStateReply`);
+/// an older build leaves it out, and its sends keep the timeout breaker.
+enum WatchLiveStateCapability: Equatable {
+    case sendWithoutReply
+    case repliesToLiveState
+
+    /// The context key; the Watch app spells the same string.
+    static let replySupportKey = "supportsLiveStateReply"
+
+    static func from(watchContext: [String: Any]) -> WatchLiveStateCapability {
+        watchContext[replySupportKey] as? Bool == true ? .repliesToLiveState : .sendWithoutReply
+    }
+}
+
+/// How one live tick goes out over `sendMessage`.
+enum LiveStateSendMode: Equatable {
+    /// No reply handler; failures alone come back (`WatchSendTimeoutBreaker`).
+    case withoutReply
+    /// With a reply handler; exactly one of reply or error runs (WCSession.h).
+    case awaitingReply
+    /// A reply-carrying send is still out; this tick goes by context only.
+    case heldForReply
+}
+
+/// Lets one reply-carrying live-state send be out at a time. A Watch that
+/// replies gives a success signal, so instead of counting timeouts the phone
+/// holds later ticks until the reply or the error to the one in flight. Ticks
+/// held this way still write the application context (`transportLiveStatePayload`).
+struct WatchLiveStateSendGate: Sendable, Equatable {
+    /// Process-wide, like `WatchConnectivityBridge.timeoutBreaker`: the
+    /// transport runs on the bridge's `wcQueue` and the handlers on
+    /// WatchConnectivity's own queue.
+    static let inFlight = OSAllocatedUnfairLock(initialState: WatchLiveStateSendGate())
+
+    private(set) var isSendInFlight = false
+
+    mutating func admit(_ capability: WatchLiveStateCapability) -> LiveStateSendMode {
+        guard capability == .repliesToLiveState else { return .withoutReply }
+        guard !isSendInFlight else { return .heldForReply }
+        isSendInFlight = true
+        return .awaitingReply
+    }
+
+    /// The reply or the error to the send in flight arrived.
+    mutating func settle() {
+        isSendInFlight = false
     }
 }

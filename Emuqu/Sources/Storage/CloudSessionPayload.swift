@@ -422,7 +422,7 @@ extension HRVAnalysisResult {
             frequencyDomain: frequencyDomain, nonlinear: nonlinear, ansMetrics: metrics,
             artifactPercentage: artifactPercentage, cleanBeatCount: cleanBeatCount, analysisDate: analysisDate,
             windowStartMs: windowStartMs, windowEndMs: windowEndMs, windowMeanHR: windowMeanHR,
-            windowHRStability: windowHRStability, windowSelectionReason: windowSelectionReason,
+            windowHRStability: windowHRStability, windowSelectionReason: windowSelectionReason, windowSelection: windowSelection,
             windowRelativePosition: windowRelativePosition, isConsolidated: isConsolidated,
             isOrganizedRecovery: isOrganizedRecovery, windowClassification: windowClassification,
             organizedRecoveryZones: organizedRecoveryZones, peakCapacity: peakCapacity,

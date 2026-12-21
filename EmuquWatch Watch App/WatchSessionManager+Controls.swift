@@ -110,7 +110,7 @@ extension WatchSessionManager {
             return showControlStatus(String(localized: "\(stopping) (open iPhone)"))
         }
         do {
-            try session.updateApplicationContext(Self.withQueueExpiry(payload))
+            try session.updateApplicationContext(Self.withLiveStateReplySupport(Self.withQueueExpiry(payload)))
             showControlStatus(String(localized: "\(pendingStatus) (open iPhone)"))
         } catch {
             showControlStatus(String(localized: "Couldn't reach iPhone: \(error.localizedDescription)"))

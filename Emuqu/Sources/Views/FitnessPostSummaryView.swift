@@ -87,9 +87,10 @@ struct FitnessPostSummaryView: View {
     //   2. The GPX / CSV / TCX rows have their bytes ready ahead of time, so
     //      a tap only writes the file and opens the share sheet, which
     //      deletes it when it closes (`FileShareButton`).
-    //      The PDF report and the recap card are rendered on an explicit tap
-    //      and then present `ShareSheet` (UIActivityViewController) in a
-    //      `.sheet`; the render is the wait the user sees there.
+    //      The recap card is rendered on an explicit tap and then presents
+    //      `ShareSheet` (UIActivityViewController) in a `.sheet`; the render
+    //      is the wait the user sees there. The PDF report is made on the
+    //      Reports screen (`ReportDetailView`).
     //
     // Track is cached too. Generated once off the main thread.
     @State var cachedTrack: [CLLocation] = []
@@ -113,8 +114,6 @@ struct FitnessPostSummaryView: View {
     /// True once the first reload has built the exports (from the archived
     /// copy, or from `initialSession` when the archive read failed).
     @State var summaryPrepared = false
-    @State var pdfURL: URL?
-    @State var pdfGenerating = false
     /// Recap Card image, generated lazily on
     /// tap. We render to PNG (1080×1920) including the route map snapshot,
     /// then hand to ShareLink for the system share sheet. Generation is
@@ -135,19 +134,9 @@ struct FitnessPostSummaryView: View {
     @State var savedRouteIDForThisSession: UUID?
     @State var routeSaveFailed = false
     var savedRouteStore: SavedRouteStore { dependencies.location.savedRouteStore }
-    /// Drives the share-sheet presentation right after PDF generation
-    /// succeeds, so the user gets a single-tap flow instead of the
-    /// previous "generate, then tap ShareLink" two-step.
-    @State var pdfSharePresented = false
-    /// Drives the direct mail-composer sheet (separate from
-    /// `pdfSharePresented` which goes through the system share sheet).
-    /// Pre-fills To / Cc from the user's training-email defaults so
-    /// "Email this report" is a single tap when defaults are set.
-    @State var pdfMailPresented = false
-    /// Set to a non-nil error string when generating-for-mail fails so
-    /// the same alert path used for share errors can surface it.
-    @State var pdfMailError: String?
-    /// The PDF/recap share state the cards keep beyond the cached PDF.
+    /// The Reports screen, open on this workout's report.
+    @State var reportRequest: ReportRequest?
+    /// The recap and coach-report share state the cards keep.
     @State var reportShare = FitnessSummaryCards.ReportShareState()
     @State var reanalyzing = false
     @State var reanalyzeError: String?
@@ -198,29 +187,27 @@ struct FitnessPostSummaryView: View {
             .onDisappear { removeTemporaryExports() }
     }
 
-    /// Marks the summary on screen (renders that land now keep their files)
-    /// and loads the archive's copy.
+    /// Marks the summary on screen (a recap render that lands now keeps its
+    /// file) and loads the archive's copy.
     private func summaryAppeared() {
         reportShare.summaryOnScreen = true
         primeSummary()
     }
 
-    /// The PDF / recap files are plaintext health data (GPS and heart rate)
-    /// in tmp. They go when the summary closes, and the state that pointed
-    /// at them, and the in-memory GPX / CSV / TCX exports, are reset, so a
-    /// summary shown again rebuilds them (`applyReload` treats it as a first
-    /// build). Both generations are bumped and the summary is marked off
-    /// screen, so a PDF render still running deletes what it wrote when it
-    /// lands, and an export build is dropped, instead of being published.
+    /// The recap file is plaintext health data (GPS and heart rate) in tmp.
+    /// It goes when the summary closes, and the state that pointed at it, and
+    /// the in-memory GPX / CSV / TCX exports, are reset, so a summary shown
+    /// again rebuilds them (`applyReload` treats it as a first build). The
+    /// export generation is bumped and the summary is marked off screen, so a
+    /// recap render still running writes no file and an export build is
+    /// dropped, instead of being published.
     private func removeTemporaryExports() {
         reportShare.summaryOnScreen = false
         exportGeneration += 1
-        reportShare.cacheGeneration += 1
-        Self.removeTemporaryFiles([pdfURL, recapImageURL])
+        Self.removeTemporaryFiles([recapImageURL])
         gpxExport = nil
         csvExport = nil
         tcxExport = nil
-        pdfURL = nil
         recapImageURL = nil
         exportsReady = false
         summaryPrepared = false
@@ -530,21 +517,15 @@ struct FitnessPostSummaryView: View {
         invalidateCachedExports()
     }
 
-    /// Critical: invalidate every cached export URL. Without this, tapping
-    /// "PDF Report" after Re-smooth Elevation / Re-analyze α1 reshares the OLD
-    /// PDF because `pdfURL` still points to the pre-update file. The same
-    /// problem applies to GPX / CSV / TCX, which were written before the
-    /// archive rewrite. Clearing forces a regenerate on the next tap; the
-    /// PDF cache generation is bumped so a PDF still rendering from the old
-    /// copy is not cached when it lands.
+    /// Critical: invalidate every cached export. Without this, a GPX / CSV /
+    /// TCX share after Re-smooth Elevation / Re-analyze α1 carries the bytes
+    /// built before the archive rewrite. Clearing forces a rebuild.
     ///
     /// The route-history baseline is refreshed here too: the card loads
     /// async rather than recomputing on the body eval this archive refresh
     /// triggers, so reloading here keeps that freshness.
     @MainActor
     private func invalidateCachedExports() {
-        pdfURL = nil
-        reportShare.cacheGeneration += 1
         gpxExport = nil
         csvExport = nil
         tcxExport = nil

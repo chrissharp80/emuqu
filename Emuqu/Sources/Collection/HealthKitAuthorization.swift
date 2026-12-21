@@ -42,8 +42,17 @@ final class HealthKitAuthorization {
     /// of starting its own.
     @ObservationIgnored private var pendingAuthTask: Task<Void, Error>?
 
+    /// The unlock observers that run the probe again after Health left it
+    /// unanswered (`reprobeAfterUnlock`); empty once a probe is answered.
+    @ObservationIgnored private let reprobeTokens = NotificationTokens()
+    @ObservationIgnored private var reprobeArmed = false
+
     nonisolated init(access: HealthKitAccess) {
         self.access = access
+    }
+
+    deinit {
+        reprobeTokens.removeAll()
     }
 
     /// Check if HealthKit is available on this device
@@ -414,6 +423,10 @@ final class HealthKitAuthorization {
     /// denied access OR has never recorded sleep / HRV. We can't distinguish
     /// those two from inside the app — but the user-action for both is the same
     /// (visit Settings → Health → Emuqu to check). So surface the banner.
+    ///
+    /// A count Health left unanswered (a locked store, a timeout) is no
+    /// evidence either way: the flag stays as it is and the probe runs again
+    /// after unlock (`reprobeAfterUnlock`).
     private func probeAuthorizationGranted(
         sleepType: HKCategoryType,
         hrvType: HKQuantityType
@@ -425,32 +438,72 @@ final class HealthKitAuthorization {
         async let sleepCount = sampleCount(for: sleepType, from: windowStart, to: now)
         async let hrvCount = sampleCount(for: hrvType, from: windowStart, to: now)
         let (sleeps, hrvs) = await (sleepCount, hrvCount)
-        let appearsDenied = (sleeps == 0 && hrvs == 0)
-        await MainActor.run {
-            self.inferredAuthorizationDenied = appearsDenied
-            if appearsDenied {
-                debugLog("[HealthKitManager] probe: 0 sleep + 0 HRV samples in 14d → inferring denial / no history; banner armed", level: .warning)
-            }
+        guard let appearsDenied = Self.inferredDenial(sleeps: sleeps, hrvs: hrvs) else {
+            debugLog("[HealthKitManager] probe: Health left a count unanswered; denial flag unchanged, probing again after unlock", level: .warning)
+            return reprobeAfterUnlock(sleepType: sleepType, hrvType: hrvType)
+        }
+        endReprobe()
+        inferredAuthorizationDenied = appearsDenied
+        if appearsDenied {
+            debugLog("[HealthKitManager] probe: 0 sleep + 0 HRV samples in 14d → inferring denial / no history; banner armed", level: .warning)
         }
     }
 
+    /// What one of the probe's count queries gave.
+    enum ProbeCount: Equatable, Sendable {
+        case counted(Int)
+        /// A read error other than an answer of none
+        /// (`TrainingHealthQueries.answersAsNone`), or a timeout.
+        case unanswered
+    }
+
+    /// True when both counts were answered and empty, false when either found
+    /// a sample, nil when that cannot be told because a count went unanswered.
+    nonisolated static func inferredDenial(sleeps: ProbeCount, hrvs: ProbeCount) -> Bool? {
+        if sleeps.foundSamples || hrvs.foundSamples { return false }
+        guard sleeps == .counted(0), hrvs == .counted(0) else { return nil }
+        return true
+    }
+
+    /// A query's result as a probe count: an error that answers the read with
+    /// none counts as zero; any other error leaves it unanswered.
+    nonisolated static func probeCount(samples: [HKSample]?, error: (any Error)?) -> ProbeCount {
+        if let error, !TrainingHealthQueries.answersAsNone(error) { return .unanswered }
+        return .counted(samples?.count ?? 0)
+    }
+
     /// Sample-count helper used by the auth probe: samples from sources
-    /// other than this app. Wraps `HKSampleQuery` in async/await; returns 0
-    /// on any error so the probe defaults to "appears denied" — fail-safe
-    /// for the banner.
+    /// other than this app. Wraps `HKSampleQuery` in async/await; a timeout
+    /// is `.unanswered`.
     /// Takes dates rather than a built `NSPredicate` so nothing non-Sendable
     /// crosses into the child task; the predicate is built where it is used.
-    private func sampleCount(for type: HKSampleType, from start: Date, to end: Date) async -> Int {
+    private func sampleCount(for type: HKSampleType, from start: Date, to end: Date) async -> ProbeCount {
         await access.runBoundedQuery(timeout: HealthKitAccess.vitalsQueryTimeoutSec) { resolve in
             HKSampleQuery(
                 sampleType: type,
                 predicate: Self.otherSourcesSamples(from: start, to: end),
                 limit: 1,
                 sortDescriptors: nil
-            ) { _, samples, _ in
-                resolve(samples?.count ?? 0)
+            ) { _, samples, error in
+                resolve(Self.probeCount(samples: samples, error: error))
             }
-        } ?? 0 // timeout → 0 (probe defaults to "appears denied" — fail-safe)
+        } ?? .unanswered
+    }
+
+    /// Runs the probe again on the next unlock or activation
+    /// (`NotificationTokens.protectedDataMayBeAvailable`), until one is answered.
+    private func reprobeAfterUnlock(sleepType: HKCategoryType, hrvType: HKQuantityType) {
+        guard !reprobeArmed else { return }
+        reprobeArmed = true
+        reprobeTokens.observeProtectedDataMayBeAvailable { [weak self] in
+            Task { @MainActor in await self?.probeAuthorizationGranted(sleepType: sleepType, hrvType: hrvType) }
+        }
+    }
+
+    private func endReprobe() {
+        guard reprobeArmed else { return }
+        reprobeArmed = false
+        reprobeTokens.removeAll()
     }
 
     /// Call after the user returns from the Settings deep-link. Only clears
@@ -460,5 +513,12 @@ final class HealthKitAuthorization {
         Task { @MainActor in
             self.inferredAuthorizationDenied = false
         }
+    }
+}
+
+extension HealthKitAuthorization.ProbeCount {
+    var foundSamples: Bool {
+        if case let .counted(count) = self { return count > 0 }
+        return false
     }
 }

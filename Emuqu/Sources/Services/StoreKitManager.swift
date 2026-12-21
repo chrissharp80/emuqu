@@ -178,6 +178,9 @@ final class StoreKitManager {
     // MARK: - Private
 
     @ObservationIgnored private var transactionListener: Task<Void, Never>?
+    /// The AppTransaction lookup started at boot, kept so a scene activation
+    /// can retry an offline answer (`appTransactionSceneBecameActive`).
+    @ObservationIgnored private var appTransactionRetry: AppTransactionRetry?
     /// The synced settings: the trial clock's fallback start, and where the
     /// App Store's trial start is mirrored.
     private let settingsManager: SettingsManager
@@ -893,49 +896,46 @@ final class StoreKitManager {
     /// Account the lookup's sign-in alert takes the app out of the foreground.
     nonisolated static var looksUpAppTransaction: Bool { !isDebugBuild }
 
+    /// Looks the install up at boot; an offline answer retries on a system
+    /// event (`AppTransactionRetry`), so a grandfathered tester offline at
+    /// launch is let in once the network is back. A verified environment can
+    /// open a route the launch gate could not see yet, so the entitlement is
+    /// refreshed after it and the `isPurchased` flip takes down the paywall.
     private func verifyAppTransactionInBackground() {
         guard Self.looksUpAppTransaction else { return }
-        Task.detached(priority: .utility) { [weak self] in
-            guard await Self.verifyAppTransactionWithRetries() else { return }
-            await self?.refreshStatus()
-        }
+        let retry = AppTransactionRetry(
+            lookup: { await Self.verifyAppTransaction() },
+            onVerified: { [weak self] in await self?.refreshStatus() },
+            networkReturn: SystemNetworkReturnEvents()
+        )
+        appTransactionRetry = retry
+        Task(priority: .utility) { await retry.start() }
     }
 
-    /// Delays before each AppTransaction attempt. A lookup that fails (offline
-    /// at launch, after a reinstall or on a new phone) is tried again within
-    /// this process, so a grandfathered tester is let in once the network is
-    /// back instead of meeting the paywall until the next launch.
-    nonisolated private static let appTransactionAttemptDelays: [TimeInterval] = [0, 30, 120, 600]
-
-    /// Tries until AppTransaction answers. Returns whether it verified the
-    /// environment; a verified environment can open a route the launch gate
-    /// could not see yet, so the caller refreshes the entitlement after it and
-    /// the `isPurchased` flip takes down a paywall that no longer applies.
-    private static func verifyAppTransactionWithRetries() async -> Bool {
-        for delay in appTransactionAttemptDelays {
-            if delay > 0 { await sleepQuietly(UInt64(delay * 1_000_000_000), context: "AppTransaction retry") }
-            if let verified = await verifyAppTransaction() { return verified }
-        }
-        return false
+    /// The scene became active: an offline AppTransaction lookup retries now.
+    func appTransactionSceneBecameActive() async {
+        await appTransactionRetry?.retryAfterSceneActive()
     }
 
-    /// True when AppTransaction verified the environment, false when it
-    /// answered unverified, nil when the lookup failed (the caller tries again).
-    private static func verifyAppTransaction() async -> Bool? {
+    /// What AppTransaction answered. Verified records the environment;
+    /// unverified clears the legacy TestFlight flag; a network error is
+    /// `.offline` (tried again on a system event); any other error is
+    /// `.otherError` and is not tried again in this process.
+    private static func verifyAppTransaction() async -> AppTransactionLookup {
         do {
             switch try await AppTransaction.shared {
             case let .verified(appTransaction):
                 recordVerifiedEnvironment(appTransaction)
                 EntitlementAnchor.recordTrustedTime(appTransaction.signedDate, wallClock: Date())
-                return true
+                return .verified
             case .unverified:
                 UserDefaults.standard.set(false, forKey: lastKnownTestFlightKey)
                 debugLog("[StoreKit] AppTransaction unverified — legacy TestFlight flag cleared", level: .warning)
-                return false
+                return .unverified
             }
         } catch {
             debugLog("[StoreKit] AppTransaction lookup failed: \(error)", level: .warning)
-            return nil
+            return AppTransactionLookup(failure: error)
         }
     }
 

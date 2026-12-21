@@ -383,12 +383,18 @@ final class MorningNotificationScheduler {
             .sorted { recordedSeconds($0) > recordedSeconds($1) }
             .prefix(7)
         for entry in entries {
-            if let session = archive.retrieveLightweightOrLog(entry.sessionId),
-               let score10 = session.recoveryScore {
-                return (ScoreVerdict.safeDisplayScore(score10 * 10), session.morningFeeling != nil, goHardAllowed(for: session))
+            if let session = archive.retrieveLightweightOrLog(entry.sessionId), session.recoveryScore != nil {
+                return reading(of: session)
             }
         }
         return nil
+    }
+
+    /// The reading a scored session gives; nil when its score is not a finite
+    /// number, which takes the no-score path.
+    private static func reading(of session: HRVSession) -> (score: Int, feelingGiven: Bool, goHardAllowed: Bool)? {
+        guard let score = session.recoveryScore.flatMap({ ScoreVerdict.shownScore($0 * 10) }) else { return nil }
+        return (score, session.morningFeeling != nil, goHardAllowed(for: session))
     }
 
     /// Whether the push may say to train hard (`TrainingAdviceGate.allowsHardDay`),

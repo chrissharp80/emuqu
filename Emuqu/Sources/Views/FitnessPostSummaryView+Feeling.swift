@@ -145,6 +145,7 @@ extension FitnessPostSummaryView {
             meanHR: session.meanHR,
             userMaxHR: settings.effectiveMaxHR,
             bodyWeightKg: settings.effectiveBodyWeightKg,
+            activeKilocalories: meta.activeKilocalories,
             samples: meta.samples ?? [],
             splits: meta.splits ?? [],
             load: meta.preferredTrainingLoad(ftp: loadAnchors, heartRate: WorkoutLoadRestingHR.anchors)?.value,
@@ -434,8 +435,8 @@ extension FitnessPostSummaryView {
 
     private func appendHeartRateTiles(_ tiles: inout [WorkoutKeyStatsCard.Stat]) {
         let meta = session.workoutMetadata
-        // Avg HR + peak HR
-        if let mean = session.meanHR {
+        // Avg HR from the per-second samples, else the HRV analysis; peak HR
+        if let mean = meta?.meanSampleHeartRate ?? session.meanHR {
             tiles.append(.init(
                 label: String(localized: "AVG HR", bundle: LanguageManager.appBundle),
                 value: "\(Int(mean.rounded()))",

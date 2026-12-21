@@ -459,7 +459,7 @@ extension MorningProcessingService {
     ) async -> (score: Double, breakdown: RecoveryScoreCalculator.ScoreBreakdown)? {
         guard let result = analysisResult else { return nil }
         let health = await scoringHealthData(for: session, result: result)
-        let breakdown = RecoveryScoreCalculator.calculateWithBreakdown(
+        let outcome = RecoveryScoreCalculator.calculateWithBreakdown(
             Self.scoreInputs(
                 result: result, health: health, settings: settings,
                 baselineStats: baselineTracker.recoveryBaselineStats(excludingNightOf: session, sleepSchedule: settings.sleepSchedule)
@@ -475,6 +475,7 @@ extension MorningProcessingService {
             ansBalance: Self.ansBalance(of: result),
             referenceDate: session.endDate ?? session.startDate
         )
+        guard let breakdown = outcome.breakdown else { return nil } // not scored: the caller keeps the stored score
         return (RecoveryScoreCalculator.toTenScale(breakdown.compositeScore), breakdown)
     }
 
@@ -524,7 +525,11 @@ extension MorningProcessingService {
                 rrPoints: session.rrSeries?.points, nightAnchor: session.startDate
             )
         } catch {
-            debugLog("[MorningProcessingService] Recovery score sleep fetch failed: \(error)")
+            if TrainingHealthQueries.answersAsNone(error) {
+                debugLog("[MorningProcessingService] Recovery score sleep read answered none: \(error)", level: .info)
+            } else {
+                debugLog("[MorningProcessingService] Recovery score sleep read unanswered (failed or timed out): \(error)", level: .warning)
+            }
             return nil
         }
     }

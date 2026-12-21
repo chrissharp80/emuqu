@@ -62,4 +62,27 @@ final class WorkoutBackfillEligibilityTests: XCTestCase {
     func testASessionWithNoWorkoutMetadataIsNotEligible() {
         XCTAssertFalse(HealthKitBackfill.needsBackfill(workout(metadata: nil)))
     }
+
+    // MARK: - The backfill watermark
+
+    private func entry(_ id: UUID, at date: Date) -> SessionArchiveEntry {
+        SessionArchiveEntry(sessionId: id, date: date, endDate: date, fileHash: "h", filePath: "p", sessionType: .workout)
+    }
+
+    /// One workout deleted and another recorded at the same time keeps the
+    /// count and the newest date, and still changes the watermark, so the
+    /// new workout is scanned and exported.
+    func testTheWatermarkChangesWhenAWorkoutIsReplacedUnderTheSameCountAndNewestDate() {
+        let newest = Date(timeIntervalSince1970: 1_800_000_000)
+        let kept = entry(UUID(), at: newest)
+        let before = [kept, entry(UUID(), at: newest.addingTimeInterval(-86_400))]
+        let after = [kept, entry(UUID(), at: newest.addingTimeInterval(-86_400))]
+        XCTAssertNotEqual(HealthKitBackfill.backfillWatermark(before), HealthKitBackfill.backfillWatermark(after))
+    }
+
+    /// The order the archive lists the workouts in does not change it.
+    func testTheWatermarkIgnoresTheOrderOfTheEntries() {
+        let entries = [entry(UUID(), at: Date(timeIntervalSince1970: 1)), entry(UUID(), at: Date(timeIntervalSince1970: 2))]
+        XCTAssertEqual(HealthKitBackfill.backfillWatermark(entries), HealthKitBackfill.backfillWatermark(entries.reversed()))
+    }
 }

@@ -168,7 +168,8 @@ enum AppKnowledgeBase {
     - **Pair a new heart-rate strap or foot pod or PM5**:
       Fitness tab → tap the strap status pill on the workout setup screen → the Sensors sheet → tap "Pair a strap" / "Pair another" (when one is already known) — devices appear under it as you scan. If a device is already paired, "Pair another" sits next to "Reconnect".
     - **Send a recovery / daily / workout report by email**:
-      Dashboard → tap the paper-plane icon (top right toolbar) → pick "Send recovery report" / "Send daily report" / "Send workout report" — mail composer opens with default training email pre-filled.
+      Dashboard → tap the paper-plane icon (top right toolbar) → pick "Send recovery report" / "Send daily report" / "Send workout report" — the Reports screen opens on the newest one.
+      There tap "Email Report" (Apple Mail attaches the PDF; another mail app gets the summary and the PDF opens in the share sheet), "Preview" or "Copy as text".
     - **Browse old reports**:
       Same paper-plane menu → "Browse all reports" — or More → Settings → Reports → "View all reports".
     - **Set up the Tavily web-search key (1000 free searches / month)**:

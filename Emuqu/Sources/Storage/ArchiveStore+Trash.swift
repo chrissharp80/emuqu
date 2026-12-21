@@ -20,6 +20,26 @@ extension ArchiveStore {
         state.archiveDirectory.appendingPathComponent("QuarantinedDuplicates", isDirectory: true)
     }
 
+    /// Copies the session's held file into `quarantineDirectory`, under a
+    /// name no file there has (`<id>.json`, or `<id>.<stamp>.json`), before a
+    /// copy from iCloud is written over it. The held file stays where it is
+    /// until that write replaces it, so a failed write leaves the session as
+    /// it was. True when the copy is in place; false (logged) when the
+    /// session has no file here or the copy failed.
+    func keepHeldFileAside(_ id: UUID) -> Bool {
+        state.archiveLock.lock()
+        defer { state.archiveLock.unlock() }
+        guard let entry = entryById(id) else { return false }
+        let fm = state.fileManager
+        let held = state.resolveFileURL(for: entry)
+        let kept: Void? = attempt("Archive.keepHeldFileAside") {
+            try fm.createDirectory(at: quarantineDirectory, withIntermediateDirectories: true)
+            let destination = ArchiveMigrations.unusedQuarantineURL(for: held, in: quarantineDirectory, fileManager: fm)
+            try fm.copyItem(at: held, to: destination)
+        }
+        return kept != nil
+    }
+
     /// The session's files held outside the index: its Trash file and every
     /// duplicate of it in quarantine (`<id>.json`, `<id>.<stamp>.json`). Nil
     /// when the quarantine folder exists but cannot be listed, so a caller

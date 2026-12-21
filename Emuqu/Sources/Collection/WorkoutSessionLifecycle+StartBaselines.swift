@@ -93,14 +93,14 @@ extension WorkoutSessionLifecycle {
     /// entries of every type would leave a user with daily overnight and quick
     /// readings only 3–4 weeks of workouts), plus the overnight and quick
     /// readings that ended today, for the readiness snapshot.
-    nonisolated private static func recentLightweightSessions(archive: SessionArchive) -> [HRVSession] {
+    nonisolated static func recentLightweightSessions(archive: SessionArchive) -> [HRVSession] {
         let entries = archive.store.entries
         let today = Calendar.current.startOfDay(for: Date())
         let workouts = entries.filter { $0.sessionType == .workout }.prefix(60)
         let mornings = entries.filter {
             ($0.sessionType == .overnight || $0.sessionType == .quick) && ($0.endDate ?? $0.date) >= today
         }
-        return (Array(workouts) + mornings).compactMap { try? archive.retrieveLightweight($0.sessionId) }
+        return (Array(workouts) + mornings).compactMap { archive.retrieveLightweightOrLog($0.sessionId, caller: "WorkoutStartBaselines") }
     }
 
     /// Today's morning HRV session for the readiness snapshot — the most-recent

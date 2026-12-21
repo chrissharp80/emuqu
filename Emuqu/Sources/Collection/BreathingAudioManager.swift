@@ -10,16 +10,23 @@ final class BreathingAudioManager: NSObject, AVSpeechSynthesizerDelegate {
     /// view switches it off when it disappears, so a saved "on" could only
     /// come back after the app was killed mid-session — and then the pill
     /// would say "Voice on" while nothing speaks.
+    ///
+    /// A guide that cannot start is switched back off at once, so the toggle
+    /// never shows a voice that stays silent; `startFailure` says why.
     var isEnabled = false {
         didSet {
             guard isEnabled != oldValue else { return }
             if isEnabled {
-                start()
+                isEnabled = start()
             } else {
                 stop()
             }
         }
     }
+
+    /// Why the voice guide last failed to start, as the line shown under the
+    /// toggle; nil once it starts.
+    private(set) var startFailure: String?
 
     /// Built on first use: `RecordView` constructs this manager as `@State`,
     /// and SwiftUI evaluates that initial value on every parent render, so
@@ -120,10 +127,20 @@ final class BreathingAudioManager: NSObject, AVSpeechSynthesizerDelegate {
     /// call `setActive(true)` can block for many seconds, and on the main
     /// actor that froze the screen the toggle sits on.
     /// The voice is looked up off the main actor here, so the first cue
-    /// normally finds it cached.
-    private func start() {
+    /// normally finds it cached. When the playback category can't be claimed
+    /// the guide does not start (logged, and kept in `startFailure`); the
+    /// coordinator holds no claim for it. True once it started.
+    private func start() -> Bool {
         WorkoutStartCue.prewarm(forLanguage: LanguageManager.appLocale.language.languageCode?.identifier ?? "en")
-        audioSession().claim(.breathingGuide, mode: .playback)
+        do {
+            try audioSession().claim(.breathingGuide, mode: .playback)
+        } catch {
+            debugLog("[BreathingAudio] Not started, claiming playback failed: \(error.localizedDescription)", level: .warning)
+            let reason = error.localizedDescription
+            startFailure = String(localized: "Audio session unavailable (\(reason)). Try again in a moment.", bundle: LanguageManager.appBundle)
+            return false
+        }
+        startFailure = nil
         cueAudio().activateForClaimant { error in
             guard let error else { return }
             debugLog("[BreathingAudio] Audio session error: \(error.localizedDescription)")
@@ -132,6 +149,7 @@ final class BreathingAudioManager: NSObject, AVSpeechSynthesizerDelegate {
         isActive = true
         lastSpokenCue = .none
         debugLog("[BreathingAudio] Started (voice)")
+        return true
     }
 
     private func stop() {

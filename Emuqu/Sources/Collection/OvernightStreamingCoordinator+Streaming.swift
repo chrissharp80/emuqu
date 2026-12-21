@@ -1,5 +1,4 @@
 import Foundation
-import HealthKit
 import UIKit
 
 // MARK: - Overnight Streaming Mode (bluetooth-central driven)
@@ -136,7 +135,7 @@ extension OvernightStreamingCoordinator {
 
     private func logOvernightStreamingStart(session: HRVSession, sessionType: SessionType) {
         warnIfStrapBatteryMayRefuse()
-        debugLog("[RRCollector] ✅ Started overnight streaming (H10 internal recording, the primary source: \(overnightRun.usesDeviceBackup ? "will arm" : "OFF"))")
+        debugLog("[RRCollector] ✅ Started overnight streaming (H10 internal recording, the primary source: \(overnightRun.usesDeviceBackup ? "will arm" : "OFF"))", level: .info)
         debugLog("[RRCollector] Session ID: \(session.id)")
         debugLog("[RRCollector] Session type: \(sessionType.rawValue)")
         debugLog("[RRCollector] Connected device: \(strapLinkControl.state.connectedDeviceId ?? "unknown")")
@@ -382,100 +381,56 @@ extension OvernightStreamingCoordinator {
     /// hard-timeout-guarded, so an unresponsive strap still falls back to the
     /// streamed night.
     ///
-    /// The sleep poll is a quick fast-path for sleep that ALREADY synced by wake
-    /// (short — the HKObserverQuery auto-rescores when Apple Watch sleep
-    /// lands later), and runs concurrently with the download.
+    /// The sleep read is a fast path for sleep that already synced by wake,
+    /// and runs concurrently with the download. Sleep that lands later
+    /// reaches the night through the HealthKit sleep observer
+    /// (`SessionReanalysisCoordinator.observeHealthKitSleep`), which rescores it.
     private func fetchDeviceAndSleepConcurrently(
         baseSession: HRVSession,
         streamingPoints: [RRPoint],
         isVeritySense: Bool
     ) async -> (devicePoints: [RRPoint]?, sleep: SleepData?) {
-        async let earlySleepData = pollSleepDuringDeviceFetch(sessionStart: baseSession.startDate)
+        async let earlySleepData = readSleepDuringDeviceFetch(sessionStart: baseSession.startDate)
         let devicePoints = await fetchNightFromStrap(
             baseSession: baseSession, streamingPoints: streamingPoints, isVeritySense: isVeritySense
         )
         return (devicePoints, await earlySleepData)
     }
 
-    /// Poll HealthKit for last night's sleep in parallel with the device fetch
-    /// (part of the blocking morning). Cache-first,
-    /// bails immediately on locked-phone protected-data errors.
-    ///
-    /// SHORT fast-path only (not a 2-minute poll). Apple
-    /// Watch sleep syncs to HealthKit on the system's own schedule (typically
-    /// ~90s AFTER wake, no API to expedite — Apple DTS), so a long blocking
-    /// poll just makes the morning crawl waiting for data that usually isn't
-    /// there yet. The app already has an `HKObserverQuery` +
-    /// `enableBackgroundDelivery(.immediate)` that fires the auto-rescore the
-    /// moment the Watch sleep lands (even minutes later, even backgrounded) —
-    /// that IS the mechanism. So we only do a couple of quick attempts to grab
-    /// sleep that ALREADY synced by wake, then show the score immediately and
-    /// let the observer reconcile. (Matches how AutoSleep/Bevel/etc. work.)
-    ///
-    /// The cache is read first — the sleep observer warms it as the Watch syncs,
-    /// so most mornings hit there and skip the poll loop entirely.
-    ///
     /// The cache answers within a day either side of the recording, so when
     /// tonight's entry is missing it can hand back the previous night. The
     /// entry is used only when it overlaps this recording, the check every
-    /// other cache reader makes; otherwise the poll runs as if it had missed.
+    /// other cache reader makes; otherwise Health is read.
     private static func warmSleepCacheHit(sessionStart: Date) -> SleepData? {
         guard let cached = SleepDataCache.read(coveringRecordingStart: sessionStart),
               cached.nightSleepMinutes > 0,
               cached.plausiblyBelongsToRecording(start: sessionStart, end: Date())
         else { return nil }
-        debugLog("[RRCollector] ✅ Parallel sleep poll: cache hit \(cached.nightSleepMinutes) min — skipping poll loop")
+        debugLog("[RRCollector] Morning sleep read: cache hit \(cached.nightSleepMinutes) min", level: .info)
         return cached
     }
 
-    private func pollSleepDuringDeviceFetch(
-        sessionStart: Date
-    ) async -> SleepData? {
-        let maxAttempts = 3 // 3 × 2s = ~6s fast path; observer handles late arrival
+    /// Last night's sleep, read once beside the device fetch: the cache the
+    /// sleep observer warms as the Watch syncs, else one Health read. Nil when
+    /// Health has no sleep yet, answers with none, or leaves the read
+    /// unanswered (a locked store, a timeout); each is logged. Apple Watch
+    /// sleep syncs on the system's own schedule, so sleep that lands later
+    /// reaches the night through the sleep observer and the unlock re-read
+    /// (`SessionReanalysisCoordinator.autoRefreshTodaysSleepIfImproved`).
+    private func readSleepDuringDeviceFetch(sessionStart: Date) async -> SleepData? {
         if let cached = Self.warmSleepCacheHit(sessionStart: sessionStart) { return cached }
-        debugLog("[RRCollector] Starting parallel sleep poll during device fetch...")
-        for attempt in 1 ... maxAttempts {
-            switch await attemptParallelSleepFetch(sessionStart: sessionStart, attempt: attempt) {
-            case .found(let sleepData): return sleepData
-            case .abort: return nil
-            case .retry: break
-            }
-            guard attempt < maxAttempts else { break }
-            do {
-                try await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
-            } catch {
-                break // Task cancelled
-            }
-        }
-        debugLog("[RRCollector] Parallel sleep poll: no sleep found after \(maxAttempts) attempts")
-        return nil
-    }
-
-    private enum SleepPollOutcome {
-        case found(SleepData)
-        case retry
-        case abort
-    }
-
-    /// One attempt of the parallel sleep poll.
-    ///
-    /// Locked-phone protected-data short-circuits to `.abort`: that data only
-    /// becomes readable after first-unlock, so don't burn retries — the
-    /// observer re-triggers after unlock.
-    private func attemptParallelSleepFetch(sessionStart: Date, attempt: Int) async -> SleepPollOutcome {
         do {
             let sleepData = try await sleepQueries.fetchSleepData(for: sessionStart, recordingEnd: Date())
-            guard sleepData.nightSleepMinutes > 0 else { return .retry }
-            debugLog("[RRCollector] ✅ Parallel sleep poll: found \(sleepData.nightSleepMinutes) min on attempt \(attempt)")
-            return .found(sleepData)
+            guard sleepData.nightSleepMinutes > 0 else {
+                debugLog("[RRCollector] Morning sleep read: no sleep in Health yet")
+                return nil
+            }
+            debugLog("[RRCollector] Morning sleep read: found \(sleepData.nightSleepMinutes) min", level: .info)
+            return sleepData
         } catch {
-            debugLog("[RRCollector] Parallel sleep poll attempt \(attempt) error: \(error)")
-            let nsError = error as NSError
-            guard nsError.domain == HKErrorDomain,
-                  nsError.code == HKError.Code.errorDatabaseInaccessible.rawValue
-            else { return .retry }
-            debugLog("[RRCollector] Protected health data — aborting parallel poll; observer will re-trigger after unlock", level: .warning)
-            return .abort
+            let answered = TrainingHealthQueries.answersAsNone(error)
+            debugLog("[RRCollector] Morning sleep read \(answered ? "answered with none" : "unanswered"): \(error)", level: answered ? .info : .warning)
+            return nil
         }
     }
 
@@ -518,8 +473,10 @@ extension OvernightStreamingCoordinator {
     /// would clear the strap's only copy. The night uses the stream.
     private func keepDownloadSkipped(_ recording: StrapRecording?, baseSession: HRVSession) async {
         debugLog("[RRCollector] Device fetch skipped by user during the download — using streaming data")
-        if let recording, morning.rescueDownloadedBeats(recording.points(onClockOf: baseSession.startDate), baseSession: baseSession) {
-            strapRecorder.device.noteSaved(recording)
+        guard let recording else { return await strapRecorder.stopDeviceRecordingIfNeeded(streamHoldsIt: false) }
+        let beats = recording.points(onClockOf: baseSession.startDate)
+        if morning.rescueDownloadedBeats(beats, baseSession: baseSession) {
+            strapRecorder.device.noteSaved(recording, beatsWritten: beats.count)
         }
         await strapRecorder.stopDeviceRecordingIfNeeded(streamHoldsIt: false)
     }
@@ -715,7 +672,7 @@ extension OvernightStreamingCoordinator {
         let finalSession = await morning.processOvernightData(
             points: merged.points, baseSession: merged.baseSession,
             dataSource: dataSource, reconnectCount: reconnectCount,
-            streamingBeats: streamingBeats, deviceBeats: deviceBeats,
+            streamingBeats: streamingBeats, deviceBeats: deviceBeats, sleepReadPolicy: .waitForWatchSync,
             prefetchedSleepData: prefetchedSleepData
         )
         clearPersistedStateIfSaved(finalSession)
@@ -750,20 +707,24 @@ extension OvernightStreamingCoordinator {
         streamingLifecycle.releaseOvernightEnding(claim)
     }
 
-    /// Show the finished status for a beat, clear it, and fold the night into
-    /// the rolling baselines. A recording the archive folded into a night it
+    /// Fold the night into the rolling baselines, then show the finished
+    /// status for a beat and clear it. The baseline is updated first, as
+    /// every other baseline writer does it, so nothing reads it during the
+    /// hold without the night. A recording the archive folded into a night it
     /// already held goes in as that night (`SessionArchive.archivedId(of:)`):
     /// the recording's own reading, under an id the archive does not hold,
     /// would stand in the baseline for the merged night.
     private func settleMorningStatus(complete: RRCollector.MorningProcessingStatus, finalSession: HRVSession) async {
+        baselineTracker.update(with: archive.night(holding: finalSession), sleepSchedule: settingsManager.settings.sleepSchedule)
         await MainActor.run { morningCoordination.morningStatus = complete }
         await Self.holdCompleteStatusBriefly()
         await MainActor.run { morningCoordination.morningStatus = nil }
-        baselineTracker.update(with: archive.night(holding: finalSession), sleepSchedule: settingsManager.settings.sleepSchedule)
     }
 
     /// Let the "complete" morning status sit on screen for a beat before it's
-    /// cleared, so the user sees the finished state rather than a flash.
+    /// cleared, so the user sees the finished state rather than a flash. The
+    /// one second is a display choice, not a data dependency: the night and
+    /// its baseline are written before the hold.
     private static func holdCompleteStatusBriefly() async {
         do {
             try await Task.sleep(nanoseconds: 1_000_000_000)
@@ -828,7 +789,8 @@ extension OvernightStreamingCoordinator {
         let finalSession = await morning.processOvernightData(
             points: merged.points, baseSession: merged.baseSession,
             dataSource: dataSource, reconnectCount: reconnectCount,
-            streamingBeats: data.streamingBeats, deviceBeats: data.deviceBeats
+            streamingBeats: data.streamingBeats, deviceBeats: data.deviceBeats,
+            sleepReadPolicy: .waitForWatchSync
         )
         clearPersistedStateIfSaved(finalSession)
         await MainActor.run { sessionState.currentSession = finalSession }
@@ -862,8 +824,8 @@ private func selectBestDataSource(
               sessionId: baseSession.id,
               sessionStart: baseSession.startDate
           ) else {
-        return (streamingPoints, "streaming", nil)
+        return (streamingPoints, DataSource.streaming.rawValue, nil)
     }
-    debugLog("[RRCollector] Final data source: \(selection.normalizedSource), \(selection.points.count) beats (streaming: \(streamingPoints.count), device: \(dp.count))")
-    return (selection.points, selection.normalizedSource, dp.count)
+    debugLog("[RRCollector] Final data source: \(selection.source.rawValue), \(selection.points.count) beats (streaming: \(streamingPoints.count), device: \(dp.count))")
+    return (selection.points, selection.source.rawValue, dp.count)
 }

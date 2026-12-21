@@ -37,7 +37,7 @@ extension RawRRBackup {
         index[idx] = BackupIndex(
             id: entry.id, captureDate: entry.captureDate, fileName: entry.fileName,
             beatCount: actualCount, hash: entry.hash, archived: entry.archived,
-            lastBackupTime: entry.lastBackupTime, backedUpCount: actualCount
+            lastBackupTime: entry.lastBackupTime, backedUpCount: actualCount, leftOutOf: entry.leftOutOf
         )
         indexLock.unlock()
         persistReconciledCount(sessionId: sessionId, to: actualCount, claimed: claimed)
@@ -105,7 +105,7 @@ extension RawRRBackup {
         do {
             try saveIndex()
         } catch {
-            debugLog("[RawRRBackup] ⚠️ Failed to save index after marking archived: \(error)")
+            debugLog("[RawRRBackup] ⚠️ Failed to save index after marking archived: \(error)", level: .warning)
         }
         // No logging needed - archival is already logged in SessionArchive.swift
     }

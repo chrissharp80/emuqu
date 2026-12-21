@@ -28,11 +28,11 @@ extension VoiceConversationController {
     /// PhoneticOverrides is the FINAL stage — it sees post-normalized
     /// text and emits the NSAttributedString.
     ///
-    /// Wrap speak in the SafeObjC shim. After a
-    /// phone-call interruption, AVSpeechSynthesizer.speak can raise
-    /// NSInternalInconsistencyException on the first attempted
-    /// utterance. Swift's `try` doesn't catch it — an uncaught
-    /// NSException is SIGABRT. The shim @try/@catches.
+    /// The line goes to the speech output (`speechOutput`), which plays it
+    /// through the voice engine while a session runs. Every synthesizer
+    /// call it makes goes through the SafeObjC shims: after a phone-call
+    /// interruption the synthesizer can raise NSInternalInconsistencyException,
+    /// which Swift's `try` doesn't catch.
     /// `voice` overrides `bestVoice` for scripted coach cues, which are
     /// localized to the app language rather than the AI's reply language.
     /// It is nil when that voice isn't cached yet, so `scripted` says what
@@ -47,7 +47,7 @@ extension VoiceConversationController {
     /// line that is what restores the pre-trigger state, so it is settled
     /// here instead (`settleUnspokenTriggerLine`). A coach line (in
     /// `.triggerSpeaking`) claims the cue audio session first (`coachCue`).
-    /// Returns the utterance queued on the synthesizer, or nil when the line
+    /// Returns the utterance queued on the speech output, or nil when the line
     /// went to the coach cue or failed to queue.
     ///
     /// `numbersVerified` is true for text read from the chat turn, whose
@@ -98,9 +98,8 @@ extension VoiceConversationController {
             coachCue.speak(utterance) { [weak self] in self?.settleUnspokenTriggerLine() }
             return nil
         }
-        var speakErr: NSError?
-        guard !FRSafeSpeak(synthesizer, utterance, &speakErr) else { return utterance }
-        debugLog("[VoiceConv] synthesizer.speak failed (skipping TTS chunk): \(speakErr?.localizedDescription ?? "?")", level: .warning)
+        guard !speechOutput.speak(utterance) else { return utterance }
+        debugLog("[VoiceConv] speech output refused a TTS chunk (skipping it)", level: .warning)
         settleUnspokenTriggerLine()
         return nil
     }
@@ -118,8 +117,8 @@ extension VoiceConversationController {
 
     /// One TTS utterance at the conversation rate. Pre/post delays are
     /// deliberately ZERO — any non-zero value introduces an audible gap
-    /// between streamed sentence chunks and breaks the flow. The
-    /// synthesizer's internal queue handles back-to-back utterances.
+    /// between streamed sentence chunks and breaks the flow. The speech
+    /// output plays back-to-back utterances in order.
     private static func makeUtterance(_ attributed: NSAttributedString, voice: AVSpeechSynthesisVoice?) -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(attributedString: attributed)
         utterance.voice = voice
@@ -159,7 +158,7 @@ extension VoiceConversationController {
     /// was not asked (`confirmationLineEnded`).
     func stopSynthesizer() {
         spokenConfirmation = nil
-        _ = FRSafeStopSpeaking(synthesizer, .immediate, nil)
+        speechOutput.cancel()
         coachCue.stopAll()
     }
 
@@ -251,51 +250,43 @@ extension VoiceConversationController {
     /// generation token + tear observers down so a stale observation
     /// callback can't queue a sneaky last utterance after stop.
     ///
-    /// Race the generation guard closes: the user taps Stop, we call
-    /// `synthesizer.stopSpeaking` + `cancelAssistantObservers()`,
+    /// Race the generation guard closes: the user taps Stop, we stop the
+    /// speech output + `cancelAssistantObservers()`,
     /// but an observation callback already on the runloop fires AFTER removeAll
-    /// returns and pushes one more chunk into `speak(_:)` →
-    /// `synthesizer.speak(...)`. The synthesizer happily plays it. Bumping
+    /// returns and pushes one more chunk into `speak(_:)`, which would play
+    /// it. Bumping
     /// `responseSpeakGeneration` lets the late callback drop on the floor
     /// instead of pushing through. The generation bump therefore comes FIRST,
     /// which guarantees any callback that hasn't yet returned no-ops even
     /// if it's mid-execution.
+    ///
+    /// A reply stopped while voice was speaking it reopens the mic for the
+    /// user's next turn, in the same call: the engine keeps running across
+    /// turns, so only the recognition request is swapped. Voice's own
+    /// teardown and interrupt silence the reply without that restart
+    /// (`silenceSpokenReply`). Callers: the chat's Stop (`AssistantViewModel
+    /// .cancel()`), and through it `stopTurnIfSharingWasWithdrawn` and
+    /// `clearConversation`; and a route change cutting the reply.
     @MainActor
     func stopAnyOngoingSpeech() {
+        let wasSpeaking = state == .speaking
+        silenceSpokenReply()
+        guard wasSpeaking else { return }
+        beginUserTurn()
+    }
+
+    /// Stops the spoken reply and drops what was still to be spoken: the
+    /// generation bump first (see `stopAnyOngoingSpeech`), then the
+    /// synthesizer, the chunker and the stream observers. Never reopens the
+    /// mic.
+    @MainActor
+    func silenceSpokenReply() {
         responseSpeakGeneration += 1
         stopSynthesizer()
         textChunker.reset()
         cancelAssistantObservers()
         activeAssistantIndex = nil
         spokenCharCursor = 0
-        guard state == .speaking, !isStoppingFully else { return }
-        scheduleListeningRestartAfterStop()
-    }
-
-    /// The auto-restart guards against:
-    ///   (a) full teardown via `stop()` (`isStoppingFully` true) —
-    ///       beginUserTurn during teardown re-allocates audio
-    ///       state that's about to be torn down; pointless and
-    ///       race-prone.
-    ///   (b) the synthesizer-still-releasing window — a synchronous
-    ///       beginUserTurn here can race AVSpeechSynthesizer's
-    ///       audio-buffer release. installTap then crashes with
-    ///       "Failed to create tap due to format mismatch" because
-    ///       the input bus is mid-reconfigure. Deferring one runloop
-    ///       tick + a 100 ms settle lets the synth fully release.
-    ///
-    /// State may have moved on by then (user pressed Stop again, scene
-    /// backgrounded, etc.), so it is re-checked before resuming.
-    @MainActor
-    private func scheduleListeningRestartAfterStop() {
-        Task { @MainActor [weak self] in
-            await sleepQuietly(100_000_000, context: "scheduleListeningRestartAfterStop")
-            guard let self, !self.isStoppingFully else { return }
-            // Not `.idle`: that is where `stop()` leaves voice, and
-            // restarting from it would reopen the mic the user just closed.
-            guard self.state == .speaking else { return }
-            Task { @MainActor in await self.beginUserTurn() }
-        }
     }
 
     // MARK: - Permissions
@@ -315,20 +306,26 @@ extension VoiceConversationController {
     }
 }
 
-// MARK: - AVSpeechSynthesizerDelegate
+// MARK: - AVSpeechSynthesizerDelegate and speech playback
 
 // Every delegate callback is `nonisolated` and hops to the main actor with
 // `Task { @MainActor in }`, so the conformance needs no `@preconcurrency`.
-extension VoiceConversationController {
+//
+// A line the speech output renders into the voice engine is reported by the
+// output itself, once its audio has been played back
+// (`speechUtterancePlayedBack`); the synthesizer's callbacks for it only tell
+// the output that rendering ended. A line the synthesizer plays on its own
+// (voice idle, or the output's `speak()` fallback) is reported by
+// `didFinish`.
+extension VoiceConversationController: SpeechPlaybackObserver {
+    /// A line played by the synthesizer itself starts the barge-in grace
+    /// period when the reply's first one starts. Lines played through the
+    /// engine stamp it from the output (`speechPlaybackStarted`).
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-        // TTS audio just started playing — mark the grace-period anchor HERE,
-        // not when we optimistically set state=.speaking. Otherwise the grace
-        // window elapses during the "thinking" pause before any sound plays
-        // and barge-in fires on ambient noise.
+        let line = ObjectIdentifier(utterance)
         Task { @MainActor in
-            if self.ttsStartedAt == nil || self.ttsStartedAt.map({ Date().timeIntervalSince($0) > 5 }) == true {
-                self.ttsStartedAt = Date()
-            }
+            guard !self.speechOutput.isRendering(line), self.ttsStartedAt == nil else { return }
+            self.ttsStartedAt = Date()
         }
     }
 
@@ -336,28 +333,43 @@ extension VoiceConversationController {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         let line = ObjectIdentifier(utterance)
         Task { @MainActor in
-            self.coachCue.lineEnded(line)
-            self.confirmationLineEnded(line, finished: true)
-            // If the synthesizer queue drained and we're still in speaking state,
-            // transition back to idle. During trigger preemption, restore the
-            // prior state. The check is made after the hop, on the controller's
-            // own synthesizer: an utterance queued between this delegate call
-            // and the hop must keep the speaking state, and the delegate's
-            // parameter may not cross into the task.
-            guard !self.coachCue.isBusy else { return }
-            switch state {
-            case .triggerSpeaking where llmTask == nil: finishTriggerSpeech()
-            case .speaking where llmTask == nil: finishResponseSpeech()
-            default: break
-            }
+            guard !self.speechOutput.utteranceEnded(line) else { return }
+            self.lineFinished(line)
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         let line = ObjectIdentifier(utterance)
         Task { @MainActor in
+            guard !self.speechOutput.utteranceEnded(line) else { return }
             self.coachCue.lineEnded(line)
             self.confirmationLineEnded(line, finished: false)
+        }
+    }
+
+    /// The idle → playing moment of the speech output: barge-in's grace
+    /// period runs from here, so a reply resuming after a pause gets it again.
+    func speechPlaybackStarted() {
+        ttsStartedAt = Date()
+    }
+
+    func speechUtterancePlayedBack(_ utterance: ObjectIdentifier) {
+        lineFinished(utterance)
+    }
+
+    /// A line was heard to the end: its coach hold ends, a confirmation
+    /// question counts as asked, and once nothing is left to play the
+    /// conversation moves on. During trigger preemption the prior state is
+    /// restored. The busy check runs on the speech output itself: a line
+    /// queued meanwhile keeps the speaking state.
+    func lineFinished(_ line: ObjectIdentifier) {
+        coachCue.lineEnded(line)
+        confirmationLineEnded(line, finished: true)
+        guard !coachCue.isBusy else { return }
+        switch state {
+        case .triggerSpeaking where llmTask == nil: finishTriggerSpeech()
+        case .speaking where llmTask == nil: finishResponseSpeech()
+        default: break
         }
     }
 
@@ -376,17 +388,16 @@ extension VoiceConversationController {
         if drainPendingTriggersIfIdle() { return }
         let prior = preemptedState ?? .idle
         preemptedState = nil
-        if prior == .listening || prior == .speaking || prior == .triggerSpeaking { return scheduleListenAfterAudioDrain() }
+        if prior == .listening || prior == .speaking || prior == .triggerSpeaking { return resumeListening() }
         state = .idle
         if prior == .starting { Task { await start() } }
     }
 
-    /// Critical: only restart listening when BOTH the synth queue
-    /// is drained AND the LLM has stopped producing tokens. Without
-    /// this guard, the synth can briefly drain between sentences
-    /// while the LLM is still streaming new tokens — the mic
-    /// re-opens and catches the next sentence playing through the
-    /// speaker, transcribing the AI's own words.
+    /// Critical: only restart listening when BOTH the speech output
+    /// has played everything back AND the LLM has stopped producing tokens.
+    /// Without this guard, playback can briefly run dry between sentences
+    /// while the LLM is still streaming new tokens, and the next sentence
+    /// would land in the user's turn.
     ///
     /// Drain any triggers that piled up during the user's
     /// response BEFORE re-arming the mic. Otherwise the user starts speaking
@@ -402,46 +413,27 @@ extension VoiceConversationController {
             return
         }
         if drainPendingTriggersIfIdle() { return }
-        scheduleListenAfterAudioDrain()
+        resumeListening()
     }
 
-    /// Restart listening after a delay long enough for the speaker's output
-    /// buffer to fully drain. AVSpeechSynthesizer's didFinish fires when the
-    /// synth's internal queue is empty, but audio still plays through the
-    /// speaker for several hundred ms afterwards (audio output buffer +
-    /// Bluetooth latency on AirPods + room reverb). Without this delay the
-    /// mic re-opens during the tail of the last spoken word and transcribes
-    /// the AI's own voice.
-    ///
-    /// 1.2s — empirically what AirPods + a typical room need before the
-    /// last audible syllable of TTS has fully stopped. With voiceChat
-    /// mode + AEC this would be ~150ms; without proper AEC this is the
-    /// honest number.
+    /// Opens the user's turn once the last line has been played back (the
+    /// speech output's played-back completion, not the synthesizer's render
+    /// end), when the conversation is still in a speaking state and nothing
+    /// is left to play.
     @MainActor
-    func scheduleListenAfterAudioDrain() {
-        Task { @MainActor [weak self] in
-            await sleepQuietly(1_200_000_000, context: "scheduleListenAfterAudioDrain")
-            self?.resumeListeningIfStillQuiet()
-        }
-    }
-
-    /// Defensive: state may have changed during the drain delay (user tapped,
-    /// trigger fired, sheet closed). Only restart if we're still in a
-    /// "should be listening" state and the synth has stayed quiet.
-    @MainActor
-    private func resumeListeningIfStillQuiet() {
+    func resumeListening() {
         guard !coachCue.isBusy else { return }
         switch state {
         case .speaking, .triggerSpeaking:
-            Task { @MainActor in await self.beginUserTurn() }
+            beginUserTurn()
         default:
             break
         }
     }
 
     /// Hands-free interrupt during AI speech. Three gates, ALL required:
-    ///   1. Grace period — first 600ms of TTS is immune so the AI's own
-    ///      first syllables can't retrigger interrupt via echo.
+    ///   1. Grace period — first 600ms of played audio is immune, so the
+    ///      AI's first syllables can't retrigger interrupt.
     ///   2. Sustained loud voice — RMS above threshold for bargeInSustainedSec
     ///      continuously. Single peaks (cough, car horn, footstep) don't
     ///      sustain long enough. Necessary but not sufficient: wind, a
@@ -453,27 +445,27 @@ extension VoiceConversationController {
     ///      the right trade — if they really want to interrupt, two words
     ///      is nothing; but it kills every wind/car/gnat false positive.
     ///
-    /// This works best with AirPods (mic at mouth, TTS in ear = acoustic
-    /// isolation). Phone speaker over-mixes TTS into the mic; the recognizer
-    /// tends to transcribe its own words, which IS useful here — if the
-    /// "words" are just echo we'd still fire. The echo check below is the
-    /// guard against that.
+    /// The reply's own audio is taken out of the mic signal by the voice
+    /// engine's voice processing (`buildSessionEngine`), so words decoded
+    /// while it plays are the user's.
     ///
-    /// Gate 0 is `synthesizer.isSpeaking` — CRITICAL: only fire barge-in when
-    /// the synthesizer is actually making sound. During the "thinking" window
-    /// between send() and the first TTS sentence playing, any ambient noise
-    /// would otherwise trigger interrupt() and cancel the in-flight LLM
-    /// response — users see this as "I speak but nothing comes back".
+    /// Gate 0 is the speech output having audio to play — CRITICAL: only
+    /// fire barge-in while speech is actually playing. During the "thinking"
+    /// window between send() and the first sentence, any ambient noise would
+    /// otherwise trigger interrupt() and cancel the in-flight LLM response —
+    /// users see this as "I speak but nothing comes back".
     ///
     /// Gate 3 counts WORDS rather than characters because the recognizer
     /// occasionally emits single-char punctuation or corrections that don't
-    /// represent actual speech. Gate 4 is the echo guard: if the "new words"
-    /// are just the AI's own speech leaking through the mic, we compare
-    /// against what the synthesizer has been speaking this turn and stay put.
+    /// represent actual speech. Gate 4, only while the reply's audio is not
+    /// taken out of the mic signal (`echoCancelled` false), is the echo
+    /// guard: new words that are the AI's own speech leaking through the mic
+    /// do not interrupt. A crisis or emergency report that interrupts is
+    /// answered, not dropped (`VoiceEchoHeuristics.mustReachGuard`).
     @MainActor
     func checkForBargeIn() {
         guard state == .speaking else { return }
-        guard synthesizer.isSpeaking else { return }
+        guard speechOutput.hasUnplayedAudio else { return }
         guard let ttsStart = ttsStartedAt,
               Date().timeIntervalSince(ttsStart) > bargeInGracePeriodSec else { return }
         guard let lastSub = lastSubBargeInRMSAt,
@@ -481,9 +473,8 @@ extension VoiceConversationController {
         let newWords = Self.wordCount(partialTranscript) - bargeInBaselineWordCount
         guard newWords >= bargeInMinNewWords else { return }
         let candidate = String(partialTranscript.dropFirst(bargeInBaselineLength))
-        // A crisis or emergency report is never echo, and it is answered, not discarded.
         let mustAnswer = VoiceEchoHeuristics.mustReachGuard(candidate, lastAssistantTurn: currentResponseText)
-        guard mustAnswer || !isLikelyEchoOfCurrentResponse(candidate) else { return }
+        guard mustAnswer || echoCancelled || !isLikelyEchoOfCurrentResponse(candidate) else { return }
         debugLog("[VoiceConv] 🛑 barge-in: \(newWords) new words decoded during sustained loud audio (\(String(format: "%.1f", Date().timeIntervalSince(lastSub)))s) — interrupting AI")
         interrupt(answering: mustAnswer ? candidate : nil)
     }
@@ -507,7 +498,7 @@ extension VoiceConversationController {
 
     /// Is `transcript` substantially the same text as the last thing the AI
     /// just said? Drops "echo" turns where the mic caught the speaker's tail
-    /// audio despite the drain delay.
+    /// audio.
     @MainActor
     func looksLikeEcho(of transcript: String) -> Bool {
         let lastAssistant = assistantViewModel.turns.last(where: { $0.role == .assistant })?.text ?? ""

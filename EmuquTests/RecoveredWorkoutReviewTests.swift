@@ -108,6 +108,85 @@ final class RecoveredWorkoutReviewTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(saved.endDate).timeIntervalSince(start), 900, accuracy: 1)
     }
 
+    /// The beats a trim cuts are kept as one backup, dated at the workout's
+    /// start, before the rebuild: a strap recording made during the workout
+    /// is marked saved, and the next arming would clear it.
+    func testATrimKeepsTheBeatsItCutAsABackupDatedAtTheWorkoutStart() async throws {
+        let collector = RRCollector.withoutCloudAcceptance(polarManager: PolarManager(), archive: archive)
+        let (id, start, after) = try archiveWorkoutWithATail()
+        isolatedLedger(of: collector).markSaved(recordingStartedAt: start.addingTimeInterval(20))
+
+        let closed = await collector.recovery.retrimRecoveredWorkout(sessionId: id, endSec: 900)
+
+        XCTAssertTrue(closed)
+        let kept = collector.rawBackup.allBackups().filter { $0.id != id }
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(kept.first?.points.map(\.t_ms), after.map(\.t_ms))
+        XCTAssertEqual(try XCTUnwrap(kept.first?.captureDate).timeIntervalSince(start), 0, accuracy: 1, "stored to the second")
+    }
+
+    /// With no strap recording of the workout marked saved, the cut is the
+    /// user's own choice: no backup, no Lost Sessions row.
+    func testATrimOfAWorkoutWithNoSavedStrapRecordingKeepsNoBackup() async throws {
+        let collector = RRCollector.withoutCloudAcceptance(polarManager: PolarManager(), archive: archive)
+        let (id, _, _) = try archiveWorkoutWithATail()
+        _ = isolatedLedger(of: collector)
+
+        let closed = await collector.recovery.retrimRecoveredWorkout(sessionId: id, endSec: 900)
+
+        XCTAssertTrue(closed)
+        XCTAssertTrue(collector.rawBackup.allBackups().filter { $0.id != id }.isEmpty)
+    }
+
+    /// A rebuild that fails after the cut's backup is written removes that
+    /// backup: the archive still holds the beats, and a retry would
+    /// otherwise leave a second copy.
+    func testAFailedTrimLeavesNoTailBackup() async throws {
+        let collector = RRCollector.withoutCloudAcceptance(polarManager: PolarManager(), archive: archive)
+        let (id, start, _) = try archiveWorkoutWithATail()
+        isolatedLedger(of: collector).markSaved(recordingStartedAt: start.addingTimeInterval(20))
+
+        let closed = await collector.recovery.retrimRecoveredWorkout(sessionId: id, endSec: 0)
+
+        XCTAssertFalse(closed, "a trim to the start rebuilds nothing")
+        XCTAssertTrue(collector.rawBackup.allBackups().filter { $0.id != id }.isEmpty)
+    }
+
+    /// A workout whose stored end is before its start still spans the time
+    /// between the two, and asking about it does not trap.
+    func testASavedRecordingIsFoundWhenTheEndIsBeforeTheStart() {
+        let ledger = StrapDownloadLedger(defaults: UserDefaults(suiteName: "RecoveredWorkoutReviewTests-\(UUID().uuidString)") ?? .standard)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        ledger.markSaved(recordingStartedAt: start.addingTimeInterval(-600))
+
+        XCTAssertTrue(ledger.savedRecordingStarted(from: start, through: start.addingTimeInterval(-1_800)))
+        XCTAssertFalse(ledger.savedRecordingStarted(from: start, through: start.addingTimeInterval(-60)))
+    }
+
+    /// A download ledger of the collector's own, so the host's never counts.
+    private func isolatedLedger(of collector: RRCollector) -> StrapDownloadLedger {
+        let defaults = UserDefaults(suiteName: "RecoveredWorkoutReviewTests-\(UUID().uuidString)") ?? .standard
+        let ledger = StrapDownloadLedger(defaults: defaults)
+        collector.polarManager.deviceRecording.downloadLedger = ledger
+        return ledger
+    }
+
+    /// A 30-minute run whose second 600 beats come after a strap dropout.
+    private func archiveWorkoutWithATail() throws -> (id: UUID, start: Date, after: [RRPoint]) {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-2 * 3600)
+        let before = (0 ..< 600).map { RRPoint(t_ms: Int64($0) * 1_000, rr_ms: 1_000, wallClockMs: Int64($0) * 1_000, hr: 60) }
+        let after = (0 ..< 600).map { RRPoint(t_ms: Int64(600 + $0) * 1_000, rr_ms: 1_000, wallClockMs: Int64(1_200 + $0) * 1_000, hr: 60) }
+        var workout = HRVSession(
+            id: id, startDate: start, endDate: start.addingTimeInterval(1_800), state: .complete,
+            sessionType: .workout, rrSeries: RRSeries(points: before + after, sessionId: id, startDate: start),
+            analysisResult: nil, artifactFlags: nil
+        )
+        workout.workoutMetadata = WorkoutMetadata(sport: .run)
+        try archive.archive(workout, skipSameNightMerge: true)
+        return (id, start, after)
+    }
+
     /// A crash backup's pauses come back with the workout: its pauses are
     /// saved, and its time leaves them out.
     func testARecoveredWorkoutKeepsItsPauses() async throws {

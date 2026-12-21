@@ -181,7 +181,7 @@ final class StrapStreamSession {
     /// batch arrived, so a gap (BLE drop, suspension) shows up as wall clock
     /// advancing faster than the accumulated intervals.
     func ingestHeartRate(_ samples: [StrapHRSample], receivedAt: Date = Date()) {
-        link.noteSample(at: receivedAt)
+        link.noteSample(at: receivedAt, skinContact: samples.last?.skinContact ?? .notReported)
         if let reading = samples.last(where: { $0.hr > 0 }) {
             link.state.noteHeartRate(reading.hr, at: receivedAt)
         }
@@ -197,7 +197,7 @@ final class StrapStreamSession {
     /// interval is trusted (`StrapPPIFilter`). The PPI samples carry the
     /// sensor's heart rate, which is the live reading while PPI runs.
     func ingestPpi(_ readings: [StrapPPIReading], receivedAt: Date = Date()) {
-        link.noteSample(at: receivedAt)
+        link.noteSample(at: receivedAt, skinContact: readings.last?.skinContact ?? .notReported)
         if let last = readings.last, last.hr > 0 {
             link.state.noteHeartRate(last.hr, at: receivedAt)
         }
@@ -245,7 +245,7 @@ final class StrapStreamSession {
             // flag every later batch would log it again.
             if !hasLoggedStreamingCap {
                 hasLoggedStreamingCap = true
-                debugLog("[PolarManager] ⚠️ Streaming buffer reached safety cap (\(Self.maxStreamingBufferSize) points)")
+                debugLog("[PolarManager] ⚠️ Streaming buffer reached safety cap (\(Self.maxStreamingBufferSize) points)", level: .warning)
             }
             return false
         }

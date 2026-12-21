@@ -25,7 +25,7 @@ extension VO2MaxCoordinator {
     /// The first typed weight stands for all earlier history, so a person who
     /// never weighed themselves in Apple Health still has their workouts
     /// read; a later change is dated the day it is noticed.
-    static func dateTypedWeight(_ weight: Double?, in estimate: inout VO2MaxEstimateSettings, now: Date) {
+    nonisolated static func dateTypedWeight(_ weight: Double?, in estimate: inout VO2MaxEstimateSettings, now: Date) {
         guard let weight, weight != estimate.typedWeights.last?.value else { return }
         let date = estimate.typedWeights.isEmpty ? Date.distantPast : now
         estimate.typedWeights.append(VO2DatedValue(date: date, value: weight))

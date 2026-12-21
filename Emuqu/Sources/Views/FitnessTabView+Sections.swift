@@ -185,13 +185,19 @@ extension FitnessTabView {
         }
     }
 
+    /// Today's entry in `dailyActivity`; nil when today was not read (an
+    /// unanswered day is left out, so the first entry can be an earlier day).
+    private var todayActivity: HealthKitManager.DailyActivity? {
+        dailyActivity.first.flatMap { Calendar.current.isDateInToday($0.date) ? $0 : nil }
+    }
+
     /// HealthKit's day total, else the passive-steps snapshot.
     private var todayStepTotal: Int {
-        dailyActivity.first?.stepCount ?? passiveSteps.first?.stepCount ?? 0
+        todayActivity?.stepCount ?? passiveSteps.first?.stepCount ?? 0
     }
 
     private var todayDistanceTotal: Double {
-        dailyActivity.first?.distanceMeters ?? passiveSteps.first?.distanceMeters ?? 0
+        todayActivity?.distanceMeters ?? passiveSteps.first?.distanceMeters ?? 0
     }
 
     /// Elevation gain converted to flights at the standard 3.05 m per floor.
@@ -209,7 +215,7 @@ extension FitnessTabView {
 
     /// HealthKit flights outside the workouts.
     private var todayPassiveFloors: Int {
-        let hkFlights = dailyActivity.first?.flightsClimbed ?? passiveSteps.first?.floorsAscended ?? 0
+        let hkFlights = todayActivity?.flightsClimbed ?? passiveSteps.first?.floorsAscended ?? 0
         return max(0, hkFlights - todayWorkoutAttributedFlights)
     }
 
@@ -366,13 +372,12 @@ extension FitnessTabView {
             weekWorkoutIds.compactMap { archive.retrieveLightweightOrLog($0, caller: "Fitness.elevation") }
         }.value
         // HK-aggregated daily activity (everywhere, all sources). 7 days; index 0 = today.
-        async let activityTask = collector.healthKit.vitals.fetchDailyActivity(days: 7)
+        async let activityTask = collector.healthKit.vitals.fetchDailyActivityAnswer(days: 7)
         let workouts = await workoutsTask
         let todaysWorkouts = workouts.filter { $0.startDate >= today }
         applyElevationTotals(workouts: workouts, todaysWorkouts: todaysWorkouts, weekAgo: weekAgo)
         applyCachedMeanHRR(workouts: workouts, archive: archive)
-        let healthKitActivity = await activityTask
-        applyDailyActivity(healthKit: healthKitActivity)
+        applyDailyActivity(healthKit: await activityTask.compactMap(\.activity))
         await applyWorkoutAttribution(workouts: workouts, since: today)
         cacheFitnessDisplayState()
         logFitnessLoadTiming(count: weekWorkoutIds.count, startedAt: startedAt)
@@ -416,6 +421,8 @@ extension FitnessTabView {
     /// are what a denied step/distance/flights read looks like; without this
     /// the card shows 0 steps instead of the pedometer fallback.
     @MainActor
+    /// `healthKit` holds the days Apple Health answered for: a day it did
+    /// not answer is hidden, not shown as zeros.
     private func applyDailyActivity(healthKit: [HealthKitManager.DailyActivity]) {
         let healthKitIsEmpty = healthKit.allSatisfy { $0.stepCount == 0 }
         let useFallback = healthKitIsEmpty && passiveSteps.contains { $0.stepCount > 0 }

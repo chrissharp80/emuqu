@@ -922,13 +922,20 @@ struct DaySummarySheet: View {
         HStack(spacing: 14) {
             detailField(label: "RMSSD", value: "\(Int(result.timeDomain.rmssd.rounded())) ms")
             if let score = session.recoveryScore {
-                detailField(label: String(localized: "Recovery", bundle: LanguageManager.appBundle), value: "\(historyDisplayScore(score).composite)")
+                detailField(label: String(localized: "Recovery", bundle: LanguageManager.appBundle), value: Self.recoveryText(score))
             }
             if result.recordingMeanHR > 0 {
                 detailField(label: String(localized: "Mean HR", bundle: LanguageManager.appBundle), value: "\(Int(result.recordingMeanHR.rounded())) bpm")
             }
             Spacer()
         }
+    }
+
+    /// The 0-100 score the row shows, or a dash when the stored score is
+    /// not a number.
+    private static func recoveryText(_ score: Double) -> String {
+        guard let composite = historyDisplayScore(score).composite else { return "—" }
+        return "\(composite)"
     }
 
     /// Respects the user's units setting instead of hardcoding km/m.

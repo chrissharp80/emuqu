@@ -22,7 +22,7 @@ final class ActionWritePolicyTests: XCTestCase {
     private static let unconfirmedOperations: Set<String> = [
         "assistant.email.compose",
         "workout.control pause", "workout.control resume", "workout.control unmute_coach",
-        "app.task start_trail", "app.task email_report",
+        "app.task start_trail", "app.task open_report",
         "directions.routeTo origin", "directions.routeTo start", "directions.routeTo where i started",
         "directions.routeTo trailhead", "directions.routeTo home", "directions.routeTo parking",
         "directions.routeTo park", "directions.routeTo help", "directions.routeTo police", "directions.routeTo fire",

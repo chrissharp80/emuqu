@@ -188,11 +188,10 @@ final class SessionAcceptanceService {
     /// Sleep and vitals, frozen from this point forward — raced against a
     /// 10-second timeout.
     ///
-    /// The HealthKit queries go through `withCheckedContinuation`, which hangs
-    /// forever if the callback never fires. `runWithTimeout` returns at ten
-    /// seconds without awaiting the wedged fetch, so it costs ten seconds and
-    /// a score without sleep/vitals, rather than an acceptance that never
-    /// completes.
+    /// Each HealthKit query is already bounded on its own (`HealthKitAccess`).
+    /// The race bounds the total time acceptance waits on both reads, and a
+    /// read that is slow comes back as nil, so the caller keeps the stored
+    /// sleep and vitals snapshots rather than replacing them.
     /// A failed sleep fetch is not fatal to acceptance — the score is computed
     /// without it — but it must leave a trace.
     ///
@@ -209,7 +208,11 @@ final class SessionAcceptanceService {
                 for: fetchStart, recordingEnd: fetchEnd, rrPoints: rrPoints, rrStart: rrStart, nightAnchor: rrStart
             )
         } catch {
-            debugLog("[SessionAcceptanceService] Sleep fetch failed: \(error)")
+            if TrainingHealthQueries.answersAsNone(error) {
+                debugLog("[SessionAcceptanceService] Sleep read answered none: \(error)", level: .info)
+            } else {
+                debugLog("[SessionAcceptanceService] Sleep read unanswered (failed or timed out): \(error)", level: .warning)
+            }
             return nil
         }
     }
@@ -229,7 +232,7 @@ final class SessionAcceptanceService {
             return SleepAndVitals(sleep: fetched, vitals: await hk.fetchRecoveryVitals(relativeTo: sessionEnd))
         }
         guard let raced else {
-            debugLog("[SessionAcceptanceService] ⚠️ HealthKit fetch timed out after 10s — scoring without sleep/vitals")
+            debugLog("[SessionAcceptanceService] ⚠️ HealthKit fetch timed out after 10s — scoring without sleep/vitals", level: .warning)
             return (nil, nil)
         }
         return (raced.sleep, raced.vitals)
@@ -400,11 +403,11 @@ final class SessionAcceptanceService {
         await snapshotHealthData(on: &session, sessionEnd: sessionEnd, sleepSchedule: inputs.sleepSchedule)
         let useBaselineHRV = Self.applyHRVQuality(to: &session, result: result, baselineStats: inputs.baselineStats)
         session.applySleepHeartRateToVitals()
-        let breakdown = scoreBreakdown(
+        let outcome = scoreBreakdown(
             result: result, session: session, inputs: inputs,
             training: resolvedTrainingContext, useBaselineHRV: useBaselineHRV
         )
-        applyFrozenScore(breakdown, to: &session, training: resolvedTrainingContext)
+        applyFrozenScore(outcome, to: &session, training: resolvedTrainingContext)
     }
 
     /// Classify the session's HRV against its sleep and the baseline, store
@@ -428,8 +431,9 @@ final class SessionAcceptanceService {
     }
 
     /// Fetch and snapshot sleep + vitals — frozen from this point forward.
-    /// HealthKit queries use withCheckedContinuation which can hang if
-    /// callbacks never fire, so we race against a 10-second timeout.
+    /// The 10-second race bounds the total acceptance time; when HealthKit is
+    /// slow, the stored snapshots are kept (each query is already bounded on
+    /// its own in `HealthKitAccess`).
     ///
     /// The vitals are stored as HealthKit gives them; the strap's nocturnal
     /// HR replaces Apple's daytime-rest RHR once the recording's quality is
@@ -512,7 +516,7 @@ final class SessionAcceptanceService {
         fetched.nightSleepMinutes > 0 || morning == nil
     }
 
-    /// The composite breakdown for this session. `training` is passed along
+    /// The scoring pass for this session. `training` is passed along
     /// for the signature's sake; the composite itself does not use it.
     private func scoreBreakdown(
         result: HRVAnalysisResult,
@@ -520,7 +524,7 @@ final class SessionAcceptanceService {
         inputs: AcceptanceInputs,
         training: TrainingContext?,
         useBaselineHRV: Bool
-    ) -> RecoveryScoreCalculator.ScoreBreakdown {
+    ) -> RecoveryScoreCalculator.ScoreOutcome {
         RecoveryScoreCalculator.calculateWithBreakdown(
             RecoveryScoreCalculator.ScoreInputs(
                 hrvReadiness: result.ansMetrics?.readinessScore, rmssd: result.timeDomain.rmssd,
@@ -546,21 +550,20 @@ final class SessionAcceptanceService {
     ///
     /// Training readiness freezes alongside the score
     /// (`ReanalysisService.computeFrozenReadiness`).
+    /// An unscored pass leaves the stored score as it is (`HRVSession.applyScore`).
     private func applyFrozenScore(
-        _ breakdown: RecoveryScoreCalculator.ScoreBreakdown,
+        _ outcome: RecoveryScoreCalculator.ScoreOutcome,
         to session: inout HRVSession,
         training: TrainingContext?
     ) {
-        let score = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
+        let tier = outcome.breakdown.map { "tier=\($0.tier)" } ?? "not scored"
         // Scores are PHI and debugLog is user-exportable: log the update, not the values.
-        debugLog("[SessionAcceptanceService] Updating recovery score (\(session.recoveryScore == nil ? "first score" : "replacing a score"), tier=\(breakdown.tier), trainingContext=\(training == nil ? "nil" : "present"))")
-        session.recoveryScore = score
-        session.scoreBreakdown = breakdown
+        debugLog("[SessionAcceptanceService] Updating recovery score (\(session.recoveryScore == nil ? "first score" : "replacing a score"), \(tier), trainingContext=\(training == nil ? "nil" : "present"))")
+        session.applyScore(outcome)
         session.analysisResult?.trainingContext = training
         if session.trainingSnapshot == nil {
             session.trainingSnapshot = training
         }
-        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
         debugLog("[SessionAcceptanceService] Frozen readiness \(session.frozenReadiness == nil ? "not set" : "set")")
     }
 
@@ -645,12 +648,12 @@ final class SessionAcceptanceService {
             on: &updated, result: result, baselineStats: inputs.baselineStats, sleepBefore: session.sleepSnapshot
         )
         updated.applySleepHeartRateToVitals()
-        let breakdown = scoreBreakdown(
+        let outcome = scoreBreakdown(
             result: result, session: updated, inputs: inputs,
             training: inputs.trainingContext, useBaselineHRV: useBaselineHRV
         )
         debugLog("[SessionAcceptanceService] Updating archived recovery score for \(session.id.uuidString.prefix(8))")
-        applyFrozenScore(breakdown, to: &updated, training: inputs.trainingContext)
+        applyFrozenScore(outcome, to: &updated, training: inputs.trainingContext)
         return updated
     }
 

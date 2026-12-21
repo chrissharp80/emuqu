@@ -37,6 +37,10 @@ final class SessionRecoveryService {
     /// Mirrors a recovered night to Apple Health when the user's export is on,
     /// as acceptance does (`SessionAcceptanceService.exportToHealthIfEnabled`).
     let exportToHealth: @Sendable (HRVSession) -> Void
+    /// Reads the iCloud live backups; nil when sync is off. The sync
+    /// manager's read (`CloudKitSyncManager.fetchLiveBackups`); tests stand in
+    /// for iCloud.
+    var fetchCloudBackups: @MainActor () async throws -> [LiveBackupSummary]?
 
     /// Trash restores under way (`SessionRecoveryCoordinator.restoreFromTrash`):
     /// a restore drops the deletion mark first and writes the session back
@@ -68,6 +72,7 @@ final class SessionRecoveryService {
         self.breadcrumbStore = breadcrumbStore
         self.workoutTrackBackup = workoutTrackBackup
         self.exportToHealth = exportToHealth
+        fetchCloudBackups = { try await cloudSyncManager.fetchLiveBackups() }
     }
 
     /// The recovery window for a crash-recovered
@@ -137,12 +142,6 @@ final class SessionRecoveryService {
 
     // MARK: - Lost Session Detection
 
-    /// Rate-limit pullCloudBackupsToLocal — running it on every scan
-    /// causes the "never ends" loop where the list re-populates from
-    /// iCloud after each recovery pass.
-    private static let cloudPullMinInterval: TimeInterval = 300
-    private static let cloudPullKey = "sessionRecoveryLastCloudPull"
-
     /// Backups with no archive entry. `live` are the recordings still in
     /// progress: they have a backup and no entry yet, and are left out before
     /// anything is discarded, or a recording under two minutes old lost its
@@ -159,6 +158,11 @@ final class SessionRecoveryService {
     /// once, and with the set read before the wait that backup would be
     /// listed as lost while it records.
     ///
+    /// Every scan pulls iCloud once. Scans run only when the user opens Lost
+    /// Sessions and after a recovery, and a recovered night's cloud backup is
+    /// retired, not pulled back (`cloudBackupDisposition`), so the list does
+    /// not re-populate from iCloud after each recovery.
+    ///
     /// Nothing is listed, and no iCloud backup pulled, while the archive's
     /// index or deleted list is unread (`SessionArchive.hasCompleteIndexes`):
     /// every archived night's backup would read as lost, and a deleted
@@ -168,7 +172,7 @@ final class SessionRecoveryService {
             debugLog("[SessionRecoveryService] Lost-session scan held: the archive index or deleted list is not read yet", level: .warning)
             return []
         }
-        await pullCloudBackupsToLocalIfDue(excludingLive: liveIds)
+        await pullCloudBackupsToLocal(excludingLive: liveIds)
         let orphans = unarchivedBackups(excluding: liveIds())
         let counts = beatCounts(of: orphans)
         // Backups too short to analyze, counted after a fuller file of them
@@ -218,28 +222,14 @@ final class SessionRecoveryService {
         guard let row else { return indexed }
         do {
             guard let fuller = try OneShotBackupName.fullerUnindexedBackup(than: row, in: rawBackup.backupDirectory, encryption: rawBackup.encryption) else { return indexed }
-            try rawBackup.backup(points: fuller.points, sessionId: id, deviceId: fuller.deviceId, captureDate: fuller.captureDate)
+            try rawBackup.backup(
+                points: fuller.points, sessionId: id, deviceId: fuller.deviceId,
+                captureDate: fuller.captureDate, leftOutOf: fuller.leftOutOf
+            )
             return fuller.points.count
         } catch {
             debugLog("[SessionRecoveryService] \u{26a0}\u{fe0f} A fuller backup of \(id.uuidString.prefix(8)) could not be adopted: \(error) — keeping it", level: .error)
             return nil
-        }
-    }
-
-    /// Pull iCloud backups, but no more than once per `cloudPullMinInterval`.
-    /// Prevents the Lost Sessions loop where every scan re-seeds from cloud.
-    /// Only a pull that read iCloud starts the wait: one that failed (offline,
-    /// iCloud busy) or was not made (sync off) is tried again at the next
-    /// scan, not five minutes later with the user's backups unseen.
-    private func pullCloudBackupsToLocalIfDue(excludingLive liveIds: () -> Set<UUID>) async {
-        let defaults = UserDefaults.standard
-        let last = defaults.double(forKey: Self.cloudPullKey)
-        let now = Date().timeIntervalSince1970
-        if last > 0, now - last < Self.cloudPullMinInterval {
-            return
-        }
-        if await pullCloudBackupsToLocal(excludingLive: liveIds) {
-            defaults.set(now, forKey: Self.cloudPullKey)
         }
     }
 
@@ -269,7 +259,7 @@ final class SessionRecoveryService {
     func pullCloudBackupsToLocal(excludingLive liveIds: () -> Set<UUID>) async -> Bool {
         let cloudBackups: [LiveBackupSummary]
         do {
-            guard let fetched = try await cloudSyncManager.fetchLiveBackups() else { return false }
+            guard let fetched = try await fetchCloudBackups() else { return false }
             cloudBackups = fetched
         } catch {
             debugLog("[SessionRecoveryService] iCloud backups could not be read: \(error.localizedDescription) — tried again at the next scan", level: .warning)

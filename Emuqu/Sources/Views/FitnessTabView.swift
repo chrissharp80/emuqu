@@ -87,11 +87,12 @@ struct FitnessTabView: View {
     /// HealthKit-aggregated daily activity (phone + watch + 3rd
     /// party). Replaces CMPedometer-only totals so a user who walks
     /// with the Watch but leaves the phone behind still gets credit.
-    /// Most-recent first; index 0 is today.
+    /// Most-recent first; a day Apple Health did not answer for is left
+    /// out, so the first entry is today only when today was read.
     @State var dailyActivity: [HealthKitManager.DailyActivity] = []
     /// Today's workout-attributed split. Populated by querying HK
     /// for steps/distance/flights within recorded workout time
-    /// ranges. Passive = total (`dailyActivity[0]`) - workout.
+    /// ranges. Passive = today's total (`dailyActivity`) - workout.
     @State var todayWorkoutAttributedSteps: Int = 0
     @State var todayWorkoutAttributedDistanceMeters: Double = 0
     @State var todayWorkoutAttributedFlights: Int = 0
@@ -167,29 +168,17 @@ struct FitnessTabView: View {
             AnyView(stateBody(for: recorder))
         } else {
             AnyView(defaultStateBody)
-                .onAppear { bindRecorderOffTabSwap() }
+                .onAppear { bindRecorder() }
         }
     }
 
     /// First appearance — instantiate the recorder with the live
-    /// RRCollector as the shared recording substrate.
-    ///
-    /// Not a synchronous
-    /// `recorderBox.bind(...)` inside `.onAppear`: that freezes
-    /// the entire app for ~2 s on first Fitness-tab tap because
-    /// `WorkoutRecorder.init` is a 2,151-LOC class that sets up
-    /// BLE managers, threshold engine, GPS subscriptions, audio
-    /// session prep, and three @State sub-managers — all
-    /// synchronously on the main thread. By dispatching through
-    /// a `Task { @MainActor in ... }` the tab-swap animation
-    /// completes first; the recorder finishes initializing on
-    /// the next runloop tick. Tab feels instant; the recorder
-    /// appears ~half a second later under defaultStateBody
-    /// (which already renders without it).
-    private func bindRecorderOffTabSwap() {
-        Task { @MainActor in
-            recorderBox.bind(core: collector.recordingCore, conversation: voiceChat)
-        }
+    /// RRCollector as the shared recording substrate. Bound synchronously,
+    /// as `AppLaunchTasks` does for a Watch start: `WorkoutRecorder.init`
+    /// only builds small observables, lazy location sensors and the voice
+    /// coach's references.
+    private func bindRecorder() {
+        recorderBox.bind(core: collector.recordingCore, conversation: voiceChat)
     }
 
     /// The inline `WorkoutPreflightView` in `defaultStateBody`
@@ -678,10 +667,26 @@ struct FitnessTabView: View {
             exportMessage = String(localized: "No workouts yet. Record one to enable GPX export.", bundle: LanguageManager.appBundle)
             return
         }
-        guard let (session, polyline) = await latestTrackedWorkout(entries: entries) else {
-            exportMessage = String(localized: "None of your recent workouts have a GPS track. Indoor / treadmill workouts can't export GPX.", bundle: LanguageManager.appBundle)
-            return
+        switch await latestTrackedWorkout(entries: entries) {
+        case .none(let unreadable):
+            exportMessage = Self.noTrackMessage(unreadable: unreadable)
+        case .found(let session, let polyline, let unreadableNewer):
+            await previewGPX(session: session, polyline: polyline, unreadableNewer: unreadableNewer)
         }
+    }
+
+    /// Why no route was found: none of the recent workouts has a GPS track,
+    /// or some could not be read and none of the rest has one.
+    private static func noTrackMessage(unreadable: Int) -> String {
+        guard unreadable > 0 else {
+            return String(localized: "None of your recent workouts have a GPS track. Indoor / treadmill workouts can't export GPX.", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "\(unreadable) recent workouts couldn't be read, and none of the rest has a GPS track.", bundle: LanguageManager.appBundle)
+    }
+
+    /// Writes the route's GPX file and opens the preview.
+    @MainActor
+    private func previewGPX(session: HRVSession, polyline: Data, unreadableNewer: Int) async {
         let (track, urlOpt) = await Self.writeGPX(session: session, polyline: polyline)
         guard let url = urlOpt else {
             exportMessage = String(localized: "Couldn't decode GPS track for export.", bundle: LanguageManager.appBundle)
@@ -689,7 +694,7 @@ struct FitnessTabView: View {
         }
         gpxFile = url
         gpxSendTapped = false
-        gpxPreviewPayload = GPXPreviewPayload(url: url, track: track, session: session)
+        gpxPreviewPayload = GPXPreviewPayload(url: url, track: track, session: session, unreadableNewer: unreadableNewer)
     }
 
     /// Not `retrieveFullSessionAsync` x20
@@ -701,25 +706,34 @@ struct FitnessTabView: View {
     /// path keeps), and the lookup moves off the main actor so the UI doesn't
     /// block.
     @MainActor
-    private func latestTrackedWorkout(entries: [SessionArchiveEntry]) async -> (HRVSession, Data)? {
+    private func latestTrackedWorkout(entries: [SessionArchiveEntry]) async -> LatestRoute {
         let archive = collector.archive
-        return await Task.detached(priority: .userInitiated) { () -> (HRVSession, Data)? in
+        return await Task.detached(priority: .userInitiated) { () -> LatestRoute in
             Self.firstEntryWithPolyline(entries, archive: archive)
         }.value
     }
 
-    /// The newest of the last 20 entries that actually carries a route.
-    nonisolated private static func firstEntryWithPolyline(
+    /// How many recent workouts the GPX export looks through for a route.
+    nonisolated static let gpxRecentWorkoutLimit = 20
+
+    /// The newest of the last `gpxRecentWorkoutLimit` entries that carries a
+    /// route, with how many newer ones could not be read. An unreadable
+    /// workout is counted and the walk goes on: whether it had a route is
+    /// unknowable, since the polyline is only in the decoded session.
+    nonisolated static func firstEntryWithPolyline(
         _ entries: [SessionArchiveEntry],
         archive: SessionArchive
-    ) -> (HRVSession, Data)? {
-        for entry in entries.prefix(20) {
-            guard let session = try? archive.retrieveLightweight(entry.sessionId),
-                  let polyline = session.workoutMetadata?.gpsPolyline, !polyline.isEmpty
-            else { continue }
-            return (session, polyline)
+    ) -> LatestRoute {
+        var unreadable = 0
+        for entry in entries.prefix(gpxRecentWorkoutLimit) {
+            guard let session = archive.retrieveLightweightOrLog(entry.sessionId, caller: "FitnessTabView.firstEntryWithPolyline") else {
+                unreadable += 1
+                continue
+            }
+            guard let polyline = session.workoutMetadata?.gpsPolyline, !polyline.isEmpty else { continue }
+            return .found(session: session, polyline: polyline, unreadableNewer: unreadable)
         }
-        return nil
+        return .none(unreadable: unreadable)
     }
 
     private static func writeGPX(session: HRVSession, polyline: Data) async -> ([CLLocation], URL?) {
@@ -892,8 +906,8 @@ private struct PhaseObservingStateBody<Recording: View, Default: View>: View {
 /// recorder. Tied to the FitnessTabView's lifecycle, the listener would
 /// let the Watch's "Start Workout" work only if the user had opened the
 /// iPhone Fitness tab at least once in the current app session. The listener
-/// mounts at app launch and the recorder pre-binds in the background, so the
-/// Watch can start a workout cold.
+/// mounts at app launch and binds the recorder when a Watch start arrives
+/// (`AppLaunchTasks`), so the Watch can start a workout cold.
 @Observable
 final class RecorderBox {
     var recorder: WorkoutRecorder?
@@ -908,6 +922,15 @@ final class RecorderBox {
         guard recorder == nil else { return }
         recorder = WorkoutRecorder(core: core, conversation: conversation, services: services)
     }
+}
+
+/// The newest recent workout with a GPS route, or none, with how many
+/// workouts could not be read on the way.
+enum LatestRoute {
+    /// A route, and how many newer workouts could not be read.
+    case found(session: HRVSession, polyline: Data, unreadableNewer: Int)
+    /// No readable workout has a route; `unreadable` could not be read.
+    case none(unreadable: Int)
 }
 
 /// What a GPX import came to, handed from the detached import to the tab.

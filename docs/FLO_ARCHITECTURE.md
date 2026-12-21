@@ -299,11 +299,13 @@ The flags come from phrase patterns (`CapabilityMarkers`), in English and in the
 
 ### 9.1 `VoiceConversationController`
 
-**Files:** `VoiceConversationController.swift` and its `+Audio`, `+Control`, `+Pipeline`, `+Speech` extensions, plus `VoiceAudioPipeline.swift`, `VoiceTurnPolicy.swift`, `VoiceEchoHeuristics.swift`.
+**Files:** `VoiceConversationController.swift` and its `+Audio`, `+Control`, `+Pipeline`, `+Speech` extensions, plus `VoiceAudioPipeline.swift`, `VoiceTurnPolicy.swift`, `VoiceEchoHeuristics.swift`, `SpeechPlaybackSink.swift`, `SpeechPlaybackLedger.swift`.
 
 `@Observable @MainActor final class`. States: `.idle`, `.starting`, `.listening`, `.speaking`, `.triggerSpeaking`. `forceFinalizeTurn()` is the push-to-talk commit for noisy conditions. An audio interruption's `.began` ends voice (`stop()`); nothing resumes it.
 
-Barge-in (`checkForBargeIn`) interrupts a spoken reply after a 600 ms grace period, sustained input above the RMS threshold and at least two new recognized words, when those words are not an echo of the reply streamed so far (`VoiceEchoHeuristics.isEchoOfInFlightResponse`). A fragment the input guard answers with a reply that names the emergency number (crisis, symptom, injury) skips the echo check unless the reply being spoken classifies the same way (`VoiceEchoHeuristics.mustReachGuard`); `interrupt(answering:)` then sends it as the user's turn, so the guard answers it instead of the fragment being dropped. The post-turn echo guards in `VoiceAudioPipeline` apply the same exemption.
+The session's audio engine is built once per session with voice processing on (echo cancellation), in `.voiceChat` mode; replies play through the same engine (`SpeechPlaybackSink`: `AVSpeechSynthesizer.write` into an `AVAudioPlayerNode`), and listening reopens on the player's played-back completion. An engine configuration change (a route change) cuts the reply in flight and rebuilds the engine. When echo cancellation is not running (voice processing off, or a line spoken outside the engine), each turn rebuilds the engine and the transcript echo guards in `VoiceEchoHeuristics` run.
+
+Barge-in (`checkForBargeIn`) interrupts a spoken reply after a 600 ms grace period from the moment speech audio starts playing, sustained input above the RMS threshold and at least two new recognized words. A fragment the input guard answers with a reply that names the emergency number (crisis, symptom, injury) is sent as the user's turn by `interrupt(answering:)` unless the reply being spoken classifies the same way (`VoiceEchoHeuristics.mustReachGuard`), so the guard answers it instead of the fragment being dropped. No transcript is dropped for resembling the reply.
 
 ### 9.2 Speech-to-text — `Emuqu/Sources/Assistant/Chat/STTProvider.swift`
 

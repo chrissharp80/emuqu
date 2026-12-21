@@ -139,7 +139,7 @@ final class LoadScaleAndRoundingTests: XCTestCase {
         XCTAssertEqual(kcal, 7 * 3.5 * 70 * 10 / 200, accuracy: 1e-9)
         let snapshot = WorkoutAnalysisSnapshotBuilder.build(.init(
             sport: .run, durationSec: 600, distanceMeters: 2_000, elevationGainMeters: nil, elevationLossMeters: nil,
-            meanHR: nil, userMaxHR: 190, bodyWeightKg: 70, samples: samples, splits: [], load: nil, decouplingPercent: nil
+            meanHR: nil, userMaxHR: 190, bodyWeightKg: 70, activeKilocalories: nil, samples: samples, splits: [], load: nil, decouplingPercent: nil
         ))
         XCTAssertEqual(try XCTUnwrap(snapshot.estimatedTotalCalories), kcal, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(snapshot.calorieRatePerHour), kcal * 6, accuracy: 1e-9)

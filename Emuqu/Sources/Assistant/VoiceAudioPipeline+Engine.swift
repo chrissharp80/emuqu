@@ -9,10 +9,13 @@ import UIKit
 extension VoiceAudioPipeline {
     // MARK: - Audio pipeline lifecycle
     //
-    // The pipeline (audio session + engine tap + controller.recognizer) stays alive from
-    // start() until controller.stop(). State transitions only swap the recognition REQUEST
-    // so each "turn" (user turn, or barge-in watch) gets a clean transcript.
-    // Keeping the mic hot is what enables voice interrupt while TTS is playing.
+    // The pipeline (audio session + engine with its mic tap and speech player +
+    // controller.recognizer) is built once per session and stays alive until
+    // controller.stop(). State transitions only swap the recognition REQUEST so
+    // each "turn" (user turn, or barge-in watch) gets a clean transcript.
+    // Keeping the mic hot is what enables voice interrupt while TTS is playing;
+    // voice processing on the same engine takes the reply's own audio out of
+    // the mic signal.
 
     func configureAudioSessionForConversation() throws {
         // Claim through the coordinator. This is what
@@ -21,8 +24,8 @@ extension VoiceAudioPipeline {
         // `.playAndRecord` because voice has the strict-superset claim,
         // and the cue's claim is treated as satisfied by the same session.
         // Calling `setCategory` directly here AND for the cue would give a
-        // last-writer-wins clobber.
-        controller.services.audioSessionCoordinator.claim(.voice, mode: .voiceRecord)
+        // last-writer-wins clobber. A failed claim throws and holds nothing.
+        try controller.services.audioSessionCoordinator.claim(.voice, mode: .conversation)
         let session = AVAudioSession.sharedInstance()
         try session.setActive(true, options: .notifyOthersOnDeactivation)
         debugLog("[VoiceConv] audio session ready: category=\(session.category.rawValue), mode=\(session.mode.rawValue), sampleRate=\(session.sampleRate)")
@@ -69,22 +72,51 @@ extension VoiceAudioPipeline {
         }
     }
 
-    func startAudioEngineAndRecognizer() async throws {
+    /// Builds the session's engine, once per voice session (and again only
+    /// after the engine stops itself on a configuration change). In order,
+    /// because voice processing changes the I/O formats and can only be
+    /// switched while the engine is stopped (`AVAudioIONode.h`): reset,
+    /// voice processing on, formats read, the speech player connected at the
+    /// output's rate, the mic tap installed, then start and play. The phase
+    /// is `.building` throughout, so a configuration change the build itself
+    /// causes is not taken for a route change.
+    func buildSessionEngine() throws {
         guard let recognizer = controller.recognizer else { throw VoiceConversationController.VoiceError.recognizerUnavailable }
         guard recognizer.isAvailable else { throw VoiceConversationController.VoiceError.recognizerNotAvailable }
         debugLog("[VoiceConv] recognizer ready: locale=\(recognizer.locale.identifier), supportsOnDevice=\(recognizer.supportsOnDeviceRecognition)")
+        controller.enginePhase = .building
+        do {
+            try wireSessionEngine()
+        } catch {
+            controller.enginePhase = .stopped
+            throw error
+        }
+        controller.enginePhase = .running
+        installEngineConfigurationObserver()
+        debugLog("[VoiceConv] audioEngine.isRunning=\(controller.audioEngine.isRunning)")
+    }
+
+    /// The build steps of `buildSessionEngine`. When the speech player cannot
+    /// be connected, voice processing is switched back off before the tap is
+    /// installed: replies are then played outside the engine and the session
+    /// runs without echo cancellation, rather than with a voice-processing
+    /// unit whose output side has nothing to play.
+    private func wireSessionEngine() throws {
         try activateAudioSessionForListening()
         resetAudioEngineSafely()
         let input = controller.audioEngine.inputNode
-        let format = try configuredInputFormat(of: input)
+        controller.voiceProcessingOn = setVoiceProcessing(on: input, enabled: true)
+        if !controller.speechOutput.connect(to: controller.audioEngine) {
+            setVoiceProcessing(on: input, enabled: false)
+            controller.voiceProcessingOn = false
+        }
+        let format = try usableInputFormat(of: input)
         controller.bufferLoggedNonSilent = false
         controller.bufferTickCount = 0
         try installMicTap(on: input, format: format)
         try prepareAudioEngine()
-        try await startAudioEngineWithRetry()
-        debugLog("[VoiceConv] audioEngine.isRunning=\(controller.audioEngine.isRunning)")
-        // Note: we don't call startFreshRecognitionTask() here — beginUserTurn()
-        // does it, and starting it here too would start two recognition tasks.
+        try startAudioEngine()
+        controller.speechOutput.startPlayback()
     }
 
     /// installTap fires on the audio render
@@ -115,7 +147,7 @@ extension VoiceAudioPipeline {
     }
 
     @MainActor
-    private func consumeMicBuffer(_ bufferCopy: AVAudioPCMBuffer) {
+    func consumeMicBuffer(_ bufferCopy: AVAudioPCMBuffer) {
         controller.recognitionRequest?.append(bufferCopy)
         // Only the user's turn: fed in every state, the bridge also took in
         // the assistant's own speech and transcribed it with the next turn.
@@ -181,26 +213,16 @@ extension VoiceAudioPipeline {
     /// SafeObjC shim so the exception lands in a Swift `Error`
     /// we can react to instead of aborting the process.
     ///
-    /// `audioEngine.start` fails with coreaudio error -10868
-    /// (`kAudioUnitErr_FormatNotSupported`) when it runs during an
-    /// audio route transition, such as AirPods dropping
-    /// mid-conversation: iOS raises it transiently while the new
-    /// route's format settles. A short retry after a 200 ms breather
-    /// lets the route settle. Two attempts is enough — if the
-    /// session is genuinely unavailable after that, the user's
-    /// hardware is in a state we can't recover from without their
-    /// intervention.
-    private func startAudioEngineWithRetry() async throws {
+    /// One attempt. A start that lands in a route change fails here and
+    /// the caller reports it; the engine's own configuration-change
+    /// notification (`handleEngineConfigurationChange`) is what rebuilds it
+    /// once the new route is up.
+    private func startAudioEngine() throws {
         var startErr: NSError?
-        if FRSafeStartAudioEngine(controller.audioEngine, &startErr) { return }
-        let firstReason = startErr?.localizedDescription ?? "unknown failure"
-        debugLog("[VoiceConv] audioEngine.start failed — \(firstReason) — retrying after 200 ms breather (route may be mid-transition)", level: .warning)
-        await sleepQuietly(200_000_000, context: "startErr")
-        startErr = nil
         if FRSafeStartAudioEngine(controller.audioEngine, &startErr) { return }
         removeMicTapBestEffort()
         let reason = startErr?.localizedDescription ?? "unknown failure"
-        debugLog("[VoiceConv] audioEngine.start failed (after retry) — \(reason)", level: .warning)
+        debugLog("[VoiceConv] audioEngine.start failed — \(reason)", level: .warning)
         throw VoiceConversationController.VoiceError.audioSessionUnavailable(reason: reason)
     }
 
@@ -233,10 +255,17 @@ extension VoiceAudioPipeline {
         debugLog("[VoiceConv] new recognition task started (onDevice=\(request.requiresOnDeviceRecognition))")
         controller.recognitionTask = recognizer.recognitionTask(with: request) { @Sendable [weak controller] result, error in
             let text = result?.bestTranscription.formattedString
-            Task { @MainActor [weak controller] in controller?.audio.applyRecognition(text, error, generation: generation) }
+            let isFinal = result?.isFinal ?? false
+            Task { @MainActor [weak controller] in
+                controller?.audio.applyRecognition(text: text, isFinal: isFinal, error: error, generation: generation)
+            }
         }
     }
 
+    /// The task a finalized turn ended goes to the turn's wait first
+    /// (`resolveFinalWait`), so its final result, or an error such as 1110
+    /// after `endAudio()`, never reaches the error handling below.
+    ///
     /// A task this pipeline replaced or tore down still calls back: with its
     /// cancellation (kLSRErrorDomain:301, which `handleRecognitionError`
     /// restarts on) or a late result. Acting on it would restart recognition
@@ -244,13 +273,57 @@ extension VoiceAudioPipeline {
     /// the user's turn), or write the old transcript over the new turn's. Only
     /// the current task's callbacks count.
     @MainActor
-    private func applyRecognition(_ text: String?, _ error: Error?, generation: Int) {
+    func applyRecognition(text: String?, isFinal: Bool, error: Error?, generation: Int) {
+        if generation == controller.finalizingGeneration {
+            resolveFinalWait(text: text, isFinal: isFinal, error: error)
+            return
+        }
         guard generation == controller.recognitionTaskGeneration, controller.recognitionRequest != nil else { return }
         if let error {
             reportRecognitionError(error as NSError)
+        } else if let text, isFinal, controller.state == .listening {
+            handleTaskEnded(finalText: text)
         } else if let text {
             handleTranscription(text)
         }
+    }
+
+    /// The finalizing task called back: its final result ends the turn's
+    /// wait with the final text, an error ends it with the partial, and a
+    /// late partial is kept for a wait that runs out.
+    @MainActor
+    private func resolveFinalWait(text: String?, isFinal: Bool, error: Error?) {
+        guard isFinal || error != nil else {
+            if let text { controller.partialTranscript = text }
+            return
+        }
+        let result = isFinal ? (text ?? controller.partialTranscript) : controller.partialTranscript
+        if let error { debugLog("[VoiceConv] recognition error after the turn's audio ended: \((error as NSError).domain):\((error as NSError).code) — sending the partial") }
+        controller.finalResultLatch?.deliver(result)
+        controller.finalizingGeneration = nil
+        controller.finalResultLatch = nil
+    }
+
+    /// The current task ended on its own while listening (the recognizer
+    /// ends a task after a stretch of silence): a non-empty final result is
+    /// the user's turn; an empty one leaves nothing to send, so a fresh task
+    /// takes over. A turn already handed over for transcription
+    /// (`turnStartedAt` cleared by `finalizeUserTurn`) is left alone.
+    @MainActor
+    private func handleTaskEnded(finalText: String) {
+        guard controller.turnStartedAt != nil else {
+            debugLog("[VoiceConv] recognition task ended while the turn is being transcribed — left to that transcription")
+            return
+        }
+        guard !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            debugLog("[VoiceConv] recognition task ended with an empty final result while listening — starting a fresh task")
+            startFreshRecognitionTask()
+            controller.turnStartedAt = Date()
+            return
+        }
+        debugLog("[VoiceConv] recognition task delivered its final result while listening — finalising")
+        handleTranscription(finalText)
+        finalizeEndedTask()
     }
 
     /// Prefer on-device recognition when supported — works offline, is
@@ -347,7 +420,8 @@ extension VoiceAudioPipeline {
     /// mean the task is genuinely terminating; the next user
     /// turn's natural begin will start a fresh task. The
     /// "voice silently dies" failure mode is handled by the
-    /// long-idle / first-partial / stalled-transcript watchdogs
+    /// task-end handling (`handleTaskEnded`) and the first-partial /
+    /// stalled-transcript watchdogs
     /// in VoiceAudioPipeline+Audio.swift, which
     /// are smarter about distinguishing dead-task from
     /// healthy-but-quiet states.
@@ -378,62 +452,123 @@ extension VoiceAudioPipeline {
         }
     }
 
-    /// Full audio-pipeline restart rather than just a new recognition task.
-    ///
-    /// On phone speaker, playing TTS through AVSpeechSynthesizer while the
-    /// session is `.playAndRecord + .measurement` (no hardware AEC)
-    /// triggers iOS feedback-protection that mutes the mic input. The
-    /// mute does NOT clear automatically when TTS ends — the next
-    /// recognition task fires against a silent input and eventually
-    /// reports kAFAssistantErrorDomain:1110 with zero buffers received.
-    /// A fresh SFSpeechAudioBufferRecognitionRequest alone is not enough
-    /// because the tap itself is still attached to a muted bus.
-    ///
-    /// Stopping + resetting + restarting the engine (via
-    /// startAudioEngineAndRecognizer, which already does all three)
-    /// forces iOS to re-wire the input path from scratch and the mic
-    /// comes back live. Cost is a small latency spike per turn (~50ms);
-    /// benefit is reliable voice on speaker playback.
+    /// A new user turn on the session's running engine: fresh accumulators,
+    /// a fresh recognition request, the silence timer, `.listening`. The
+    /// engine is not restarted per turn while echo cancellation runs; it is
+    /// built at the session's first turn, again when a configuration change
+    /// or a failed rebuild left it stopped (`ensureSessionEngine`), and at
+    /// every turn without echo cancellation (`stopEngineForRebuild`).
     @MainActor
-    func beginUserTurn() async {
+    func beginUserTurn() {
         resetTurnAccumulators()
-        let turn = controller.userTurnGeneration
-        do {
-            try await startAudioEngineAndRecognizer()
-        } catch {
-            debugLog("[VoiceConv] beginUserTurn audio restart failed: \(error.localizedDescription)", level: .error)
-            controller.permissionError = String(localized: "Couldn't restart the mic: \(error.localizedDescription)", bundle: LanguageManager.appBundle)
-            controller.stop()
-            return
-        }
-        guard !stateMovedOnDuringRestart() else { return }
-        // A later turn (or a stop and a fresh start) began during the
-        // restart, and that turn arms the recogniser itself.
-        guard turn == controller.userTurnGeneration else { return }
-        // Fresh recognition request resets the transcript the engine holds.
+        if !controller.echoCancelled { stopEngineForRebuild() }
+        guard ensureSessionEngine() else { return }
         startFreshRecognitionTask()
         armSilenceTimer()
         controller.state = .listening
     }
 
-    /// The engine restart awaits, and the conversation can move on meanwhile.
-    /// The user ended voice: close the mic again rather than listening after
-    /// End. A trigger started: its line is playing, so listening now would
-    /// transcribe the alert and leave `.triggerSpeaking` before the
-    /// synthesizer's `didFinish` could restore the prior state; that finish
-    /// re-arms listening once the line is over.
+    /// Without echo cancellation the speaker's own audio can trip the input's
+    /// feedback protection and leave the mic muted until the engine is
+    /// rewired, so each turn rebuilds it (`ensureSessionEngine`), which also
+    /// tries voice processing again.
     @MainActor
-    private func stateMovedOnDuringRestart() -> Bool {
-        switch controller.state {
-        case .idle:
+    private func stopEngineForRebuild() {
+        guard controller.enginePhase == .running else { return }
+        debugLog("[VoiceConv] no echo cancellation this turn: rebuilding the engine")
+        removeEngineConfigurationObserver()
+        controller.enginePhase = .stopped
+    }
+
+    /// Builds the engine when the session has none running. A build that
+    /// fails says so and ends voice.
+    @MainActor
+    private func ensureSessionEngine() -> Bool {
+        guard controller.enginePhase == .stopped else { return true }
+        do {
+            try buildSessionEngine()
+            return true
+        } catch {
+            debugLog("[VoiceConv] beginUserTurn engine build failed: \(error.localizedDescription)", level: .error)
+            controller.permissionError = String(localized: "Couldn't restart the mic: \(error.localizedDescription)", bundle: LanguageManager.appBundle)
             controller.stop()
-            return true
-        case .triggerSpeaking:
-            debugLog("[VoiceConv] beginUserTurn: a trigger started during the engine restart — leaving listening to its finish")
-            return true
-        default:
             return false
         }
+    }
+
+    // MARK: - Engine configuration change
+
+    /// The engine stops itself when the route or hardware format changes
+    /// (`AVAudioEngine.h`, `AVAudioEngineConfigurationChange`): AirPods
+    /// connecting or dropping, a call ending. Observed on this engine only,
+    /// handled on the main actor.
+    @MainActor
+    func installEngineConfigurationObserver() {
+        removeEngineConfigurationObserver()
+        controller.engineConfigurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: controller.audioEngine,
+            queue: .main
+        ) { [weak controller] _ in
+            Task { @MainActor in controller?.audio.handleEngineConfigurationChange() }
+        }
+    }
+
+    @MainActor
+    func removeEngineConfigurationObserver() {
+        guard let observer = controller.engineConfigurationObserver else { return }
+        NotificationCenter.default.removeObserver(observer)
+        controller.engineConfigurationObserver = nil
+    }
+
+    /// A running session's engine stopped on a configuration change: the
+    /// speech in flight is cut (its completions are not relied on across the
+    /// stop), and the engine is built again on the new route. A rebuild that
+    /// fails says so and ends voice. A change while the session builds the
+    /// engine itself, or once it is torn down, is ignored.
+    @MainActor
+    func handleEngineConfigurationChange() {
+        let isRunning = controller.audioEngine.isRunning
+        guard VoiceEngineRewirePolicy.shouldRewire(phase: controller.enginePhase, isRunning: isRunning) else {
+            debugLog("[VoiceConv] engine config change ignored (phase=\(controller.enginePhase), running=\(isRunning))")
+            return
+        }
+        cutSpeechForRouteChange()
+        do {
+            try buildSessionEngine()
+            debugLog("[VoiceConv] engine config change: rewired")
+        } catch {
+            debugLog("[VoiceConv] engine config change: rebuild failed — \(error.localizedDescription)", level: .error)
+            controller.permissionError = String(localized: "Couldn't restart the mic: \(error.localizedDescription)", bundle: LanguageManager.appBundle)
+            controller.stop()
+        }
+    }
+
+    /// The reply or coach line playing when the route changed is ended, not
+    /// resumed: a reply's unspoken rest is dropped (the chat keeps the full
+    /// text) and listening reopens; a coach line ends as a finished one would.
+    @MainActor
+    private func cutSpeechForRouteChange() {
+        switch controller.state {
+        case .speaking:
+            debugLog("[VoiceConv] reply cut by route change (\(unspokenReplyCharacters()) chars unspoken)", level: .warning)
+            controller.stopAnyOngoingSpeech()
+        case .triggerSpeaking:
+            debugLog("[VoiceConv] coach line cut by route change", level: .warning)
+            controller.stopSynthesizer()
+            controller.finishTriggerSpeech()
+        default:
+            break
+        }
+    }
+
+    /// Characters of the reply being spoken that had not yet been handed to
+    /// speech.
+    @MainActor
+    private func unspokenReplyCharacters() -> Int {
+        let turns = controller.assistantViewModel.turns
+        guard let index = controller.activeAssistantIndex, turns.indices.contains(index) else { return 0 }
+        return max(0, turns[index].text.count - controller.spokenCharCursor)
     }
 
     /// Everything a new turn has to forget: VAD voice + silence accumulators,
@@ -521,7 +656,7 @@ extension VoiceAudioPipeline {
         controller.lastBufferRMS = rms
         if !controller.bufferLoggedNonSilent, rms > 0.003 {
             controller.bufferLoggedNonSilent = true
-            debugLog("[VoiceConv] ✅ first non-silent audio buffer received (rms=\(String(format: "%.4f", rms)))")
+            debugLog("[VoiceConv] ✅ first non-silent audio buffer received (rms=\(String(format: "%.4f", rms)))", level: .info)
         }
     }
 
@@ -562,10 +697,9 @@ extension VoiceAudioPipeline {
 
 /// Defensive re-activation of the audio session
 /// before we touch any AVAudioEngine node. The session
-/// can drop into an inactive state between TTS finish
-/// and `scheduleListenAfterAudioDrain` re-entering this
-/// function — AirPods interruption, a workout cue's coordinator handoff,
-/// or a route change while the drain delay sleeps. AVFAudio
+/// can drop into an inactive state between voice start and an engine
+/// rebuild — AirPods interruption, a workout cue's coordinator handoff,
+/// or a route change. AVFAudio
 /// then throws an uncatchable Obj-C `NSInternalInconsistency`
 /// when start() is called against an inactive session. Bail
 /// with a Swift-catchable error here instead of letting the
@@ -584,30 +718,37 @@ private func activateAudioSessionForListening() throws {
     }
 }
 
-/// Explicitly DISABLE voice processing. AUVoiceIO requires a properly
-/// wired bidirectional audio graph and crashes with
-/// "auou/vpio/appl, render err: -1" when that graph isn't connected.
+/// Voice processing (echo cancellation) on the input node, with other apps'
+/// audio ducked as little as the system allows (`.min`, iOS 17+), so a
+/// podcast keeps playing under the conversation. Only while the engine is
+/// stopped (`AVAudioIONode.h`). A failure is logged and the session goes on
+/// without it.
 ///
-/// IMPORTANT: this call can change the bus format, so we query
-/// `outputFormat` AFTER it (not before) — otherwise the cached
-/// format we install the tap with will not match the node's actual
-/// format, and the Obj-C exception from installTap will crash.
-///
-/// `setVoiceProcessingEnabled` is documented as
-/// throwing (Swift catches NSError) but has been observed to
-/// raise NSException on stale controller.state (e.g. just after a session
-/// route change). Shim catches both NSException and NSError.
-private func configuredInputFormat(of input: AVAudioInputNode) throws -> AVAudioFormat {
+/// `setVoiceProcessingEnabled` is documented as throwing (Swift catches
+/// NSError) but has been observed to raise NSException on stale state (e.g.
+/// just after a session route change). The shim catches both.
+@discardableResult
+private func setVoiceProcessing(on input: AVAudioInputNode, enabled: Bool) -> Bool {
     var vpErr: NSError?
-    if FRSafeSetVoiceProcessing(input, false, &vpErr) {
-        debugLog("[VoiceConv] voice processing disabled (half-duplex pattern)")
-    } else {
-        debugLog("[VoiceConv] setVoiceProcessingEnabled(false) failed: \(vpErr?.localizedDescription ?? "?")", level: .warning)
+    guard FRSafeSetVoiceProcessing(input, enabled, &vpErr) else {
+        debugLog("[VoiceConv] setVoiceProcessingEnabled(\(enabled)) failed: \(vpErr?.localizedDescription ?? "?")", level: .warning)
+        return false
     }
+    debugLog("[VoiceConv] voice processing \(enabled ? "enabled" : "disabled")")
+    guard enabled else { return true }
+    input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
+        enableAdvancedDucking: false, duckingLevel: .min
+    )
+    return true
+}
+
+/// The input node's format, read AFTER voice processing is set: switching it
+/// changes the bus format, and a tap installed with a stale format raises an
+/// Obj-C exception. A zero rate or channel count (another app holding the
+/// mic) fails loud here rather than crash in installTap.
+private func usableInputFormat(of input: AVAudioInputNode) throws -> AVAudioFormat {
     let format = input.outputFormat(forBus: 0)
-    debugLog("[VoiceConv] input format after reset+vp-toggle: sampleRate=\(format.sampleRate), channels=\(format.channelCount)")
-    // Fail loud with a clear message rather than let installTap
-    // crash with an uncatchable Obj-C exception.
+    debugLog("[VoiceConv] input format after reset+vp: sampleRate=\(format.sampleRate), channels=\(format.channelCount)")
     guard format.sampleRate > 0, format.channelCount > 0 else {
         throw VoiceConversationController.VoiceError.audioInputUnusable(
             sampleRate: format.sampleRate,

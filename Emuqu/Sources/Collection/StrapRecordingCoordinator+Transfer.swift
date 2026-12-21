@@ -29,6 +29,14 @@ extension StrapRecordingCoordinator {
         try await fetchRecording(.newest(since: recordedSince), budget: budget)
     }
 
+    /// `fetchRecording(recordedSince:budget:)` for the recording this app
+    /// started for a device-recording session: on a Verity Sense, the
+    /// recordings the sensor listed just before that start are left out
+    /// (`StrapRecordingSelection.armedRecording`).
+    func fetchArmedRecording(recordedSince: Date?, budget: StrapRecordingPolicy.TransferBudget) async throws -> StrapRecording {
+        try await fetchRecording(.armedRecording(since: recordedSince), budget: budget)
+    }
+
     /// One H10 exercise by the id it is stored under: the rescue of each
     /// recording the app does not hold before a start clears the strap.
     func fetchRecording(exerciseId: String, budget: StrapRecordingPolicy.TransferBudget) async throws -> StrapRecording {
@@ -399,7 +407,7 @@ extension StrapRecordingCoordinator {
                 )
             } catch {
                 let failure = Self.classify(error)
-                debugLog("[PolarManager] Strap download attempt \(attempt) failed (\(failure)): \(error)")
+                debugLog("[PolarManager] Strap download attempt \(attempt) failed (\(failure)) \(Self.errorIdentity(error)): \(error)", level: .warning)
                 try await prepareNextAttempt(
                     StrapRecordingPolicy.retryStep(after: failure, attempt: attempt, justStopped: justStopped),
                     after: error, attempt: attempt, showsProgress: showsProgress
@@ -427,10 +435,20 @@ extension StrapRecordingCoordinator {
         linkState.connectedDeviceType == .veritySense ? .offlineRecording : .h10Recording
     }
 
+    /// The error's type, domain and code, logged with each failed download
+    /// so device logs show which typed errors the SDK really surfaces.
+    nonisolated static func errorIdentity(_ error: Error) -> String {
+        let nsError = error as NSError
+        return "type=\(String(reflecting: type(of: error))) domain=\(nsError.domain) code=\(nsError.code)"
+    }
+
     /// What a failed attempt means for the next one. Polar's file-transfer
     /// answers that a retry cannot change count with the app's own: no such
     /// file (PFTP 103) is a file not written yet, and not permitted (PFTP 106)
-    /// is a strap that will not hand the file over.
+    /// is a strap that will not hand the file over. An error of any other
+    /// type is transient: the SDK erases error types on its listing and
+    /// per-entry paths, so a narrower default would cut retries for a
+    /// recoverable download.
     static func classify(_ error: Error) -> StrapRecordingPolicy.DownloadFailure {
         switch error as? PolarManager.PolarError {
         case .noRecordingSinceSessionStart?, .pairingLost?: return .deterministic
@@ -519,11 +537,31 @@ extension StrapRecordingCoordinator {
     /// names nothing on it and finds nothing, rather than taking every
     /// completed recording.
     private func readFromStrap(api: any StrapRadio, deviceId: String, selection: StrapRecordingSelection) async throws -> StrapRecording {
-        if linkState.connectedDeviceType == .veritySense {
-            guard case let .newest(since) = selection else { throw PolarManager.PolarError.noRecordingFound }
-            return try await readVeritySenseRecording(recordedSince: since)
+        guard linkState.connectedDeviceType == .veritySense else {
+            return try await readH10Recording(api: api, deviceId: deviceId, selection: selection)
         }
-        return try await readH10Recording(api: api, deviceId: deviceId, selection: selection)
+        switch selection {
+        case let .newest(since): return try await readVeritySenseRecording(recordedSince: since)
+        case let .armedRecording(since): return try await readArmedVerityRecording(deviceId: deviceId, recordedSince: since)
+        case .exercise: throw PolarManager.PolarError.noRecordingFound
+        }
+    }
+
+    /// The recordings since `recordedSince` that the sensor did not list just
+    /// before its recording began. With no such listing, or nothing left
+    /// once it is applied, every recording since `recordedSince`, as
+    /// `readVeritySenseRecording` reads them.
+    private func readArmedVerityRecording(deviceId: String, recordedSince: Date?) async throws -> StrapRecording {
+        guard let listed = device.verityLedger.armingListing(deviceId: deviceId) else {
+            debugLog("[PolarManager] No Verity Sense listing from the start; reading every recording since \(String(describing: recordedSince))")
+            return try await readVeritySenseRecording(recordedSince: recordedSince)
+        }
+        do {
+            return try await readVeritySenseRecording(recordedSince: recordedSince, excludingKeys: listed)
+        } catch PolarManager.PolarError.noRecordingFound {
+            debugLog("[PolarManager] Nothing on the Verity Sense beyond what it listed at the start; reading every recording since \(String(describing: recordedSince))")
+            return try await readVeritySenseRecording(recordedSince: recordedSince)
+        }
     }
 
     private func readH10Recording(api: any StrapRadio, deviceId: String, selection: StrapRecordingSelection) async throws -> StrapRecording {
@@ -539,7 +577,8 @@ extension StrapRecordingCoordinator {
         api: any StrapRadio, deviceId: String, selection: StrapRecordingSelection
     ) async throws -> PolarExerciseEntry {
         switch selection {
-        case let .newest(since): return try await sessionRecording(api: api, deviceId: deviceId, recordedSince: since)
+        case let .newest(since), let .armedRecording(since):
+            return try await sessionRecording(api: api, deviceId: deviceId, recordedSince: since)
         case let .exercise(id): return try await storedExercise(id: id, api: api, deviceId: deviceId)
         }
     }
@@ -581,8 +620,8 @@ extension StrapRecordingCoordinator {
 
     /// The Verity Sense's completed offline recordings since `recordedSince`,
     /// joined into one series.
-    private func readVeritySenseRecording(recordedSince: Date?) async throws -> StrapRecording {
-        let recording = try await fetchOfflinePpiRecording(recordedSince: recordedSince)
+    private func readVeritySenseRecording(recordedSince: Date?, excludingKeys: Set<String> = []) async throws -> StrapRecording {
+        let recording = try await fetchOfflinePpiRecording(recordedSince: recordedSince, excludingKeys: excludingKeys)
         guard !recording.points.isEmpty else { throw PolarManager.PolarError.noRecordingFound }
         return recording
     }
@@ -613,6 +652,11 @@ enum StrapRecordingSelection: Sendable {
     /// The newest one that started at or after `since`; the newest of all
     /// when nil.
     case newest(since: Date?)
+    /// As `newest`, for the recording this app started for a
+    /// device-recording session. On a Verity Sense, the recordings listed
+    /// just before that start are left out
+    /// (`VerityRecordingLedger.armingListing`); an H10 reads as `newest`.
+    case armedRecording(since: Date?)
     /// One H10 exercise, by the id it is stored under.
     case exercise(id: String)
 }

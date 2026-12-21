@@ -282,7 +282,7 @@ extension ThresholdCards {
             movingTimeRow(samples: samples, duration: wallClock),
             vamRow(meta: meta, duration: moving),
             gradeAdjustedPaceRow(samples: samples, meta: meta, duration: moving),
-            calorieRateRow(samples: samples, duration: moving),
+            calorieRateRow(meta: meta, duration: moving),
             strideLengthRow(samples: samples, meta: meta, duration: moving),
             powerToHRRow(meta: meta)
         ].compactMap { $0 }
@@ -336,11 +336,11 @@ extension ThresholdCards {
         )
     }
 
-    /// Active energy (`WorkoutEnergy`, the figure written to Apple Health)
-    /// per hour of the workout.
-    private func calorieRateRow(samples: [WorkoutSample], duration: Double) -> DerivedRow? {
+    /// The workout's active energy (`WorkoutEnergy.activeKilocalories(of:)`,
+    /// the figure written to Apple Health) per hour of the workout.
+    private func calorieRateRow(meta: WorkoutMetadata?, duration: Double) -> DerivedRow? {
         guard duration > WorkoutFigureMinimums.rateSeconds,
-              let kcal = WorkoutEnergy.activeKilocalories(samples: samples, bodyWeightKg: settings.weightKg) else { return nil }
+              let kcal = WorkoutEnergy.activeKilocalories(of: meta, settingsWeightKg: settings.weightKg) else { return nil }
         let kcalPerHour = kcal / (duration / 3_600.0)
         return .init(
             label: String(localized: "Calorie rate", bundle: LanguageManager.appBundle),

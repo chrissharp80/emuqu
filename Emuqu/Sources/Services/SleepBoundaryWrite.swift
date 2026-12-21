@@ -256,12 +256,9 @@ enum SleepBoundaryWrite {
         session.refreshSleepHeartRate(replacing: beforeClassifying)
         guard !ReanalysisService.keepsStoredScore(session, baseline: inputs.context.baselineStats) else { return }
         let trainingContext = session.trainingSnapshot ?? result.trainingContext ?? inputs.fallbackTraining
-        let breakdown = ReanalysisService.rescoredBreakdown(
+        session.applyScore(ReanalysisService.rescoredBreakdown(
             of: session, result: result, training: trainingContext, referenceDate: sessionEnd, context: inputs.context
-        )
-        session.recoveryScore = RecoveryScoreCalculator.toTenScale(breakdown.compositeScore)
-        session.scoreBreakdown = breakdown
-        session.frozenReadiness = ReanalysisService.computeFrozenReadiness(compositeScore: breakdown.compositeScore)
+        ))
         debugLog("[ReanalysisService] Recalculated recovery score after sleep adjustment: \(String(format: "%.1f", session.recoveryScore ?? 0))")
     }
 

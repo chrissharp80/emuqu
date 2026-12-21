@@ -67,10 +67,15 @@ import Foundation
         ) async throws
         func stopOfflineRecording(_ identifier: String, feature: PolarDeviceDataType) async throws
         func getOfflineRecordingStatus(_ identifier: String) async throws -> [PolarDeviceDataType: Bool]
+        /// The data types the strap says it can record offline: a read of the
+        /// strap's own feature list, not a lookup by its advertised name.
+        func getAvailableOfflineRecordingDataTypes(_ identifier: String) async throws -> Set<PolarDeviceDataType>
         func listOfflineRecordings(_ identifier: String) -> AsyncThrowingStream<PolarOfflineRecordingEntry, Error>
-        func getOfflineRecord(
+        /// The recording with the progress the SDK reports while reading it,
+        /// from which the app counts the bytes that arrived.
+        func getOfflineRecordWithProgress(
             _ identifier: String, entry: PolarOfflineRecordingEntry, secret: PolarRecordingSecret?
-        ) async throws -> PolarOfflineRecordingData
+        ) -> AsyncThrowingStream<PolarOfflineRecordingResult, Error>
         func removeOfflineRecord(_ identifier: String, entry: PolarOfflineRecordingEntry) async throws
     }
 
@@ -144,14 +149,18 @@ import Foundation
             try await sdk.getOfflineRecordingStatus(identifier)
         }
 
+        func getAvailableOfflineRecordingDataTypes(_ identifier: String) async throws -> Set<PolarDeviceDataType> {
+            try await sdk.getAvailableOfflineRecordingDataTypes(identifier)
+        }
+
         func listOfflineRecordings(_ identifier: String) -> AsyncThrowingStream<PolarOfflineRecordingEntry, Error> {
             sdk.listOfflineRecordings(identifier)
         }
 
-        func getOfflineRecord(
+        func getOfflineRecordWithProgress(
             _ identifier: String, entry: PolarOfflineRecordingEntry, secret: PolarRecordingSecret?
-        ) async throws -> PolarOfflineRecordingData {
-            try await sdk.getOfflineRecord(identifier, entry: entry, secret: secret)
+        ) -> AsyncThrowingStream<PolarOfflineRecordingResult, Error> {
+            sdk.getOfflineRecordWithProgress(identifier, entry: entry, secret: secret)
         }
 
         func removeOfflineRecord(_ identifier: String, entry: PolarOfflineRecordingEntry) async throws {

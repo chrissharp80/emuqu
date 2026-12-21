@@ -163,69 +163,55 @@ final class WhisperKitSTTBridge {
         guard !buffersSnapshot.isEmpty else {
             return ""
         }
-        // Mix down + downsample into a temp WAV; WhisperKit reads the
-        // file path. The temp file is deleted after transcription.
-        let wavURL = try Self.writeMonoWav(at16k: buffersSnapshot)
-        defer { _ = attempt("WhisperKitSTTBridge.remove") { try FileManager.default.removeItem(at: wavURL) } }
-        let results = try await pipeline.transcribe(audioPath: wavURL.path)
+        // Mix down + downsample to the 16 kHz samples WhisperKit takes.
+        let samples = try Self.monoSamples16k(buffersSnapshot)
+        let results: [TranscriptionResult] = try await pipeline.transcribe(audioArray: samples)
         let text = results.first?.text ?? ""
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // MARK: - Private — WAV mixdown
+    // MARK: - Mixdown
     //
-    // WhisperKit accepts PCM audio at 16 kHz mono. Our AVAudioEngine
-    // tap delivers whatever the device's input format is (typically
-    // 44.1 or 48 kHz, 1–2 channels). Convert with AVAudioConverter
-    // into the target format, then write a minimal WAV header so
-    // WhisperKit's audio loader (which uses AVAudioFile under the
-    // hood) can decode without surprises.
+    // WhisperKit takes 16 kHz mono Float samples (`transcribe(audioArray:)`).
+    // Our AVAudioEngine tap delivers whatever the device's input format is
+    // (typically 44.1 or 48 kHz, 1–2 channels). Convert with AVAudioConverter
+    // into the target format and collect the samples in memory.
 
-    /// No force-unwrap on the AVAudioFormat init.
-    /// The hard-coded Whisper format (Float32, 16 kHz, mono,
-    /// non-interleaved) is universally supported, but
-    /// `AVAudioFormat.init?` is documented to return nil and
-    /// a boundary must not force-unwrap it. Throw a
-    /// typed error instead so the bridge degrades to the Apple
-    /// recognizer fallback rather than crashing the process.
+    /// The sample rate `transcribe(audioArray:)` expects (WhisperKit 0.18.0,
+    /// `WhisperKit.transcribe(audioArray:)` doc: "16khz raw float audio samples").
+    static let whisperSampleRate: Double = 16_000
+
+    /// The buffers as one array of 16 kHz mono samples.
     ///
-    /// The empty-input guard is this function's own precondition (its caller
-    /// returns "" before calling it with nothing). A file that was created
-    /// and then failed to fill is removed before the error propagates, since
-    /// the caller's cleanup is set only once this returns a URL.
-    private static func writeMonoWav(at16k buffers: [AVAudioPCMBuffer]) throws -> URL {
+    /// No force-unwrap on the AVAudioFormat init: `AVAudioFormat.init?` is
+    /// documented to return nil, so a typed error is thrown instead and the
+    /// bridge degrades to the Apple recognizer fallback.
+    static func monoSamples16k(_ buffers: [AVAudioPCMBuffer]) throws -> [Float] {
         guard !buffers.isEmpty else { throw STTBridgeError.emptyAudio }
         guard let targetFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false
+            commonFormat: .pcmFormatFloat32, sampleRate: whisperSampleRate, channels: 1, interleaved: false
         ) else { throw STTBridgeError.converterUnavailable }
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("whisperkit-utterance-\(Int(Date().timeIntervalSince1970)).wav")
-        do {
-            let file = try AVAudioFile(forWriting: url, settings: targetFormat.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-            try writeConverted(buffers, to: file, format: targetFormat)
-        } catch {
-            _ = attempt("WhisperKitSTTBridge.removePartial") { try FileManager.default.removeItem(at: url) }
-            throw error
-        }
-        return url
+        var samples: [Float] = []
+        try appendConverted(buffers, to: &samples, format: targetFormat)
+        return samples
     }
 
     /// One converter per input format: a route change mid-turn that changes
     /// the tap's format starts a fresh converter instead of feeding the old
     /// one buffers in a format it was not built for. Each converter is
     /// drained once its last buffer is in (`drain`), so the end of the
-    /// utterance is written too.
-    private static func writeConverted(_ buffers: [AVAudioPCMBuffer], to file: AVAudioFile, format targetFormat: AVAudioFormat) throws {
+    /// utterance is kept too.
+    private static func appendConverted(_ buffers: [AVAudioPCMBuffer], to samples: inout [Float], format targetFormat: AVAudioFormat) throws {
         var converter: AVAudioConverter?
         for input in buffers {
             if converter?.inputFormat != input.format {
-                converter = try freshConverter(replacing: converter, from: input.format, to: targetFormat, file: file)
+                converter = try freshConverter(replacing: converter, from: input.format, to: targetFormat, samples: &samples)
             }
             guard let active = converter else { throw STTBridgeError.converterUnavailable }
             guard let output = try convert(input, with: active, to: targetFormat) else { continue }
-            if output.frameLength > 0 { try file.write(from: output) }
+            append(output, to: &samples)
         }
-        if let converter { try drain(converter, to: file, format: targetFormat) }
+        if let converter { try drain(converter, to: &samples, format: targetFormat) }
     }
 
     /// A converter for `format`, after draining the one it replaces.
@@ -233,23 +219,29 @@ final class WhisperKitSTTBridge {
         replacing finished: AVAudioConverter?,
         from format: AVAudioFormat,
         to targetFormat: AVAudioFormat,
-        file: AVAudioFile
+        samples: inout [Float]
     ) throws -> AVAudioConverter? {
-        if let finished { try drain(finished, to: file, format: targetFormat) }
+        if let finished { try drain(finished, to: &samples, format: targetFormat) }
         return AVAudioConverter(from: format, to: targetFormat)
+    }
+
+    /// Appends a mono Float32 buffer's frames.
+    private static func append(_ buffer: AVAudioPCMBuffer, to samples: inout [Float]) {
+        guard buffer.frameLength > 0, let channel = buffer.floatChannelData?[0] else { return }
+        samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
     }
 
     /// Frames one drain pass can hold: 256 ms at 16 kHz, far more than a
     /// sample-rate converter keeps back.
     private static let drainCapacity: AVAudioFrameCount = 4_096
 
-    /// Writes what `converter` still holds of the buffers already fed. A
+    /// Appends what `converter` still holds of the buffers already fed. A
     /// sample-rate converter keeps a short tail of each input back for its
     /// filter and gives it up only when told the input has ended; without
-    /// this the last few milliseconds of every utterance would never be written.
+    /// this the last few milliseconds of every utterance would be lost.
     /// Called once per converter, after its last buffer: once told
     /// end-of-stream it converts nothing more.
-    private static func drain(_ converter: AVAudioConverter, to file: AVAudioFile, format targetFormat: AVAudioFormat) throws {
+    private static func drain(_ converter: AVAudioConverter, to samples: inout [Float], format targetFormat: AVAudioFormat) throws {
         while true {
             guard let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: drainCapacity) else { return }
             var error: NSError?
@@ -258,7 +250,7 @@ final class WhisperKitSTTBridge {
                 return nil
             }
             if status == .error { throw error ?? STTBridgeError.conversionFailed }
-            if output.frameLength > 0 { try file.write(from: output) }
+            append(output, to: &samples)
             guard status == .haveData, output.frameLength > 0 else { return }
         }
     }
@@ -298,12 +290,13 @@ final class WhisperKitSTTBridge {
 /// input block. Holds one source buffer and yields it once, then
 /// reports no data for now. Not end-of-stream: one converter serves every
 /// buffer of the utterance, and once told end-of-stream it converts nothing
-/// more, which would leave Whisper only the first ~21 ms of each utterance. Marked `@unchecked
+/// more, which would leave Whisper only the first ~21 ms of each utterance.
+/// Also feeds `SpeechPlaybackSink`'s per-utterance converter. Marked `@unchecked
 /// Sendable` because the convert block is synchronous: even though
 /// the SDK types the block `@Sendable`, it's invoked on the calling
 /// thread inside `convert(...)` and never escapes, so the captured
 /// `AVAudioPCMBuffer` is never shared concurrently in practice.
-private final class UnsafeAVConverterFeeder: @unchecked Sendable {
+final class UnsafeAVConverterFeeder: @unchecked Sendable {
     private let buffer: AVAudioPCMBuffer
     private var didFeed = false
 

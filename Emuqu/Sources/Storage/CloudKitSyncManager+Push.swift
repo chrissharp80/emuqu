@@ -91,7 +91,8 @@ extension CloudKitSyncManager {
     /// or not.
     func pushPendingSessions() async {
         lastPushErrorMessage = nil
-        guard cloudUploadsAllowed, !schemaUnavailable else { return }
+        carryPushStopIntoSync(at: Date())
+        guard cloudUploadsAllowed, !schemaUnavailable, pushStop == nil else { return }
         let eligible = pendingPushIds()
         Self.pushCycleCounter &+= 1
         await Self.drain(
@@ -211,8 +212,9 @@ extension CloudKitSyncManager {
     /// What a failed session save does, for the batch push and the direct
     /// upload alike (a conflict is resolved by each caller first). The zone
     /// gone stops sync (`handleZoneGone`); a schema the container does not
-    /// have stops CloudKit for this launch; anything else queues the session
-    /// for a retry. Returns true when the push cycle must stop.
+    /// have stops CloudKit for this launch; anything else goes by its kind
+    /// (`CloudErrorKind`): a retry, a stop on every upload, a session held
+    /// back, or nothing. Returns true when the push cycle must stop.
     func handleSaveFailure(_ error: Error, sessionId: UUID) async -> Bool {
         // A save the stall watchdog abandoned fails into a sync that already
         // owns the state: nothing is marked, and the cycle ends.
@@ -225,8 +227,40 @@ extension CloudKitSyncManager {
             flagSchemaUnavailable(reason: error.localizedDescription)
             return true
         }
-        state.markFailed(sessionId)
-        return false
+        return apply(CloudErrorKind.of(error), of: error, sessionId: sessionId)
+    }
+
+    /// What one kind of save failure does (`CloudErrorKind`). Returns true
+    /// when the push cycle must stop.
+    private func apply(_ kind: CloudErrorKind, of error: Error, sessionId: UUID) -> Bool {
+        switch kind {
+        case .transient:
+            state.markFailed(sessionId)
+            return false
+        case let .containerWide(stop):
+            debugLog("[CloudKit] Save of \(sessionId.uuidString.prefix(8)) failed for every upload (\((error as NSError).code)); uploads stop until \(stop.resume)", level: .warning)
+            pushStop = stop
+            lastPushErrorMessage = stop.message
+            return true
+        case .heldBack:
+            debugLog("[CloudKit] iCloud refused the record of \(sessionId.uuidString.prefix(8)) (\((error as NSError).code)); held on this iPhone until it is edited or the app relaunches", level: .warning)
+            heldBackByServer[sessionId] = (error as NSError).code
+            return false
+        case .none:
+            return false
+        }
+    }
+
+    /// At the start of a push: a stop that ends with the sync is dropped, and
+    /// one still in force is shown as the sync's error, so Settings never
+    /// reads "Up to date" or "Syncing" while nothing can go up.
+    func carryPushStopIntoSync(at now: Date) {
+        guard let stop = pushStop else { return }
+        guard stop.survivesSyncStart(at: now) else {
+            pushStop = nil
+            return
+        }
+        lastPushErrorMessage = stop.message
     }
 
     /// The app's zone is not on the server: deleted with the user's iCloud
@@ -380,7 +414,7 @@ extension CloudKitSyncManager {
     /// (`CloudPullCoordinator.restoreUnopenableCopy`). True when quarantined.
     func quarantineIfNoKeyOpens(_ error: Error, sessionId: UUID) async -> Bool {
         guard Self.noKeyOpens(error) else { return false }
-        state.markQuarantined(sessionId)
+        state.markQuarantined(sessionId, reason: .noKeyOpens)
         await state.saveQuarantineQueueAsync()
         debugLog("[CloudKit] Push: no key on this device opens \(sessionId.uuidString.prefix(8)); held back from upload, its iCloud copy is tried at the next pull", level: .warning)
         return true
@@ -433,7 +467,7 @@ extension CloudKitSyncManager {
         case .notNow:
             state.markFailed(sessionId)
         case .undecodable:
-            state.markQuarantined(sessionId)
+            state.markQuarantined(sessionId, reason: .undecodable)
             await state.saveQuarantineQueueAsync()
             debugLog("[CloudKit] Push: QUARANTINED \(sessionId.uuidString.prefix(8)) — permanent, undecodable prep failure (\(error.localizedDescription)); will not retry. File kept on disk.", level: .warning)
         }
@@ -760,12 +794,43 @@ extension CloudKitSyncManager {
         do { return try .success(await operation()) } catch { return .failure(error) }
     }
 
-    /// Polls every 5 s and returns once progress has been silent for
-    /// `stuckAfter`, or once `gate` holds a result (the operation finished).
+    /// Sleeps until `stuckAfter` past the last progress, and returns once
+    /// progress has been silent that long, or once `gate` holds a result (the
+    /// operation finished). Progress noted while asleep moves the deadline,
+    /// and the next sleep runs to it.
     private func awaitProgressStall<T: Sendable>(stuckAfter: TimeInterval, unlessResolved gate: FirstResultGate<T>) async {
         while !Task.isCancelled, !gate.isResolved {
-            await sleepQuietly(5_000_000_000, context: "awaitProgressStall") // poll every 5s
-            if Date().timeIntervalSince(lastSyncProgressAt) > stuckAfter { return }
+            guard let wait = Self.secondsUntilStall(now: Date(), lastProgress: lastSyncProgressAt, stuckAfter: stuckAfter) else { return }
+            await sleepQuietly(UInt64(wait * 1_000_000_000), context: "awaitProgressStall")
         }
+    }
+
+    /// The seconds left before progress last noted at `lastProgress` has been
+    /// silent for `stuckAfter`, or nil once it has.
+    nonisolated static func secondsUntilStall(now: Date, lastProgress: Date, stuckAfter: TimeInterval) -> TimeInterval? {
+        let left = stuckAfter - now.timeIntervalSince(lastProgress)
+        return left > 0 ? left : nil
+    }
+}
+
+extension CloudKitSyncManager {
+    /// Run full sync only when enough time has passed since the last successful sync.
+    /// Helps avoid expensive full-history pull churn on every app activation.
+    func performFullSyncIfNeeded(minInterval: TimeInterval) async {
+        guard settingsManager.settings.iCloudSyncEnabled else {
+            debugLog("[CloudKit] performFullSyncIfNeeded skipped — iCloud Sync setting OFF")
+            await scrubHealthReadingsWhileSyncOff()
+            return
+        }
+        guard syncState != .syncing else {
+            debugLog("[CloudKit] performFullSyncIfNeeded skipped — already syncing")
+            return
+        }
+        if let last = lastSyncDate, Date().timeIntervalSince(last) < minInterval {
+            debugLog("[CloudKit] performFullSyncIfNeeded skipped — last sync \(Int(Date().timeIntervalSince(last)))s ago < minInterval \(Int(minInterval))s")
+            return
+        }
+        debugLog("[CloudKit] performFullSyncIfNeeded triggering full sync (lastSyncDate=\(lastSyncDate.map { "\(Int(Date().timeIntervalSince($0)))s ago" } ?? "never"))")
+        await performFullSync()
     }
 }

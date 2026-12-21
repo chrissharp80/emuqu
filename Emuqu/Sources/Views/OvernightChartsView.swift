@@ -484,9 +484,9 @@ struct OvernightChartsView<InterChartContent: View>: View {
     private var peakHRVCard: some View {
         OvernightStatCard(
             title: String(localized: "Peak HRV", bundle: LanguageManager.appBundle),
-            value: String(format: "%.0f", locale: LanguageManager.appLocale, overnightStats.peakRMSSD),
+            value: OvernightStats.wholeNumberOrDash(overnightStats.peak?.rmssd),
             unit: String(localized: "ms", bundle: LanguageManager.appBundle),
-            subtitle: overnightStats.peakHRVTimeFormatted,
+            subtitle: overnightStats.peak?.timeFormatted ?? "",
             color: AppTheme.sage
         )
     }
@@ -495,9 +495,9 @@ struct OvernightChartsView<InterChartContent: View>: View {
         OvernightStatCard(
             // Row 1: Core metrics
             title: String(localized: "HR Nadir", bundle: LanguageManager.appBundle),
-            value: String(format: "%.0f", locale: LanguageManager.appLocale, overnightStats.nadirHR),
+            value: OvernightStats.wholeNumberOrDash(overnightStats.nadir?.hr),
             unit: String(localized: "bpm", bundle: LanguageManager.appBundle),
-            subtitle: overnightStats.nadirTimeFormatted,
+            subtitle: overnightStats.nadir?.timeFormatted ?? "",
             color: AppTheme.mist
         )
     }
@@ -621,7 +621,7 @@ struct OvernightChartsView<InterChartContent: View>: View {
             )
             .frame(height: 180)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(String(localized: "Heart rate chart. Range \(Int(overnightStats.minHR)) to \(Int(overnightStats.maxHR)) bpm. Nadir \(Int(overnightStats.nadirHR)) bpm at \(overnightStats.nadirTimeFormatted). Average \(Int(nightAverageHR.rounded())) bpm.", bundle: LanguageManager.appBundle))
+            .accessibilityLabel(hrChartAccessibilityLabel)
 
             // Legend
             hrChartLegend
@@ -659,25 +659,37 @@ struct OvernightChartsView<InterChartContent: View>: View {
         }
     }
 
+    private var hrChartAccessibilityLabel: String {
+        guard let nadir = overnightStats.nadir, let maxHR = overnightStats.maxHR else {
+            return String(localized: "Heart rate chart. No heart rate for this night.", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "Heart rate chart. Range \(Int(nadir.hr)) to \(Int(maxHR)) bpm. Nadir \(Int(nadir.hr)) bpm at \(nadir.timeFormatted). Average \(Int(nightAverageHR.rounded())) bpm.", bundle: LanguageManager.appBundle)
+    }
+
     private var hrSectionHeader: some View {
         HStack {
             Text(healthKitSleep != nil ? String(localized: "Heart Rate Overnight", bundle: LanguageManager.appBundle) : String(localized: "Heart Rate", bundle: LanguageManager.appBundle))
                 .font(.headline)
                 .foregroundColor(AppTheme.textPrimary)
             Spacer()
-            Text(String(localized: "\(Int(overnightStats.minHR.rounded()))-\(Int(overnightStats.maxHR.rounded())) bpm", bundle: LanguageManager.appBundle))
+            hrRangeText
                 .font(.caption.bold())
                 .foregroundColor(AppTheme.terracottaText)
         }
+    }
+
+    private var hrRangeText: Text {
+        guard let minHR = overnightStats.minHR, let maxHR = overnightStats.maxHR else { return Text(verbatim: "—") }
+        return Text(String(localized: "\(Int(minHR.rounded()))-\(Int(maxHR.rounded())) bpm", bundle: LanguageManager.appBundle))
     }
 
     // MARK: - Overnight HRV Graph
 
     @ViewBuilder
     private var analyzeAtPeakAction: some View {
-        if let onReanalyzeAt, overnightStats.peakRMSSD > 0 {
+        if let onReanalyzeAt, let peak = overnightStats.peak, peak.rmssd > 0 {
             Button(String(localized: "Analyze at peak HRV", bundle: LanguageManager.appBundle)) {
-                onReanalyzeAt(overnightStats.peakHRVTimeMs)
+                onReanalyzeAt(peak.timeMs)
             }
         }
     }
@@ -706,10 +718,18 @@ struct OvernightChartsView<InterChartContent: View>: View {
         )
         .frame(height: 180)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "HRV chart. Peak RMSSD \(Int(overnightStats.peakRMSSD.rounded())) milliseconds at \(overnightStats.peakHRVTimeFormatted). Analysis window \(overnightStats.windowStartTimeFormatted) to \(overnightStats.windowEndTimeFormatted).", bundle: LanguageManager.appBundle))
+        .accessibilityLabel(hrvChartAccessibilityLabel)
         // The pin-and-Analyze-Here controls are drag-only and hidden by
         // `.ignore`; VoiceOver users get the same reanalysis as an action.
         .accessibilityActions { analyzeAtPeakAction }
+    }
+
+    private var hrvChartAccessibilityLabel: String {
+        let (start, end) = (overnightStats.windowStartTimeFormatted, overnightStats.windowEndTimeFormatted)
+        guard let peak = overnightStats.peak else {
+            return String(localized: "HRV chart. No peak HRV for this night. Analysis window \(start) to \(end).", bundle: LanguageManager.appBundle)
+        }
+        return String(localized: "HRV chart. Peak RMSSD \(Int(peak.rmssd.rounded())) milliseconds at \(peak.timeFormatted). Analysis window \(start) to \(end).", bundle: LanguageManager.appBundle)
     }
 
     private var hrvChartLegend: some View {
@@ -737,10 +757,15 @@ struct OvernightChartsView<InterChartContent: View>: View {
                 .font(.headline)
                 .foregroundColor(AppTheme.textPrimary)
             Spacer()
-            Text(String(localized: "Peak: \(Int(overnightStats.peakRMSSD.rounded())) ms", bundle: LanguageManager.appBundle))
+            peakHeaderText
                 .font(.caption.bold())
                 .foregroundColor(AppTheme.sageText)
         }
+    }
+
+    private var peakHeaderText: Text {
+        guard let peak = overnightStats.peak else { return Text(verbatim: "—") }
+        return Text(String(localized: "Peak: \(Int(peak.rmssd.rounded())) ms", bundle: LanguageManager.appBundle))
     }
 
     // MARK: - Compute Stats

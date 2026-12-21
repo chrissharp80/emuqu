@@ -39,19 +39,6 @@ struct FitnessRecordingView: View {
     /// press ends or the gesture is cancelled, which is what cancels the hold.
     @GestureState var stopPressActive = false
     let holdDurationSec: Double = 1.2
-    /// Two-phase body render. The first body() call paints
-    /// ONLY the cheap header + heart-rate hero + control bar — that's
-    /// what the user needs to see immediately ("the workout started").
-    /// Heavy sub-cards (metric tile grid with TimelineView, physiology
-    /// card with GeometryReader, map card) wait for `.task` to flip
-    /// this to true after one runloop tick (~50ms). The runloop ticks
-    /// fire any deferred `Task { @MainActor }` work in between — which
-    /// is where GPS / pedometer / foot-pod / watch-bridge setup all
-    /// live. A heavy first mount can hold the main thread for seconds
-    /// before those deferred Tasks fire; lazy-rendering the heavy cards collapses
-    /// the body's first-mount cost so the runloop has cycles to spare.
-    @State private var heavySubcardsReady = false
-
     init(recorder: WorkoutRecorder, onStop: @escaping () -> Void) {
         self.recorder = recorder
         self.onStop = onStop
@@ -140,19 +127,6 @@ struct FitnessRecordingView: View {
         .onAppear {
             debugLog("[StartLatency] FitnessRecordingView onAppear")
         }
-        .task { await mountHeavySubcards() }
-    }
-
-    /// Yield ONE runloop tick before mounting the heavy sub-cards.
-    /// The `.task` modifier fires after the first `body()` returns; the brief
-    /// sleep gives the main runloop an opportunity to drain any deferred
-    /// `Task { @MainActor }` work the `recorder.start()` path scheduled (GPS,
-    /// pedometer, watch bridge). With those firing FIRST, the metric tiles + map
-    /// have real data to render the moment they appear — and the user perceives
-    /// the workout going fully live in under a second instead of in 12 s.
-    private func mountHeavySubcards() async {
-        await sleepQuietly(50_000_000, context: "body")
-        heavySubcardsReady = true
     }
 
     private var bottomControls: some View {
@@ -222,15 +196,16 @@ struct FitnessRecordingView: View {
 
     private var hasBeats: Bool { recorder.workoutHR.beatCount > 0 }
 
-    /// Heavy sub-cards gated on
-    /// `heavySubcardsReady`. Flipped to true ~50 ms
-    /// after onAppear via `.task`. First body() returns
-    /// in milliseconds; deferred `Task { @MainActor }`
-    /// work (GPS startTracking, pedometer.start, etc.)
-    /// fires in the gap. See the field doc-comment.
+    /// Two-phase body render. The first body() paints only the cheap header,
+    /// heart-rate hero and control bar ("the workout started"). The heavy
+    /// sub-cards (metric tile grid with TimelineView, physiology card with
+    /// GeometryReader, map card) mount once the start-up steps `start()`
+    /// handed to their own tasks (GPS, rower reconnect, Watch session,
+    /// ticker) have run (`WorkoutLifecycle.startWork`), so their first mount
+    /// does not hold the main thread ahead of them.
     @ViewBuilder
     private var heavySubcards: some View {
-        if heavySubcardsReady {
+        if recorder.lifecycle.startWork.isLive {
             // With a strap sending beats, α1 is the live answer to "how hard
             // is this": it sits under the heart rate, above the tiles.
             if hasBeats { physiologyCard }

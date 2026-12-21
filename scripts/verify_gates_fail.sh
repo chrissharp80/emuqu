@@ -937,6 +937,11 @@ check "logger_self_reference/logger_resolves_shared" \
     "Emuqu/Sources/Utilities/DebugLog.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/DebugLog.swift');s=p.read_text();o='NSLog(\"[DebugLogger] relaxing file protection failed: %@\", error.localizedDescription)';assert s.count(o)==1;p.write_text(s.replace(o,'DebugLogger.shared.log(\"relax failed\")'))"
 
+check "log_level_markers/multi_line_marker_only_call" \
+    "./scripts/check_log_level_markers.sh" \
+    "Emuqu/Sources/Analysis/TimeDomainAnalysis.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/TimeDomainAnalysis.swift');s=p.read_text();o='import Foundation\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'func plantedLog() {\n    debugLog(\n        \"[Planted] ERROR spread over lines\"\n    )\n}\n'))"
+
 check "coremotion_handler_isolation/handler_by_name" \
     "./scripts/check_coremotion_handler_isolation.sh" \
     "Emuqu/Sources/Collection/WorkoutPedometer.swift" \
@@ -1263,8 +1268,8 @@ check "scoring_governance/inline_score_clamp" \
 # merger's "streaming" summary decides which beats count as streamed.
 check "scoring_governance/matched_string_renamed" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Storage/SessionMerger.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/SessionMerger.swift');s=p.read_text();o='case \"streaming\": return true';assert s.count(o)==1;p.write_text(s.replace(o,'case \"streamed\": return true'))"
+    "Emuqu/Sources/Analysis/LiveReadiness.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/LiveReadiness.swift');s=p.read_text();o='case \"Running\": return \"run\"';assert s.count(o)==1;p.write_text(s.replace(o,'case \"Runnin\": return \"run\"'))"
 
 # A statement moved out of an `if` by moving its closing brace: the same
 # tokens in the same order, and a different computation.
@@ -1616,11 +1621,11 @@ check "tech_debt_budgets/leading_zero_budget" \
 check "tech_debt_budgets/write_continued_on_next_line" \
     "./scripts/enforce_tech_debt_budgets.sh" \
     "Emuqu/Sources/Assistant/TTSTextNormalizer.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/TTSTextNormalizer.swift');s=p.read_text();o='        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = try? payload'+chr(10)+'            .write(to: url, options: .atomic)'+chr(10)+'        guard let regex = Self.cachedRegex(pattern) else { return text }'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/TTSTextNormalizer.swift');s=p.read_text();o='        guard let regex = DebugLogger.compiledPattern(pattern, purpose: .speechText) else { return text }';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = try? payload'+chr(10)+'            .write(to: url, options: .atomic)'+chr(10)+o))"
 check "tech_debt_budgets/replace_item_write" \
     "./scripts/enforce_tech_debt_budgets.sh" \
     "Emuqu/Sources/Assistant/TTSTextNormalizer.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/TTSTextNormalizer.swift');s=p.read_text();o='        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = try? FileManager.default.replaceItemAt(url, withItemAt: tmp)'+chr(10)+'        guard let regex = Self.cachedRegex(pattern) else { return text }'))"
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/TTSTextNormalizer.swift');s=p.read_text();o='        guard let regex = DebugLogger.compiledPattern(pattern, purpose: .speechText) else { return text }';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = try? FileManager.default.replaceItemAt(url, withItemAt: tmp)'+chr(10)+o))"
 check "coupling_budget/hub_in_collection_type" \
     "./scripts/check_coupling_budget.sh" \
     "Emuqu/Sources/Collection/HealthObservation.swift" \

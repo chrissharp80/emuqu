@@ -58,16 +58,8 @@ final class HRRCaptureService {
         stopDate: Date,
         stopHR: Int
     ) async -> [HRRSample]? {
-        // Defensive guard against a post-workout crash.
-        // When the user records a workout with no
-        // HR source (Watch off, no strap), stopHR is 0; computing
-        // `stopHR - currentHR` yields negative drops, which downstream
-        // code displays as nonsense and can crash the
-        // monotonic-drop pass on edge inputs. Bail early: no stop HR →
-        // no HRR window. The post-summary view shows "No signal"
-        // gracefully.
-        guard stopHR >= 60 else {
-            debugLog("[HRRCaptureService] skipping capture — stopHR=\(stopHR) is implausible (<60); workout likely had no HR source")
+        guard stopHR >= Self.minimumStopHRForRecovery else {
+            debugLog("[HRRCaptureService] skipping capture — stopHR=\(stopHR) is below \(Self.minimumStopHRForRecovery); not a recovery from exercise")
             return []
         }
         guard captureWindowSec > 0 else {
@@ -79,6 +71,14 @@ final class HRRCaptureService {
         capture.samples = finalise(capture.samples)
         return Self.kept(capture)
     }
+
+    /// The lowest rate at Stop a recovery is measured from (bpm). A stop near
+    /// resting heart rate has no exercise to recover from, and the 12 bpm
+    /// judgement's source (Cole 1999) is symptom-limited exercise. No
+    /// published floor; registered as `hrr-minimum-stop-rate`
+    /// (awaiting-validation). Negative drops are already left out by
+    /// `withoutRises`, so the floor guards no arithmetic.
+    nonisolated static let minimumStopHRForRecovery = 60
 
     /// What the tiers of one capture read.
     struct Capture: Sendable {
@@ -214,7 +214,7 @@ final class HRRCaptureService {
     /// though the user actually wants to see it. The 1→2 min
     /// inversion case (45 → 24, a 21-bpm reversal) is real
     /// contamination; small regressions within sensor / micro-movement
-    /// noise are not. Allow a `regressionTolerance` of 10 bpm —
+    /// noise are not. Allow a `regressionToleranceBpm` of 10 bpm —
     /// only sample drops more than 10 bpm BELOW the running max are
     /// suppressed. The 21-bpm inversion still gets dropped; a 6-bpm
     /// dip survives so the user sees their actual 2-min recovery.
@@ -227,8 +227,8 @@ final class HRRCaptureService {
                 maxDropSoFar = s.drop
                 continue
             }
-            guard s.drop >= prior - regressionTolerance else {
-                logContaminatedSample(s, priorMax: prior, regressionTolerance: regressionTolerance)
+            guard s.drop >= prior - regressionToleranceBpm else {
+                logContaminatedSample(s, priorMax: prior, regressionTolerance: regressionToleranceBpm)
                 continue
             }
             kept.append(s)
@@ -237,8 +237,12 @@ final class HRRCaptureService {
         return kept
     }
 
-    /// A sample this far below the running max is contamination, not recovery.
-    nonisolated private static let regressionTolerance = 10
+    /// A sample this far below the running max (bpm) is contamination, not
+    /// recovery. No published source: it guards an inversion after Stop from
+    /// movement or a passive-sampler spike, set from one observed case
+    /// (45 → 24 bpm). Registered as `hrr-regression-tolerance`
+    /// (awaiting-validation).
+    nonisolated private static let regressionToleranceBpm = 10
 
     /// Logged at `.info`, not `.warning`: a movement after Stop that undoes
     /// part of the recovery is routine, not an app problem, and `.warning`

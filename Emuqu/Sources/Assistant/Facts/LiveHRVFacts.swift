@@ -206,9 +206,10 @@ struct TagsNamespace: FactNamespaceResolver {
             .sorted { $0.date > $1.date }
     }
 
-    /// Stored 0–10 recovery score on the dashboard's 0–100 scale.
-    private static func displayScore(_ score10: Double) -> Int {
-        RecoveryScoreCalculator.displayScore(score10 * 10)
+    /// Stored 0–10 recovery score on the dashboard's 0–100 scale; nil for a
+    /// non-finite score, which the record leaves out rather than telling as 0.
+    private static func displayScore(_ score10: Double) -> Int? {
+        ScoreVerdict.shownScore(score10 * 10)
     }
 
     private func tagsAvailability() -> Availability {
@@ -321,7 +322,7 @@ struct TagsNamespace: FactNamespaceResolver {
                 "session_id": .string(entry.sessionId.uuidString),
                 "session_type": .string(entry.sessionType.rawValue)
             ]
-            if let score = entry.recoveryScore { record["recovery_score"] = .integer(Self.displayScore(score)) }
+            if let score = entry.recoveryScore.flatMap(Self.displayScore) { record["recovery_score"] = .integer(score) }
             return .record(record)
         })
     }
@@ -381,7 +382,7 @@ struct TagsNamespace: FactNamespaceResolver {
             "session_type": .string(entry.sessionType.rawValue),
             "tags": .list(entry.tags.map { .string($0.name) })
         ]
-        if let score = entry.recoveryScore { record["recovery_score"] = .integer(displayScore(score)) }
+        if let score = entry.recoveryScore.flatMap(displayScore) { record["recovery_score"] = .integer(score) }
         return .record(record)
     }
 

@@ -18,7 +18,8 @@ extension RRCollector {
             strapRecording: polarManager.deviceRecording, strapRecorder: polarManager.recording,
             strapDiscovery: polarManager.discovery, strapBattery: polarManager.battery,
             strapPairings: polarManager.pairings, recordScreenLifecycle: streamingLifecycle, healthAccess: healthKit.access, heartRate: healthKit.heartRate,
-            training: healthKit.training, healthSampleStore: healthKit.sampleReplacer.store, archive: archive,
+            training: healthKit.training, bodyMass: VO2HealthReader(access: healthKit.access, training: healthKit.training),
+            healthSampleStore: healthKit.sampleReplacer.store, archive: archive,
             cloudSyncManager: cloudSyncManager, rawBackup: rawBackup,
             analysisPipeline: analysisPipeline, archiveSignal: archiveSignal
         )

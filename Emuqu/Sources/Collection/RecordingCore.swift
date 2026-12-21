@@ -39,6 +39,10 @@ struct RecordingCore {
     /// Training load for a finished workout's snapshot.
     let training: TrainingHealthQueries
 
+    /// Apple Health's body-mass history, for the weight a finished workout's
+    /// calories are saved at (`BodyWeightInEffect`).
+    let bodyMass: VO2HealthReader
+
     /// The store a workout export replaces its earlier copies through.
     let healthSampleStore: any HealthSampleStore
 

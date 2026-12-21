@@ -36,6 +36,9 @@ final class StrapRecoveryFlowTests: XCTestCase {
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(
             defaults: UserDefaults(suiteName: "StrapRecoveryFlowTests-\(UUID().uuidString)") ?? .standard
         )
+        manager.deviceRecording.verityLedger = VerityRecordingLedger(
+            defaults: UserDefaults(suiteName: "StrapRecoveryFlowTests-verity-\(UUID().uuidString)") ?? .standard
+        )
         return RRCollector.withoutCloudAcceptance(polarManager: manager, archive: archive)
     }
 
@@ -75,7 +78,7 @@ final class StrapRecoveryFlowTests: XCTestCase {
     func testStopFilesTheRecordingUnderOnlyAStrapRecordingSession() {
         let collector = makeCollector(FakeStrapRadio())
         collector.sessionState.currentSession = HRVSession(sessionType: .quick, deviceProvenance: DeviceProvenance.current(
-            deviceId: deviceId, deviceModel: "Polar H10", recordingMode: .streaming
+            deviceId: deviceId, deviceModel: "Polar H10", deviceType: .h10, recordingMode: .streaming
         ))
         XCTAssertNil(collector.deviceRecording.resolveBaseSession(), "a quick reading took the strap's recording")
 
@@ -390,7 +393,7 @@ final class StrapRecoveryFlowTests: XCTestCase {
     }
 
     func testOnlyAStrapRecordedNightThatNeverFinishedIsUnfinished() {
-        let strap = DeviceProvenance.current(deviceId: deviceId, deviceModel: "H10", firmwareVersion: nil, recordingMode: .deviceInternal)
+        let strap = DeviceProvenance.current(deviceId: deviceId, deviceModel: "H10", deviceType: .h10, firmwareVersion: nil, recordingMode: .deviceInternal)
         var night = completeNight()
         night.deviceProvenance = strap
         for (state, unfinished) in [(HRVSession.SessionState.collecting, true), (.analyzing, true), (.failed, true), (.complete, false), (.paused, false)] {

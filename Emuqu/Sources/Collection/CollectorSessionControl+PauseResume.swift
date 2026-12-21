@@ -62,7 +62,7 @@ extension CollectorSessionControl {
         var pausedSession = await morning.processOvernightData(
             points: merged.points, baseSession: merged.baseSession, dataSource: data.dataSource,
             reconnectCount: data.reconnectCount, streamingBeats: data.streamingBeats,
-            deviceBeats: data.deviceBeats, awaitsReview: false
+            deviceBeats: data.deviceBeats, sleepReadPolicy: .waitForWatchSync, awaitsReview: false
         )
         pausedSession.state = .paused
         pausedSession.pausedDate = pausedAt
@@ -87,7 +87,7 @@ extension CollectorSessionControl {
         debugLog("[RRCollector] ⏸ Short recording (\(points.count) beats) — saving for resume without analysis")
         let merged = overnightStreaming.mergeParentSessionData(data: OvernightStreamingCoordinator.OvernightDataResult(
             points: points, baseSession: originalSession, streamingBeats: points.count,
-            deviceBeats: nil, dataSource: "streaming", reconnectCount: 0
+            deviceBeats: nil, dataSource: DataSource.streaming.rawValue, reconnectCount: 0
         ))
         let pausedSession = CollectorSessionControl.shortPausedSession(from: merged.baseSession, points: merged.points, pausedAt: pausedAt)
         guard await archiveAndPersistPause(pausedSession, label: "Short paused") else {
@@ -176,7 +176,7 @@ extension CollectorSessionControl {
     private func archivePausedSession(_ session: HRVSession, label: String) async -> Bool {
         do {
             try archive.archive(session, skipSameNightMerge: true, requestingReupload: true)
-            debugLog("[RRCollector] ✅ \(label) session archived: \(session.id.uuidString.prefix(8))")
+            debugLog("[RRCollector] ✅ \(label) session archived: \(session.id.uuidString.prefix(8))", level: .info)
             return true
         } catch {
             debugLog("[RRCollector] ⚠️ Failed to archive \(label.lowercased()) session: \(error)", level: .error)

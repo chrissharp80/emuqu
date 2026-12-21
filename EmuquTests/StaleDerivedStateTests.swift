@@ -87,7 +87,7 @@ final class StaleDerivedStateTests: XCTestCase {
                 enableSleepIntegration: false, penalizeMissingSleep: false, userAge: 40
             ),
             useBaselineHRV: false, referenceDate: anchor
-        )
+        ).scoredForTest
     }
 
     private func training(atl: Double) -> TrainingContext {

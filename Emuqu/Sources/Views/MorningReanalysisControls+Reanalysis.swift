@@ -283,10 +283,10 @@ extension MorningReanalysisControls {
     private static func mergeOutcomeMessage(for result: SessionRecoveryCoordinator.OvernightAugmentResult) -> String {
         switch result {
         case let .merged(_, beats, score):
-            guard let score else {
+            guard let shown = score.flatMap({ ScoreVerdict.shownScore($0 * 10) }) else {
                 return String(format: String(localized: "Merged — %d beats.", bundle: LanguageManager.appBundle), beats)
             }
-            return String(format: String(localized: "Merged — %d beats, recovery %d.", bundle: LanguageManager.appBundle), beats, ScoreVerdict.safeDisplayScore(score * 10))
+            return String(format: String(localized: "Merged — %d beats, recovery %d.", bundle: LanguageManager.appBundle), beats, shown)
         case .notReachable:
             return String(localized: "Couldn't reach the strap — bring it close, make sure it's on, then try again.", bundle: LanguageManager.appBundle)
         case .noStrapData:
@@ -367,7 +367,7 @@ extension MorningReanalysisControls {
             Text(title)
                 .font(.caption2.bold())
                 .foregroundColor(AppTheme.textSecondary)
-            Text(score.map { String(format: "%d", locale: LanguageManager.appLocale, ScoreVerdict.safeDisplayScore($0 * 10)) } ?? "—")
+            Text(score.flatMap { ScoreVerdict.shownScore($0 * 10) }.map { String(format: "%d", locale: LanguageManager.appLocale, $0) } ?? "—")
                 .font(.title3.bold().monospacedDigit())
                 .foregroundColor(tint)
             Text(String(localized: "Score", bundle: LanguageManager.appBundle))
@@ -527,25 +527,6 @@ extension MorningReanalysisControls {
         vm.isReanalyzing = false
     }
 
-    // MARK: - PDF Loading Overlay
-
-    var pdfLoadingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.4)
-                .ignoresSafeArea()
-            VStack(spacing: 16) {
-                ProgressView()
-                    .scaleEffect(1.5)
-                Text(String(localized: "Generating PDF...", bundle: LanguageManager.appBundle))
-                    .font(.headline)
-                    .foregroundColor(.white)
-            }
-            .padding(40)
-            .background(AppTheme.cardBackground.opacity(0.95))
-            .cornerRadius(16)
-        }
-    }
-
     // MARK: - Provenance
 
     @ViewBuilder
@@ -656,9 +637,8 @@ private func persistentScoreDiffColumn(autoScore: Double?, yoursScore: Double?) 
         Text(String(localized: "Diff", bundle: LanguageManager.appBundle))
             .font(.caption2.bold())
             .foregroundColor(AppTheme.textSecondary)
-        if let a = autoScore, let y = yoursScore {
-            // The difference of the two displayed (clamped) scores.
-            let d = ScoreVerdict.safeDisplayScore(y * 10) - ScoreVerdict.safeDisplayScore(a * 10)
+        // The difference of the two displayed scores; "—" unless both are shown.
+        if let d = shownScoreDifference(autoScore: autoScore, yoursScore: yoursScore) {
             Text(String(format: "%+d", locale: LanguageManager.appLocale, d))
                 .font(.title3.bold().monospacedDigit())
                 .foregroundColor(d >= 0 ? AppTheme.sage : AppTheme.terracotta)
@@ -672,6 +652,14 @@ private func persistentScoreDiffColumn(autoScore: Double?, yoursScore: Double?) 
         }
     }
     .frame(maxWidth: .infinity)
+}
+
+/// `yoursScore − autoScore` in display points; nil unless both stored
+/// scores are shown (`ScoreVerdict.shownScore`).
+private func shownScoreDifference(autoScore: Double?, yoursScore: Double?) -> Int? {
+    guard let a = autoScore.flatMap({ ScoreVerdict.shownScore($0 * 10) }),
+          let y = yoursScore.flatMap({ ScoreVerdict.shownScore($0 * 10) }) else { return nil }
+    return y - a
 }
 
 /// One side of the comparison: RMSSD headline plus the window's mean HR.

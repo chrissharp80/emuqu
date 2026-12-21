@@ -342,13 +342,16 @@ extension TurnRouter {
     /// whose model then gets a refusal note.
     ///
     /// The same rules as the web-search override (`webSearchOverride`): only
-    /// while Apple is the selected model and the mode routes (every mode but
-    /// Manual, where the turn stays with the pick), and only to the first
-    /// available, consented cloud in registry order. That cloud must also be
-    /// able to search: web search is on, and a Tavily key is saved or the
-    /// cloud is Anthropic.
-    static func webSearchEscalation(inputs: Inputs, access: WebSearchAccess) -> (id: ProviderID, model: ModelOption)? {
-        guard inputs.selectedProviderID == .apple, inputs.routingMode != .manual else { return nil }
+    /// while this attempt was decided to Apple (`decidedProvider`: the
+    /// selected model, or the model a cloud pick's tier mapped to) and the
+    /// mode routes (every mode but Manual, where the turn stays with the
+    /// pick), and only to the first available, consented cloud in registry
+    /// order. That cloud must also be able to search: web search is on, and a
+    /// Tavily key is saved or the cloud is Anthropic.
+    static func webSearchEscalation(
+        inputs: Inputs, access: WebSearchAccess, decidedProvider: ProviderID
+    ) -> (id: ProviderID, model: ModelOption)? {
+        guard decidedProvider == .apple, inputs.routingMode != .manual else { return nil }
         guard let target = searchCapableCloud(inputs: inputs, access: access), let model = inputs.providers[target]?.defaultOrFirstModel else { return nil }
         return (target, model)
     }

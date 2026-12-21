@@ -45,4 +45,13 @@ final class OvernightRunState {
     /// How long the arming loop waits, on a link that does not change,
     /// before trying again after a refusal that can clear up.
     @ObservationIgnored var armingRetryInterval: TimeInterval = StrapRecordingPolicy.armingRetryIntervalSeconds
+
+    /// Straps that, on some link this run, said they record offline PPI
+    /// (`StrapRecordingCoordinator.offersOfflinePpi`). Only that positive
+    /// answer is kept, and only for this run; a negative is asked again.
+    @ObservationIgnored var strapsOfferingOfflinePpi: Set<String> = []
+
+    /// Straps already told this run that they may not record to their own
+    /// memory, so a retry every few minutes does not repeat it.
+    @ObservationIgnored var ownMemoryNoticeShown: Set<String> = []
 }

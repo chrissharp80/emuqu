@@ -32,15 +32,15 @@ enum DashboardSessionPolicy {
     /// `.insufficient`/`.preSleep`), and carries a frozen `recoveryScore` —
     /// with the same most-recent-night-then-longest-duration selection (the
     /// duration proxy is `endDate − date`, since the index has no cleanBeat /
-    /// analysisResult). Returns the 0–100 display score (non-finite-safe), or
-    /// nil when there's no scorable overnight yet.
+    /// analysisResult). Returns the 0–100 display score, or nil when there's no
+    /// scorable overnight yet or its score is not a finite number.
     ///
     /// This is intentionally a sibling of `latestOvernightComplete` (distinct
     /// input type, transient use) rather than a shared generic — the two never
     /// need to change together beyond the gate list mirrored above.
     static func latestOvernightScore(inEntries entries: [SessionArchiveEntry], calendar: Calendar) -> Int? {
         guard let score = latestScoredOvernightEntry(in: entries, calendar: calendar)?.recoveryScore else { return nil }
-        return ScoreVerdict.safeDisplayScore(score * 10)
+        return ScoreVerdict.shownScore(score * 10)
     }
 
     /// Cold-start SEED for the dashboard's non-hero summary (HRV chip, Sleep
@@ -131,7 +131,7 @@ enum DashboardSessionPolicy {
         for offset in stride(from: 6, through: 0, by: -1) {
             guard let date = calendar.date(byAdding: .day, value: -offset, to: todayStart) else { continue }
             let entry = entryForDay(date, in: entries, calendar: calendar)
-            let scoreInt = entry?.recoveryScore.map { ScoreVerdict.safeDisplayScore($0 * 10) }
+            let scoreInt = entry?.recoveryScore.flatMap { ScoreVerdict.shownScore($0 * 10) }
             let verdict = scoreInt.map { ScoreVerdict(score: Double($0)) }
             days.append(RecentDay(date: date, score: scoreInt, verdict: verdict))
         }
@@ -330,7 +330,7 @@ enum DashboardSessionPolicy {
             // recoveryScore wasn't populated even though the reading was
             // accepted) still surface a value rather than "—".
             let score10: Double? = session?.recoveryScore ?? session?.readinessScore
-            let scoreInt = score10.map { ScoreVerdict.safeDisplayScore($0 * 10) }
+            let scoreInt = score10.flatMap { ScoreVerdict.shownScore($0 * 10) }
             let verdict = scoreInt.map { ScoreVerdict(score: Double($0)) }
             days.append(RecentDay(date: date, score: scoreInt, verdict: verdict))
         }

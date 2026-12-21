@@ -86,11 +86,12 @@ private func shareSheetClosed(removing file: URL?, onClosed: (@MainActor @Sendab
 }
 
 /// Shares `activityItem` from `presenter`. A recap PNG is deleted once the
-/// sheet closes, whether the user shared it or cancelled.
+/// sheet closes, whether the user shared it or cancelled; then `onClosed`
+/// runs, when given. Any other item is left in place.
 @MainActor
-func presentShareSheet(activityItem: Any, from presenter: UIViewController) {
+func presentShareSheet(activityItem: Any, from presenter: UIViewController, onClosed: (@MainActor @Sendable () -> Void)? = nil) {
     let activityVC = UIActivityViewController(activityItems: [activityItem], applicationActivities: nil)
-    activityVC.completionWithItemsHandler = recapShareFile(activityItem).map { closingHandler(removing: $0, onClosed: nil) }
+    activityVC.completionWithItemsHandler = closingHandler(removing: recapShareFile(activityItem), onClosed: onClosed)
     presentActivitySheet(activityVC, from: presenter)
 }
 

@@ -31,6 +31,10 @@ final class AssistantInbox {
         openRequestToken = UUID()
     }
 
+    /// A report Flo asked to open (`app.task open_report`). `MainTabView`
+    /// opens the Reports screen on it and clears it.
+    var requestedReport: ReportRequest?
+
     /// A short user-facing message that the chat view (or any
     /// observer) shows as a transient banner. Cleared automatically
     /// after `transientNoticeAutoClearSeconds`. Exists

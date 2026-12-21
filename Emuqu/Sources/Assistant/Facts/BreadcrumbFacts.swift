@@ -78,7 +78,11 @@ struct BreadcrumbNamespace: FactNamespaceResolver {
             """,
             valueType: "Record"
         ) {
-            guard let trail = services.breadcrumbStore.load() else {
+            let read = services.breadcrumbStore.readActive()
+            if case .unreadableForNow = read {
+                return .missing(reason: .unreadable, detail: ActiveTrailRead.unlockToContinueDetail)
+            }
+            guard let trail = read.trail else {
                 return .missing(reason: .notRecorded, detail: "no active Get Me Back trail — engage one from Fitness tab → Get Me Back to drop a pin where you start")
             }
             return .record(Self.tripleFromTrail(trail))

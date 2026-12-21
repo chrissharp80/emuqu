@@ -27,15 +27,13 @@ final class RecoveryCompletenessTests: XCTestCase {
     private var hostDefaults: HostDefaults?
     private let parentStart = Date(timeIntervalSince1970: 1_790_000_000)
 
-    private static let cloudPullKey = "sessionRecoveryLastCloudPull"
     private static let pausedKeys = [UserDefaultsKeys.pausedSessionId, "pausedSessionUsesDeviceBackup"]
 
     override func setUp() async throws {
         try await super.setUp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         isolateFromHostRecordingState()
-        hostDefaults = HostDefaults.setAside([Self.cloudPullKey] + Self.pausedKeys + HostDefaults.cloudSyncBookkeeping)
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.cloudPullKey)
+        hostDefaults = HostDefaults.setAside(Self.pausedKeys + HostDefaults.cloudSyncBookkeeping)
     }
 
     override func tearDown() async throws {
@@ -304,12 +302,15 @@ final class RecoveryCompletenessTests: XCTestCase {
             archive: archive, healthKit: MockHealthKitService(), baselineTracker: tracker, rawBackup: rawBackup,
             onCloudSync: { _ in }, onCloudDelete: { _ in }
         )
-        return RRCollector(
+        let collector = RRCollector(
             polarManager: PolarManager(), healthKit: HealthKitManager.forTests(), archive: archive, rawBackup: rawBackup,
             baselineTracker: tracker,
             settingsManager: AppDependencies.current.app.settingsManager, cloudSyncManager: sync, acceptanceService: acceptance,
             services: CollectorServices(.current)
         )
+        // Scans read only the local backups: no scan here reaches iCloud.
+        collector.recovery.recoveryService.fetchCloudBackups = { nil }
+        return collector
     }
 
     /// `count` beats `rr` ms apart, from `offset`, alternating 10 ms either side.

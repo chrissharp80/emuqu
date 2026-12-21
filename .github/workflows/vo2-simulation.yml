@@ -37,7 +37,9 @@ jobs:
 
       - name: Resolve simulator destination
         id: destination
-        run: echo "value=$(./scripts/select_simulator_destination.sh Emuqu Emuqu.xcodeproj)" >> "$GITHUB_OUTPUT"
+        run: |
+          destination="$(./scripts/select_simulator_destination.sh Emuqu Emuqu.xcodeproj)"
+          echo "value=$destination" >> "$GITHUB_OUTPUT"
 
       - name: Run the 17.2 population tests
         # Optimized with testability: a debug solve takes seconds, and the

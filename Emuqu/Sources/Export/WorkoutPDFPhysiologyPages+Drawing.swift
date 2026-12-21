@@ -72,7 +72,7 @@ extension WorkoutPDFPhysiologyPages {
             (String(localized: "Mean α1", bundle: bundle), stats.avgAlpha1.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
             (String(localized: "Max α1", bundle: bundle), stats.maxAlpha1.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
             (String(localized: "Min α1", bundle: bundle), stats.minAlpha1.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
-            (String(localized: "Time below AT1 (α1 ≥ 0.75)", bundle: bundle), String(localized: "\(stats.secondsBelowAT1 / 60) min", bundle: bundle)),
+            (String(localized: "Time below AT1 with an α1 reading (α1 ≥ 0.75)", bundle: bundle), String(localized: "\(stats.secondsBelowAT1 / 60) min", bundle: bundle)),
             (String(localized: "Time AT1–AT2 (0.50 ≤ α1 < 0.75)", bundle: bundle), String(localized: "\(stats.secondsBetween / 60) min", bundle: bundle)),
             (String(localized: "Time above AT2 (α1 < 0.50)", bundle: bundle), String(localized: "\(stats.secondsAboveAT2 / 60) min", bundle: bundle))
         ]

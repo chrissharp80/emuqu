@@ -2,8 +2,8 @@ import SwiftUI
 
 // The iCloud sync status Settings → iCloud & Data shows: up to date, syncing
 // (a sync running, or saves waiting for their upload), a warning for uploads
-// that failed, sessions waiting for their key, or an index that did not load,
-// or the sync's error.
+// that failed, were stopped or were refused, sessions waiting for their key,
+// or an index that did not load, or the sync's error.
 
 extension DataSettingsPage {
     /// What an idle sync that is not up to date waits on.
@@ -14,8 +14,14 @@ extension DataSettingsPage {
         case historyFromAnotherPhone
         /// The archive's index did not load, so what is waiting is unknown.
         case historyUnreadable
+        /// Every upload is stopped by a container-wide failure
+        /// (`CloudKitSyncManager.pushStop`); the text says why.
+        case uploadsStopped(String)
         /// Sessions whose last upload failed (`failedUploadsWaitingCount`).
         case failedUploads(Int)
+        /// Sessions iCloud refused one by one, kept on this iPhone
+        /// (`CloudKitSyncManager.heldBackCount`).
+        case heldBack(Int)
         /// Sessions in iCloud sealed with a key this device does not hold
         /// yet (`recordsAwaitingKeyCount`): they are not on this iPhone.
         case awaitingKey
@@ -30,8 +36,10 @@ extension DataSettingsPage {
         if syncManager.archive.sealedWithAnotherKeyCount > 0 { return .historyFromAnotherPhone }
         guard !syncManager.isUpToDate else { return nil }
         guard syncManager.archive.hasCompleteIndex else { return .historyUnreadable }
+        if let stop = syncManager.pushStop, stop.holds(at: Date()) { return .uploadsStopped(stop.message) }
         let failed = syncManager.failedUploadsWaitingCount
         if failed > 0 { return .failedUploads(failed) }
+        if syncManager.heldBackCount > 0 { return .heldBack(syncManager.heldBackCount) }
         return syncManager.recordsAwaitingKeyCount > 0 ? .awaitingKey : .uploading
     }
 
@@ -42,7 +50,9 @@ extension DataSettingsPage {
         switch syncWait {
         case .historyFromAnotherPhone: CloudSyncMessages.historyFromAnotherPhone
         case .historyUnreadable: CloudSyncMessages.historyNotReadable
+        case let .uploadsStopped(message): message
         case let .failedUploads(count): CloudSyncMessages.uploadsWaiting(count)
+        case let .heldBack(count): CloudSyncMessages.heldBackByICloud(count)
         case .awaitingKey: CloudPayloadCodec.CodecError.noMatchingKey.localizedDescription
         case .uploading, nil: nil
         }

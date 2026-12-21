@@ -14,8 +14,9 @@ import UIKit
 //   user taps Talk → listening starts
 //   user speaks; SFSpeechRecognizer transcribes with on-device recognition
 //   on pause (VAD) or explicit button → transcript goes to the active AIProvider
-//   provider streams tokens; we chunk them at sentence boundaries and enqueue
-//   utterances to AVSpeechSynthesizer so the reply plays out as it arrives
+//   provider streams tokens; we chunk them at sentence boundaries and hand
+//   utterances to the speech output (`SpeechPlaybackSink`), which renders them
+//   into the voice engine so the reply plays out as it arrives
 //   user can tap Interrupt, or speak over the reply (barge-in), to kill the
 //   current TTS and jump back to listening mid-reply
 //
@@ -149,7 +150,7 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
         VoiceAudioPipeline(controller: self)
     }
 
-    func beginUserTurn() async { await audio.beginUserTurn() }
+    func beginUserTurn() { audio.beginUserTurn() }
     func finalizeUserTurn() { audio.finalizeUserTurn() }
 
     /// Pure RMS over a buffer — no controller state. Kept reachable here for
@@ -204,8 +205,16 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
         return synthesizer
     }()
+    /// Where every line the conversation speaks goes: into the voice engine
+    /// while a session runs, else straight to the synthesizer. Settable so a
+    /// test can put a double in before first use.
+    @ObservationIgnored lazy var speechOutput: any SpeechOutput = {
+        let sink = SpeechPlaybackSink(synthesizer: synthesizer)
+        sink.observer = self
+        return sink
+    }()
     /// The audio-session claim of each coach line, and an AI line's scripted fallback.
-    @ObservationIgnored lazy var coachCue = CoachCueSpeech(synthesizer: synthesizer) { [services] in services.backgroundAudioManager }
+    @ObservationIgnored lazy var coachCue = CoachCueSpeech(output: speechOutput) { [services] in services.backgroundAudioManager }
     /// The conversation's voice (`ConversationVoicePicker`), looked up off
     /// the main actor at each voice start (`refreshLanguageForSession`). Nil
     /// until the first lookup lands, when the system default voice speaks.
@@ -220,12 +229,33 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
     /// engine isn't used until the user taps the mic button to start
     /// dictation; defer creation to then.
     @ObservationIgnored lazy var audioEngine = AVAudioEngine()
+    /// Where the session's engine is in its life (`buildSessionEngine`).
+    @ObservationIgnored var enginePhase: VoiceEnginePhase = .stopped
+    /// Whether the last engine build left voice processing on.
+    @ObservationIgnored var voiceProcessingOn = false
+
+    /// Whether the reply's audio is taken out of the microphone signal: the
+    /// engine runs with voice processing on and every line plays through it
+    /// (`SpeechOutput.playsThroughEngine`). While false, the transcript echo
+    /// guards run (`VoiceEchoHeuristics`) and each turn rebuilds the engine
+    /// (`VoiceAudioPipeline.beginUserTurn`).
+    var echoCancelled: Bool {
+        enginePhase == .running && voiceProcessingOn && speechOutput.playsThroughEngine
+    }
+    /// The engine's configuration-change observer, kept to remove on teardown.
+    @ObservationIgnored var engineConfigurationObserver: NSObjectProtocol?
     @ObservationIgnored var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored var recognitionTask: SFSpeechRecognitionTask?
     /// Bumped by each `startFreshRecognitionTask`; a recognition callback
     /// carries the value its task started with, so callbacks from a task
     /// that was since replaced are ignored.
     @ObservationIgnored var recognitionTaskGeneration = 0
+    /// The recognition task whose audio a finalized turn ended
+    /// (`endAudio()`), while the turn waits for its final result; nil
+    /// otherwise. Its callbacks go to `finalResultLatch`.
+    @ObservationIgnored var finalizingGeneration: Int?
+    /// Where the finalizing task's final result goes.
+    @ObservationIgnored var finalResultLatch: RecognitionResultLatch?
     @ObservationIgnored var llmTask: Task<Void, Never>?
     /// The WhisperKit transcription of the turn just finalized, owned here so
     /// `stop()` cancels it.
@@ -256,16 +286,6 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
         assistantObservers.forEach { $0.cancel() }
         assistantObservers.removeAll()
     }
-    /// Set true for the duration of a full `stop()`
-    /// teardown. Prevents the auto-restart-listening branch in
-    /// `stopAnyOngoingSpeech` from firing during the
-    /// `stop() → cancel() → stopAnyOngoingSpeech()` re-entry chain,
-    /// which crashes installTap with a format-mismatch exception
-    /// (AVSpeechSynthesizer is still releasing its audio buffer when
-    /// beginUserTurn tries to install a new mic tap, and the input
-    /// bus format is mid-reconfigure).
-    var isStoppingFully: Bool = false
-
     /// Monotonic identifier for each "speak the AI's response" cycle.
     /// `observeAssistantStreaming()` snapshots the value when it sets up
     /// its observation handlers; `stopAnyOngoingSpeech()` and
@@ -299,8 +319,9 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
     /// post-workout summary) stay.
     func discardPendingSpokenTriggers() { pendingTriggers.discardSpokenLines() }
     @ObservationIgnored var silenceTimer: Timer?
-    /// Wall-clock moment the TTS started, so we can ignore any transcript
-    /// ingested in the first half-second (echo bleed stabilises by then).
+    /// When speech audio last began playing after a quiet moment (the speech
+    /// output's idle → playing transition), so barge-in waits out its grace
+    /// period from the audio itself, not from the reply's dispatch.
     var ttsStartedAt: Date?
     /// Diagnostic: logged once when the mic actually delivers non-silent audio.
     var bufferLoggedNonSilent = false
@@ -381,13 +402,6 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
     /// timeout.
     var firstPartialRestartsThisTurn: Int = 0
 
-    /// Long-idle recognizer restart. `SFSpeechRecognizer` self-terminates
-    /// after ~60s of silence with a silent success callback — the mic
-    /// stays hot but the recogniser is dead, and the next utterance
-    /// vanishes. While listening with no active turn, if no partials
-    /// have arrived for 45s, proactively restart to stay ahead of the
-    /// kill.
-    let longIdleRestartSec: Double = 45.0
     /// Bumped each time the transcript's character count grows.
     var lastTranscriptGrowthAt: Date?
     var lastTranscriptLength: Int = 0
@@ -403,9 +417,9 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
     //
     // While the AI is speaking we keep the mic + recognizer running so the
     // user can interrupt by speaking ("never mind", "stop", or just talking
-    // over the response). Without proper AEC the mic hears the TTS too, so
-    // gnats and tail audio trigger false positives unless several gates
-    // agree: high RMS + sustained duration + word-content + echo rejection.
+    // over the response). Voice processing takes the reply's own audio out of
+    // the mic signal; gnats, wind and passing cars still need several gates
+    // to agree: high RMS + sustained duration + word content.
     /// RMS bar for barge-in. Set just above ambient so normal speaking volume
     /// over AirPods crosses it. Phone-speaker mode may need this raised to
     /// avoid AI's own audio retriggering interrupt (a future tunable).

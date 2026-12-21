@@ -84,4 +84,38 @@ BOOL FRSafeStopSpeaking(AVSpeechSynthesizer *synthesizer,
                         AVSpeechBoundary boundary,
                         NSError * _Nullable __autoreleasing * _Nullable outError);
 
+/// `AVSpeechSynthesizer.write(_:toBufferCallback:)` raises NSException in
+/// the same degraded states as `speak`. `onBuffer` is called on the
+/// synthesizer's own thread, once per rendered buffer.
+BOOL FRSafeWriteUtterance(AVSpeechSynthesizer *synthesizer,
+                          AVSpeechUtterance *utterance,
+                          void (^onBuffer)(AVAudioBuffer *buffer),
+                          NSError * _Nullable __autoreleasing * _Nullable outError);
+
+/// Attaches `player` to `engine` when it is not attached yet, then connects
+/// it to the engine's main mixer at `format`. `attach` and `connect` raise
+/// NSException on a stale graph or a format the mixer refuses.
+BOOL FRSafeConnectPlayer(AVAudioEngine *engine,
+                         AVAudioPlayerNode *player,
+                         AVAudioFormat *format,
+                         NSError * _Nullable __autoreleasing * _Nullable outError);
+
+/// `AVAudioPlayerNode.play()` raises NSException when its engine is not
+/// running.
+BOOL FRSafePlayerPlay(AVAudioPlayerNode *player,
+                      NSError * _Nullable __autoreleasing * _Nullable outError);
+
+/// `AVAudioPlayerNode.stop()`, wrapped for the same degraded states.
+BOOL FRSafePlayerStop(AVAudioPlayerNode *player,
+                      NSError * _Nullable __autoreleasing * _Nullable outError);
+
+/// Schedules `buffer` with a completion called once the buffer has been
+/// played back by the output hardware (or the player was stopped).
+/// `scheduleBuffer` raises NSException when the buffer's format does not
+/// match the player's connection or the engine is not running.
+BOOL FRSafeScheduleBufferPlayedBack(AVAudioPlayerNode *player,
+                                    AVAudioPCMBuffer *buffer,
+                                    void (^onPlayedBack)(void),
+                                    NSError * _Nullable __autoreleasing * _Nullable outError);
+
 NS_ASSUME_NONNULL_END

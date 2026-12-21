@@ -1,5 +1,4 @@
 import CoreLocation
-import HealthKit
 import SwiftUI
 
 // App-level background work: the Watch workout-control listeners, deferred
@@ -259,25 +258,42 @@ extension EmuquApp {
     /// guard in `HealthKitManager` is a backstop; not double-firing is what
     /// prevents the race.
     ///
-    /// A long settle delay does not help: on older hardware doing CloudKit
-    /// sync-state load, archive migrations and sleep queries at once, the
-    /// prompt arrives after iOS has already deprioritized it. So: a short
-    /// 200 ms delay — enough for the splash and first frame to commit — plus
-    /// one retry on "Authorization session timed out" after 1.5 s.
-    /// The retry is the part that matters: the first attempt almost always
-    /// fires while iOS is busy, and the second lands cleanly.
     /// Not after "Skip for now" on onboarding's Apple Health page. That
     /// choice lasts across launches, so the Health sheet never appears with
     /// no context. Access is then asked
     /// for only from something the user taps: the dashboard's Get started
     /// row, Settings → Wearables, or Settings → Permissions.
-    private func requestHealthKitAuthorizationIfOnboarded() {
-        guard settingsManager.settings.hasCompletedOnboarding else { return }
-        guard !collector.healthKit.authorization.isAccessSkipped else { return }
+    ///
+    /// The sheet needs a foreground scene, so the request waits for the scene
+    /// to be active and the data loaded (`HealthAccessLaunchFlow`).
+    var healthAccessLaunchFlow: HealthAccessLaunchFlow {
+        let authorization = collector.healthKit.authorization
+        return HealthAccessLaunchFlow(
+            mayUseHealth: {
+                settingsManager.settings.hasCompletedOnboarding
+                    && !authorization.isAccessSkipped && authorization.isHealthKitAvailable
+            },
+            hasRequested: { authorization.authorizationRequested },
+            startObservers: { startHealthObservers() },
+            requestAuthorization: { try await authorization.requestAuthorization() }
+        )
+    }
+
+    /// The launch data is loaded: start the Health observers, and ask for
+    /// access now if the scene is already active.
+    private func startHealthAccessAtLaunch() {
+        healthAccessLaunchFlow.startObserversAtLaunch()
+        requestHealthAccessWhenVisible(sceneIsActive: scenePhase == .active)
+    }
+
+    /// Asks for Apple Health access once the scene is active and the launch
+    /// data is loaded. Called from both triggers: the end of
+    /// `loadDataAndContinue` and the scene becoming active.
+    func requestHealthAccessWhenVisible(sceneIsActive: Bool) {
+        let flow = healthAccessLaunchFlow
+        let loaded = dataLoaded
         Task(priority: .userInitiated) {
-            await sleepQuietly(200_000_000, context: "requestHealthKitAuthorizationIfOnboarded")
-            guard collector.healthKit.isHealthKitAvailable else { return }
-            await requestHealthKitAuthorizationWithRetry(collector: collector)
+            await flow.requestWhenVisible(sceneIsActive: sceneIsActive, dataLoaded: loaded)
         }
     }
 
@@ -287,13 +303,17 @@ extension EmuquApp {
     /// At workout start the first GPS fix can take 20–30 s on a cold
     /// daemon, then the tile-search + CLGeocoder + cross-street pipeline
     /// adds another 10–15 s of staged timeouts before `current` is
-    /// populated. Doing that work in a delayed Task here means by the time the user is
-    /// ready to start a walk, the geocoding service's `current`
-    /// already holds a fresh `RoadContext` and the workout ticker's
+    /// populated. Doing that work once the dashboard has its data means by
+    /// the time the user is ready to start a walk, the geocoding service's
+    /// `current` already holds a fresh `RoadContext` and the workout ticker's
     /// first `refreshIfNeeded` no-ops on the time/movement gate.
-    private func prewarmRoadContext(powerMultiplier: Double) {
+    ///
+    /// Waits on the launch coordinator's dashboard-ready gate (with its own
+    /// ceiling) but takes no concurrency slot, in Low Power Mode too.
+    private func prewarmRoadContext() {
+        let coordinator = launchServices.launchCoordinator()
         Task(priority: .utility) {
-            await sleepQuietly(UInt64(4_000_000_000 * powerMultiplier), context: "prewarmRoadContext")
+            await coordinator.awaitHousekeepingOpen()
             guard await shouldPrewarmRoadContext() else { return }
             NSLog("[App][bg] road context prewarm — start")
             let settingsManager = settingsManager
@@ -389,31 +409,24 @@ extension EmuquApp {
     /// `WorkoutStartCue.prewarm(forLanguage:)` (see
     /// `EmuquApp.prewarmSpeechVoices`). Each spoken cue activates the session
     /// for itself, off the main actor, only while it speaks.
-    private func prewarmWorkoutStartHaptics(powerMultiplier: Double) {
-        Task(priority: .utility) {
-            await sleepQuietly(UInt64(2_000_000_000 * powerMultiplier), context: "prewarmWorkoutStartHaptics")
-            await Self.prepareHaptics()
-            NSLog("[App][bg] workout-start haptics pre-warm — done")
-        }
-    }
-
+    ///
     /// Pre-warm the Taptic Engine. `UINotificationFeedbackGenerator` and
     /// `UIImpactFeedbackGenerator` need a `.prepare()` call to spin up the
     /// haptic hardware; cold-fire on the start path costs 100–400 ms even on
     /// fast devices and can take seconds on older hardware in Low Power
     /// Mode. The generators are statics
     /// on `WorkoutStartCue`, so the same warmed instances are reused at
-    /// workout-start time.
-    private static func prepareHaptics() async {
-        await MainActor.run {
-            WorkoutStartCue.notificationFeedback.prepare()
-            WorkoutStartCue.impactFeedback.prepare()
-        }
+    /// workout-start time. Two `prepare()` calls: run inline.
+    private func prepareWorkoutStartHaptics() {
+        WorkoutStartCue.notificationFeedback.prepare()
+        WorkoutStartCue.impactFeedback.prepare()
+        NSLog("[App][bg] workout-start haptics pre-warm — done")
     }
 
     /// Launch housekeeping is ordered by LaunchCoordinator (phase-gated,
-    /// QoS-correct, bounded) instead of hand-tuned sleep delays. In Low Power
-    /// Mode the two prewarms wait `launchDelayMultiplier` times longer and the
+    /// QoS-correct, bounded) instead of hand-tuned sleep delays. The road
+    /// prewarm waits for the dashboard-ready gate, the haptics prewarm runs
+    /// inline. In Low Power Mode the
     /// workout-load backfill and temp-asymmetry rescore are skipped; the
     /// migrations and the iCloud sync still run. `shouldSkipPeriodicRefresh`
     /// is only logged here.
@@ -423,13 +436,13 @@ extension EmuquApp {
         let powerMultiplier = powerPolicy.launchDelayMultiplier
         let skipPeriodic = powerPolicy.shouldSkipPeriodicRefresh
         if powerMultiplier > 1.0 {
-            NSLog("[App][bg] Low Power Mode — delays ×\(powerMultiplier), periodic refresh \(skipPeriodic ? "SKIPPED" : "kept")")
+            NSLog("[App][bg] Low Power Mode — optional launch jobs skipped, periodic refresh \(skipPeriodic ? "SKIPPED" : "kept")")
         }
         let lowPower = powerMultiplier > 1.0
         launchServices.launchCoordinator().begin()
         scheduleMigrationJobs(lowPower: lowPower)
-        prewarmRoadContext(powerMultiplier: powerMultiplier)
-        prewarmWorkoutStartHaptics(powerMultiplier: powerMultiplier)
+        prewarmRoadContext()
+        prepareWorkoutStartHaptics()
         scheduleSyncThenTrainingJobs(lowPower: lowPower)
         Task { await launchServices.morningNotificationScheduler().rescheduleIfNeeded() }
     }
@@ -437,8 +450,9 @@ extension EmuquApp {
     /// Archive migrations, in the launch coordinator's housekeeping phase —
     /// after the dashboard's first load lands (or its 6 s ceiling), at
     /// background priority. These walk every archived session and may rewrite
-    /// metadata, so they wait for the dashboard to render first. The
-    /// file-protection walk leads them for the same reason. Always runs (not
+    /// metadata, so they wait for the dashboard to render first. One job runs
+    /// them in order: the file-protection walk, the archive migrations, then
+    /// the session migrations. Always runs (not
     /// periodic — they self-terminate via UserDefaults flag). The one-shot
     /// session-data repairs that follow are each gated by a UserDefaults flag
     /// after a successful run. The 90-day Trash retention runs after the
@@ -448,14 +462,12 @@ extension EmuquApp {
         // non-Sendable App `self`).
         let archiveRef = collector.archive
         let coord = launchServices.launchCoordinator()
+        let reanalysisJob = reanalysis
         coord.run(phase: .housekeeping, priority: .background, skipInLowPower: false, lowPower: lowPower) {
             NSLog("[App][bg] archive migrations — start")
             archiveRef.state.upgradeExistingFileProtection()
             archiveRef.migrations.runDeferredMigrations()
             NSLog("[App][bg] archive migrations — done")
-        }
-        let reanalysisJob = reanalysis
-        coord.run(phase: .housekeeping, priority: .background, skipInLowPower: false, lowPower: lowPower) {
             NSLog("[App][bg] session migrations — start")
             await reanalysisJob.runDeferredSessionMigrationsIfNeeded()
             NSLog("[App][bg] session migrations — done")
@@ -634,8 +646,7 @@ extension EmuquApp {
     /// all at once (on an iPhone 11 with 20 pending CloudKit sessions, say),
     /// it leaves the app unresponsive for many seconds.
     ///
-    /// Low Power Mode awareness: in LPM the prewarm delays are multiplied by
-    /// `launchDelayMultiplier`, and the workout-load backfill (with its
+    /// Low Power Mode awareness: in LPM the workout-load backfill (with its
     /// training-metrics refresh) and the temp-asymmetry rescore are skipped.
     /// These housekeeping tasks drain the battery whenever the app is in
     /// the foreground, even with no session active. The archive migrations and the iCloud sync still run once
@@ -659,7 +670,7 @@ extension EmuquApp {
         presentLaunchModal()
         NSLog("[App][launch] loadDataAndContinue — exit (activeModal=\(activeModal.map { String(describing: $0.id) } ?? "nil"))")
         refreshPurchaseEntitlementsInBackground()
-        requestHealthKitAuthorizationIfOnboarded()
+        startHealthAccessAtLaunch()
         scheduleLaunchHousekeeping()
     }
 
@@ -788,60 +799,17 @@ extension EmuquApp {
     /// starts with it, for the same reason: the Watch writes a night's
     /// vitals hours after wake, whether or not the night was streamed.
     ///
-    /// The observer is started before the authorization request as well as
-    /// after it. When a release adds read types, the request waits for a
-    /// permission sheet — which a background launch cannot show — so an
-    /// observer started only once the request returns never starts in that
-    /// process. Sleep read access granted earlier is unaffected by the new
-    /// types, and the restart after a successful request picks up anything the
-    /// sheet grants.
-    func requestHealthKitAuthorizationWithRetry(collector: RRCollector) async {
+    /// The observers are started at launch as well as after the
+    /// authorization request. When a release adds read types, the request
+    /// waits for a permission sheet — which a background launch cannot show —
+    /// so an observer started only once the request returns never starts in
+    /// that process. Sleep read access granted earlier is unaffected by the
+    /// new types, and the restart after a successful request picks up
+    /// anything the sheet grants.
+    func startHealthObservers() {
         collector.healthKit.writes.startObservingSleepData(morningNotifications: launchServices.morningNotificationScheduler())
         collector.healthKit.vitals.startObservingVitalsData()
-        for attempt in 1 ... 2 {
-            if await authorizeHealthKitOnce(collector: collector, attempt: attempt) { return }
-            await sleepQuietly(1_500_000_000, context: "requestHealthKitAuthorizationWithRetry")
-        }
     }
-
-    /// True when the loop should stop — either authorization returned, or the
-    /// failure isn't a retryable timeout.
-    private func authorizeHealthKitOnce(collector: RRCollector, attempt: Int) async -> Bool {
-        NSLog("[App][hk] requesting authorization (attempt \(attempt))")
-        do {
-            try await collector.healthKit.authorization.requestAuthorization()
-            NSLog("[App][hk] authorization request returned (attempt \(attempt))")
-            collector.healthKit.writes.startObservingSleepData(morningNotifications: launchServices.morningNotificationScheduler())
-            collector.healthKit.vitals.startObservingVitalsData()
-            return true
-        } catch {
-            return !Self.isRetryableAuthTimeout(error, attempt: attempt)
-        }
-    }
-
-    /// A HealthKit error that may pass on a second attempt — chiefly the
-    /// iOS-internal "Authorization session timed out" — gets one retry. The
-    /// check is on the error code, not its message, which is localized on a
-    /// non-English device. Codes that say the answer will not change
-    /// (unavailable, restricted, denied, cancelled, bad argument, guest mode)
-    /// are terminal for this launch.
-    private static func isRetryableAuthTimeout(_ error: Error, attempt: Int) -> Bool {
-        let nsError = error as NSError
-        let isTimeout = nsError.domain == HKErrorDomain
-            && !terminalAuthErrorCodes.contains(nsError.code)
-        NSLog("[App][hk] authorization request failed on attempt \(attempt): \(error.localizedDescription)")
-        debugLog("[App] HealthKit authorization request failed (attempt \(attempt)): \(error)", level: .warning)
-        return isTimeout && attempt < 2
-    }
-
-    private static let terminalAuthErrorCodes: Set<Int> = [
-        HKError.Code.errorHealthDataUnavailable.rawValue,
-        HKError.Code.errorHealthDataRestricted.rawValue,
-        HKError.Code.errorInvalidArgument.rawValue,
-        HKError.Code.errorAuthorizationDenied.rawValue,
-        HKError.Code.errorUserCanceled.rawValue,
-        HKError.Code.errorRequiredAuthorizationDenied.rawValue
-    ]
 
     // MARK: - Temp-asymmetry rescore (cursor)
     //

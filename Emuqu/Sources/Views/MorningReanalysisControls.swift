@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The reanalysis, manual-window, strap-merge and report-export controls on the
+/// The reanalysis, manual-window, strap-merge and RR-export controls on the
 /// morning results screen.
 ///
 /// Wide initialiser for the same reason as the cards: this is genuinely
@@ -20,12 +20,11 @@ struct MorningReanalysisControls {
     /// (`ViewSizeTests`).
     let sessionBox: HeapValue<HRVSession>
     var session: HRVSession { sessionBox.value }
-    let result: HRVAnalysisResult
-    let recentSessions: [HRVSession]
+    let resultBox: HeapValue<HRVAnalysisResult>
+    var result: HRVAnalysisResult { resultBox.value }
     let collector: RRCollector
     /// Saved-session reanalysis, which rescores a night after a strap merge.
     let sessionReanalysis: SessionReanalysisCoordinator
-    let trainingMetricsCache: TrainingMetricsCache
     let settingsManager: SettingsManager
 
     let onReanalyze: ((HRVSession, WindowSelectionMethod) async -> HRVSession?)?
@@ -33,7 +32,6 @@ struct MorningReanalysisControls {
     let onApplyManualResult: ((HRVAnalysisResult) async -> HRVSession?)?
 
     @Binding var exportURL: IdentifiableURL?
-    @Binding var emailURL: IdentifiableURL?
     @Binding var isManualWindowMode: Bool
     @Binding var manualResult: HRVAnalysisResult?
     @Binding var manualPickMessage: String?

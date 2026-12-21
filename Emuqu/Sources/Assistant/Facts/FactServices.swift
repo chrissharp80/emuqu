@@ -25,6 +25,8 @@ struct FactServices: Sendable {
     @MainActor
     var assistantEmailBridge: AssistantEmailBridge { container.assistant.assistantEmailBridge }
     @MainActor
+    var assistantInbox: AssistantInbox { container.assistant.assistantInbox }
+    @MainActor
     var assistantViewModel: AssistantViewModel { container.assistant.assistantViewModel }
     @MainActor
     var breadcrumbRecorder: BreadcrumbRecorder { container.location.breadcrumbRecorder }

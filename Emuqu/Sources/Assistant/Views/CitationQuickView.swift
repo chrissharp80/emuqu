@@ -39,6 +39,17 @@ struct CitationQuickView: View {
         }
     }
 
+    /// 0–100, the number the dashboard ring and history show; a non-finite
+    /// stored score has none.
+    @ViewBuilder
+    private func shownScoreText(_ score10: Double) -> some View {
+        if let shown = ScoreVerdict.shownScore(score10 * 10) {
+            Text(shown, format: .number.locale(LanguageManager.appLocale))
+        } else {
+            Text(verbatim: "—")
+        }
+    }
+
     @ViewBuilder
     private var sessionFields: some View {
         LabeledContent(String(localized: "Date", bundle: LanguageManager.appBundle)) {
@@ -46,8 +57,7 @@ struct CitationQuickView: View {
         }
         if let score = session.recoveryScore {
             LabeledContent(String(localized: "Recovery score", bundle: LanguageManager.appBundle)) {
-                // 0–100, the number the dashboard ring and history show.
-                Text(ScoreVerdict.safeDisplayScore(score * 10), format: .number.locale(LanguageManager.appLocale))
+                shownScoreText(score)
             }
         }
         if let tier = session.scoreBreakdown?.tier {

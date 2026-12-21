@@ -1,5 +1,4 @@
 import CoreLocation
-import MessageUI
 import SwiftUI
 
 /// Main tab-based navigation for the app
@@ -96,38 +95,9 @@ struct MainTabView: View {
         _seedSummary = State(initialValue: initialSeedSummary)
     }
 
-    /// Dashboard "Send report" toolbar menu state. Tapping
-    /// one of the menu items kicks off PDF generation for the
-    /// appropriate session type, and once the URL lands the mail
-    /// composer pops via `pendingReportMailURL`. While the render is in
-    /// flight we show a non-blocking alert; the menu items are
-    /// disabled so a second tap can't double-fire.
-    @State var preparingReportKind: SendReportKind?
-    @State var pendingReportMailURL: IdentifiableURL?
-    @State var reportPrepError: String?
-
-    /// Which canned report the user wants to send from the toolbar
-    /// menu. Each maps to a different generator: recovery → standalone
-    /// HRV PDF, daily → HolisticDailyReport (the latest workout + the
-    /// overnight recording from the 36 hours before it), workout →
-    /// WorkoutPDFReport (workout-only).
-    enum SendReportKind: String {
-        case recovery, daily, workout
-        var label: String {
-            switch self {
-            case .recovery: return String(localized: "Send recovery report", bundle: LanguageManager.appBundle)
-            case .daily: return String(localized: "Send daily report", bundle: LanguageManager.appBundle)
-            case .workout: return String(localized: "Send workout report", bundle: LanguageManager.appBundle)
-            }
-        }
-        var icon: String {
-            switch self {
-            case .recovery: return "moon.stars.fill"
-            case .daily: return "doc.text.image.fill"
-            case .workout: return "figure.run"
-            }
-        }
-    }
+    /// The report the Dashboard's report menu, or Flo, asked to open: the
+    /// Reports screen opens on it in a sheet (`ReportsSheet`).
+    @State var reportRequest: ReportRequest?
 
     /// Five tabs.
     /// Dashboard / Record / Fitness / Coach / More.
@@ -193,53 +163,7 @@ struct MainTabView: View {
         let _ = dependencies.app.keyboardPerfSignpost.event("MainTabView.body")
         // Sections and cards are held in AnyView so the body stays small; see `HeapState`.
         AnyView(tabsWithObservers)
-            .sheet(item: $pendingReportMailURL) { reportMailSheet($0) }
-            .onChange(of: pendingReportMailURL) { sent, next in discardReportPDF(sent, next: next) }
-            .alert(String(localized: "Couldn't prepare report", bundle: LanguageManager.appBundle), isPresented: reportPrepErrorBinding) {
-                Button(String(localized: "OK", bundle: LanguageManager.appBundle), role: .cancel) {
-                    reportPrepError = nil
-                }
-            } message: {
-                Text(reportPrepError ?? "")
-            }
             .sheet(item: $selectedReportSession) { reportSheet($0) }
-    }
-
-    /// Shown while `reportPrepError` is set; a dismissal clears it.
-    private var reportPrepErrorBinding: Binding<Bool> {
-        Binding(get: { reportPrepError != nil }, set: { if !$0 { reportPrepError = nil } })
-    }
-
-    /// Send-report mail composer. The PDF renders off-main, then
-    /// this sheet pops with the saved training-email defaults pre-filled. The
-    /// user reviews and taps Send (or Cancel); the composer is Apple standard.
-    @ViewBuilder
-    private func reportMailSheet(_ wrapper: IdentifiableURL) -> some View {
-        if MFMailComposeViewController.canSendMail() {
-            let defaults = dependencies.app.settingsManager.settings
-            let to = defaults.resolvedTrainingEmailRecipient.map { [$0] } ?? []
-            let cc = defaults.resolvedDefaultEmailCC
-            MailComposerView(
-                subject: String(localized: "Emuqu report", bundle: LanguageManager.appBundle),
-                recipients: to,
-                ccRecipients: cc,
-                attachmentURL: wrapper.url,
-                onDismiss: { pendingReportMailURL = nil }
-            )
-        } else {
-            // No mail account configured — fall back to the
-            // system share sheet so the user can route the PDF
-            // through Messages, Files, AirDrop, whatever.
-            ShareSheet(activityItems: [wrapper.url])
-        }
-    }
-
-    /// The rendered report PDF holds recovery data, so it is deleted from the
-    /// temp directory once its composer or share sheet has gone, not left for
-    /// iOS to purge.
-    private func discardReportPDF(_ sent: IdentifiableURL?, next: IdentifiableURL?) {
-        guard let sent, sent.id != next?.id else { return }
-        attempt("MainTabView.discardReportPDF") { try FileManager.default.removeItem(at: sent.url) }
     }
 
     /// Recovery Score detail. A session with no analysis still gets a closable
@@ -337,6 +261,10 @@ struct MainTabView: View {
                 openCoachIfRequested(token)
             }
             .onChange(of: requestedTab) { _, tab in openRequestedTab(tab) }
+            .onChange(of: assistantInbox.requestedReport) { _, request in openReportFromFlo(request) }
+            // Its own view in the tree, not stacked with the Recovery Score
+            // sheet on `body`: two `.sheet(item:)` on one view can drop one.
+            .sheet(item: $reportRequest) { ReportsSheet(request: $0) }
             .onDisappear { refreshTask?.cancel() }
     }
 
@@ -378,21 +306,10 @@ struct MainTabView: View {
         await dependencies.collection.sessionReanalysis.autoRefreshTodaysSleepIfImproved()
     }
 
-    /// Belt-and-braces path reset for the newly-selected tab. Tab
-    /// switches normally hit `tabSelectionBinding.set`, which resets the
-    /// destination path, but some scene-reactivation paths (state restoration,
-    /// deep-link handoff, the AssistantInbox-driven `selectedTab` assignment)
-    /// bypass the binding setter. This catches those.
+    /// Resets the entered tab's path on every switch; a re-tap is reset by `tabSelectionBinding`.
     private func resetPath(from oldTab: Tab, to newTab: Tab) {
         guard newTab != oldTab else { return }
         scrollToTopToken = UUID()
-        // Belt-and-braces path reset for the
-        // newly-selected tab. Tab switches normally hit
-        // `tabSelectionBinding.set` which resets the destination
-        // path, but in some scene-reactivation paths (state
-        // restoration, deep-link handoff, the AssistantInbox-driven
-        // selectedTab assignment below) the binding setter is
-        // bypassed. This onChange catches those.
         resetNavigationPath(for: newTab)
     }
 
@@ -427,6 +344,14 @@ struct MainTabView: View {
         }
     }
 
+    /// A report Flo asked for (`AssistantInbox.requestedReport`): the Reports
+    /// screen opens on it, and the request is taken so it opens once.
+    private func openReportFromFlo(_ request: ReportRequest?) {
+        guard let request else { return }
+        reportRequest = request
+        assistantInbox.requestedReport = nil
+    }
+
     private func openRequestedTab(_ tab: Tab?) {
         guard let tab else { return }
         selectedTab = tab
@@ -437,11 +362,11 @@ struct MainTabView: View {
         tabs
             .tint(.blue)
             .environment(settingsManager)
-            // Composed identity that includes hideFitnessTab so SwiftUI
-            // rebuilds the TabView when the toggle flips. Without this, the
-            // conditional `if !hideFitnessTab { ... }` inside TabView does not always
-            // reliably swap structure on toggle.
-            .id("\(settingsManager.settings.appearanceTheme.rawValue)-\(settingsManager.settings.hideFitnessTab)")
+            // Debt, not a fix: `AppTheme` is a static global rather than
+            // environment data, so a theme change rebuilds the whole TabView
+            // to pick up the new colors. An environment-carried theme would
+            // remove this.
+            .id(settingsManager.settings.appearanceTheme)
             .onAppear { NSLog("[MainTabView] onAppear — tab view visible") }
             .task { await bootstrapTabs() }
     }
@@ -547,24 +472,21 @@ struct MainTabView: View {
         }
     }
 
-    /// Send-report selector. The user wanted SEND, not
-    /// browse: pick which type (recovery / daily /
-    /// workout) and the mail composer opens with the
-    /// rendered PDF attached.
-    /// Browse stays as the last item so the list view
-    /// is still one tap away.
+    /// The report menu: each report opens the Reports screen on the newest
+    /// report of its kind, where it is previewed, emailed or copied; Browse
+    /// opens the whole list.
     private var sendReportToolbarItem: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Menu { sendReportMenu } label: { sendReportMenuLabel }
+            Menu { sendReportMenu } label: { Image(systemName: "paperplane") }
                 .accessibilityLabel(String(localized: "Send report", bundle: LanguageManager.appBundle))
         }
     }
 
     @ViewBuilder
     private var sendReportMenu: some View {
-        sendReportButton(.recovery, enabled: mostRecentOvernight != nil)
-        sendReportButton(.daily, enabled: mostRecentDailyPair() != nil)
-        sendReportButton(.workout, enabled: mostRecentWorkout != nil)
+        sendReportButton(.recovery, label: String(localized: "Send recovery report", bundle: LanguageManager.appBundle), icon: "moon.stars.fill")
+        sendReportButton(.daily, label: String(localized: "Send daily report", bundle: LanguageManager.appBundle), icon: "doc.text.image.fill")
+        sendReportButton(.workout, label: String(localized: "Send workout report", bundle: LanguageManager.appBundle), icon: "figure.run")
         Divider()
         NavigationLink {
             ReportsListView()
@@ -573,21 +495,11 @@ struct MainTabView: View {
         }
     }
 
-    private func sendReportButton(_ kind: SendReportKind, enabled: Bool) -> some View {
+    private func sendReportButton(_ kind: ReportKind, label: String, icon: String) -> some View {
         Button {
-            prepareAndSendReport(kind)
+            reportRequest = ReportRequest(kind: kind)
         } label: {
-            Label(kind.label, systemImage: kind.icon)
-        }
-        .disabled(preparingReportKind != nil || !enabled)
-    }
-
-    @ViewBuilder
-    private var sendReportMenuLabel: some View {
-        if preparingReportKind != nil {
-            ProgressView().controlSize(.small)
-        } else {
-            Image(systemName: "paperplane")
+            Label(label, systemImage: icon)
         }
     }
 

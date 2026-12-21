@@ -109,6 +109,11 @@ final class FloLiveToolingTests: XCTestCase {
                 world.feed.hold(at: second)
                 let distance = world.rows[second].distanceM
                 guard let ahead = town.crossStreets(at: distance).ahead else { continue }
+                // The road tile is loaded first, as a workout's road prewarm loads it,
+                // so the tool's own time budget covers the lookup rather than the tile build.
+                if let fix = world.location.ambient?.cachedLocation(maxAgeSec: 60) {
+                    _ = await world.location.roadGraph.tile(for: fix.coordinate)
+                }
                 let fields = record(await world.router.resolveTool(name: "location_roads_ahead", argsJSON: "{}"))
                 guard case let .list(events)? = fields["events"], case let .record(first)? = events.first else {
                     XCTFail("\(town.name) at \(second) s: no roads ahead, got \(fields)")
