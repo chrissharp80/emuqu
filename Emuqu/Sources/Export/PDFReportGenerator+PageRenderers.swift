@@ -23,8 +23,9 @@ extension PDFReportGenerator {
     }
 
     /// The deep-dive page renderer: a stateless value wrapping `self`, built
-    /// afresh on each access (not cached). Only the deep-dive pages reach
-    /// it, so a `.summary` report never builds one.
+    /// afresh on each access (not cached). The deep-dive pages draw with it;
+    /// page 1's training-load card reads its bands, so the two print a value
+    /// with the same digits.
     var deepDive: DeepDiveReportRenderer {
         DeepDiveReportRenderer(generator: self)
     }

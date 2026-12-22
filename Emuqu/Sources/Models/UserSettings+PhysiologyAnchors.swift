@@ -109,3 +109,54 @@ extension UserSettings {
         return baselineByAge * multiplier
     }
 }
+
+/// Where each heart-rate anchor came from, so a report that prints one can
+/// say whether it was measured, entered or estimated.
+struct HeartRateAnchorSources: Equatable, Sendable {
+    enum Source: Equatable, Sendable {
+        /// The user's own entry in Settings.
+        case entered
+        /// Tanaka's 208 − 0.7 × age from the birthday (`MaxHeartRate.tanaka`).
+        case ageFormula
+        /// No entry and no birthday (`MaxHeartRate.defaultWithoutBirthday`).
+        case noBirthdayDefault
+        /// The resting HR of the user's recent nights (`baselineHR`).
+        case overnightBaseline
+        /// No entry and no nights yet: the typical-adult 60 bpm.
+        case typicalAdultDefault
+        /// A share of max HR (`estimatedLTHRFractionOfMaxHR`).
+        case estimatedFromMaxHR
+        /// The estimate's floor, where the share of a low max HR falls under
+        /// it (`effectiveLTHR`).
+        case estimateFloor
+    }
+
+    let maxHR: Source
+    let restingHR: Source
+    let lthr: Source
+}
+
+extension UserSettings {
+    /// The sources of `effectiveMaxHR`, `effectiveRestingHR` and
+    /// `effectiveLTHR`, by the same rules.
+    var heartRateAnchorSources: HeartRateAnchorSources {
+        HeartRateAnchorSources(maxHR: maxHRSource, restingHR: restingHRSource, lthr: lthrSource)
+    }
+
+    private var lthrSource: HeartRateAnchorSources.Source {
+        if hasUserLTHR { return .entered }
+        let fromMax = Int(Double(effectiveMaxHR) * TrainingLoadSeries.HeartRateAnchors.estimatedLTHRFractionOfMaxHR)
+        return effectiveLTHR > fromMax ? .estimateFloor : .estimatedFromMaxHR
+    }
+
+    private var maxHRSource: HeartRateAnchorSources.Source {
+        if (maxHR ?? 0) >= MaxHeartRate.minimumUserEntered { return .entered }
+        return birthday == nil ? .noBirthdayDefault : .ageFormula
+    }
+
+    private var restingHRSource: HeartRateAnchorSources.Source {
+        if let user = userRestingHR, user >= 30 { return .entered }
+        if let baseline = baselineHR, baseline > 30 { return .overnightBaseline }
+        return .typicalAdultDefault
+    }
+}

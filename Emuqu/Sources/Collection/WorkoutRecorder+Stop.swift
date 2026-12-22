@@ -764,7 +764,7 @@ extension WorkoutRecorder {
     /// drop shown from the workout's peak is said as a drop from the peak and
     /// never graded: no band was set on it (register `hrr-from-session-peak`).
     nonisolated static func hrrInterjectionPrompt(samples: [HRRSample], one: HRRSample) -> String {
-        let twoClause = samples.bestAtTwoMinutes.map { " By 2 minutes it had \(heartRateChange($0.shownDrop))." } ?? ""
+        let twoClause = samples.recoveryAtTwoMinutes.map { " By 2 minutes it had \(heartRateChange($0.shownDrop))." } ?? ""
         let fromPeak = one.measuredFrom == .peak
         let reference = fromPeak
             ? "from \(one.referenceHR) bpm, the highest heart rate of the workout, as the user chose in Settings"

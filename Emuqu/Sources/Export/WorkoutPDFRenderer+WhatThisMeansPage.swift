@@ -154,7 +154,7 @@ extension WorkoutPDFRenderer {
         var out: [String] = []
         if let line = hrrWorkingPoint(report.hrrReadings, bundle: bundle) { out.append(line) }
         if let line = alphaWorkingPoint(bundle: bundle) { out.append(line) }
-        if let dec = meta?.decouplingPercent, dec <= WorkoutPDFReport.decouplingDriftPercent {
+        if let dec = meta?.driftDecouplingPercent, dec <= WorkoutPDFReport.decouplingDriftPercent {
             out.append(String(localized: "Pa:Hr decoupling at \(String(format: "%+.1f%%", locale: LanguageManager.appLocale, dec)) — well coupled, fitness held the workload through the whole session.", bundle: bundle))
         }
         if let ef = meta?.efficiencyFactor, ef * 60 >= Self.strongRunningEfficiency,
@@ -188,7 +188,7 @@ extension WorkoutPDFRenderer {
         var out: [String] = []
         let meta = report.session.workoutMetadata
 
-        if let dec = meta?.decouplingPercent, dec > WorkoutPDFReport.decouplingDriftPercent {
+        if let dec = meta?.driftDecouplingPercent, dec > WorkoutPDFReport.decouplingDriftPercent {
             if dec >= 7 {
                 out.append(String(localized: "Pa:Hr decoupling \(String(format: "%+.1f%%", locale: LanguageManager.appLocale, dec)) is past the 7% threshold — meaningful cardiac drift. Most likely cause: dehydration, heat, or under-fueling for this duration.", bundle: bundle))
             } else {
@@ -214,7 +214,7 @@ extension WorkoutPDFRenderer {
         let stats = alpha1Stats()
         var out: [String] = []
         if stats.totalSec > 60 { out.append(tomorrowEffortAdvice(stats: stats, bundle: bundle)) }
-        if let dec = meta?.decouplingPercent, dec > WorkoutPDFReport.decouplingDriftPercent {
+        if let dec = meta?.driftDecouplingPercent, dec > WorkoutPDFReport.decouplingDriftPercent {
             out.append(String(localized: "Decoupling was elevated — front-load fluids and carbs earlier in the next long effort. If heat was a factor, shift the start time earlier.", bundle: bundle))
         }
         // Same gate as the "Watch" bullet: a zero or negative drop is a
@@ -244,21 +244,27 @@ extension WorkoutPDFRenderer {
     static let longAerobicSeconds = 1_200
 
     /// Tomorrow after a long easy session, from the training-load balance
-    /// brought into it (`HRVSession.trainingSnapshot`), shown with its value:
-    /// below the heavy-fatigue line (`TrainingAdviceGate.heavyFatigueTSB`)
+    /// with this session counted (`balanceAfterWorkout`), shown with its
+    /// value: below the heavy-fatigue line (`TrainingAdviceGate.heavyFatigueTSB`)
     /// tomorrow stays easy; otherwise either an easy day or a quality session
     /// fits. The line is judged on the whole number shown. Without a saved
     /// snapshot it says so instead of naming a TSB.
     func longAerobicAdvice(bundle: Bundle) -> String {
-        guard let tsb = report.session.trainingSnapshot?.tsb, tsb.isFinite else {
+        guard let tsb = balanceAfterWorkout(), tsb.isFinite else {
             return String(localized: "Long aerobic session — no training-load balance (TSB) was saved with it, so let tomorrow morning's reading choose between another easy day and a quality session.", bundle: bundle)
         }
         let whole = tsb.rounded()
         let shown = String(format: "%+.0f", locale: LanguageManager.appLocale, whole)
         if whole < TrainingAdviceGate.heavyFatigueTSB {
-            return String(localized: "Long aerobic session on a training-load balance (TSB) of \(shown) — heavy accumulated fatigue, so keep tomorrow easy.", bundle: bundle)
+            return String(localized: "Long aerobic session; with it counted, your training-load balance (TSB) is \(shown) — heavy accumulated fatigue, so keep tomorrow easy.", bundle: bundle)
         }
-        return String(localized: "Long aerobic session on a training-load balance (TSB) of \(shown) — either another easy day or a quality session tomorrow is sustainable.", bundle: bundle)
+        return String(localized: "Long aerobic session; with it counted, your training-load balance (TSB) is \(shown) — either another easy day or a quality session tomorrow is sustainable.", bundle: bundle)
+    }
+
+    /// The balance tomorrow starts from (`TrainingLoadSeries.afterWorkout`);
+    /// nil without a saved snapshot.
+    func balanceAfterWorkout() -> Double? {
+        report.session.trainingSnapshot.map { TrainingLoadSeries.afterWorkout($0, load: report.workoutLoad).tsb }
     }
 }
 

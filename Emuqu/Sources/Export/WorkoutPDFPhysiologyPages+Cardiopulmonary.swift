@@ -45,17 +45,24 @@ extension WorkoutPDFPhysiologyPages {
                             range: ranges[idx], meaning: meanings[idx],
                             at: &y, contentW: contentW)
             }
+            y = renderer.drawWrappedText(
+                String(localized: "Zones are shares of your max heart rate (\(report.userMaxHR) bpm), so they do not locate your thresholds. DFA α1 on the previous page estimates your aerobic threshold from this workout.", bundle: bundle),
+                at: CGPoint(x: report.config.margin, y: y), width: contentW,
+                font: report.config.captionFont, color: report.config.textTertiary, lineHeight: 11
+            )
         }
         y += 6
     }
 
     /// What each zone is actually training — the clinical relevance line.
+    /// The zones are shares of max HR, so no line places a threshold: α1 on
+    /// the page before estimates the aerobic threshold for this workout.
     func zoneMeanings(bundle: Bundle) -> [String] {
         let zoneMeaning: [String] = [
             String(localized: "Recovery / active rest", bundle: bundle),
             String(localized: "Aerobic base · fat oxidation · mitochondrial adaptation", bundle: bundle),
-            String(localized: "Tempo · between aerobic and anaerobic thresholds", bundle: bundle),
-            String(localized: "Threshold · lactate clearance adaptation", bundle: bundle),
+            String(localized: "Tempo · moderately hard", bundle: bundle),
+            String(localized: "Hard · sustained efforts near race pace", bundle: bundle),
             String(localized: "VO₂max · max aerobic power, short-duration tolerance", bundle: bundle)
         ]
         return zoneMeaning
@@ -109,8 +116,9 @@ extension WorkoutPDFPhysiologyPages {
 
     func physiologyRows(bundle: Bundle) -> [(String, String)] {
         var physioRows: [(String, String)] = []
-        if let d = report.session.workoutMetadata?.decouplingPercent {
-            let desc = d <= WorkoutPDFReport.decouplingDriftPercent ? String(localized: "strong aerobic efficiency", bundle: bundle) : d < 7 ? String(localized: "mild drift", bundle: bundle) : String(localized: "significant drift — hydration / fuel / heat review", bundle: bundle)
+        if let meta = report.session.workoutMetadata, let d = meta.decouplingPercent {
+            let desc = !meta.decouplingMeasuresDrift ? String(localized: "pace changed between halves — not a drift reading", bundle: bundle)
+                : d <= WorkoutPDFReport.decouplingDriftPercent ? String(localized: "strong aerobic efficiency", bundle: bundle) : d < 7 ? String(localized: "mild drift", bundle: bundle) : String(localized: "significant drift — hydration / fuel / heat review", bundle: bundle)
             physioRows.append((String(localized: "Pa:Hr decoupling", bundle: bundle), String(localized: "\(String(format: "%+.1f", locale: LanguageManager.appLocale, d)) % (\(desc))", bundle: bundle)))
         }
         if let ef = report.session.workoutMetadata?.efficiencyFactor {
@@ -125,7 +133,9 @@ extension WorkoutPDFPhysiologyPages {
     /// Connects the decoupling number to what it means for training right now.
     func drawDriftTakeaway(at y: inout CGFloat) {
         let bundle = LanguageManager.appBundle
-        if let d = report.session.workoutMetadata?.decouplingPercent {
+        if let meta = report.session.workoutMetadata, meta.decouplingPercent != nil, !meta.decouplingMeasuresDrift {
+            renderer.drawStatusArrow(decouplingPaceChangedSentence(bundle: bundle), kind: .neutral, at: &y)
+        } else if let d = report.session.workoutMetadata?.decouplingPercent {
             if d <= WorkoutPDFReport.decouplingDriftPercent {
                 renderer.drawStatusArrow(String(localized: "Cardiac drift well-controlled — aerobic system handled the workload cleanly", bundle: bundle), kind: .good, at: &y)
             } else if d < 7 {
@@ -135,4 +145,10 @@ extension WorkoutPDFPhysiologyPages {
             }
         }
     }
+}
+
+/// Said in place of a drift reading when the pace changed between the halves
+/// (`WorkoutMetadata.decouplingMeasuresDrift`).
+func decouplingPaceChangedSentence(bundle: Bundle) -> String {
+    String(localized: "Your pace changed between the two halves, so decoupling here does not measure cardiac drift.", bundle: bundle)
 }

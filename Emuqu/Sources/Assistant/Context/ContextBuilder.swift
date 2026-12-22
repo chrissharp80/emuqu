@@ -395,14 +395,14 @@ extension ContextBuilder {
             distanceMeters: meta?.distanceMeters, elevationGainMeters: meta?.elevationGainMeters,
             averageHR: derived.avgHR ?? s.meanHR, maxHRInSession: derived.maxHR,
             averagePaceSecPerKm: paceSecPerKm(distance: meta?.distanceMeters, durationSec: duration),
-            trimp: meta?.luciaTRIMP, hrTSS: meta?.hrTSS, decouplingPercent: meta?.decouplingPercent,
+            trimp: meta?.luciaTRIMP, hrTSS: meta?.hrTSS, decouplingPercent: meta?.driftDecouplingPercent,
             avgMETs: derived.avgMETs, estimatedCalories: WorkoutEnergy.activeKilocalories(of: meta, settingsWeightKg: settings.effectiveBodyWeightKg),
             avgPowerWatts: meta?.averagePowerWatts, normalizedPowerWatts: meta?.normalizedPowerWatts,
             peakPowerWatts: meta?.peakPowerWatts, powerTSS: meta?.powerTSS,
             intensityFactor: meta?.intensityFactor,
             avgCadenceSpm: derived.avgCadenceSpm, alpha1Mean: derived.alpha1Mean,
             hrr1MinDrop: hrr?.bestAtOneMinute?.shownDrop,
-            hrr2MinDrop: hrr?.bestAtTwoMinutes?.shownDrop,
+            hrr2MinDrop: hrr?.recoveryAtTwoMinutes?.shownDrop,
             hrrMeasuredFrom: hrr?.measuredFrom,
             workoutFeeling: meta?.workoutFeeling, workoutFeelingNote: meta?.workoutFeelingNote
         )

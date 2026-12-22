@@ -233,7 +233,7 @@ enum WorkoutAnalysisSnapshotBuilder {
                 total: Int(inputs.durationSec / 60),
                 below: below, between: btwn, above: above, alphaTotal: alphaTotal
             ),
-            decouplingPercent: inputs.decouplingPercent,
+            decouplingPercent: WorkoutAnalyzer.decouplingMeasuresDrift(inputs.samples) ? inputs.decouplingPercent : nil,
             load: inputs.load,
             elevationGain: inputs.elevationGainMeters
         )
@@ -438,7 +438,7 @@ enum WorkoutAnalysisSnapshotBuilder {
         else { return snapshot.howYouDidNarrative ?? "" }
         return buildHowYouDidNarrative(
             bands: Alpha1BandMinutes(total: Int(duration / 60), below: below, between: between, above: above, alphaTotal: below + between + above),
-            decouplingPercent: session.workoutMetadata?.decouplingPercent, load: load,
+            decouplingPercent: session.workoutMetadata?.driftDecouplingPercent, load: load,
             elevationGain: session.workoutMetadata?.elevationGainMeters
         )
     }

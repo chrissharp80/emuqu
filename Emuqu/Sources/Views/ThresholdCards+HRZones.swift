@@ -96,8 +96,8 @@ extension ThresholdCards {
         switch dominant {
         case 1: return String(localized: "Recovery or warm-up effort. Zone 1 builds aerobic base without fatigue cost.", bundle: LanguageManager.appBundle)
         case 2: return String(localized: "Zone-2 base endurance work — improves mitochondrial density and fat oxidation.", bundle: LanguageManager.appBundle)
-        case 3: return String(localized: "Tempo work. Sits between aerobic and anaerobic thresholds.", bundle: LanguageManager.appBundle)
-        case 4: return String(localized: "Threshold intensity. Develops lactate clearance at race-pace efforts.", bundle: LanguageManager.appBundle)
+        case 3: return String(localized: "Tempo work — moderately hard, 70–80% of your max heart rate.", bundle: LanguageManager.appBundle)
+        case 4: return String(localized: "Hard, sustained work near race pace — 80–90% of your max heart rate.", bundle: LanguageManager.appBundle)
         case 5: return String(localized: "VO₂max territory. High physiological cost — short efforts only.", bundle: LanguageManager.appBundle)
         default: return ""
         }

@@ -150,7 +150,8 @@ extension WorkoutStatsCards {
     /// The 1- and 2-minute readings. Measured from Stop they are coloured by
     /// the conventional bands (12 / 8 bpm at one minute, 22 / 16 at two);
     /// measured from the peak no band applies (register
-    /// `hrr-from-session-peak`), so they are not coloured.
+    /// `hrr-from-session-peak`), so they are not coloured. Nor is a 2-minute
+    /// reading taken after the heart rate rose again (`roseAfterFirstMinute`).
     private func hrrValueRow(_ hrrSamples: [HRRSample]?, captureFinished: Bool) -> some View {
         let graded = !hrrMeasuredFromPeak
         return HStack(alignment: .lastTextBaseline, spacing: 24) {
@@ -158,13 +159,15 @@ extension WorkoutStatsCards {
                 label: LocalizedDuration.minutes(1),
                 sample: hrrSamples?.bestAtOneMinute,
                 bands: graded ? (good: 12, ok: 8) : nil,
-                captureFinished: captureFinished
+                captureFinished: captureFinished,
+                showsRate: false
             )
             hrrValueBlock(
                 label: LocalizedDuration.minutes(2),
                 sample: hrrSamples?.bestAtTwoMinutes,
-                bands: graded ? (good: 22, ok: 16) : nil,
-                captureFinished: captureFinished
+                bands: graded && hrrSamples?.roseAfterFirstMinute != true ? (good: 22, ok: 16) : nil,
+                captureFinished: captureFinished,
+                showsRate: hrrSamples?.roseAfterFirstMinute == true
             )
         }
     }
@@ -175,6 +178,9 @@ extension WorkoutStatsCards {
     /// the capture came back empty.
     @ViewBuilder
     private func hrrNarrativeBlock(_ hrrSamples: [HRRSample]?, state: HRRCardState) -> some View {
+        if let samples = hrrSamples, let note = hrrRoseAgainNote(samples, bundle: LanguageManager.appBundle) {
+            hrrNarrativeText(note)
+        }
         if hrrSamples?.bestAtOneMinute != nil, hrrMeasuredFromPeak {
             hrrNarrativeText(Self.hrrFromPeakNarrative)
         } else if let drop = hrrSamples?.bestAtOneMinute.map(stopReferencedDrop) {
@@ -243,26 +249,30 @@ extension WorkoutStatsCards {
         label: String,
         sample: HRRSample?,
         bands: (good: Int, ok: Int)?,
-        captureFinished: Bool
+        captureFinished: Bool,
+        showsRate: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label.uppercased())
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(AppTheme.textTertiary)
             if let s = sample {
-                hrrReading(s, bands: bands)
+                hrrReading(s, bands: bands, showsRate: showsRate)
             } else {
                 hrrPlaceholder(captureFinished: captureFinished)
             }
         }
     }
 
-    private func hrrReading(_ s: HRRSample, bands: (good: Int, ok: Int)?) -> some View {
+    /// The drop, or with `showsRate` the heart rate itself: a 2-minute
+    /// reading taken after the heart rate rose again is no drop
+    /// (`roseAfterFirstMinute`).
+    private func hrrReading(_ s: HRRSample, bands: (good: Int, ok: Int)?, showsRate: Bool) -> some View {
         let drop = stopReferencedDrop(s)
         let color = bands.map { hrrColor(drop: drop, good: $0.good, ok: $0.ok) } ?? AppTheme.textPrimary
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text("\(drop)")
+                Text("\(showsRate ? s.hr : drop)")
                     .scaledFont(size: 32, weight: .semibold)
                     .foregroundStyle(color)
                 Text(String(localized: "bpm", bundle: LanguageManager.appBundle))

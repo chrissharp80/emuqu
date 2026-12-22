@@ -139,6 +139,9 @@ final class WorkoutReportSmokeTests: XCTestCase {
             userMaxHR: 190,
             userRestingHR: 50,
             userLTHR: 168,
+            anchorSources: HeartRateAnchorSources(maxHR: .entered, restingHR: .entered, lthr: .entered),
+            loadAnchors: TrainingLoadSeries.HeartRateAnchors(restingHR: 50, maxHR: 190, lthr: 168),
+            loadFTP: .none,
             userBodyWeightKg: AppDependencies.current.app.settingsManager.settingsSnapshot.effectiveBodyWeightKg,
             units: units,
             hrrBaseline: .stop
@@ -222,6 +225,8 @@ final class WorkoutReportSmokeTests: XCTestCase {
             userMaxHR: 190,
             userRestingHR: 50,
             userLTHR: 168,
+            anchorSources: HeartRateAnchorSources(maxHR: .entered, restingHR: .entered, lthr: .entered),
+            loadAnchors: TrainingLoadSeries.HeartRateAnchors(restingHR: 50, maxHR: 190, lthr: 168),
             userBodyWeightKg: AppDependencies.current.app.settingsManager.settingsSnapshot.effectiveBodyWeightKg,
             units: .metric,
             hrrBaseline: .stop,

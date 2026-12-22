@@ -106,6 +106,9 @@ struct WorkoutNamespace: FactNamespaceResolver {
             ("trimp", meta?.luciaTRIMP.map(FactValue.double)),
             ("hr_tss", meta?.hrTSS.map(FactValue.double)),
             ("decoupling_percent", meta?.decouplingPercent.map(FactValue.double)),
+            // False when the pace changed between the halves: the percent is
+            // then no cardiac-drift reading (`decouplingMeasuresDrift`).
+            ("decoupling_measures_drift", meta.flatMap { $0.decouplingPercent == nil ? nil : FactValue.boolean($0.decouplingMeasuresDrift) }),
             ("efficiency_factor", meta?.efficiencyFactor.map(FactValue.double)),
             ("intensity_factor", meta?.intensityFactor.map(FactValue.double)),
             ("variability_index", meta?.variabilityIndex.map(FactValue.double)),
@@ -459,8 +462,19 @@ struct WorkoutNamespace: FactNamespaceResolver {
         dropValue(samples?.bestAtOneMinute, detail: "no 1-min HRR sample captured")
     }
 
+    /// A 2-minute reading taken after the heart rate rose again is no
+    /// recovery reading (`roseAfterFirstMinute`), so it comes as a record
+    /// that says so.
     private static func twoMinuteDrop(_ samples: [HRRSample]?) -> FactValue {
-        dropValue(samples?.bestAtTwoMinutes, detail: "no 2-min HRR sample captured")
+        guard let samples, samples.roseAfterFirstMinute, let two = samples.bestAtTwoMinutes else {
+            return dropValue(samples?.bestAtTwoMinutes, detail: "no 2-min HRR sample captured")
+        }
+        return .record([
+            "drop_bpm": .integer(two.shownDrop),
+            "heart_rate_bpm": .integer(two.hr),
+            "heart_rate_rose_after_first_minute": .boolean(true),
+            "is_recovery_reading": .boolean(false)
+        ])
     }
 
     /// The drop in bpm. A drop shown from the workout's peak comes as a

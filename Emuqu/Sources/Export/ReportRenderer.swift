@@ -48,6 +48,10 @@ enum ReportRenderer {
         let maxHR: Int
         let restingHR: Int
         let lthr: Int
+        /// Where `maxHR`, `restingHR` and `lthr` came from.
+        let anchorSources: HeartRateAnchorSources
+        /// The anchors the training-load series scores a workout at.
+        let loadAnchors: TrainingLoadSeries.HeartRateAnchors
         /// The workout pages' calorie estimate.
         let bodyWeightKg: Double
         let units: UnitsPreference
@@ -63,7 +67,7 @@ enum ReportRenderer {
         static func from(_ settings: UserSettings, units: UnitsPreference) -> Profile {
             Profile(
                 maxHR: settings.effectiveMaxHR, restingHR: settings.effectiveRestingHR, lthr: settings.effectiveLTHR,
-                bodyWeightKg: settings.effectiveBodyWeightKg, units: units, sleepSchedule: settings.sleepSchedule,
+                anchorSources: settings.heartRateAnchorSources, loadAnchors: WorkoutLoadRestingHR.anchors(for: settings), bodyWeightKg: settings.effectiveBodyWeightKg, units: units, sleepSchedule: settings.sleepSchedule,
                 hrrBaseline: settings.hrrBaseline, temperatureUnit: settings.temperatureUnit, loadFTP: .current(settings)
             )
         }
@@ -131,6 +135,8 @@ enum ReportRenderer {
             userMaxHR: profile.maxHR,
             userRestingHR: profile.restingHR,
             userLTHR: profile.lthr,
+            anchorSources: profile.anchorSources,
+            loadAnchors: profile.loadAnchors,
             userBodyWeightKg: profile.bodyWeightKg,
             units: profile.units,
             hrrBaseline: profile.hrrBaseline,
@@ -149,6 +155,9 @@ enum ReportRenderer {
             userMaxHR: profile.maxHR,
             userRestingHR: profile.restingHR,
             userLTHR: profile.lthr,
+            anchorSources: profile.anchorSources,
+            loadAnchors: profile.loadAnchors,
+            loadFTP: profile.loadFTP,
             userBodyWeightKg: profile.bodyWeightKg,
             units: profile.units,
             hrrBaseline: profile.hrrBaseline

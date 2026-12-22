@@ -676,6 +676,36 @@ enum WorkoutAnalyzer {
         }
     }
 
+    /// Friel's 5% decoupling line, applied to the pace too: decoupling
+    /// compares pace per beat between the halves, so it reads drift only when
+    /// the pace was held. Halves whose pace differs by more than the drift the
+    /// ratio reads cannot tell drift from pacing.
+    static let decouplingSteadyPacePercent = 5.0
+
+    /// The second half's average speed against the first's, in percent, by
+    /// time from the first sample with a distance to the last; nil without
+    /// distance in both halves.
+    static func halfPaceChangePercent(_ samples: [WorkoutSample]) -> Double? {
+        let moving = samples.filter { $0.distanceMeters != nil }
+        guard let first = moving.first, let last = moving.last, last.offsetSec > first.offsetSec else { return nil }
+        let midOffset = first.offsetSec + (last.offsetSec - first.offsetSec) / 2
+        guard let mid = moving.first(where: { $0.offsetSec >= midOffset }),
+              mid.offsetSec > first.offsetSec, last.offsetSec > mid.offsetSec,
+              let d0 = first.distanceMeters, let d1 = mid.distanceMeters, let d2 = last.distanceMeters else { return nil }
+        let firstSpeed = (d1 - d0) / Double(mid.offsetSec - first.offsetSec)
+        let secondSpeed = (d2 - d1) / Double(last.offsetSec - mid.offsetSec)
+        guard firstSpeed > 0 else { return nil }
+        return (secondSpeed - firstSpeed) / firstSpeed * 100
+    }
+
+    /// Whether decoupling over `samples` reads drift: the pace changed by no
+    /// more than `decouplingSteadyPacePercent` between the halves. True when
+    /// the samples hold too little distance to tell.
+    static func decouplingMeasuresDrift(_ samples: [WorkoutSample]) -> Bool {
+        guard let change = halfPaceChangePercent(samples) else { return true }
+        return abs(change) <= decouplingSteadyPacePercent
+    }
+
     /// Shortest moving time decoupling is reported for, live or finished.
     static let decouplingMinimumMovingSeconds = 300
     /// Shortest moving distance decoupling is reported for.

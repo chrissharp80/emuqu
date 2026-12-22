@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		EF850894000 /* ReportReadingsMatchWhatTheyShowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF454677001 /* ReportReadingsMatchWhatTheyShowTests.swift */; };
+		CK231376001 /* HRRRoseAgainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK836944001 /* HRRRoseAgainTests.swift */; };
 		EF673577000 /* TestCollectorStores.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1265291000 /* TestCollectorStores.swift */; };
 		P2216977000 /* ImportViewModelPipelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF484807000 /* ImportViewModelPipelineTests.swift */; };
 		P2955051001 /* PulledWorkoutFiguresTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB616704000 /* PulledWorkoutFiguresTests.swift */; };
@@ -2157,6 +2159,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		EF454677001 /* ReportReadingsMatchWhatTheyShowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReportReadingsMatchWhatTheyShowTests.swift"; sourceTree = "<group>"; };
+		CK836944001 /* HRRRoseAgainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HRRRoseAgainTests.swift"; sourceTree = "<group>"; };
 		A1265291000 /* TestCollectorStores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TestCollectorStores.swift"; sourceTree = "<group>"; };
 		EF484807000 /* ImportViewModelPipelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ImportViewModelPipelineTests.swift"; sourceTree = "<group>"; };
 		OB616704000 /* PulledWorkoutFiguresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PulledWorkoutFiguresTests.swift"; sourceTree = "<group>"; };
@@ -4559,7 +4563,9 @@ OB194889000 /* CoachCueSpeech.swift */,
 		A0000000004 /* EmuquTests */ = {
 			isa = PBXGroup;
 			children = (
-																																																																																																																																																																																																																																																																																																																																																																																																																																																								EF484807000 /* ImportViewModelPipelineTests.swift */,
+																																																																																																																																																																																																																																																																																																																																																																																																																																																																EF454677001 /* ReportReadingsMatchWhatTheyShowTests.swift */,
+CK836944001 /* HRRRoseAgainTests.swift */,
+EF484807000 /* ImportViewModelPipelineTests.swift */,
 OB616704000 /* PulledWorkoutFiguresTests.swift */,
 EF658491000 /* CloudSessionPayloadMotionAndProfileTests.swift */,
 P2260981000 /* LiveCoachingSharingTests.swift */,
@@ -8418,7 +8424,9 @@ A1284412001 /* ExportFile.swift in Sources */,
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																												EF673577000 /* TestCollectorStores.swift in Sources */,
+																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																																				EF850894000 /* ReportReadingsMatchWhatTheyShowTests.swift in Sources */,
+CK231376001 /* HRRRoseAgainTests.swift in Sources */,
+EF673577000 /* TestCollectorStores.swift in Sources */,
 P2216977000 /* ImportViewModelPipelineTests.swift in Sources */,
 P2955051001 /* PulledWorkoutFiguresTests.swift in Sources */,
 OB683894000 /* CloudSessionPayloadMotionAndProfileTests.swift in Sources */,

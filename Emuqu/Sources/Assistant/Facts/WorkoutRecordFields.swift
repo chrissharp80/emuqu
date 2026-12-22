@@ -14,7 +14,8 @@ enum WorkoutRecordFields {
 
     /// `WorkoutNamespace.deepDiveRecord` plus the same-day fields.
     static let deepDiveNames: [String] = [
-        "session_id", "date", "sport", "trimp", "hr_tss", "decoupling_percent", "efficiency_factor", "intensity_factor",
+        "session_id", "date", "sport", "trimp", "hr_tss", "decoupling_percent", "decoupling_measures_drift", "efficiency_factor",
+        "intensity_factor",
         "variability_index", "recognized_route", "partial_data_reason", "elevation_loss_meters",
         "seconds_in_easy_α1", "seconds_in_threshold_α1", "seconds_in_hard_α1", "first_at1_crossing_offset_sec",
         "first_at1_crossing_hr", "dominant_α1_band", "session_effort", "dominant_hr_zone", "estimated_total_calories",

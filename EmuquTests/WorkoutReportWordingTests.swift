@@ -26,6 +26,8 @@ final class WorkoutReportWordingTests: XCTestCase {
     private func report(_ session: HRVSession) -> WorkoutPDFReport {
         WorkoutPDFReport(
             session: session, track: [], userMaxHR: 190, userRestingHR: 50, userLTHR: 168,
+            anchorSources: HeartRateAnchorSources(maxHR: .entered, restingHR: .entered, lthr: .entered),
+            loadAnchors: TrainingLoadSeries.HeartRateAnchors(restingHR: 50, maxHR: 190, lthr: 168), loadFTP: .none,
             userBodyWeightKg: 70, units: .metric, hrrBaseline: .stop
         )
     }
@@ -74,12 +76,38 @@ final class WorkoutReportWordingTests: XCTestCase {
 
     // MARK: - Tomorrow after a long easy session
 
-    func testLongAerobicAdviceShowsTheTSBItDependsOn() {
-        let fresh = report(session(samples: easySamples(), trainingSnapshot: training(tsb: 4))).drawing.longAerobicAdvice(bundle: LanguageManager.appBundle)
-        XCTAssertTrue(fresh.contains(String(format: "%+.0f", locale: LanguageManager.appLocale, 4.0)), fresh)
-        let tired = report(session(samples: easySamples(), trainingSnapshot: training(tsb: -22))).drawing.longAerobicAdvice(bundle: LanguageManager.appBundle)
-        XCTAssertTrue(tired.contains(String(format: "%+.0f", locale: LanguageManager.appLocale, -22.0)), tired)
+    func testLongAerobicAdviceShowsTheTSBItDependsOn() throws {
+        let freshPDF = report(session(samples: easySamples(), trainingSnapshot: training(tsb: 4)))
+        let fresh = freshPDF.drawing.longAerobicAdvice(bundle: LanguageManager.appBundle)
+        let freshAfter = try XCTUnwrap(freshPDF.drawing.balanceAfterWorkout())
+        XCTAssertTrue(fresh.contains(String(format: "%+.0f", locale: LanguageManager.appLocale, freshAfter.rounded())), fresh)
+        let tiredPDF = report(session(samples: easySamples(), trainingSnapshot: training(tsb: -22)))
+        let tired = tiredPDF.drawing.longAerobicAdvice(bundle: LanguageManager.appBundle)
+        let tiredAfter = try XCTUnwrap(tiredPDF.drawing.balanceAfterWorkout())
+        XCTAssertTrue(tired.contains(String(format: "%+.0f", locale: LanguageManager.appLocale, tiredAfter.rounded())), tired)
         XCTAssertNotEqual(fresh, tired)
+    }
+
+    /// The reported walk: −12 saved at Stop, before the walk counted, and an
+    /// hrTSS of 44. Tomorrow starts from the balance with the walk in it.
+    func testTomorrowsBalanceCountsTheWorkoutItFollows() throws {
+        var walk = session(samples: easySamples(), trainingSnapshot: TrainingContext(
+            atl: 44, ctl: 32, tsb: -12, yesterdayTrimp: 0, vo2Max: nil, daysSinceHardWorkout: nil, recentWorkouts: nil
+        ))
+        walk.workoutMetadata?.hrTSS = 44
+        let pdf = report(walk)
+        XCTAssertEqual(pdf.workoutLoad, 44, accuracy: 0.001)
+        let after = try XCTUnwrap(pdf.drawing.balanceAfterWorkout())
+        XCTAssertEqual(after, -12 - 44 * (exp(-1.0 / 42) - exp(-1.0 / 7)), accuracy: 0.001)
+        XCTAssertLessThan(after, -12, "a workout lowers the balance it is added to")
+    }
+
+    func testAddingALoadStepsTheDayItWasLeftOutOf() {
+        let day = TrainingLoadSeries.Point(atl: 30, ctl: 40)
+        let withLoad = day.stepped(load: 60)
+        let stepThenAdd = TrainingLoadSeries.adding(load: 60, to: day.stepped(load: 0))
+        XCTAssertEqual(stepThenAdd.atl, withLoad.atl, accuracy: 1e-9)
+        XCTAssertEqual(stepThenAdd.ctl, withLoad.ctl, accuracy: 1e-9)
     }
 
     func testLongAerobicAdviceNamesNoTSBWithoutASavedSnapshot() {

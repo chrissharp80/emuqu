@@ -188,15 +188,23 @@ extension ReportSectionRenderer {
 /// beats, so it says so rather than printing "0.0 min (0 beats)" above
 /// populated HR figures.
 private func headerSessionInfoText(session: HRVSession) -> String {
-    let dateFormatter = DateFormatter()
-    dateFormatter.locale = LanguageManager.appLocale
-    dateFormatter.dateStyle = .medium
-    dateFormatter.timeStyle = .short
-
     let totalBeats = session.rrSeries?.points.count ?? 0
-    let reportDate = session.endDate ?? session.startDate
+    let span = reportSessionSpan(start: session.startDate, end: session.endDate)
     let infoText = totalBeats > 0
-        ? String(localized: "Date: \(dateFormatter.string(from: reportDate))  •  Recording: \(String(format: "%.1f", locale: LanguageManager.appLocale, session.rrSeries?.durationMinutes ?? 0)) min (\(totalBeats) beats)", bundle: LanguageManager.appBundle)
-        : String(localized: "Date: \(dateFormatter.string(from: reportDate))  •  Summary import (no raw beat data)", bundle: LanguageManager.appBundle)
+        ? String(localized: "Date: \(span)  •  Recording: \(String(format: "%.1f", locale: LanguageManager.appLocale, session.rrSeries?.durationMinutes ?? 0)) min (\(totalBeats) beats)", bundle: LanguageManager.appBundle)
+        : String(localized: "Date: \(span)  •  Summary import (no raw beat data)", bundle: LanguageManager.appBundle)
     return infoText
+}
+
+/// The recording from start to end in the app's language, "Dec 21, 2026,
+/// 7:58 PM – Dec 22, 2026, 1:51 AM": a night spans two dates, and its end
+/// alone dates it by the morning it was read. The start alone when it has no
+/// end yet.
+func reportSessionSpan(start: Date, end: Date?) -> String {
+    let formatter = DateIntervalFormatter()
+    formatter.locale = LanguageManager.appLocale
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .short
+    guard let end, end > start else { return formatter.string(from: start, to: start) }
+    return formatter.string(from: start, to: end)
 }

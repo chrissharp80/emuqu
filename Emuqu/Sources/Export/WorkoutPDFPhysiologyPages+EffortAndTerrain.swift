@@ -42,7 +42,9 @@ extension WorkoutPDFPhysiologyPages {
         let legendItems: [(UIColor, String)] = [
             (report.config.sage, String(localized: "Easy · below aerobic threshold (α1 ≥ 0.75)", bundle: bundle)),
             (.systemYellow, String(localized: "Threshold · between LT1 and LT2 (0.50–0.75)", bundle: bundle)),
-            (.orange, String(localized: "Hard · above anaerobic threshold (< 0.50)", bundle: bundle))
+            (.orange, String(localized: "Hard · above anaerobic threshold (< 0.50)", bundle: bundle)),
+            // `alphaBandLookup`'s colour before the first α1 reading.
+            (report.config.textTertiary, String(localized: "No α1 reading for this stretch", bundle: bundle))
         ]
         for item in legendItems {
             let box = CGRect(x: report.config.margin, y: y + 4, width: 14, height: 4)

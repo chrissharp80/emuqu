@@ -16,7 +16,7 @@ extension CoachReportGenerator {
         // quoted with it.
         let measured = one.provenance == .healthKitComputed
             ? String(localized: "**Recovery:** Apple Health recorded a \(drop) bpm drop in the first minute after the workout.", bundle: LanguageManager.appBundle)
-            : stopRecoveryLine(one, two: hrr.bestAtTwoMinutes)
+            : stopRecoveryLine(one, two: hrr.recoveryAtTwoMinutes)
         // As on the PDF, a drop of zero or less is not read against the bands.
         guard drop > 0 else { return measured }
         return measured + " " + hrrRecoverySentence(oneMinuteDrop: drop)
@@ -24,7 +24,8 @@ extension CoachReportGenerator {
 
     /// The first minute after Stop as it went: a drop, or no drop, or a rise
     /// when the heart rate one minute on was above the rate at Stop. The
-    /// two-minute drop is added only when there is one.
+    /// two-minute drop is added only when there is one and the heart rate
+    /// did not rise again after the first minute (`recoveryAtTwoMinutes`).
     private static func stopRecoveryLine(_ one: HRRSample, two: HRRSample?) -> String {
         let (drop, peak, after) = (one.shownDrop, one.referenceHR, one.hr)
         if drop < 0 {
@@ -48,7 +49,7 @@ extension CoachReportGenerator {
         if one.provenance == .healthKitComputed {
             return String(localized: "**Recovery:** Measured from your peak heart rate of \(peak) bpm with Apple Health's one-minute value, your heart rate fell \(drop) bpm in the first minute.", bundle: LanguageManager.appBundle)
         }
-        return hrr.bestAtTwoMinutes.map {
+        return hrr.recoveryAtTwoMinutes.map {
             String(localized: "**Recovery:** Measured from your peak heart rate of \(peak) bpm, your heart rate was \(after) bpm one minute after you stopped, \(drop) bpm lower, and \($0.shownDrop) bpm lower by two minutes.", bundle: LanguageManager.appBundle)
         } ?? String(localized: "**Recovery:** Measured from your peak heart rate of \(peak) bpm, your heart rate was \(after) bpm one minute after you stopped, \(drop) bpm lower.", bundle: LanguageManager.appBundle)
     }

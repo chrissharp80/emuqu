@@ -121,12 +121,9 @@ extension DeepDiveReportRenderer {
     private func sampleEntropyRow(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveMetric? {
         guard let se = nl.sampleEntropy else { return nil }
         return DeepDiveMetric(
-            name: String(localized: "Sample Entropy", bundle: bundle), value: String(format: "%.3f", locale: LanguageManager.appLocale, se),
+            name: String(localized: "Sample Entropy", bundle: bundle), value: reportNumber(se, fractionDigits: 3, keeping: { sampleEntropyReading($0, bundle: bundle) }),
             explanation: String(localized: "Measures unpredictability/complexity of the RR series. Higher entropy = more complex, irregular patterns. Lower entropy = more regular, template-like patterns, which often follow heavy training load, stress or short sleep. Unlike approximate entropy, sample entropy avoids self-matching bias. Typical range during sleep: 0.8–2.0.", bundle: bundle),
-            interpretation: banded(se, [
-                (1.0, String(localized: "Higher complexity", bundle: bundle)),
-                (0.5, String(localized: "Moderate complexity", bundle: bundle))
-            ], else: String(localized: "Lower — more regular than usual; compare with your own trend", bundle: bundle))
+            interpretation: sampleEntropyReading(se, bundle: bundle)
         )
     }
 
@@ -199,6 +196,94 @@ private func bandedAscending(_ value: Double, _ cases: [(Double, String)], else 
     return fallback
 }
 
+func sampleEntropyReading(_ se: Double, bundle: Bundle) -> String {
+    banded(se, [
+        (1.0, String(localized: "Higher complexity", bundle: bundle)),
+        (0.5, String(localized: "Moderate complexity", bundle: bundle))
+    ], else: String(localized: "Lower — more regular than usual; compare with your own trend", bundle: bundle))
+}
+
+func triangularIndexReading(_ tri: Double, bundle: Bundle) -> String {
+    banded(tri, [
+        (20, String(localized: "Above 20", bundle: bundle)),
+        (10, String(localized: "Moderate — some variability present", bundle: bundle))
+    ], else: String(localized: "Below 10 — lower than typical; compare with your own trend", bundle: bundle))
+}
+
+func vlfReading(_ vlf: Double, bundle: Bundle) -> String {
+    banded(vlf, [
+        (500, String(localized: "Above 500 ms²", bundle: bundle)),
+        (100, String(localized: "Moderate VLF", bundle: bundle))
+    ], else: String(localized: "Low VLF — read it against your own recent nights", bundle: bundle))
+}
+
+func hfReading(_ hf: Double, bundle: Bundle) -> String {
+    banded(hf, [
+        (300, String(localized: "Strong HF power — robust parasympathetic activity", bundle: bundle)),
+        (100, String(localized: "Moderate parasympathetic activity", bundle: bundle))
+    ], else: String(localized: "Low HF — reduced vagal modulation", bundle: bundle))
+}
+
+/// A position in the 0.5–2.0 resting range the Metric Guide quotes, not a
+/// nervous-system state: LF is not a sympathetic signal (Billman 2013).
+func lfHfReading(_ ratio: Double, bundle: Bundle) -> String {
+    if ratio < 0.5 { return String(localized: "Below 0.5 — HF power well above LF", bundle: bundle) }
+    if ratio <= 2.0 { return String(localized: "0.5–2.0 — the usual resting range", bundle: bundle) }
+    return String(localized: "Above 2.0 — LF power well above HF; slow breathing raises it", bundle: bundle)
+}
+
+func totalPowerReading(_ totalPower: Double, bundle: Bundle) -> String {
+    banded(totalPower, [
+        (2000, String(localized: "Strong total power — robust autonomic regulation", bundle: bundle)),
+        (500, String(localized: "Moderate overall variability", bundle: bundle))
+    ], else: String(localized: "Low total power — reduced autonomic modulation", bundle: bundle))
+}
+
+/// HF n.u. against the share typical during sleep the row's explanation
+/// quotes. One short window does not settle autonomic balance, and breathing
+/// rate moves it as much as vagal activity, so it names no nervous-system
+/// state.
+func normalizedUnitsReading(hfNu: Double, bundle: Bundle) -> String {
+    hfNu > 50
+        ? String(localized: "HF above 50% — the share typical during sleep", bundle: bundle)
+        : String(localized: "HF at or below 50% — less than typical during sleep; breathing rate moves it as much as vagal activity", bundle: bundle)
+}
+
+func stressIndexReading(_ si: Double, bundle: Bundle) -> String {
+    bandedAscending(si, [
+        (HRVThresholds.stressIndexLow, String(localized: "Low stress — parasympathetic-dominant state", bundle: bundle)),
+        (HRVThresholds.stressIndexNormal, String(localized: "Normal range", bundle: bundle)),
+        (HRVThresholds.stressIndexElevated, String(localized: "Elevated — sympathetic activation present", bundle: bundle))
+    ], else: String(localized: "High stress index — significant sympathetic drive", bundle: bundle))
+}
+
+func pnsIndexReading(_ pns: Double, bundle: Bundle) -> String {
+    banded(pns, [
+        (1.0, String(localized: "Excellent — well above average parasympathetic activity", bundle: bundle)),
+        (0, String(localized: "Above average", bundle: bundle)),
+        (-1.0, String(localized: "Below average — vagal tone could be stronger", bundle: bundle))
+    ], else: String(localized: "Low — parasympathetic activity significantly reduced", bundle: bundle))
+}
+
+func snsIndexReading(_ sns: Double, bundle: Bundle) -> String {
+    bandedAscending(sns, [
+        (-1.0, String(localized: "Very low sympathetic — deep recovery state", bundle: bundle)),
+        (0, String(localized: "Low sympathetic — expected during rest", bundle: bundle)),
+        (1.0, String(localized: "Moderately elevated — some sympathetic tone", bundle: bundle))
+    ], else: String(localized: "Elevated — sympathetic activation present during rest", bundle: bundle))
+}
+
+func readinessReading(_ readiness: Double, bundle: Bundle) -> String {
+    if readiness >= 7.0 {
+        return String(
+            localized: "High readiness — strong underlying capacity. This reads capacity, not today's recovery; check your Recovery score before going hard.",
+            bundle: bundle
+        )
+    }
+    if readiness >= 4.5 { return String(localized: "Moderate readiness — listen to your body", bundle: bundle) }
+    return String(localized: "Low readiness — prioritize recovery today", bundle: bundle)
+}
+
 /// SDNN, pNN50, SDSD and mean RR / mean HR are marked, and not read, when
 /// they are estimates.
 private func timeDomainRows(result: HRVAnalysisResult, session: HRVSession, bundle: Bundle) -> [DeepDiveReportRenderer.DeepDiveMetric] {
@@ -228,7 +313,7 @@ private func estimable(
 private func rmssdRow(result: HRVAnalysisResult, session: HRVSession, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     let td = result.timeDomain
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: "RMSSD", value: String(format: "%.1f ms", locale: LanguageManager.appLocale, td.rmssd),
+        name: "RMSSD", value: "\(reportNumber(td.rmssd, fractionDigits: 1, keeping: { interpretRMSSD($0, session: session) })) ms",
         explanation: rmssdExplanation(result: result, session: session, bundle: bundle),
         interpretation: interpretRMSSD(td.rmssd, session: session)
     )
@@ -257,7 +342,7 @@ func analysisWindowSeconds(_ result: HRVAnalysisResult) -> Int? {
 
 private func sdnnRow(td: TimeDomainMetrics, session: HRVSession, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     DeepDiveReportRenderer.DeepDiveMetric(
-        name: "SDNN", value: String(format: "%.1f ms", locale: LanguageManager.appLocale, td.sdnn),
+        name: "SDNN", value: "\(reportNumber(td.sdnn, fractionDigits: 1, keeping: interpretSDNN)) ms",
         explanation: String(localized: "Standard deviation of all normal-to-normal intervals — total HRV power reflecting both sympathetic and parasympathetic contributions. In short recordings (<5 min), SDNN primarily reflects parasympathetic modulation. In 24-hour recordings, it also captures circadian and thermoregulatory rhythms.", bundle: bundle),
         interpretation: interpretSDNN(td.sdnn)
     )
@@ -265,7 +350,7 @@ private func sdnnRow(td: TimeDomainMetrics, session: HRVSession, bundle: Bundle)
 
 private func meanRRRow(td: TimeDomainMetrics, session: HRVSession, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Mean RR / Mean HR", bundle: bundle), value: String(format: "%.1f ms / %.0f bpm", locale: LanguageManager.appLocale, td.meanRR, td.meanHR),
+        name: String(localized: "Mean RR / Mean HR", bundle: bundle), value: "\(String(format: "%.1f", locale: LanguageManager.appLocale, td.meanRR)) ms / \(reportNumber(td.meanHR, fractionDigits: 0, keeping: interpretMeanHR)) bpm",
         explanation: String(localized: "Average interval between heartbeats and corresponding heart rate during the analysis window. Lower resting HR generally indicates better cardiovascular fitness and parasympathetic dominance, though individual baselines vary significantly.", bundle: bundle),
         interpretation: interpretMeanHR(td.meanHR)
     )
@@ -273,7 +358,7 @@ private func meanRRRow(td: TimeDomainMetrics, session: HRVSession, bundle: Bundl
 
 private func pnn50Row(td: TimeDomainMetrics, session: HRVSession, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     DeepDiveReportRenderer.DeepDiveMetric(
-        name: "pNN50", value: String(format: "%.1f%%", locale: LanguageManager.appLocale, td.pnn50),
+        name: "pNN50", value: "\(reportNumber(td.pnn50, fractionDigits: 1, keeping: interpretPNN50))%",
         explanation: String(localized: "Percentage of successive RR intervals differing by more than 50ms — a simple parasympathetic marker that correlates strongly with RMSSD. Values above 20% suggest strong vagal tone; below 5% suggest reduced beat-to-beat variability, often seen with heavy training load, poor sleep, or stress.", bundle: bundle),
         interpretation: interpretPNN50(td.pnn50)
     )
@@ -290,12 +375,9 @@ private func sdsdRow(td: TimeDomainMetrics, session: HRVSession, bundle: Bundle)
 private func triangularIndexRow(td: TimeDomainMetrics, session: HRVSession, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let tri = td.triangularIndex else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "HRV Triangular Index", bundle: bundle), value: String(format: "%.1f", locale: LanguageManager.appLocale, tri),
+        name: String(localized: "HRV Triangular Index", bundle: bundle), value: reportNumber(tri, fractionDigits: 1, keeping: { triangularIndexReading($0, bundle: bundle) }),
         explanation: String(localized: "Geometrical measure: total number of NN intervals divided by the height of the NN interval histogram. Less sensitive to ectopic beats than RMSSD/SDNN because it uses the distribution shape rather than individual intervals. Values above 20 are common in adults at rest.", bundle: bundle),
-        interpretation: banded(tri, [
-            (20, String(localized: "Above 20", bundle: bundle)),
-            (10, String(localized: "Moderate — some variability present", bundle: bundle))
-        ], else: String(localized: "Below 10 — lower than typical; compare with your own trend", bundle: bundle))
+        interpretation: triangularIndexReading(tri, bundle: bundle)
     )
 }
 
@@ -313,12 +395,9 @@ private func frequencyDomainRows(fd: FrequencyDomainMetrics, bundle: Bundle) -> 
 private func vlfRow(fd: FrequencyDomainMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let vlf = fd.vlf else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "VLF (Very Low Frequency)", bundle: bundle), value: String(format: "%.0f ms²", locale: LanguageManager.appLocale, vlf),
+        name: String(localized: "VLF (Very Low Frequency)", bundle: bundle), value: "\(reportNumber(vlf, fractionDigits: 0, keeping: { vlfReading($0, bundle: bundle) })) ms²",
         explanation: String(localized: "0.003–0.04 Hz band. Reflects thermoregulatory, hormonal, and renin-angiotensin system activity. In overnight recordings, it captures slow oscillations in autonomic outflow.", bundle: bundle),
-        interpretation: banded(vlf, [
-            (500, String(localized: "Above 500 ms²", bundle: bundle)),
-            (100, String(localized: "Moderate VLF", bundle: bundle))
-        ], else: String(localized: "Low VLF — read it against your own recent nights", bundle: bundle))
+        interpretation: vlfReading(vlf, bundle: bundle)
     )
 }
 
@@ -332,48 +411,42 @@ private func lfRow(fd: FrequencyDomainMetrics, bundle: Bundle) -> DeepDiveReport
 
 private func hfRow(fd: FrequencyDomainMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "HF (High Frequency)", bundle: bundle), value: String(format: "%.0f ms²", locale: LanguageManager.appLocale, fd.hf),
+        name: String(localized: "HF (High Frequency)", bundle: bundle), value: "\(reportNumber(fd.hf, fractionDigits: 0, keeping: { hfReading($0, bundle: bundle) })) ms²",
         explanation: String(localized: "0.15–0.40 Hz band. Driven almost entirely by parasympathetic (vagal) activity at the respiratory frequency. This is the frequency-domain equivalent of RMSSD. Tracks respiratory sinus arrhythmia — the natural HR acceleration during inhalation and deceleration during exhalation.", bundle: bundle),
-        interpretation: banded(fd.hf, [
-            (300, String(localized: "Strong HF power — robust parasympathetic activity", bundle: bundle)),
-            (100, String(localized: "Moderate parasympathetic activity", bundle: bundle))
-        ], else: String(localized: "Low HF — reduced vagal modulation", bundle: bundle))
+        interpretation: hfReading(fd.hf, bundle: bundle)
     )
 }
 
 private func lfHfRatioRow(fd: FrequencyDomainMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let ratio = fd.lfHfRatio else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "LF/HF Ratio", bundle: bundle), value: String(format: "%.2f", locale: LanguageManager.appLocale, ratio),
-        explanation: String(localized: "Traditionally interpreted as 'sympathovagal balance' but this model is oversimplified (Billman 2013). During sleep, low ratios (<1.0) are expected as parasympathetic activity dominates. Very high ratios (>4.0) during rest may indicate sympathetic activation from stress, dehydration, or incomplete recovery. Best interpreted alongside absolute power values.", bundle: bundle),
-        interpretation: bandedAscending(ratio, [
-            (1.0, String(localized: "Parasympathetic-dominant — expected during quality sleep", bundle: bundle)),
-            (2.5, String(localized: "Balanced — normal range", bundle: bundle))
-        ], else: String(localized: "Sympathetic-leaning — may indicate stress or incomplete recovery", bundle: bundle))
+        name: String(localized: "LF/HF Ratio", bundle: bundle), value: reportNumber(ratio, fractionDigits: 2, keeping: { lfHfReading($0, bundle: bundle) }),
+        explanation: String(
+            localized: "Long read as 'sympathovagal balance', an interpretation the evidence does not support (Billman 2013): LF is not a sympathetic signal. During sleep, ratios below 1.0 are common. Breathing rate moves it as much as anything else. Read it as a position in the range, alongside the absolute power values.",
+            bundle: bundle
+        ),
+        interpretation: lfHfReading(ratio, bundle: bundle)
     )
 }
 
 private func totalPowerRow(fd: FrequencyDomainMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Total Power", bundle: bundle), value: String(format: "%.0f ms²", locale: LanguageManager.appLocale, fd.totalPower),
+        name: String(localized: "Total Power", bundle: bundle), value: "\(reportNumber(fd.totalPower, fractionDigits: 0, keeping: { totalPowerReading($0, bundle: bundle) })) ms²",
         // VLF needs a 10+ min window; on shorter windows it's
         // gated out and Total = LF + HF. Don't claim VLF is included.
         explanation: fd.vlf != nil
             ? String(localized: "Sum of VLF + LF + HF. Represents overall autonomic modulation of heart rate. Higher total power means more overall beat-to-beat variation. It declines with age and is reduced by chronic stress, heavy sustained training load, and illness.", bundle: bundle)
             : String(localized: "Sum of LF + HF. Represents overall autonomic modulation of heart rate. VLF requires a 10+ minute window to estimate reliably, so it is excluded from this shorter analysis. Higher total power means more overall beat-to-beat variation.", bundle: bundle),
-        interpretation: banded(fd.totalPower, [
-            (2000, String(localized: "Strong total power — robust autonomic regulation", bundle: bundle)),
-            (500, String(localized: "Moderate overall variability", bundle: bundle))
-        ], else: String(localized: "Low total power — reduced autonomic modulation", bundle: bundle))
+        interpretation: totalPowerReading(fd.totalPower, bundle: bundle)
     )
 }
 
 private func normalizedUnitsRow(fd: FrequencyDomainMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let lfNu = fd.lfNu, let hfNu = fd.hfNu else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Normalized Units", bundle: bundle), value: String(format: "LF: %.1f%% / HF: %.1f%%", locale: LanguageManager.appLocale, lfNu, hfNu),
+        name: String(localized: "Normalized Units", bundle: bundle), value: "LF: \(String(format: "%.1f", locale: LanguageManager.appLocale, lfNu))% / HF: \(reportNumber(hfNu, fractionDigits: 1, keeping: { normalizedUnitsReading(hfNu: $0, bundle: bundle) }))%",
         explanation: String(localized: "LF and HF expressed as percentages of LF+HF (excluding VLF). Normalized units remove the influence of total power, making it easier to compare autonomic balance across individuals and time points. During sleep, HF n.u. typically exceeds 50%.", bundle: bundle),
-        interpretation: hfNu > 50 ? String(localized: "HF-dominant — parasympathetic tone strong during this recording", bundle: bundle) : String(localized: "LF-dominant — some sympathetic co-activation present", bundle: bundle)
+        interpretation: normalizedUnitsReading(hfNu: hfNu, bundle: bundle)
     )
 }
 
@@ -395,7 +468,7 @@ private func sd2Row(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveReportRende
 
 private func sd1Sd2RatioRow(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "SD1/SD2 Ratio", bundle: bundle), value: String(format: "%.3f", locale: LanguageManager.appLocale, nl.sd1Sd2Ratio),
+        name: String(localized: "SD1/SD2 Ratio", bundle: bundle), value: reportNumber(nl.sd1Sd2Ratio, fractionDigits: 3, keeping: { interpretSD1SD2Ratio($0, bundle: bundle) }),
         explanation: String(localized: "The balance between short-term and long-term variability. Higher ratios mean more beat-to-beat variation relative to slow trends. During sleep, ratios of 0.3–0.6 are typical.", bundle: bundle),
         interpretation: interpretSD1SD2Ratio(nl.sd1Sd2Ratio, bundle: bundle)
     )
@@ -411,7 +484,7 @@ func interpretSD1SD2Ratio(_ ratio: Double, bundle: Bundle) -> String {
 private func dfaAlpha1Row(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let a1 = nl.dfaAlpha1 else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "DFA α1 (Detrended Fluctuation Analysis)", bundle: bundle), value: String(format: "%.3f", locale: LanguageManager.appLocale, a1),
+        name: String(localized: "DFA α1 (Detrended Fluctuation Analysis)", bundle: bundle), value: reportNumber(a1, fractionDigits: 3, keeping: interpretDFAAlpha1),
         explanation: String(localized: "Fractal scaling exponent for short-term correlations (4–16 beats). Measures how predictable the beat-to-beat pattern is. Values near 0.75–1.0 are the app's reference range at rest; readings above or below it are described relative to that range, not as a recovery state. Lower values are common in deep sleep.", bundle: bundle),
         interpretation: interpretDFAAlpha1(a1)
     )
@@ -420,7 +493,7 @@ private func dfaAlpha1Row(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveRepor
 private func dfaAlpha2Row(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let a2 = nl.dfaAlpha2 else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: "DFA α2", value: String(format: "%.3f", locale: LanguageManager.appLocale, a2),
+        name: "DFA α2", value: reportNumber(a2, fractionDigits: 3, keeping: { interpretDFAAlpha2($0, bundle: bundle) }),
         explanation: String(localized: "Long-term fractal scaling (16–64 beats). Captures slower regulatory patterns including thermoregulation and hormonal cycles. Less frequently used in recovery monitoring but provides context for overall autonomic complexity. Healthy range: 0.85–1.15.", bundle: bundle),
         interpretation: interpretDFAAlpha2(a2, bundle: bundle)
     )
@@ -436,7 +509,7 @@ func interpretDFAAlpha2(_ a2: Double, bundle: Bundle) -> String {
 private func approxEntropyRow(nl: NonlinearMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let ae = nl.approxEntropy else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Approximate Entropy", bundle: bundle), value: String(format: "%.3f", locale: LanguageManager.appLocale, ae),
+        name: String(localized: "Approximate Entropy", bundle: bundle), value: reportNumber(ae, fractionDigits: 3, keeping: { interpretApproxEntropy($0, bundle: bundle) }),
         explanation: String(localized: "Older entropy measure (Pincus 1991) — quantifies regularity in the RR time series. Similar interpretation to sample entropy but with known biases toward lower values in short datasets. Included for comparison with older literature. Healthy values typically >0.8.", bundle: bundle),
         interpretation: interpretApproxEntropy(ae, bundle: bundle)
     )
@@ -462,61 +535,50 @@ private func ansRows(ans: ANSMetrics, bundle: Bundle) -> [DeepDiveReportRenderer
 private func stressIndexRow(ans: ANSMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let si = ans.stressIndex else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Stress Index (Baevsky)", bundle: bundle), value: String(format: "%.1f", locale: LanguageManager.appLocale, si),
+        name: String(localized: "Stress Index (Baevsky)", bundle: bundle), value: reportNumber(si, fractionDigits: 1, keeping: { stressIndexReading($0, bundle: bundle) }),
         explanation: String(
             localized: "Derived from the geometric properties of the RR interval histogram (Baevsky 1984). Reflects sympathetic activation and cardiovascular stress. Originally developed for space medicine. Values <100 suggest relaxation; 100–150 is the normal range; 150–200 is elevated; >200 is high, and >300 indicates significant sympathetic activation.",
             bundle: bundle
         ),
-        interpretation: bandedAscending(si, [
-            (HRVThresholds.stressIndexLow, String(localized: "Low stress — parasympathetic-dominant state", bundle: bundle)),
-            (HRVThresholds.stressIndexNormal, String(localized: "Normal range", bundle: bundle)),
-            (HRVThresholds.stressIndexElevated, String(localized: "Elevated — sympathetic activation present", bundle: bundle))
-        ], else: String(localized: "High stress index — significant sympathetic drive", bundle: bundle))
+        interpretation: stressIndexReading(si, bundle: bundle)
     )
 }
 
 private func pnsIndexRow(ans: ANSMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let pns = ans.pnsIndex else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "PNS Index", bundle: bundle), value: String(format: "%+.2f", locale: LanguageManager.appLocale, pns),
+        name: String(localized: "PNS Index", bundle: bundle), value: reportSignedNumber(pns, fractionDigits: 2, keeping: { pnsIndexReading($0, bundle: bundle) }),
         explanation: String(localized: "Emuqu's own Parasympathetic Nervous System index — composite of Mean RR, RMSSD, and SD1 compared to published population norms. Zero is the population average. Positive values indicate above-average parasympathetic activity; negative values indicate below-average. Values >+1.0 suggest excellent vagal tone.", bundle: bundle),
-        interpretation: banded(pns, [
-            (1.0, String(localized: "Excellent — well above average parasympathetic activity", bundle: bundle)),
-            (0, String(localized: "Above average", bundle: bundle)),
-            (-1.0, String(localized: "Below average — vagal tone could be stronger", bundle: bundle))
-        ], else: String(localized: "Low — parasympathetic activity significantly reduced", bundle: bundle))
+        interpretation: pnsIndexReading(pns, bundle: bundle)
     )
 }
 
 private func snsIndexRow(ans: ANSMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let sns = ans.snsIndex else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "SNS Index", bundle: bundle), value: String(format: "%+.2f", locale: LanguageManager.appLocale, sns),
+        name: String(localized: "SNS Index", bundle: bundle), value: reportSignedNumber(sns, fractionDigits: 2, keeping: { snsIndexReading($0, bundle: bundle) }),
         explanation: String(localized: "Emuqu's own Sympathetic Nervous System index — composite of Mean HR, Stress Index, and SD2 compared to resting reference values. Zero is the reference average. During sleep, values should be negative (low sympathetic). Positive values during rest suggest incomplete sympathetic withdrawal — possibly from caffeine, alcohol, or training stress.", bundle: bundle),
-        interpretation: bandedAscending(sns, [
-            (-1.0, String(localized: "Very low sympathetic — deep recovery state", bundle: bundle)),
-            (0, String(localized: "Low sympathetic — expected during rest", bundle: bundle)),
-            (1.0, String(localized: "Moderately elevated — some sympathetic tone", bundle: bundle))
-        ], else: String(localized: "Elevated — sympathetic activation present during rest", bundle: bundle))
+        interpretation: snsIndexReading(sns, bundle: bundle)
     )
 }
 
 private func readinessRow(ans: ANSMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let readiness = ans.readinessScore else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "HRV Readiness", bundle: bundle), value: String(format: "%.1f / 10", locale: LanguageManager.appLocale, readiness),
-        explanation: String(localized: "Composite readiness score derived from HRV metrics relative to your personal baseline. Accounts for RMSSD z-score, resting HR, DFA α1, and autonomic balance. Above 7.0 is high capacity; 4.5–7.0 is moderate; below 4.5 suggests prioritizing recovery. It reads capacity, not today's recovery.", bundle: bundle),
-        interpretation: readiness >= 7.0 ? String(
-            localized: "High readiness — strong underlying capacity. This reads capacity, not today's recovery; check your Recovery score before going hard.",
+        name: String(localized: "HRV Readiness", bundle: bundle),
+        value: "\(reportNumber(readiness, fractionDigits: 1, keeping: { readinessReading($0, bundle: bundle) })) / 10",
+        explanation: String(
+            localized: "Composite readiness score built from tonight's RMSSD against your baseline from up to your last 60 nights (not the last-7-session average on this page), DFA α1 and the gap between the PNS and SNS indexes. Recent hard training raises it, so a dip in HRV that the training explains is not counted against you. Above 7.0 is high capacity; 4.5–7.0 is moderate; below 4.5 suggests prioritizing recovery. It reads capacity, not today's recovery.",
             bundle: bundle
-        ) : (readiness >= 4.5 ? String(localized: "Moderate readiness — listen to your body", bundle: bundle) : String(localized: "Low readiness — prioritize recovery today", bundle: bundle))
+        ),
+        interpretation: readinessReading(readiness, bundle: bundle)
     )
 }
 
 private func respirationRateRow(ans: ANSMetrics, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let resp = ans.respirationRate else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "HRV-Derived Respiration Rate", bundle: bundle), value: reportBreathsPerMinute(resp),
+        name: String(localized: "HRV-Derived Respiration Rate", bundle: bundle), value: reportBreathsPerMinute(resp, keeping: { respirationRateInterpretation($0, bundle: bundle) }),
         explanation: String(localized: "Respiration rate estimated from the HF peak frequency (respiratory sinus arrhythmia). During sleep, 12–16 breaths/min is typical. Rates below 10 during deep relaxation are normal. Elevated rates (>18) during rest are unusual and typically reflect arousal, illness, or physical exertion within the last few minutes — context-sensitive.", bundle: bundle),
         interpretation: respirationRateInterpretation(resp, bundle: bundle)
     )

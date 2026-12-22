@@ -144,9 +144,13 @@ final class CauseDetector {
         return Array(allCauses.sorted { $0.rankingWeight > $1.rankingWeight }.prefix(limit))
     }
 
-    /// For good/excellent readings, only collect positive causes from the
+    /// For good/excellent readings, the positive causes from the
     /// PositiveCauseDetector and SleepCauseDetector (which returns positive
-    /// sleep causes when reading is good).
+    /// sleep causes when reading is good), then the sleep shortfalls the
+    /// report's sleep section states (`SleepCauseDetector.goodReadingSleepLimits`).
+    /// The shortfalls come first and always keep their place, so a short
+    /// night is not summed up by its efficiency alone. A detector built
+    /// without a SleepCauseDetector (`init(strategies:)`) adds none.
     private func detectPositiveCausesOnly(in context: CauseDetectionContext, limit: Int) -> [DetectedCause] {
         var positiveCauses: [DetectedCause] = []
 
@@ -156,7 +160,10 @@ final class CauseDetector {
             }
         }
 
-        return Array(positiveCauses.sorted { $0.rankingWeight > $1.rankingWeight }.prefix(limit))
+        let readsSleep = strategies.contains { $0 is SleepCauseDetector }
+        let limits = readsSleep ? Array(SleepCauseDetector.goodReadingSleepLimits(context.sleepInput).prefix(limit)) : []
+        let ranked = positiveCauses.sorted { $0.rankingWeight > $1.rankingWeight }
+        return limits + Array(ranked.prefix(limit - limits.count))
     }
 }
 

@@ -49,12 +49,20 @@ extension FitnessSummaryCards {
 
     @ViewBuilder
     private var decouplingRow: some View {
-        if let decoupling = session.workoutMetadata?.decouplingPercent {
+        if let meta = session.workoutMetadata, let decoupling = meta.decouplingPercent {
             headlineRow(
                 String(localized: "Pa:Hr Decoupling", bundle: LanguageManager.appBundle),
                 value: String(format: "%+.1f%%", locale: LanguageManager.appLocale, decoupling),
-                caption: decoupling < 5 ? String(localized: "strong aerobic efficiency", bundle: LanguageManager.appBundle) : String(localized: "efficiency drifted", bundle: LanguageManager.appBundle)
+                caption: decouplingCaption(decoupling, measuresDrift: meta.decouplingMeasuresDrift)
             )
         }
+    }
+
+    /// The row's caption: no efficiency verdict when the pace changed
+    /// between the halves (`WorkoutMetadata.decouplingMeasuresDrift`).
+    private func decouplingCaption(_ decoupling: Double, measuresDrift: Bool) -> String {
+        let bundle = LanguageManager.appBundle
+        guard measuresDrift else { return String(localized: "pace changed between halves — not a drift reading", bundle: bundle) }
+        return decoupling < 5 ? String(localized: "strong aerobic efficiency", bundle: bundle) : String(localized: "efficiency drifted", bundle: bundle)
     }
 }

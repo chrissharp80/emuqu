@@ -293,6 +293,9 @@ extension WorkoutSessionLifecycle {
         let maxHR: Int
         let restingHR: Int
         let lthr: Int
+        let anchorSources: HeartRateAnchorSources
+        /// The anchors the training-load series scores the workout at.
+        let loadAnchors: TrainingLoadSeries.HeartRateAnchors
         let bodyWeightKg: Double
         let temperatureUnit: TemperatureUnit
         /// Assigns overnights to nights for the daily report's baseline.
@@ -343,17 +346,26 @@ extension WorkoutSessionLifecycle {
             ccRecipients: settings.resolvedTrainingEmailCC,
             units: UnitsPreferenceStore.current.resolved, maxHR: settings.effectiveMaxHR,
             restingHR: settings.effectiveRestingHR, lthr: settings.effectiveLTHR,
+            anchorSources: settings.heartRateAnchorSources,
+            loadAnchors: WorkoutLoadRestingHR.anchors(for: settings),
             bodyWeightKg: settings.effectiveBodyWeightKg, temperatureUnit: settings.temperatureUnit, sleepSchedule: settings.sleepSchedule,
             hrrBaseline: settings.hrrBaseline, pdfURL: coachReportPDFURL(for: session),
             todayOvernight: todaysOvernight(in: recentOvernight, reportedNightCutoff: dayCutoff),
             recentOvernight: recentOvernight,
-            pastWorkoutIds: archive.store.entries
-                .filter { $0.sessionType == .workout && $0.sessionId != session.id }
-                .sorted { $0.date > $1.date }
-                .prefix(CoachReportGenerator.historyLimit)
-                .map(\.sessionId),
+            pastWorkoutIds: pastWorkoutIds(archive: archive, excluding: session.id),
             archive: archive, loadFTP: .current(settings)
         )
+    }
+
+    /// The newest `CoachReportGenerator.historyLimit` workouts in the index
+    /// other than `excluded`, newest first.
+    @MainActor
+    private static func pastWorkoutIds(archive: SessionArchive, excluding excluded: UUID) -> [UUID] {
+        archive.store.entries
+            .filter { $0.sessionType == .workout && $0.sessionId != excluded }
+            .sorted { $0.date > $1.date }
+            .prefix(CoachReportGenerator.historyLimit)
+            .map(\.sessionId)
     }
 
     /// The reported night (the newest overnight night since
@@ -447,7 +459,8 @@ extension WorkoutSessionLifecycle {
         }.value
         let body = CoachReportGenerator.renderConversationalSummary(
             session: inputs.session, pastWorkouts: pastWorkouts, units: inputs.units,
-            userMaxHR: inputs.maxHR, userRestingHR: inputs.restingHR, hrrBaseline: inputs.hrrBaseline
+            userMaxHR: inputs.maxHR, userRestingHR: inputs.restingHR, hrrBaseline: inputs.hrrBaseline,
+            workoutLoad: inputs.session.workoutMetadata?.countedTrainingLoad(ftp: inputs.loadFTP, heartRate: inputs.loadAnchors) ?? 0
         )
         let attachment = await renderCoachReportPDF(inputs, liveLoadSnapshot: liveLoadSnapshot)
         await MainActor.run {
@@ -518,7 +531,8 @@ extension WorkoutSessionLifecycle {
     private static func workoutReport(_ inputs: CoachReportInputs, track: [CLLocation]) -> WorkoutPDFReport {
         WorkoutPDFReport(
             session: inputs.session, track: track, userMaxHR: inputs.maxHR,
-            userRestingHR: inputs.restingHR, userLTHR: inputs.lthr,
+            userRestingHR: inputs.restingHR, userLTHR: inputs.lthr, anchorSources: inputs.anchorSources,
+            loadAnchors: inputs.loadAnchors, loadFTP: inputs.loadFTP,
             userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units, hrrBaseline: inputs.hrrBaseline
         )
     }
@@ -533,6 +547,7 @@ extension WorkoutSessionLifecycle {
             workoutSession: inputs.session, summarizedWorkouts: [],
             overnightSession: inputs.todayOvernight, recentOvernightSessions: inputs.recentOvernight,
             userMaxHR: inputs.maxHR, userRestingHR: inputs.restingHR, userLTHR: inputs.lthr,
+            anchorSources: inputs.anchorSources, loadAnchors: inputs.loadAnchors,
             userBodyWeightKg: inputs.bodyWeightKg, units: inputs.units, hrrBaseline: inputs.hrrBaseline,
             sleepSchedule: inputs.sleepSchedule,
             temperatureUnit: inputs.temperatureUnit, liveLoadSnapshot: liveLoadSnapshot, loadFTP: inputs.loadFTP

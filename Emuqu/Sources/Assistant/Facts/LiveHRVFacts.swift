@@ -527,11 +527,11 @@ struct HRRNamespace: FactNamespaceResolver {
         .parameterized(
             pattern: "hrr.recent_avg_2min($period)",
             paramExample: "last_30d",
-            description: "Average 2-minute HRR drop (bpm) across workouts with valid HRR captured in the period. \(Self.referenceSentence)",
+            description: "Average 2-minute HRR drop (bpm) across workouts with valid HRR captured in the period; a workout whose heart rate rose again after the first minute is left out. \(Self.referenceSentence)",
             availability: { self.hrrAvailability() },
             resolve: { param, _ in
                 let baseline = self.baseline
-                return self.averageDrop(param, label: "2-min") { $0.workoutMetadata?.hrrSamples?.bestAtTwoMinutes?.drop(from: baseline) }
+                return self.averageDrop(param, label: "2-min") { $0.workoutMetadata?.hrrSamples?.recoveryAtTwoMinutes?.drop(from: baseline) }
             }
         )
     }

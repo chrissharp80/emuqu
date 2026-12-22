@@ -126,7 +126,22 @@ extension WorkoutPDFPhysiologyPages {
         guard !hrr.isEmpty else { return drawHRRUnavailable(at: &y, contentW: contentW) }
         renderer.drawTwoColumnRows(rows, startY: &y, contentW: contentW)
         y += 4
+        drawHRRRoseAgainNote(hrr, at: &y, contentW: contentW)
         drawHRRClassification(hrr, at: &y, contentW: contentW)
+    }
+
+    /// Says the heart rate rose again after the first minute, when it did.
+    func drawHRRRoseAgainNote(_ hrr: [HRRSample], at y: inout CGFloat, contentW: CGFloat) {
+        guard let note = hrrRoseAgainNote(hrr, bundle: LanguageManager.appBundle) else { return }
+        y = renderer.drawWrappedText(
+            note,
+            at: CGPoint(x: report.config.margin, y: y),
+            width: contentW,
+            font: report.config.bodyFont,
+            color: report.config.textSecondary,
+            lineHeight: 13
+        )
+        y += 4
     }
 
     /// The strap stopped before the recovery window closed.
@@ -157,11 +172,16 @@ extension WorkoutPDFPhysiologyPages {
             hrrRows.append((String(localized: "1-min HR drop", bundle: bundle), String(localized: "\(one.drop) bpm (from \(one.peakHR) bpm at stop)", bundle: bundle)))
             hrrRows.append((String(localized: "1-min absolute HR", bundle: bundle), String(localized: "\(one.hr) bpm, source: \(renderer.provenanceLabel(one.provenance))", bundle: bundle)))
         }
-        if let two = hrr.bestAtTwoMinutes {
-            hrrRows.append((String(localized: "2-min HR drop", bundle: bundle), "\(two.shownDrop) bpm"))
-            hrrRows.append((String(localized: "2-min absolute HR", bundle: bundle), String(localized: "\(two.hr) bpm, source: \(renderer.provenanceLabel(two.provenance))", bundle: bundle)))
-        }
-        return hrrRows
+        return hrrRows + twoMinuteHRRRows(hrr, bundle: bundle)
+    }
+
+    /// The 2-minute drop and rate; the rate alone when the heart rate rose
+    /// again after the first minute (`recoveryAtTwoMinutes`).
+    func twoMinuteHRRRows(_ hrr: [HRRSample], bundle: Bundle) -> [(String, String)] {
+        guard let two = hrr.bestAtTwoMinutes else { return [] }
+        let rate = (String(localized: "2-min absolute HR", bundle: bundle), String(localized: "\(two.hr) bpm, source: \(renderer.provenanceLabel(two.provenance))", bundle: bundle))
+        guard hrr.recoveryAtTwoMinutes != nil else { return [rate] }
+        return [(String(localized: "2-min HR drop", bundle: bundle), "\(two.shownDrop) bpm"), rate]
     }
 
     /// The 1-minute drop read against the conventional benchmarks. A zero or
@@ -236,4 +256,11 @@ extension WorkoutPDFPhysiologyPages {
             : String(localized: "Well below the convention — compare across sessions", bundle: bundle)
         renderer.drawStatusArrow(line, kind: kind, at: &y)
     }
+}
+
+/// The line both HRR blocks print when the heart rate rose again after the
+/// first minute (`roseAfterFirstMinute`); nil when it did not.
+func hrrRoseAgainNote(_ hrr: [HRRSample], bundle: Bundle) -> String? {
+    guard hrr.roseAfterFirstMinute, let one = hrr.bestAtOneMinute, let two = hrr.bestAtTwoMinutes else { return nil }
+    return String(localized: "Your heart rate rose again after the first minute (\(one.hr) → \(two.hr) bpm), so you were likely moving again. The 2-minute figure is not a recovery reading.", bundle: bundle)
 }

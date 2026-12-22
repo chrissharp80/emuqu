@@ -113,7 +113,7 @@ enum AppKnowledgeBase {
     - Z1: 50–60% (recovery)
     - Z2: 60–70% (aerobic base)
     - Z3: 70–80% (tempo)
-    - Z4: 80–90% (threshold)
+    - Z4: 80–90% (hard)
     - Z5: 90%+ (max effort)
     Color-only labels — we don't claim "VO₂ Max zone" or "Threshold zone" without a lab test.
 

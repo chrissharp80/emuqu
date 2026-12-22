@@ -68,6 +68,7 @@ extension CoachReportGenerator {
 
     static func decouplingSentence(meta: WorkoutMetadata) -> String? {
         guard let dec = meta.decouplingPercent else { return nil }
+        guard meta.decouplingMeasuresDrift else { return decouplingPaceChangedSentence(bundle: LanguageManager.appBundle) }
         if dec >= 5 {
             let value = percent(dec)
             return String(localized: "Aerobic decoupling came in at \(value) — your HR drifted up faster than your pace, which is a fueling, heat, or fatigue signal. The body had to recruit more cardiac output to hold the same workload.", bundle: LanguageManager.appBundle)

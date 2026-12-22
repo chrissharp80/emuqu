@@ -480,7 +480,7 @@ enum AppTheme {
     static func balanceInterpretation(_ ratio: Double?) -> String {
         guard let r = ratio else { return "—" }
         if r < 0.5 { return String(localized: "HF-dominant", bundle: LanguageManager.appBundle) }
-        if r < 2.0 { return String(localized: "Mixed", bundle: LanguageManager.appBundle) }
+        if r <= 2.0 { return String(localized: "Mixed", bundle: LanguageManager.appBundle) }
         return String(localized: "LF-dominant", bundle: LanguageManager.appBundle)
     }
 

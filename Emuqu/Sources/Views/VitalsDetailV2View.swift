@@ -403,7 +403,8 @@ struct VitalsDetailV2View: View {
                 bundle: LanguageManager.appBundle
             )
         case .temp:
-            return String(localized: "Wrist temperature deviation > +0.5°C is worth noting. It commonly follows alcohol, a warm room or heavy bedding, a hard late workout, or the menstrual cycle, and sometimes comes with the start of an illness. Cooler-than-baseline readings (negative deviation) aren't penalized; they typically reflect bedroom temperature, lighter bedding, or deeper slow-wave sleep where core temp drops naturally.", bundle: LanguageManager.appBundle)
+            let notable = wristTemperatureThreshold(ScoringWeights.Vitals.temperatureBandMildCelsius, unit: temperatureUnit)
+            return String(localized: "Wrist temperature deviation above +\(notable) is worth noting. It commonly follows alcohol, a warm room or heavy bedding, a hard late workout, or the menstrual cycle, and sometimes comes with the start of an illness. Cooler-than-baseline readings (negative deviation) aren't penalized; they typically reflect bedroom temperature, lighter bedding, or deeper slow-wave sleep where core temp drops naturally.", bundle: LanguageManager.appBundle)
         case .spo2: return spo2Explanation()
         }
     }

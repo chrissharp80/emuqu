@@ -132,6 +132,18 @@ struct WorkoutMetadata: Codable, Equatable {
     /// Heart-rate Training Stress Score (TrainingPeaks convention).
     var hrTSS: Double?
 
+    /// Whether `decouplingPercent` reads cardiac drift: the pace was held
+    /// between the halves (`WorkoutAnalyzer.decouplingMeasuresDrift`).
+    var decouplingMeasuresDrift: Bool {
+        WorkoutAnalyzer.decouplingMeasuresDrift(samples ?? [])
+    }
+
+    /// `decouplingPercent` when it reads drift; nil when the pace changed
+    /// between the halves.
+    var driftDecouplingPercent: Double? {
+        decouplingMeasuresDrift ? decouplingPercent : nil
+    }
+
     /// The METs load (`computedMETLoad`) worked out from the rows when they
     /// were saved, kept so the load reads the same where a row's METs are
     /// left out (`HealthDataShaping.withoutMotionReadings`): on another

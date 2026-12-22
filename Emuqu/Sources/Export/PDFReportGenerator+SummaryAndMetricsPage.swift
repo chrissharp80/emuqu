@@ -61,7 +61,7 @@ extension PDFReportGenerator {
         }
         if inputs.sections.contains(.trainingLoad), let training = inputs.trainingContext {
             y = sections.ensureSpace(needed: 86, y: y, pageNumber: &pageNumber, context: context, pageRect: pageRect)
-            y = drawTrainingLoadSection(training: training, yPosition: y, in: context, pageRect: pageRect)
+            y = drawTrainingLoadSection(training: training, moment: reportLoadMoment(live: inputs.adviceLiveLoad), yPosition: y, in: context, pageRect: pageRect)
         }
         if inputs.sections.contains(.vitals), let vitalsData = inputs.vitals, vitalsData.hasAnyData {
             y = sections.ensureSpace(needed: 86, y: y, pageNumber: &pageNumber, context: context, pageRect: pageRect)
