@@ -8,8 +8,12 @@ import Foundation
 // CoreLocation wrapper for workout GPS capture. Uses "While Using" permission
 // only: a workout is started from the app, and While-Using authorization with
 // the `location` background mode keeps the fixes coming when the screen locks
-// (`startTracking` turns on `allowsBackgroundLocationUpdates` and the
-// background location indicator), so there's no need for Always.
+// (`init` turns on `allowsBackgroundLocationUpdates`), so there's no need for
+// Always.
+//
+// Built before the Start tap (`WorkoutSensors.prepareLocation`, called from
+// the preflight screen and before a Watch-started workout), so the tap path
+// only starts updates.
 //
 // Responsibilities:
 //   - Request While-Using authorization on demand
@@ -153,6 +157,12 @@ final class WorkoutLocationManager: NSObject {
         authorizationStatus = manager.authorizationStatus
         super.init()
         manager.delegate = self
+        Self.configureForWorkouts(manager)
+    }
+
+    /// The manager's whole configuration, applied once: a start only starts
+    /// updates.
+    private static func configureForWorkouts(_ manager: CLLocationManager) {
         // `Best`, not `BestForNavigation`: Apple meant the navigation level
         // for a device on external power, and a workout runs on the battery
         // for hours. `Best` is the GPS fix a fitness track needs.
@@ -161,8 +171,14 @@ final class WorkoutLocationManager: NSObject {
         // internal ingest filter decides whether to commit it.
         manager.distanceFilter = kCLDistanceFilterNone
         manager.activityType = .fitness
-        // Prevents iOS from auto-pausing long runs when the user stops briefly.
+        // We decide when a workout pauses; iOS pausing on its own would stop
+        // a long run at a crosswalk.
         manager.pausesLocationUpdatesAutomatically = false
+        // Apple: with this true, starting updates in the foreground has Core
+        // Location keep the app running for background updates and show the
+        // location indicator. It needs the `location` background mode, which
+        // Info.plist declares; without it the setter terminates the app.
+        manager.allowsBackgroundLocationUpdates = true
     }
 
     // MARK: - Public control
@@ -178,61 +194,25 @@ final class WorkoutLocationManager: NSObject {
         }
     }
 
-    /// Begin a fresh tracking session. Resets distance, elevation, and track.
-    /// Enables background location so GPS keeps flowing when the screen
-    /// locks — the whole point of "don't lose my 4-mile walk". Paired
-    /// with the `location` UIBackgroundMode in Info.plist.
-    ///
-    /// Fine-grained logging inside this function so an
-    /// app-watchdog kill (one logged `step=location.startTracking`
-    /// and then 17 s of silence until iOS SIGKILLed at the 20 s watchdog
-    /// threshold) tells us EXACTLY which sub-step hung. Each step is cheap to
-    /// log and gives a deterministic breadcrumb when the iOS APIs misbehave
-    /// under whatever race actually caused the freeze.
+    /// Begin a fresh tracking session: reset distance, elevation and track,
+    /// then start location updates and the barometer. The manager was
+    /// configured in `init`, background updates included, so this only
+    /// starts updates (Apple: `startUpdatingLocation` "returns immediately").
+    /// The barometer's relative-altitude stream drives the elevation
+    /// accumulators instead of the raw GPS altitude, which inflated gain
+    /// about two-fold.
     func startTracking() {
-        debugLog("[WorkoutLocation] startTracking step=1 entry authStatus=\(authorizationStatus.rawValue)")
         guard Self.isAuthorized(authorizationStatus) else {
             startsWhenAuthorized = authorizationStatus == .notDetermined
             requestAuthorization()
             return
         }
         startsWhenAuthorized = false
-        debugLog("[WorkoutLocation] startTracking step=2 resetState")
         resetState()
         isTracking = true
-        configureManagerForBackgroundTracking()
-        debugLog("[WorkoutLocation] startTracking step=6 startUpdatingLocation")
         manager.startUpdatingLocation()
-        debugLog("[WorkoutLocation] startTracking step=7 startBarometricAltitudeUpdates")
-        // Start the barometer's relative-altitude stream. Drives the
-        // elevation-gain/loss accumulators instead of the raw GPS altitude
-        // that produced ~2× inflation.
         startBarometricAltitudeUpdates()
-        debugLog("[WorkoutLocation] startTracking step=8 done")
-    }
-
-    /// Enabling background updates requires the `location` background mode in
-    /// Info.plist (present). When set, iOS shows the blue status bar / Dynamic
-    /// Island "App is using your location" pill — expected behaviour for a live
-    /// fitness tracker.
-    ///
-    /// `allowsBackgroundLocationUpdates` is the most likely
-    /// culprit for the iOS-26 watchdog kill. Its setter makes a synchronous XPC
-    /// round-trip to locationd to verify entitlements + background modes; under
-    /// BLE-radio contention (the user's session started ~4 s after a BLE
-    /// power-cycle), iOS 26 has been observed to stall there for tens of
-    /// seconds — hence the per-step logging.
-    private func configureManagerForBackgroundTracking() {
-        debugLog("[WorkoutLocation] startTracking step=3 allowsBackgroundLocationUpdates=true")
-        manager.allowsBackgroundLocationUpdates = true
-        debugLog("[WorkoutLocation] startTracking step=4 pausesLocationUpdatesAutomatically=false")
-        // Pause on its own decision = BAD for long workouts (e.g. it'll
-        // pause during stops at crosswalks). We decide when to pause.
-        manager.pausesLocationUpdatesAutomatically = false
-        debugLog("[WorkoutLocation] startTracking step=5 showsBackgroundLocationIndicator=true")
-        // Hint to the system that we're in an active workout so it keeps
-        // the accelerometer + GPS stack warm.
-        manager.showsBackgroundLocationIndicator = true
+        debugLog("[WorkoutLocation] tracking started (barometer=\(barometerAvailable))")
     }
 
     /// End the current tracking session. Keeps the accumulated track so the
@@ -264,13 +244,11 @@ final class WorkoutLocationManager: NSObject {
     /// this class's main-actor isolation traps there (see
     /// `WorkoutPedometer.subscribeToUpdates`).
     func startBarometricAltitudeUpdates() {
-        debugLog("[WorkoutLocation] barometer step=a checkAvailability")
         barometerAvailable = type(of: altimeter).isRelativeAltitudeAvailable()
         guard barometerAvailable else {
             debugLog("[WorkoutLocation] barometer unavailable — falling back to GPS altitude (less accurate)")
             return
         }
-        debugLog("[WorkoutLocation] barometer step=b startRelativeAltitudeUpdates")
         altimeter.startRelativeAltitudeUpdates(to: .main) { @Sendable [weak self] data, error in
             let raw = data?.relativeAltitude.doubleValue
             let failure = error?.localizedDescription

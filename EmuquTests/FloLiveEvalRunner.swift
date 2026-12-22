@@ -136,7 +136,7 @@ final class FloLiveFeed {
     private func publish(_ second: Int) {
         let now = Date()
         let samples = FloLiveSamples.samples(snapshots.scenario.today.prefix(second + 1))
-        broker.registerSamplesProvider { samples }
+        broker.registerSamplesProvider { LiveWorkoutSamples(rows: samples, wristHROffsets: []) }
         broker.publish(snapshots.snapshot(at: second, now: now))
         location.ambient?.record(snapshots.location(at: second, now: now))
         location.geocoder?.overrideContext(snapshots.roadContext(at: second, now: now))

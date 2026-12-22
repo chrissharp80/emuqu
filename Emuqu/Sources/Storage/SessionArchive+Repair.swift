@@ -55,10 +55,13 @@ extension SessionArchive {
         }
     }
 
+    /// The index and the deleted lists: never rebuilt into session entries.
+    private static let indexFileNames: Set<String> = ["index.json", "deleted.json", DeletionRecords.fileName]
+
     private func rebuiltIndex(from files: [URL]) -> [SessionArchiveEntry] {
         let existingEntriesById = Dictionary(state.index.map { ($0.sessionId, $0) }, uniquingKeysWith: { first, _ in first })
         return files
-            .filter { $0.pathExtension == "json" && $0.lastPathComponent != "index.json" && $0.lastPathComponent != "deleted.json" }
+            .filter { $0.pathExtension == "json" && !Self.indexFileNames.contains($0.lastPathComponent) }
             .compactMap { rebuiltEntry(for: $0, existing: existingEntriesById) }
     }
 

@@ -100,8 +100,13 @@ struct CompactToolRouter {
     /// `allowedActionNames`, or a per-entry tool name, is refused even if a
     /// provider emits it, so the schema's allow-list is also the dispatch
     /// allow-list.
+    ///
+    /// Arguments that are not a JSON object, once a read tool's bare value
+    /// has filled its main option (`normalizedArgs`), come back to the model
+    /// as an error (`argumentRefusal`), never as a call with no arguments.
     func resolveTool(name: String, argsJSON rawArgs: String) async -> FactValue {
         let argsJSON = Self.normalizedArgs(rawArgs, tool: name)
+        if let refusal = Self.argumentRefusal(argsJSON, tool: name) { return refusal }
         // 1. Try the read-tool router first.
         let startedAt = Date()
         if let raw = await resolveReadTool(name: name, argsJSON: argsJSON) {
@@ -138,6 +143,27 @@ struct CompactToolRouter {
             // model's text goes through as it came.
             return raw
         }
+    }
+
+    /// What a call of the action tool `name` may change, by its declared
+    /// policy, read from the arguments this router runs the call with
+    /// (`normalizedArgs`), so the check of a call and the call itself read
+    /// the same arguments. Nil for a read or an unknown tool.
+    static func declaredWrite(toolName name: String, rawArgs: String, in registry: FactResolverRegistry) -> ActionWrite? {
+        registry.write(forToolName: name, argsJSON: normalizedArgs(rawArgs, tool: name))
+    }
+
+    /// Why a call's arguments can't be read, as the result the model gets
+    /// back so it can call again: they are not a JSON object of the tool's
+    /// parameters. Read as no arguments, the tool would answer its default
+    /// (today's score for a question about Tuesday) as if that were asked.
+    /// Empty arguments are no arguments, not an error. The detail does not
+    /// repeat the model's text, which can hold what the user said.
+    static func argumentRefusal(_ argsJSON: String, tool: String) -> FactValue? {
+        let trimmed = argsJSON.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, FactResolverRegistry.argumentObject(fromJSON: trimmed) == nil else { return nil }
+        debugLog("[CompactToolRouter] \(tool) called with arguments that are not a JSON object (\(trimmed.count) chars)", level: .warning)
+        return .missing(reason: .invalidParameter, detail: "\(tool) takes a JSON object of its parameters; call it again with one")
     }
 
     /// The options a bare date or period fills, or nil when the value is
@@ -220,12 +246,12 @@ struct CompactToolRouter {
     // Tool-schema catalogue — one `spec(...)` row per tool.
     // Same shape as `WorkoutTriggerEngine.defaultRules`: data, not control flow.
     //
-    // Sliced into `readTools1…N` purely for length. The catalogue is one flat
-    // list to the model and the numbering runs 1–24 straight through the
-    // slices, so a row keeps its number wherever the slice boundary lands.
+    // Each slice is named for the tools it holds, in catalogue order. The
+    // catalogue is one flat list to the model and the numbering runs 1–24
+    // straight through the slices.
     static func readTools() -> [ToolSpec] {
-        readTools1() + readTools1b() + readTools2() + readTools2b() + readTools3() + readTools3a() + readTools3b() + readTools4() + readTools4b()
-            + readTools5() + readTools5b() + readTools6() + readTools6b() + readTools7() + readTools8() + readTools9() + readTools10() + readTools11()
+        todayAndSessionTools() + recoveryTools() + hrvTools() + sleepAndVitalsTools() + workoutTools() + workoutListTools() + walkTools() + baselineAndUserTools() + appStateTools()
+            + trainingLoadTools() + scoreMetaAndBreadcrumbTools() + routeAndTagTools() + liveWorkoutTools() + assistantStateTools() + healthKitAndFactLookupTools() + findDataTools() + storedRecordTools() + analyzeDataTools()
     }
 
     /// One `ToolSpec` from a compact row: name, description, and the string
@@ -249,7 +275,7 @@ struct CompactToolRouter {
         )
     }
 
-    private static func readTools1() -> [ToolSpec] {
+    private static func todayAndSessionTools() -> [ToolSpec] {
         [
             // 1. get_today
             spec("get_today", "Today's full recovery snapshot — score, HRV (RMSSD), sleep summary, vitals, training context. Call this first when the user asks 'how am I doing today' or wants a quick status."),
@@ -272,7 +298,7 @@ struct CompactToolRouter {
         Any date back to the first recording works; to compare two nights ('tonight vs February 20'), call 'by_date' once per date. 'recent' with `period` lists every overnight in the period, partial nights included.
         """
 
-    private static func readTools1b() -> [ToolSpec] {
+    private static func recoveryTools() -> [ToolSpec] {
         [
             // 3. get_recovery
             spec("get_recovery", """
@@ -290,7 +316,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools2() -> [ToolSpec] {
+    private static func hrvTools() -> [ToolSpec] {
         [
             // 4. get_hrv
             spec("get_hrv", """
@@ -309,7 +335,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools2b() -> [ToolSpec] {
+    private static func sleepAndVitalsTools() -> [ToolSpec] {
         [
             // 5. get_sleep
             spec("get_sleep", "Sleep lookup (total, deep, REM, awake, efficiency, cycles). `which`: 'latest' (default), 'by_date', 'recent'. For 'by_date' pass `date`; for 'recent' pass `period` for one record per night.", [
@@ -331,7 +357,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools3() -> [ToolSpec] {
+    private static func workoutTools() -> [ToolSpec] {
         [
             // 7. get_workout
             spec("get_workout", getWorkoutDescription, [
@@ -361,7 +387,7 @@ struct CompactToolRouter {
         does this for where the user is now. To compare two workouts, call once per workout.
         """
 
-    private static func readTools3a() -> [ToolSpec] {
+    private static func workoutListTools() -> [ToolSpec] {
         [
             // 8. list_workouts
             spec("list_workouts", """
@@ -378,7 +404,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools3b() -> [ToolSpec] {
+    private static func walkTools() -> [ToolSpec] {
         [
             // 9. get_walks
             spec("get_walks", "Walk-only aggregates (separate from runs/rides). `which`: 'summary' (count, distance, load and the hardest walk in one record), 'count', 'list', 'total_distance_m', 'total_trimp', 'hardest'. Pass `period` like '7d', '30d'.", [
@@ -388,7 +414,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools4() -> [ToolSpec] {
+    private static func baselineAndUserTools() -> [ToolSpec] {
         [
             // 10. get_baseline
             spec("get_baseline", "Baseline stats (rolling means + deviations). `metric`: 'rmssd', 'hr', 'days_of_history', 'is_established'. For 'rmssd' and 'hr' pass `window` ('7d', '30d', 'deviation_today_vs_30d', 'deviation_today').", [
@@ -406,7 +432,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools4b() -> [ToolSpec] {
+    private static func appStateTools() -> [ToolSpec] {
         [
             // 12. get_app_state
             spec("get_app_state", """
@@ -419,7 +445,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools5() -> [ToolSpec] {
+    private static func trainingLoadTools() -> [ToolSpec] {
         [
             // 13. get_training_load
             spec("get_training_load", """
@@ -440,7 +466,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools5b() -> [ToolSpec] {
+    private static func scoreMetaAndBreadcrumbTools() -> [ToolSpec] {
         [
             // 14. get_score_meta
             spec("get_score_meta", "Recovery-score algorithm metadata. `field`: 'algorithm_version' (current scoring version, e.g. '\(ScoringVersion.current)') or 'history_recomputed' (whether the user has run the v1→v2 history recompute).", [
@@ -456,7 +482,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools6() -> [ToolSpec] {
+    private static func routeAndTagTools() -> [ToolSpec] {
         [
             // 16. get_routes
             spec("get_routes", """
@@ -479,7 +505,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools6b() -> [ToolSpec] {
+    private static func liveWorkoutTools() -> [ToolSpec] {
         [
             // 18. get_workout_live
             spec("get_workout_live", """
@@ -501,7 +527,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools7() -> [ToolSpec] {
+    private static func assistantStateTools() -> [ToolSpec] {
         [
             // 19. get_assistant_state
             spec("get_assistant_state", """
@@ -513,7 +539,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools8() -> [ToolSpec] {
+    private static func healthKitAndFactLookupTools() -> [ToolSpec] {
         [
             // 20. get_healthkit
             spec("get_healthkit", """
@@ -533,7 +559,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools9() -> [ToolSpec] {
+    private static func findDataTools() -> [ToolSpec] {
         [
             // 22. find_data (catalog search)
             spec("find_data", """
@@ -546,7 +572,7 @@ struct CompactToolRouter {
         ]
     }
 
-    private static func readTools10() -> [ToolSpec] {
+    private static func storedRecordTools() -> [ToolSpec] {
         [
             // 23. get_stored_record (every stored field)
             spec("get_stored_record", getStoredRecordDescription, [
@@ -566,7 +592,7 @@ struct CompactToolRouter {
         are left out (get_hrv and get_workout 'timeline' have them).
         """
 
-    private static func readTools11() -> [ToolSpec] {
+    private static func analyzeDataTools() -> [ToolSpec] {
         [
             // 24. analyze_data (arithmetic the app computes)
             spec("analyze_data", analyzeDataDescription, [

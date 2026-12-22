@@ -31,12 +31,11 @@ final class VerityClearTests: XCTestCase {
 
     /// A linked Verity Sense whose rescues land on disk.
     private func linkedVerity(_ radio: FakeStrapRadio) -> PolarManager {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
+        let manager = PolarManager(radio: radio)
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(defaults: isolatedDefaults())
         manager.deviceRecording.verityLedger = VerityRecordingLedger(defaults: isolatedDefaults())
         manager.deviceRecording.onUnrecoveredDataRescued = { _ in UUID() }
-        manager.setConnectedDeviceForTesting(id: deviceId, type: .veritySense)
+        manager.connectForTest(id: deviceId, type: .veritySense)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.settleWithoutSummary()
         return manager
@@ -148,6 +147,40 @@ final class VerityClearTests: XCTestCase {
         XCTAssertTrue(radio.calls.contains(.startOfflineRecording), "a kept recording stopped the start")
     }
 
+    // MARK: - A recording listed late after its stop
+
+    /// A sensor lists a recording only once its stop has finished writing
+    /// it. The start's rescue waits for the stopped recording to be listed,
+    /// rather than a fixed pause, so it is read before the clear.
+    func testTheRescueReadsAVerityRecordingListedLate() async throws {
+        let radio = FakeStrapRadio()
+        night(radio)
+        radio.setOfflineRecordingOngoing(true)
+        radio.listEntries(fromListing: 4)
+        let manager = linkedVerity(radio)
+
+        try await manager.recording.startFreshRecording()
+
+        XCTAssertEqual(reads(radio), 1, "the stopped recording was not read before the start")
+    }
+
+    /// Cancel ends the wait for the listing at once.
+    func testAVerityListingWaitEndsOnCancel() async {
+        let radio = FakeStrapRadio()
+        night(radio)
+        radio.listEntries(fromListing: 100)
+        let manager = linkedVerity(radio)
+        let transfer = manager.recording.beginTransfer()
+        defer { manager.recording.endTransfer(transfer) }
+        manager.recording.cancel(transfer)
+        let started = Date()
+
+        await manager.recording.awaitVerityListing(api: radio, deviceId: deviceId, before: [], transfer: transfer)
+
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        XCTAssertFalse(radio.calls.contains(.listOfflineRecordings))
+    }
+
     /// The sensor says it is still recording: nothing is cleared.
     func testASensorStillRecordingIsNotCleared() async throws {
         let radio = FakeStrapRadio()
@@ -205,7 +238,7 @@ final class VerityClearTests: XCTestCase {
         let manager = linkedVerity(radio)
         manager.deviceRecording.verityLedger.storeArmingListing(deviceId: deviceId, keys: [key])
 
-        let recording = try await manager.recording.fetchArmedRecording(recordedSince: nil, budget: .attended)
+        let recording = try await manager.recording.fetchArmedRecording(recordedSince: nil, budget: .attended, transfer: manager.recording.beginTransfer())
 
         XCTAssertEqual(recording.points.count, 50)
     }
@@ -218,7 +251,7 @@ final class VerityClearTests: XCTestCase {
         let manager = linkedVerity(radio)
         manager.deviceRecording.verityLedger.storeArmingListing(deviceId: deviceId, keys: [key])
 
-        let recording = try await manager.recording.fetchArmedRecording(recordedSince: nil, budget: .attended)
+        let recording = try await manager.recording.fetchArmedRecording(recordedSince: nil, budget: .attended, transfer: manager.recording.beginTransfer())
 
         XCTAssertEqual(recording.points.count, 100)
     }

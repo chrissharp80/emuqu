@@ -45,7 +45,7 @@ final class ChatNumberVerificationTests: XCTestCase {
         model.turns.append(turn)
         let snapshot = live(heartRate: 162)
         let buffer = StreamTextBuffer(owner: model, turnID: turn.id) {
-            var state = model.services.verifiedAppState
+            var state = model.services.verifiedAppState(sharing: .allData)
             state.liveWorkout = snapshot
             return state
         }
@@ -69,12 +69,12 @@ final class ChatNumberVerificationTests: XCTestCase {
         }
         XCTAssertEqual(result.saved, "Your HR is 162 bpm, nice and steady. Hold it there.")
         XCTAssertTrue(result.shown.allSatisfy { result.saved.hasPrefix($0) }, "Shown text changed after display")
-        XCTAssertTrue(MetricsVerifier.pendingCorrectionsBlock()?.contains("HR=150 bpm") == true)
+        XCTAssertTrue(MetricsVerifier.pendingCorrectionsBlock(for: .anthropic)?.contains("HR=150 bpm") == true)
     }
 
     func testRewoundTextReportsNoCorrection() async throws {
         _ = try await streamed(["Your HR is 150 bpm.", " Let me check."], rewind: true)
-        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock())
+        XCTAssertNil(MetricsVerifier.pendingCorrectionsBlock(for: .anthropic))
     }
 
     /// Voice and chat read the live values from one source, the broker the
@@ -83,8 +83,8 @@ final class ChatNumberVerificationTests: XCTestCase {
         let broker = AppDependencies.current.assistant.liveWorkoutBroker
         broker.publish(live(heartRate: 171))
         defer { broker.clear() }
-        XCTAssertEqual(VoiceServices(.current).verifiedAppState.liveWorkout?.heartRate, 171)
-        XCTAssertEqual(ChatServices(.current).verifiedAppState.liveWorkout?.heartRate, 171)
+        XCTAssertEqual(VoiceServices(.current).verifiedAppState(sharing: .allData).liveWorkout?.heartRate, 171)
+        XCTAssertEqual(ChatServices(.current).verifiedAppState(sharing: .allData).liveWorkout?.heartRate, 171)
     }
 
     /// A claim in Arabic-Indic, fullwidth or other-script digits is read

@@ -158,6 +158,7 @@ final class VO2MaxCoordinator {
 
     private func recompute(generation: Int) async {
         noteSettingsChanges()
+        await markWeightsSavedWithoutSource()
         if let needs = setupNeeds(), !needs.isEmpty {
             status = .needsSetup(needs)
             return

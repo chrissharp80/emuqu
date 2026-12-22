@@ -192,7 +192,7 @@ enum ScoreDetailBuilder {
         let baseScore = Int(RecoveryScoreCalculator.zToRecoveryScore(z).rounded())
         var adjustments = restingHRAdjustments(meanHR: meanHR, stats: stats)
         adjustments += dfaAlpha1Adjustments(dfaAlpha1) + cvAdjustments(stats.lnRmssdCV7Day)
-        adjustments += ansBalanceAdjustments(ansBalance)
+        adjustments += pnsSnsGapAdjustments(ansBalance)
         adjustments += baselineStalenessAdjustments(stats: stats, referenceDate: referenceDate)
         return DescribedDetail(
             text: ScoreFactorFacts.HRV.sentence(rmssd: r, z: z, baseScore: baseScore, adjustments: adjustments),
@@ -220,10 +220,10 @@ enum ScoreDetailBuilder {
         return rounded == 0 ? [] : [.restingHR(points: rounded)]
     }
 
-    /// The autonomic-balance adjustment `calculateTier1` applies, so base +
+    /// The PNS − SNS gap adjustment `calculateTier1` applies, so base +
     /// adjustments add up to the HRV factor.
-    static func ansBalanceAdjustments(_ ansBalance: Double?) -> [ScoreFactorFacts.Adjustment] {
-        let rounded = Int(RecoveryScoreCalculator.ansBalanceAdjustment(ansBalance).rounded())
+    static func pnsSnsGapAdjustments(_ ansBalance: Double?) -> [ScoreFactorFacts.Adjustment] {
+        let rounded = Int(RecoveryScoreCalculator.pnsSnsGapRecoveryAdjustment(ansBalance).rounded())
         return rounded == 0 ? [] : [.autonomicBalance(points: rounded)]
     }
 

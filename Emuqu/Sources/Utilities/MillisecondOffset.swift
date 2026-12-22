@@ -5,7 +5,7 @@ import Foundation
 /// Holds the one copy of a conversion used wherever a stored offset is built
 /// from two dates — sleep boundaries (`ImportSleepWindow`), overnight segment
 /// merging (`RRCollector`, `SessionMerger`), beat and chart offsets
-/// (`RRModels`, `OvernightChartsView`), and the re-analysis, recovery and demo
+/// (`RRPoint`, `OvernightChartsView`), and the re-analysis, recovery and demo
 /// paths. The dates come off disk, and a bare `Int64(interval * 1000)` there:
 ///
 ///   * TRAPS on a non-finite or out-of-range value. The dates come from a

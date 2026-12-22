@@ -9,7 +9,9 @@ import os
 /// don't dumb it down"), recent events ("I had a cold last week").
 ///
 /// Facts are injected into the system prompt of every send so the assistant
-/// always knows about them — Apple, Claude, GPT, Gemini, Grok, DeepSeek alike.
+/// always knows about them, to every provider each fact's mark allows
+/// (`Fact.sensitivity`): one written with Apple Health data in front of the
+/// model never reaches Gemini or DeepSeek.
 ///
 /// Stored as sealed JSON in the App Group (`AssistantStoreFile`).
 /// User-editable in Settings → Flo.
@@ -41,16 +43,66 @@ final class UserFactsStore {
         /// which may have been either; such a fact is labelled as not set by
         /// the user.
         let origin: Origin?
+        /// The mark of the reply the fact was taken from, or of the turn the
+        /// model saved it on (`ChatTurn.sensitivity`): a fact written with
+        /// Apple Health data in front of the model goes only to a provider
+        /// allowed that data (`maySend(to:)`). Nil for what the user typed.
+        /// `.appleHealth` for a fact saved before facts were marked.
+        let sensitivity: TurnSensitivity?
 
-        init(id: UUID = UUID(), text: String, createdAt: Date = Date(), origin: Origin? = nil) {
+        init(id: UUID = UUID(), text: String, createdAt: Date = Date(), origin: Origin? = nil, sensitivity: TurnSensitivity? = nil) {
             self.id = id
             self.text = text
             self.createdAt = createdAt
             self.origin = origin
+            self.sensitivity = sensitivity
         }
 
         /// Whether the system prompt may present the fact as the user's own.
         var isFromUser: Bool { origin == .user }
+
+        /// Whether `provider` may be given this fact.
+        func maySend(to provider: ProviderID) -> Bool {
+            sensitivity?.allows(provider) != false
+        }
+
+        /// Decoded by hand so a fact saved before facts were marked
+        /// (no `sensitivityRecorded` key) reads as `.appleHealth`, whatever
+        /// its origin: builds before the mark saved a reply's text with
+        /// Remember, a kept suggestion and `assistant.memory.add` all as
+        /// `.user`, so the origin cannot tell the user's own words from text
+        /// a model wrote with Apple Health data in front of it.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(UUID.self, forKey: .id)
+            text = try container.decode(String.self, forKey: .text)
+            createdAt = try container.decode(Date.self, forKey: .createdAt)
+            origin = try container.decodeIfPresent(Origin.self, forKey: .origin)
+            let recorded = try container.decodeIfPresent(Bool.self, forKey: .sensitivityRecorded) == true
+            sensitivity = recorded
+                ? try container.decodeIfPresent(TurnSensitivity.self, forKey: .sensitivity)
+                : Self.unrecordedMark
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(text, forKey: .text)
+            try container.encode(createdAt, forKey: .createdAt)
+            try container.encodeIfPresent(origin, forKey: .origin)
+            try container.encodeIfPresent(sensitivity, forKey: .sensitivity)
+            try container.encode(true, forKey: .sensitivityRecorded)
+        }
+
+        /// The mark of a fact saved before facts were marked (`init(from:)`).
+        static let unrecordedMark: TurnSensitivity = .appleHealth
+
+        private enum CodingKeys: String, CodingKey {
+            case id, text, createdAt, origin, sensitivity
+            /// Written on every fact this build saves, so one without it is
+            /// known to predate the mark.
+            case sensitivityRecorded
+        }
     }
 
     private(set) var facts: [Fact] {
@@ -173,8 +225,11 @@ final class UserFactsStore {
     // MARK: - Mutations (main-actor isolated)
 
     /// Add a new fact unless an identical one already exists. `origin` says
-    /// who it came from; there is no default, so no caller can file model
-    /// output as the user's by leaving it out.
+    /// who it came from and `sensitivity` what the model had in front of it
+    /// when the text was written (nil for what the user typed); neither has a
+    /// default, so no caller can file model output as the user's, or send a
+    /// fact written with Apple Health data to every provider, by leaving it
+    /// out.
     ///
     /// Capped at `maxFacts` (`overCap`: the oldest fact not set by the user
     /// goes first, then the user's own oldest). Every fact rides
@@ -188,7 +243,7 @@ final class UserFactsStore {
     /// saved file is unreadable, or the write failed), so nothing reports a
     /// save that a relaunch would lose.
     @discardableResult
-    func add(_ text: String, origin: Fact.Origin) -> AddOutcome {
+    func add(_ text: String, origin: Fact.Origin, sensitivity: TurnSensitivity?) -> AddOutcome {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = Self.normalizedKey(trimmed)
         guard !key.isEmpty else { return .nothingToSave }
@@ -200,7 +255,7 @@ final class UserFactsStore {
         // ("…right now" vs "…right now.") collapse to one fact instead of both
         // riding in every prompt.
         guard !facts.contains(where: { Self.normalizedKey($0.text) == key }) else { return .alreadySaved }
-        let incoming = Fact(text: trimmed, origin: origin)
+        let incoming = Fact(text: trimmed, origin: origin, sensitivity: sensitivity)
         let evicted = Self.overCap(facts + [incoming])
         // Only an auto-memory fact, with nothing but the user's own to push
         // out, is its own eviction (`overCap`).
@@ -369,7 +424,8 @@ final class UserFactsStore {
         }
     }
 
-    /// Renders the facts as a system-prompt block. Empty string when no facts.
+    /// Renders the facts `provider` may be given (`Fact.maySend(to:)`) as a
+    /// system-prompt block. Empty string when there are none.
     ///
     /// The user's own facts and the rest are listed under separate headings:
     /// a fact stored as `.inferred`, or one saved before origins were
@@ -378,11 +434,12 @@ final class UserFactsStore {
     /// neither list is ever an instruction (a fact can be text a web page
     /// planted). Returns something like:
     ///   "Things to remember about this user (they set these in earlier conversations or via the Remember action):\n• I'm training for a marathon"
-    func systemPromptBlock() -> String {
-        guard !facts.isEmpty else { return "" }
+    func systemPromptBlock(for provider: ProviderID) -> String {
+        let shown = facts.filter { $0.maySend(to: provider) }
+        guard !shown.isEmpty else { return "" }
         var lines: [String] = []
-        let own = facts.filter(\.isFromUser)
-        let noted = facts.filter { !$0.isFromUser }
+        let own = shown.filter(\.isFromUser)
+        let noted = shown.filter { !$0.isFromUser }
         if !own.isEmpty {
             lines.append("Things to remember about this user (they set these in earlier conversations or via the Remember action):")
             lines += own.map { "• \($0.text)" }
@@ -499,24 +556,27 @@ extension UserFactsStore {
 
     /// Holds `text` as a suggestion for the user to keep or dismiss, unless
     /// it is empty or matches a saved fact or another suggestion (case and
-    /// trailing punctuation ignored). Returns whether it was added.
+    /// trailing punctuation ignored). `sensitivity` is the mark of the reply
+    /// it was taken from. Returns whether it was added.
     @discardableResult
-    func suggest(_ text: String) -> Bool {
+    func suggest(_ text: String, sensitivity: TurnSensitivity?) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = Self.normalizedKey(trimmed)
         guard !key.isEmpty, !(facts + suggestions).contains(where: { Self.normalizedKey($0.text) == key }) else { return false }
-        suggestions = Array((suggestions + [Fact(text: trimmed, origin: .inferred)]).suffix(Self.maxSuggestions))
+        let suggestion = Fact(text: trimmed, origin: .inferred, sensitivity: sensitivity)
+        suggestions = Array((suggestions + [suggestion]).suffix(Self.maxSuggestions))
         return true
     }
 
     /// The user kept the suggestion `id`: it is saved as their own fact,
-    /// since their tap is the confirmation, and leaves the suggestions once
-    /// saved or found already saved. A save that fails keeps it listed.
-    /// Nil when no suggestion has that id.
+    /// since their tap is the confirmation, with the mark of the reply it was
+    /// taken from, and leaves the suggestions once saved or found already
+    /// saved. A save that fails keeps it listed. Nil when no suggestion has
+    /// that id.
     @discardableResult
     func acceptSuggestion(_ id: UUID) -> AddOutcome? {
         guard let suggestion = suggestions.first(where: { $0.id == id }) else { return nil }
-        let outcome = add(suggestion.text, origin: .user)
+        let outcome = add(suggestion.text, origin: .user, sensitivity: suggestion.sensitivity)
         if outcome != .notSaved { suggestions.removeAll { $0.id == id } }
         return outcome
     }

@@ -185,8 +185,8 @@ final class TurnReferentVerificationTests: XCTestCase {
             totalSleepMinutes: 415, inBedMinutes: 437, awakeMinutes: 22, sleepEfficiency: 95, boundarySource: .healthKit
         )
         _ = try archive.archive(night, skipSameNightMerge: true)
-        let base = ChatServices(.current).verifiedAppState
-        return MetricsVerifier.AppState(settings: base.settings, trainingMetricsCache: base.trainingMetricsCache, archive: archive, now: base.now)
+        let base = ChatServices(.current).verifiedAppState(sharing: .allData)
+        return MetricsVerifier.AppState(settings: base.settings, trainingMetricsCache: base.trainingMetricsCache, archive: archive, now: base.now, sharing: .allData)
     }
 
     private func verified(_ reply: String, answering questions: [String], in state: MetricsVerifier.AppState) -> String {

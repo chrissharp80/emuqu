@@ -67,7 +67,9 @@ final class BlindRefusalPolicyTests: XCTestCase {
         XCTAssertEqual(viewModel.speakableTextCursor[turn.id], released, "the refusal and what follows it wait for the round's checks")
     }
 
-    private func makeViewModel() -> AssistantViewModel {
+    /// A chat over the app's services, or over `consent` in place of the
+    /// app's consent when one is given.
+    private func makeViewModel(consent: ProviderConsentTracker? = nil) -> AssistantViewModel {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("BlindRefusalPolicyTests-\(UUID().uuidString)", isDirectory: true)
         addTeardownBlock {
@@ -77,19 +79,34 @@ final class BlindRefusalPolicyTests: XCTestCase {
                 // swallow-ok: the folder is temporary and may never have been created.
             }
         }
+        let dependencies: AppDependencies
+        if let consent {
+            dependencies = AppDependencies()
+            dependencies.overrides.providerConsentTracker = consent
+        } else {
+            dependencies = .current
+        }
         return AssistantViewModel(
-            services: ChatServices(.current),
+            services: ChatServices(dependencies),
             store: ConversationStore(fileURL: directory.appendingPathComponent("conversation.json")),
             factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("user_facts.json"))
         )
     }
 
-    private func enableOpenAI() {
+    /// Turns OpenAI on for the test and returns consent to it, kept in a
+    /// defaults suite of the test's own rather than the app's.
+    private func enableOpenAI() throws -> ProviderConsentTracker {
         let flags = FeatureFlags.shared
         let wasOn = flags.value(for: .providerOpenAIEnabled)
         flags.set(true, for: .providerOpenAIEnabled)
-        ProviderConsentTracker.shared.acknowledge(.openai)
-        addTeardownBlock { flags.set(wasOn, for: .providerOpenAIEnabled) }
+        let suiteName = "BlindRefusalPolicyTests.\(UUID().uuidString)"
+        let consent = ProviderConsentTracker(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)))
+        consent.acknowledge(.openai)
+        addTeardownBlock {
+            flags.set(wasOn, for: .providerOpenAIEnabled)
+            UserDefaults.standard.removePersistentDomain(forName: suiteName)
+        }
+        return consent
     }
 
     private static let refusal = "I don't have that data right now — no lowest heart rate readings for the last week."
@@ -97,8 +114,8 @@ final class BlindRefusalPolicyTests: XCTestCase {
     /// Runs the loop on `rounds`, one per request, and returns the reply and
     /// what each request was sent.
     private func run(_ rounds: [[AIStreamEvent]]) async throws -> (reply: String, sent: SentMessages) {
-        enableOpenAI()
-        let viewModel = makeViewModel()
+        let consent = try enableOpenAI()
+        let viewModel = makeViewModel(consent: consent)
         let question = ChatTurn(role: .user, text: "What's my lowest heart rate of the last week?")
         let reply = ChatTurn(role: .assistant, text: "", providerID: .openai)
         viewModel.turns = [question, reply]
@@ -107,7 +124,7 @@ final class BlindRefusalPolicyTests: XCTestCase {
         registry.register(NightlyHeartRateNamespace())
         try await viewModel.tools.runToolUseLoop(
             provider: SequencedRoundsProvider(rounds: rounds, sent: sent), model: AppleFoundationProvider.model,
-            outbound: [question], systemPrompt: "", tools: [], factRegistry: registry, turnID: reply.id
+            outbound: [question], systemPrompt: "", tools: [], factRegistries: .serving(registry), turnID: reply.id
         )
         return (viewModel.turns.last?.text ?? "", sent)
     }

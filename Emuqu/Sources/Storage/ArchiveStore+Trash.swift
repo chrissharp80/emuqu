@@ -144,14 +144,13 @@ extension ArchiveStore {
     /// it is not deleted. Caller holds `archiveLock`.
     func insertDeletionMark(_ id: UUID) throws {
         let added = state.deletedSessionIds.insert(id).inserted
-        Self.recordDeletionTime(id)
+        let previousTime = state.deletionTime(of: id)
+        state.stageDeletionTime(Date(), for: id)
         do {
             try state.saveDeletedIndex()
         } catch {
-            if added {
-                state.deletedSessionIds.remove(id)
-                Self.forgetDeletionTime(id)
-            }
+            if added { state.deletedSessionIds.remove(id) }
+            state.stageDeletionTime(added ? nil : previousTime, for: id)
             throw error
         }
     }
@@ -159,12 +158,15 @@ extension ArchiveStore {
     /// Moves the deletion time of a session still deleted here up to `time`
     /// (iCloud's time for its tombstone), never down. A deletion with no
     /// recorded time keeps none: it predates restore times and loses to any
-    /// restore.
+    /// restore. Saved with the tombstones; a save that throws keeps the
+    /// time it had.
     func raiseDeletionTime(_ id: UUID, to time: Date) {
         state.archiveLock.lock()
         defer { state.archiveLock.unlock() }
         guard state.deletedSessionIds.contains(id), let recorded = deletionTime(of: id), recorded < time else { return }
-        Self.recordDeletionTime(id, at: time)
+        state.stageDeletionTime(time, for: id)
+        guard attempt("Archive.raiseDeletionTime", { try state.saveDeletedIndex() }) == nil else { return }
+        state.stageDeletionTime(recorded, for: id)
     }
 
     /// Deleted sessions older than `ArchiveConstants.trashKeepDays`: Help

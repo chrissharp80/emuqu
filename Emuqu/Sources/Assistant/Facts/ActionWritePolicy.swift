@@ -20,6 +20,9 @@ enum ActionWrite: Sendable, Equatable {
     case confirmed
     /// Changes something without asking, for the stated reason.
     case unconfirmed(reason: String)
+
+    /// Whether a call with this write changes what the user keeps or the app's state.
+    var changesSomething: Bool { self != .readOnly }
 }
 
 /// An action's `ActionWrite`, for the whole action or per value of the
@@ -42,6 +45,13 @@ enum ActionWritePolicy: Sendable {
         case .byOperation(let selector, let writes):
             args[selector].flatMap { writes[$0.trimmingCharacters(in: .whitespaces).lowercased()] }
         }
+    }
+
+    /// The operation a call with `args` names, as the policy reads it; nil
+    /// for a uniform policy or a call that names none.
+    func operation(in args: [String: String]) -> String? {
+        guard case .byOperation(let selector, _) = self else { return nil }
+        return args[selector].map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
     }
 
     /// Every operation the policy names with its `ActionWrite`; a uniform

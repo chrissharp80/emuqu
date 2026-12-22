@@ -125,7 +125,7 @@ struct MorningResultsView: View {
     /// the detail cards. Fixed `.system(size:)` values would ignore
     /// the user's text-size setting entirely. Scaled here
     /// (extensions can't hold stored @ScaledMetric props) and consumed
-    /// in MorningDetailCards+Cards.
+    /// in MorningDetailCards.
     @ScaledMetric(relativeTo: .largeTitle) var heroScoreFontSize: CGFloat = 56
     @ScaledMetric(relativeTo: .title) var metricValueFontSize: CGFloat = 32
 
@@ -366,7 +366,7 @@ struct MorningResultsView: View {
             recentSessions: recentSessions,
             temperatureUnit: dependencies.app.settingsManager.settings.temperatureUnit,
             typicalSleepHours: dependencies.app.settingsManager.settings.typicalSleepHours,
-            userAge: dependencies.app.settingsManager.settings.age,
+            userAge: vm.scoringConfig(for: vm.displaySession).userAge,
             onAdjust: { adjusted in
                 sleepAdjustedHere = true
                 vm.healthKitSleep = adjusted

@@ -43522,103 +43522,103 @@
         }
       }
     },
-    "iCloud sync covers session data (HRV analysis, scores, metadata and the session's RR intervals), encrypted on your iPhone before upload. Readings from Apple Health (sleep, vitals, VO2max, workouts from Apple Health, Apple Watch heart rate, and birthday, sex and weight filled from Health) are never uploaded; scores Emuqu computes from them are. Each device reads Apple Health itself. Your settings are backed up to iCloud too, encrypted the same way; on another device, restore them from Settings → iCloud & Data → Restore Settings from iCloud. During a recording, its raw RR backup also uploads this way every 5 minutes. Another device can open your synced data only if both have iCloud Keychain turned on." : {
+    "iCloud sync covers session data (HRV analysis, scores, metadata and the session's RR intervals), encrypted on your iPhone before upload. Readings from Apple Health (sleep, vitals, VO2max, workouts from Apple Health, Apple Watch heart rate, and birthday, sex and weight filled from Health), your iPhone's steps, cadence, step-counted distance and barometer readings, and the zones, max heart rate and calories worked out from a birthday or weight filled from Health are never uploaded; scores and load Emuqu computes from them are. Each device reads Apple Health itself and keeps the readings it took. Your settings are backed up to iCloud too, encrypted the same way; on another device, restore them from Settings → iCloud & Data → Restore Settings from iCloud. During a recording, its raw RR backup also uploads this way every 5 minutes. Another device can open your synced data only if both have iCloud Keychain turned on." : {
       "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تشمل مزامنة iCloud بيانات الجلسات (تحليل HRV والنتائج والبيانات الوصفية وفواصل RR للجلسة)، وتُشفَّر على iPhone قبل رفعها. لا تُرفع القراءات من Apple Health أبدًا (النوم والعلامات الحيوية وVO2max والتمارين من Apple Health ونبض القلب من Apple Watch وتاريخ الميلاد والجنس والوزن المأخوذة من Health)؛ أما النتائج التي يحسبها Emuqu منها فتُرفع. ويقرأ كل جهاز Apple Health بنفسه. وتُنسخ إعداداتك احتياطيًا إلى iCloud أيضًا، مشفّرةً بالطريقة نفسها؛ وعلى جهاز آخر، استعِدها من الإعدادات ← iCloud والبيانات ← استعادة الإعدادات من iCloud. وأثناء التسجيل، تُرفع نسخته الاحتياطية الخام من RR بهذه الطريقة كل 5 دقائق. لا يمكن لجهاز آخر فتح بياناتك المتزامنة إلا إذا كانت سلسلة مفاتيح iCloud مفعّلة على الجهازين."
+            "value" : "تشمل مزامنة iCloud بيانات الجلسات (تحليل HRV والنتائج والبيانات الوصفية وفواصل RR للجلسة)، وتُشفَّر على iPhone قبل رفعها. لا تُرفع القراءات من Apple Health أبدًا (النوم والعلامات الحيوية وVO2max والتمارين من Apple Health ونبض القلب من Apple Watch وتاريخ الميلاد والجنس والوزن المأخوذة من Health)، ولا قراءات الخطوات والإيقاع والمسافة المحسوبة من الخطوات والبارومتر من iPhone، ولا المناطق وأقصى نبض للقلب والسعرات الحرارية المحسوبة من تاريخ ميلاد أو وزن مأخوذ من Health؛ أما النتائج والحمل التي يحسبها Emuqu منها فتُرفع. ويقرأ كل جهاز Apple Health بنفسه ويحتفظ بالقراءات التي أخذها. وتُنسخ إعداداتك احتياطيًا إلى iCloud أيضًا، مشفّرةً بالطريقة نفسها؛ وعلى جهاز آخر، استعِدها من الإعدادات ← iCloud والبيانات ← استعادة الإعدادات من iCloud. وأثناء التسجيل، تُرفع نسخته الاحتياطية الخام من RR بهذه الطريقة كل 5 دقائق. لا يمكن لجهاز آخر فتح بياناتك المتزامنة إلا إذا كانت سلسلة مفاتيح iCloud مفعّلة على الجهازين."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkronisering omfatter sessionsdata (HRV-analyse, scorer, metadata og sessionens RR-intervaller), krypteret på din iPhone før upload. Målinger fra Apple Health (søvn, vitale værdier, VO2max, træninger fra Apple Health, puls fra Apple Watch samt fødselsdato, køn og vægt hentet fra Health) uploades aldrig; de scorer, Emuqu beregner ud fra dem, gør. Hver enhed læser selv Apple Health. Dine indstillinger sikkerhedskopieres også til iCloud, krypteret på samme måde; på en anden enhed gendanner du dem under Indstillinger → iCloud og data → Gendan indstillinger fra iCloud. Under en optagelse uploades dens rå RR-backup også på denne måde hvert 5. minut. En anden enhed kan kun åbne dine synkroniserede data, hvis begge har iCloud-nøglering slået til."
+            "value" : "iCloud-synkronisering omfatter sessionsdata (HRV-analyse, scorer, metadata og sessionens RR-intervaller), krypteret på din iPhone før upload. Målinger fra Apple Health (søvn, vitale værdier, VO2max, træninger fra Apple Health, puls fra Apple Watch samt fødselsdato, køn og vægt hentet fra Health), din iPhones skridt, kadence, skridtbaseret distance og barometermålinger samt de zoner, den maksimale puls og de kalorier, der er beregnet ud fra en fødselsdato eller vægt hentet fra Health, uploades aldrig; de scorer og den belastning, Emuqu beregner ud fra dem, gør. Hver enhed læser selv Apple Health og beholder de målinger, den har taget. Dine indstillinger sikkerhedskopieres også til iCloud, krypteret på samme måde; på en anden enhed gendanner du dem under Indstillinger → iCloud og data → Gendan indstillinger fra iCloud. Under en optagelse uploades dens rå RR-backup også på denne måde hvert 5. minut. En anden enhed kan kun åbne dine synkroniserede data, hvis begge har iCloud-nøglering slået til."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-Sync umfasst Sitzungsdaten (HRV-Analyse, Scores, Metadaten und die RR-Intervalle der Sitzung), die vor dem Hochladen auf deinem iPhone verschlüsselt werden. Messwerte aus Apple Health (Schlaf, Vitalwerte, VO2max, Trainings aus Apple Health, Herzfrequenz der Apple Watch sowie Geburtstag, Geschlecht und Gewicht aus Health) werden nie hochgeladen; die Scores, die Emuqu daraus berechnet, schon. Jedes Gerät liest Apple Health selbst. Deine Einstellungen werden ebenfalls in iCloud gesichert und genauso verschlüsselt; auf einem anderen Gerät stellst du sie unter Einstellungen → iCloud & Daten → Einstellungen aus iCloud wiederherstellen wieder her. Während einer Aufzeichnung wird ihr Roh-RR-Backup ebenfalls alle 5 Minuten so hochgeladen. Ein anderes Gerät kann deine synchronisierten Daten nur öffnen, wenn auf beiden der iCloud-Schlüsselbund aktiviert ist."
+            "value" : "iCloud-Sync umfasst Sitzungsdaten (HRV-Analyse, Scores, Metadaten und die RR-Intervalle der Sitzung), die vor dem Hochladen auf deinem iPhone verschlüsselt werden. Messwerte aus Apple Health (Schlaf, Vitalwerte, VO2max, Trainings aus Apple Health, Herzfrequenz der Apple Watch sowie Geburtstag, Geschlecht und Gewicht aus Health), die Schritte, die Schrittfrequenz, die aus Schritten berechnete Distanz und die Barometerwerte deines iPhone und die Zonen, die maximale Herzfrequenz und die Kalorien, die aus einem Geburtstag oder Gewicht aus Health berechnet werden, werden nie hochgeladen; die Scores und die Belastung, die Emuqu daraus berechnet, schon. Jedes Gerät liest Apple Health selbst und behält die Messwerte, die es erfasst hat. Deine Einstellungen werden ebenfalls in iCloud gesichert und genauso verschlüsselt; auf einem anderen Gerät stellst du sie unter Einstellungen → iCloud & Daten → Einstellungen aus iCloud wiederherstellen wieder her. Während einer Aufzeichnung wird ihr Roh-RR-Backup ebenfalls alle 5 Minuten so hochgeladen. Ein anderes Gerät kann deine synchronisierten Daten nur öffnen, wenn auf beiden der iCloud-Schlüsselbund aktiviert ist."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sincronización con iCloud abarca los datos de las sesiones (análisis de HRV, puntuaciones, metadatos y los intervalos RR de la sesión), cifrados en tu iPhone antes de subirse. Las lecturas de Apple Health (sueño, constantes vitales, VO2máx, entrenamientos de Apple Health, frecuencia cardiaca del Apple Watch y fecha de nacimiento, sexo y peso tomados de Salud) nunca se suben; las puntuaciones que Emuqu calcula a partir de ellas sí. Cada dispositivo lee Apple Health por sí mismo. Tus ajustes también se guardan como copia de seguridad en iCloud, cifrados del mismo modo; en otro dispositivo, restáuralos desde Ajustes → iCloud y datos → Restaurar ajustes desde iCloud. Durante una grabación, su copia de seguridad RR sin procesar también se sube así cada 5 minutos. Otro dispositivo solo puede abrir tus datos sincronizados si ambos tienen activado el Llavero de iCloud."
+            "value" : "La sincronización con iCloud abarca los datos de las sesiones (análisis de HRV, puntuaciones, metadatos y los intervalos RR de la sesión), cifrados en tu iPhone antes de subirse. Las lecturas de Apple Health (sueño, constantes vitales, VO2máx, entrenamientos de Apple Health, frecuencia cardiaca del Apple Watch y fecha de nacimiento, sexo y peso tomados de Salud), los pasos, la cadencia, la distancia calculada por pasos y las lecturas del barómetro de tu iPhone, y las zonas, la frecuencia cardiaca máxima y las calorías calculadas a partir de una fecha de nacimiento o un peso tomados de Salud nunca se suben; las puntuaciones y la carga que Emuqu calcula a partir de ellas sí. Cada dispositivo lee Apple Health por sí mismo y conserva las lecturas que tomó. Tus ajustes también se guardan como copia de seguridad en iCloud, cifrados del mismo modo; en otro dispositivo, restáuralos desde Ajustes → iCloud y datos → Restaurar ajustes desde iCloud. Durante una grabación, su copia de seguridad RR sin procesar también se sube así cada 5 minutos. Otro dispositivo solo puede abrir tus datos sincronizados si ambos tienen activado el Llavero de iCloud."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkronointi kattaa istuntotiedot (HRV-analyysi, pisteet, metatiedot ja istunnon RR-välit), jotka salataan iPhonessasi ennen lataamista. Apple Healthin lukemia (uni, elintoiminnot, VO2max, Apple Healthin harjoitukset, Apple Watchin syke sekä Healthista täytetty syntymäpäivä, sukupuoli ja paino) ei koskaan ladata; niistä Emuqun laskemat pisteet ladataan. Kukin laite lukee Apple Healthia itse. Myös asetuksesi varmuuskopioidaan iCloudiin samalla tavalla salattuina; toisella laitteella palauta ne kohdasta Asetukset → iCloud ja tiedot → Palauta asetukset iCloudista. Tallennuksen aikana sen raaka RR-varmuuskopio ladataan samalla tavalla 5 minuutin välein. Toinen laite voi avata synkronoidut tietosi vain, jos iCloud-avainnippu on päällä molemmissa."
+            "value" : "iCloud-synkronointi kattaa istuntotiedot (HRV-analyysi, pisteet, metatiedot ja istunnon RR-välit), jotka salataan iPhonessasi ennen lataamista. Apple Healthin lukemia (uni, elintoiminnot, VO2max, Apple Healthin harjoitukset, Apple Watchin syke sekä Healthista täytetty syntymäpäivä, sukupuoli ja paino), iPhonesi askelia, askeltiheyttä, askelista laskettua matkaa ja ilmanpainemittarin lukemia sekä Healthista täytetystä syntymäpäivästä tai painosta laskettuja sykealueita, maksimisykettä ja kaloreita ei koskaan ladata; niistä Emuqun laskemat pisteet ja kuormitus ladataan. Kukin laite lukee Apple Healthia itse ja säilyttää ottamansa lukemat. Myös asetuksesi varmuuskopioidaan iCloudiin samalla tavalla salattuina; toisella laitteella palauta ne kohdasta Asetukset → iCloud ja tiedot → Palauta asetukset iCloudista. Tallennuksen aikana sen raaka RR-varmuuskopio ladataan samalla tavalla 5 minuutin välein. Toinen laite voi avata synkronoidut tietosi vain, jos iCloud-avainnippu on päällä molemmissa."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La synchronisation iCloud couvre les données des séances (analyse VFC, scores, métadonnées et intervalles RR de la séance), chiffrées sur votre iPhone avant l’envoi. Les mesures d’Apple Health (sommeil, signes vitaux, VO2max, entraînements d’Apple Health, fréquence cardiaque de l’Apple Watch, ainsi que date de naissance, sexe et poids repris de Santé) ne sont jamais envoyées ; les scores qu’Emuqu en calcule le sont. Chaque appareil lit Apple Health lui-même. Vos réglages sont aussi sauvegardés sur iCloud, chiffrés de la même façon ; sur un autre appareil, restaurez-les depuis Réglages → iCloud et données → Restaurer les réglages depuis iCloud. Pendant un enregistrement, sa sauvegarde RR brute est aussi envoyée ainsi toutes les 5 minutes. Un autre appareil ne peut ouvrir vos données synchronisées que si le trousseau iCloud est activé sur les deux."
+            "value" : "La synchronisation iCloud couvre les données des séances (analyse VFC, scores, métadonnées et intervalles RR de la séance), chiffrées sur votre iPhone avant l’envoi. Les mesures d’Apple Health (sommeil, signes vitaux, VO2max, entraînements d’Apple Health, fréquence cardiaque de l’Apple Watch, ainsi que date de naissance, sexe et poids repris de Santé), les pas, la cadence, la distance calculée à partir des pas et les relevés du baromètre de votre iPhone, ainsi que les zones, la fréquence cardiaque maximale et les calories calculées à partir d’une date de naissance ou d’un poids repris de Santé ne sont jamais envoyés ; les scores et la charge qu’Emuqu en calcule le sont. Chaque appareil lit Apple Health lui-même et conserve les mesures qu’il a prises. Vos réglages sont aussi sauvegardés sur iCloud, chiffrés de la même façon ; sur un autre appareil, restaurez-les depuis Réglages → iCloud et données → Restaurer les réglages depuis iCloud. Pendant un enregistrement, sa sauvegarde RR brute est aussi envoyée ainsi toutes les 5 minutes. Un autre appareil ne peut ouvrir vos données synchronisées que si le trousseau iCloud est activé sur les deux."
           }
         },
         "is" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-samstilling nær yfir lotugögn (HRV-greiningu, stig, lýsigögn og RR-bil lotunnar), dulkóðuð á iPhone-símanum þínum fyrir upphleðslu. Mælingar úr Apple Health (svefn, lífsmörk, VO2max, æfingar úr Apple Health, hjartsláttur úr Apple Watch og fæðingardagur, kyn og þyngd úr Health) eru aldrei hlaðnar upp; stigin sem Emuqu reiknar út frá þeim eru það. Hvert tæki les Apple Health sjálft. Stillingarnar þínar eru líka afritaðar í iCloud, dulkóðaðar á sama hátt; á öðru tæki skaltu endurheimta þær í Stillingar → iCloud og gögn → Endurheimta stillingar úr iCloud. Meðan á upptöku stendur er hrátt RR-öryggisafrit hennar líka hlaðið upp á þennan hátt á 5 mínútna fresti. Annað tæki getur aðeins opnað samstillt gögn þín ef iCloud-lyklakippa er virk á báðum."
+            "value" : "iCloud-samstilling nær yfir lotugögn (HRV-greiningu, stig, lýsigögn og RR-bil lotunnar), dulkóðuð á iPhone-símanum þínum fyrir upphleðslu. Mælingar úr Apple Health (svefn, lífsmörk, VO2max, æfingar úr Apple Health, hjartsláttur úr Apple Watch og fæðingardagur, kyn og þyngd úr Health), skref, taktur, vegalengd reiknuð út frá skrefum og loftvogarmælingar iPhone-símans þíns, og þjálfunarsvæði, hámarkshjartsláttur og hitaeiningar reiknuð út frá fæðingardegi eða þyngd úr Health eru aldrei hlaðin upp; stigin og álagið sem Emuqu reiknar út frá þeim eru það. Hvert tæki les Apple Health sjálft og heldur mælingunum sem það tók. Stillingarnar þínar eru líka afritaðar í iCloud, dulkóðaðar á sama hátt; á öðru tæki skaltu endurheimta þær í Stillingar → iCloud og gögn → Endurheimta stillingar úr iCloud. Meðan á upptöku stendur er hrátt RR-öryggisafrit hennar líka hlaðið upp á þennan hátt á 5 mínútna fresti. Annað tæki getur aðeins opnað samstillt gögn þín ef iCloud-lyklakippa er virk á báðum."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La sincronizzazione iCloud comprende i dati delle sessioni (analisi HRV, punteggi, metadati e intervalli RR della sessione), crittografati sul tuo iPhone prima del caricamento. Le misurazioni di Apple Health (sonno, parametri vitali, VO2max, allenamenti da Apple Health, frequenza cardiaca di Apple Watch e data di nascita, sesso e peso presi da Salute) non vengono mai caricate; i punteggi che Emuqu ne ricava sì. Ogni dispositivo legge Apple Health in autonomia. Anche le impostazioni vengono salvate su iCloud, crittografate allo stesso modo; su un altro dispositivo, ripristinale da Impostazioni → iCloud e dati → Ripristina le impostazioni da iCloud. Durante una registrazione, anche il suo backup RR grezzo viene caricato così ogni 5 minuti. Un altro dispositivo può aprire i tuoi dati sincronizzati solo se Portachiavi iCloud è attivo su entrambi."
+            "value" : "La sincronizzazione iCloud comprende i dati delle sessioni (analisi HRV, punteggi, metadati e intervalli RR della sessione), crittografati sul tuo iPhone prima del caricamento. Le misurazioni di Apple Health (sonno, parametri vitali, VO2max, allenamenti da Apple Health, frequenza cardiaca di Apple Watch e data di nascita, sesso e peso presi da Salute), i passi, la cadenza, la distanza calcolata dai passi e le letture del barometro del tuo iPhone, e le zone, la frequenza cardiaca massima e le calorie calcolate da una data di nascita o un peso presi da Salute non vengono mai caricati; i punteggi e il carico che Emuqu ne ricava sì. Ogni dispositivo legge Apple Health in autonomia e conserva le misurazioni che ha rilevato. Anche le impostazioni vengono salvate su iCloud, crittografate allo stesso modo; su un altro dispositivo, ripristinale da Impostazioni → iCloud e dati → Ripristina le impostazioni da iCloud. Durante una registrazione, anche il suo backup RR grezzo viene caricato così ogni 5 minuti. Un altro dispositivo può aprire i tuoi dati sincronizzati solo se Portachiavi iCloud è attivo su entrambi."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud 同期の対象はセッションデータ（HRV 分析、スコア、メタデータ、セッションの RR 間隔）で、アップロード前に iPhone 上で暗号化されます。Apple Health の測定値（睡眠、バイタル、VO2max、Apple Health のワークアウト、Apple Watch の心拍数、ヘルスケアから入力した誕生日・性別・体重）はアップロードされませんが、Emuqu がそれをもとに算出したスコアはアップロードされます。各デバイスがそれぞれ Apple Health を読み取ります。設定も同じ方法で暗号化されて iCloud にバックアップされます。別のデバイスでは、設定 → iCloudとデータ → iCloud から設定を復元 で復元できます。記録中は、その生 RR バックアップも同じ方法で 5 分ごとにアップロードされます。同期したデータを別のデバイスで開けるのは、両方のデバイスで iCloud キーチェーンがオンの場合だけです。"
+            "value" : "iCloud 同期の対象はセッションデータ（HRV 分析、スコア、メタデータ、セッションの RR 間隔）で、アップロード前に iPhone 上で暗号化されます。Apple Health の測定値（睡眠、バイタル、VO2max、Apple Health のワークアウト、Apple Watch の心拍数、ヘルスケアから入力した誕生日・性別・体重）、iPhone の歩数・ケイデンス・歩数から算出した距離・気圧計の測定値、およびヘルスケアから入力した誕生日や体重をもとに算出したゾーン・最大心拍数・カロリーはアップロードされませんが、Emuqu がそれらをもとに算出したスコアと負荷はアップロードされます。各デバイスがそれぞれ Apple Health を読み取り、取得した測定値を保持します。設定も同じ方法で暗号化されて iCloud にバックアップされます。別のデバイスでは、設定 → iCloudとデータ → iCloud から設定を復元 で復元できます。記録中は、その生 RR バックアップも同じ方法で 5 分ごとにアップロードされます。同期したデータを別のデバイスで開けるのは、両方のデバイスで iCloud キーチェーンがオンの場合だけです。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud 동기화에는 세션 데이터(HRV 분석, 점수, 메타데이터, 세션의 RR 간격)가 포함되며, 업로드 전에 iPhone에서 암호화됩니다. Apple Health의 측정값(수면, 생체 신호, VO2max, Apple Health의 운동, Apple Watch 심박수, 건강에서 채운 생일·성별·체중)은 업로드되지 않지만, Emuqu가 이를 바탕으로 계산한 점수는 업로드됩니다. 각 기기가 Apple Health를 직접 읽습니다. 설정도 같은 방식으로 암호화되어 iCloud에 백업됩니다. 다른 기기에서는 설정 → iCloud 및 데이터 → iCloud에서 설정 복원에서 복원하세요. 기록 중에는 원시 RR 백업도 같은 방식으로 5분마다 업로드됩니다. 동기화된 데이터는 두 기기 모두 iCloud 키체인이 켜져 있어야 다른 기기에서 열 수 있습니다."
+            "value" : "iCloud 동기화에는 세션 데이터(HRV 분석, 점수, 메타데이터, 세션의 RR 간격)가 포함되며, 업로드 전에 iPhone에서 암호화됩니다. Apple Health의 측정값(수면, 생체 신호, VO2max, Apple Health의 운동, Apple Watch 심박수, 건강에서 채운 생일·성별·체중), iPhone의 걸음 수·케이던스·걸음으로 계산한 거리·기압계 측정값, 그리고 건강에서 채운 생일이나 체중으로 계산한 심박수 영역·최대 심박수·칼로리는 업로드되지 않지만, Emuqu가 이를 바탕으로 계산한 점수와 부하는 업로드됩니다. 각 기기가 Apple Health를 직접 읽고 가져온 측정값을 보관합니다. 설정도 같은 방식으로 암호화되어 iCloud에 백업됩니다. 다른 기기에서는 설정 → iCloud 및 데이터 → iCloud에서 설정 복원에서 복원하세요. 기록 중에는 원시 RR 백업도 같은 방식으로 5분마다 업로드됩니다. 동기화된 데이터는 두 기기 모두 iCloud 키체인이 켜져 있어야 다른 기기에서 열 수 있습니다."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkronisering omfatter øktdata (HRV-analyse, poengsummer, metadata og øktens RR-intervaller), kryptert på iPhonen din før opplasting. Målinger fra Apple Health (søvn, vitale verdier, VO2maks, økter fra Apple Health, puls fra Apple Watch og fødselsdato, kjønn og vekt hentet fra Helse) lastes aldri opp; poengsummene Emuqu beregner ut fra dem, gjør det. Hver enhet leser Apple Health selv. Innstillingene dine sikkerhetskopieres også til iCloud, kryptert på samme måte; på en annen enhet gjenoppretter du dem fra Innstillinger → iCloud og data → Gjenopprett innstillinger fra iCloud. Under et opptak lastes også den rå RR-sikkerhetskopien opp på denne måten hvert 5. minutt. En annen enhet kan bare åpne de synkroniserte dataene dine hvis begge har iCloud-nøkkelring slått på."
+            "value" : "iCloud-synkronisering omfatter øktdata (HRV-analyse, poengsummer, metadata og øktens RR-intervaller), kryptert på iPhonen din før opplasting. Målinger fra Apple Health (søvn, vitale verdier, VO2maks, økter fra Apple Health, puls fra Apple Watch og fødselsdato, kjønn og vekt hentet fra Helse), iPhonens skritt, kadens, skrittbasert distanse og barometermålinger samt sonene, makspulsen og kaloriene som er beregnet ut fra en fødselsdato eller vekt hentet fra Helse, lastes aldri opp; poengsummene og belastningen Emuqu beregner ut fra dem, gjør det. Hver enhet leser Apple Health selv og beholder målingene den har tatt. Innstillingene dine sikkerhetskopieres også til iCloud, kryptert på samme måte; på en annen enhet gjenoppretter du dem fra Innstillinger → iCloud og data → Gjenopprett innstillinger fra iCloud. Under et opptak lastes også den rå RR-sikkerhetskopien opp på denne måten hvert 5. minutt. En annen enhet kan bare åpne de synkroniserte dataene dine hvis begge har iCloud-nøkkelring slått på."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synchronisatie omvat sessiegegevens (HRV-analyse, scores, metadata en de RR-intervallen van de sessie), versleuteld op je iPhone vóór het uploaden. Metingen uit Apple Health (slaap, vitale waarden, VO2max, trainingen uit Apple Health, hartslag van de Apple Watch en geboortedatum, geslacht en gewicht uit Gezondheid) worden nooit geüpload; de scores die Emuqu eruit berekent wel. Elk apparaat leest Apple Health zelf. Je instellingen worden ook naar iCloud geback-upt, op dezelfde manier versleuteld; op een ander apparaat zet je ze terug via Instellingen → iCloud en gegevens → Instellingen herstellen vanuit iCloud. Tijdens een opname wordt de ruwe RR-back-up ook zo elke 5 minuten geüpload. Een ander apparaat kan je gesynchroniseerde gegevens alleen openen als iCloud-sleutelhanger op beide aanstaat."
+            "value" : "iCloud-synchronisatie omvat sessiegegevens (HRV-analyse, scores, metadata en de RR-intervallen van de sessie), versleuteld op je iPhone vóór het uploaden. Metingen uit Apple Health (slaap, vitale waarden, VO2max, trainingen uit Apple Health, hartslag van de Apple Watch en geboortedatum, geslacht en gewicht uit Gezondheid), de stappen, cadans, op stappen gebaseerde afstand en barometerwaarden van je iPhone, en de zones, maximale hartslag en calorieën die zijn berekend uit een geboortedatum of gewicht uit Gezondheid worden nooit geüpload; de scores en belasting die Emuqu eruit berekent wel. Elk apparaat leest Apple Health zelf en bewaart de metingen die het heeft gedaan. Je instellingen worden ook naar iCloud geback-upt, op dezelfde manier versleuteld; op een ander apparaat zet je ze terug via Instellingen → iCloud en gegevens → Instellingen herstellen vanuit iCloud. Tijdens een opname wordt de ruwe RR-back-up ook zo elke 5 minuten geüpload. Een ander apparaat kan je gesynchroniseerde gegevens alleen openen als iCloud-sleutelhanger op beide aanstaat."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A sincronização do iCloud abrange os dados das sessões (análise de VFC, pontuações, metadados e os intervalos RR da sessão), criptografados no seu iPhone antes do envio. As leituras do Apple Health (sono, sinais vitais, VO2máx, treinos do Apple Health, frequência cardíaca do Apple Watch e data de nascimento, sexo e peso preenchidos a partir do Saúde) nunca são enviadas; as pontuações que o Emuqu calcula a partir delas, sim. Cada dispositivo lê o Apple Health por conta própria. Suas configurações também são salvas em backup no iCloud, criptografadas da mesma forma; em outro dispositivo, restaure-as em Configurações → iCloud e dados → Restaurar ajustes do iCloud. Durante uma gravação, o backup RR bruto também é enviado assim a cada 5 minutos. Outro dispositivo só consegue abrir seus dados sincronizados se os dois tiverem as Chaves do iCloud ativadas."
+            "value" : "A sincronização do iCloud abrange os dados das sessões (análise de VFC, pontuações, metadados e os intervalos RR da sessão), criptografados no seu iPhone antes do envio. As leituras do Apple Health (sono, sinais vitais, VO2máx, treinos do Apple Health, frequência cardíaca do Apple Watch e data de nascimento, sexo e peso preenchidos a partir do Saúde), os passos, a cadência, a distância calculada pelos passos e as leituras do barômetro do seu iPhone, e as zonas, a frequência cardíaca máxima e as calorias calculadas a partir de uma data de nascimento ou peso preenchidos a partir do Saúde nunca são enviados; as pontuações e a carga que o Emuqu calcula a partir deles, sim. Cada dispositivo lê o Apple Health por conta própria e mantém as leituras que obteve. Suas configurações também são salvas em backup no iCloud, criptografadas da mesma forma; em outro dispositivo, restaure-as em Configurações → iCloud e dados → Restaurar ajustes do iCloud. Durante uma gravação, o backup RR bruto também é enviado assim a cada 5 minutos. Outro dispositivo só consegue abrir seus dados sincronizados se os dois tiverem as Chaves do iCloud ativadas."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Синхронизация iCloud охватывает данные сеансов (анализ ВСР, оценки, метаданные и RR-интервалы сеанса), которые перед выгрузкой шифруются на вашем iPhone. Показания из Apple Health (сон, показатели жизнедеятельности, VO2max, тренировки из Apple Health, пульс с Apple Watch, а также дата рождения, пол и вес из «Здоровья») никогда не выгружаются; оценки, которые Emuqu рассчитывает на их основе, выгружаются. Каждое устройство само читает Apple Health. Ваши настройки тоже сохраняются в резервной копии в iCloud и шифруются так же; на другом устройстве восстановите их в Настройки → iCloud и данные → Восстановить настройки из iCloud. Во время записи её необработанная резервная копия RR тоже выгружается так каждые 5 минут. Другое устройство сможет открыть ваши синхронизированные данные, только если на обоих включена Связка ключей iCloud."
+            "value" : "Синхронизация iCloud охватывает данные сеансов (анализ ВСР, оценки, метаданные и RR-интервалы сеанса), которые перед выгрузкой шифруются на вашем iPhone. Показания из Apple Health (сон, показатели жизнедеятельности, VO2max, тренировки из Apple Health, пульс с Apple Watch, а также дата рождения, пол и вес из «Здоровья»), шаги, каденс, расстояние по шагам и показания барометра вашего iPhone, а также зоны, максимальный пульс и калории, рассчитанные по дате рождения или весу из «Здоровья», никогда не выгружаются; оценки и нагрузка, которые Emuqu рассчитывает на их основе, выгружаются. Каждое устройство само читает Apple Health и хранит снятые им показания. Ваши настройки тоже сохраняются в резервной копии в iCloud и шифруются так же; на другом устройстве восстановите их в Настройки → iCloud и данные → Восстановить настройки из iCloud. Во время записи её необработанная резервная копия RR тоже выгружается так каждые 5 минут. Другое устройство сможет открыть ваши синхронизированные данные, только если на обоих включена Связка ключей iCloud."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud-synkronisering omfattar sessionsdata (HRV-analys, poäng, metadata och sessionens RR-intervall), krypterade på din iPhone före uppladdning. Mätvärden från Apple Health (sömn, vitala värden, VO2max, träningspass från Apple Health, puls från Apple Watch samt födelsedatum, kön och vikt hämtade från Hälsa) laddas aldrig upp; poängen som Emuqu beräknar utifrån dem gör det. Varje enhet läser Apple Health själv. Dina inställningar säkerhetskopieras också till iCloud, krypterade på samma sätt; på en annan enhet återställer du dem från Inställningar → iCloud och data → Återställ inställningar från iCloud. Under en inspelning laddas även dess råa RR-säkerhetskopia upp på detta sätt var 5:e minut. En annan enhet kan bara öppna dina synkade data om båda har iCloud-nyckelring påslaget."
+            "value" : "iCloud-synkronisering omfattar sessionsdata (HRV-analys, poäng, metadata och sessionens RR-intervall), krypterade på din iPhone före uppladdning. Mätvärden från Apple Health (sömn, vitala värden, VO2max, träningspass från Apple Health, puls från Apple Watch samt födelsedatum, kön och vikt hämtade från Hälsa), din iPhones steg, kadens, stegbaserad distans och barometervärden samt de zoner, den maxpuls och de kalorier som beräknats utifrån ett födelsedatum eller en vikt hämtad från Hälsa laddas aldrig upp; poängen och belastningen som Emuqu beräknar utifrån dem gör det. Varje enhet läser Apple Health själv och behåller de mätvärden den har tagit. Dina inställningar säkerhetskopieras också till iCloud, krypterade på samma sätt; på en annan enhet återställer du dem från Inställningar → iCloud och data → Återställ inställningar från iCloud. Under en inspelning laddas även dess råa RR-säkerhetskopia upp på detta sätt var 5:e minut. En annan enhet kan bara öppna dina synkade data om båda har iCloud-nyckelring påslaget."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud 同步涵盖训练记录数据（HRV 分析、分数、元数据以及该记录的 RR 间期），上传前在你的 iPhone 上加密。来自 Apple Health 的读数（睡眠、生命体征、最大摄氧量、来自 Apple Health 的体能训练、Apple Watch 心率，以及从健康 App 填入的生日、性别和体重）绝不会上传；Emuqu 据此计算出的分数会上传。每台设备会自行读取 Apple Health。你的设置也会以同样的方式加密并备份到 iCloud；在另一台设备上，可通过“设置 → iCloud 与数据 → 从 iCloud 恢复设置”恢复。录制期间，其原始 RR 备份也会以这种方式每 5 分钟上传一次。只有两台设备都开启了 iCloud 钥匙串，另一台设备才能打开你同步的数据。"
+            "value" : "iCloud 同步涵盖训练记录数据（HRV 分析、分数、元数据以及该记录的 RR 间期），上传前在你的 iPhone 上加密。来自 Apple Health 的读数（睡眠、生命体征、最大摄氧量、来自 Apple Health 的体能训练、Apple Watch 心率，以及从健康 App 填入的生日、性别和体重）、你 iPhone 的步数、步频、按步数计算的距离和气压计读数，以及根据从健康 App 填入的生日或体重算出的心率区间、最大心率和卡路里绝不会上传；Emuqu 据此计算出的分数和负荷会上传。每台设备会自行读取 Apple Health，并保留自己获取的读数。你的设置也会以同样的方式加密并备份到 iCloud；在另一台设备上，可通过“设置 → iCloud 与数据 → 从 iCloud 恢复设置”恢复。录制期间，其原始 RR 备份也会以这种方式每 5 分钟上传一次。只有两台设备都开启了 iCloud 钥匙串，另一台设备才能打开你同步的数据。"
           }
         }
       }
@@ -101089,103 +101089,103 @@
         }
       }
     },
-    "Your data is stored on this device. Optional iCloud sync between your devices is encrypted on your iPhone first; readings from Apple Health are never uploaded to iCloud, but scores Emuqu computes from them are" : {
+    "Your data is stored on this device. Optional iCloud sync between your devices is encrypted on your iPhone first; readings from Apple Health or your iPhone's motion sensor are never uploaded to iCloud, but scores Emuqu computes from them are" : {
       "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تُخزَّن بياناتك على هذا الجهاز. تُشفَّر مزامنة iCloud الاختيارية بين أجهزتك على iPhone أولًا؛ لا تُرفع القراءات من Apple Health إلى iCloud أبدًا، لكن النتائج التي يحسبها Emuqu منها تُرفع"
+            "value" : "تُخزَّن بياناتك على هذا الجهاز. تُشفَّر مزامنة iCloud الاختيارية بين أجهزتك على iPhone أولًا؛ لا تُرفع القراءات من Apple Health أو من مستشعر الحركة في iPhone إلى iCloud أبدًا، لكن النتائج التي يحسبها Emuqu منها تُرفع"
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dine data gemmes på denne enhed. Valgfri iCloud-synkronisering mellem dine enheder krypteres på din iPhone først; målinger fra Apple Health uploades aldrig til iCloud, men de scorer, Emuqu beregner ud fra dem, gør"
+            "value" : "Dine data gemmes på denne enhed. Valgfri iCloud-synkronisering mellem dine enheder krypteres på din iPhone først; målinger fra Apple Health eller din iPhones bevægelsessensor uploades aldrig til iCloud, men de scorer, Emuqu beregner ud fra dem, gør"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deine Daten werden auf diesem Gerät gespeichert. Die optionale iCloud-Synchronisierung zwischen deinen Geräten wird zuerst auf deinem iPhone verschlüsselt; Messwerte aus Apple Health werden nie in iCloud hochgeladen, die Scores, die Emuqu daraus berechnet, aber schon"
+            "value" : "Deine Daten werden auf diesem Gerät gespeichert. Die optionale iCloud-Synchronisierung zwischen deinen Geräten wird zuerst auf deinem iPhone verschlüsselt; Messwerte aus Apple Health oder vom Bewegungssensor deines iPhone werden nie in iCloud hochgeladen, die Scores, die Emuqu daraus berechnet, aber schon"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus datos se guardan en este dispositivo. La sincronización opcional con iCloud entre tus dispositivos se cifra primero en tu iPhone; las lecturas de Apple Health nunca se suben a iCloud, pero las puntuaciones que Emuqu calcula a partir de ellas sí"
+            "value" : "Tus datos se guardan en este dispositivo. La sincronización opcional con iCloud entre tus dispositivos se cifra primero en tu iPhone; las lecturas de Apple Health o del sensor de movimiento de tu iPhone nunca se suben a iCloud, pero las puntuaciones que Emuqu calcula a partir de ellas sí"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tietosi tallennetaan tähän laitteeseen. Valinnainen iCloud-synkronointi laitteidesi välillä salataan ensin iPhonessasi; Apple Healthin lukemia ei koskaan ladata iCloudiin, mutta niistä Emuqun laskemat pisteet ladataan"
+            "value" : "Tietosi tallennetaan tähän laitteeseen. Valinnainen iCloud-synkronointi laitteidesi välillä salataan ensin iPhonessasi; Apple Healthin tai iPhonesi liikeanturin lukemia ei koskaan ladata iCloudiin, mutta niistä Emuqun laskemat pisteet ladataan"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vos données sont stockées sur cet appareil. La synchronisation iCloud facultative entre vos appareils est d’abord chiffrée sur votre iPhone ; les mesures d’Apple Health ne sont jamais envoyées vers iCloud, mais les scores qu’Emuqu en calcule le sont"
+            "value" : "Vos données sont stockées sur cet appareil. La synchronisation iCloud facultative entre vos appareils est d’abord chiffrée sur votre iPhone ; les mesures d’Apple Health ou du capteur de mouvement de votre iPhone ne sont jamais envoyées vers iCloud, mais les scores qu’Emuqu en calcule le sont"
           }
         },
         "is" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gögnin þín eru geymd í þessu tæki. Valfrjáls iCloud-samstilling milli tækjanna þinna er dulkóðuð fyrst á iPhone-símanum þínum; mælingar úr Apple Health eru aldrei hlaðnar upp í iCloud, en stigin sem Emuqu reiknar út frá þeim eru það"
+            "value" : "Gögnin þín eru geymd í þessu tæki. Valfrjáls iCloud-samstilling milli tækjanna þinna er dulkóðuð fyrst á iPhone-símanum þínum; mælingar úr Apple Health eða hreyfiskynjara iPhone-símans þíns eru aldrei hlaðnar upp í iCloud, en stigin sem Emuqu reiknar út frá þeim eru það"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I tuoi dati sono archiviati su questo dispositivo. La sincronizzazione iCloud facoltativa tra i tuoi dispositivi viene prima crittografata sul tuo iPhone; le misurazioni di Apple Health non vengono mai caricate su iCloud, ma i punteggi che Emuqu ne ricava sì"
+            "value" : "I tuoi dati sono archiviati su questo dispositivo. La sincronizzazione iCloud facoltativa tra i tuoi dispositivi viene prima crittografata sul tuo iPhone; le misurazioni di Apple Health o del sensore di movimento del tuo iPhone non vengono mai caricate su iCloud, ma i punteggi che Emuqu ne ricava sì"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "データはこのデバイスに保存されます。デバイス間のオプションの iCloud 同期は、まず iPhone 上で暗号化されます。Apple Health の測定値は iCloud にアップロードされませんが、Emuqu がそれをもとに算出したスコアはアップロードされます"
+            "value" : "データはこのデバイスに保存されます。デバイス間のオプションの iCloud 同期は、まず iPhone 上で暗号化されます。Apple Health や iPhone のモーションセンサーの測定値は iCloud にアップロードされませんが、Emuqu がそれをもとに算出したスコアはアップロードされます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "데이터는 이 기기에 저장됩니다. 기기 간 선택적 iCloud 동기화는 먼저 iPhone에서 암호화됩니다. Apple Health의 측정값은 iCloud에 업로드되지 않지만, Emuqu가 이를 바탕으로 계산한 점수는 업로드됩니다"
+            "value" : "데이터는 이 기기에 저장됩니다. 기기 간 선택적 iCloud 동기화는 먼저 iPhone에서 암호화됩니다. Apple Health 또는 iPhone 동작 센서의 측정값은 iCloud에 업로드되지 않지만, Emuqu가 이를 바탕으로 계산한 점수는 업로드됩니다"
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dataene dine lagres på denne enheten. Valgfri iCloud-synkronisering mellom enhetene dine krypteres på iPhonen din først; målinger fra Apple Health lastes aldri opp til iCloud, men poengsummene Emuqu beregner ut fra dem, gjør det"
+            "value" : "Dataene dine lagres på denne enheten. Valgfri iCloud-synkronisering mellom enhetene dine krypteres på iPhonen din først; målinger fra Apple Health eller iPhonens bevegelsessensor lastes aldri opp til iCloud, men poengsummene Emuqu beregner ut fra dem, gjør det"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Je gegevens worden op dit apparaat bewaard. Optionele iCloud-synchronisatie tussen je apparaten wordt eerst op je iPhone versleuteld; metingen uit Apple Health worden nooit naar iCloud geüpload, maar de scores die Emuqu eruit berekent wel"
+            "value" : "Je gegevens worden op dit apparaat bewaard. Optionele iCloud-synchronisatie tussen je apparaten wordt eerst op je iPhone versleuteld; metingen uit Apple Health of van de bewegingssensor van je iPhone worden nooit naar iCloud geüpload, maar de scores die Emuqu eruit berekent wel"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seus dados ficam armazenados neste dispositivo. A sincronização opcional do iCloud entre seus dispositivos é criptografada primeiro no seu iPhone; as leituras do Apple Health nunca são enviadas ao iCloud, mas as pontuações que o Emuqu calcula a partir delas, sim"
+            "value" : "Seus dados ficam armazenados neste dispositivo. A sincronização opcional do iCloud entre seus dispositivos é criptografada primeiro no seu iPhone; as leituras do Apple Health ou do sensor de movimento do seu iPhone nunca são enviadas ao iCloud, mas as pontuações que o Emuqu calcula a partir delas, sim"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваши данные хранятся на этом устройстве. Необязательная синхронизация iCloud между вашими устройствами сначала шифруется на вашем iPhone; показания из Apple Health никогда не выгружаются в iCloud, а оценки, которые Emuqu рассчитывает на их основе, выгружаются"
+            "value" : "Ваши данные хранятся на этом устройстве. Необязательная синхронизация iCloud между вашими устройствами сначала шифруется на вашем iPhone; показания из Apple Health или датчика движения вашего iPhone никогда не выгружаются в iCloud, а оценки, которые Emuqu рассчитывает на их основе, выгружаются"
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dina data lagras på den här enheten. Valfri iCloud-synkronisering mellan dina enheter krypteras först på din iPhone; mätvärden från Apple Health laddas aldrig upp till iCloud, men poängen som Emuqu beräknar utifrån dem gör det"
+            "value" : "Dina data lagras på den här enheten. Valfri iCloud-synkronisering mellan dina enheter krypteras först på din iPhone; mätvärden från Apple Health eller din iPhones rörelsesensor laddas aldrig upp till iCloud, men poängen som Emuqu beräknar utifrån dem gör det"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的数据存储在此设备上。设备之间可选的 iCloud 同步会先在你的 iPhone 上加密；来自 Apple Health 的读数绝不会上传到 iCloud，但 Emuqu 据此计算出的分数会上传"
+            "value" : "你的数据存储在此设备上。设备之间可选的 iCloud 同步会先在你的 iPhone 上加密；来自 Apple Health 或你 iPhone 运动传感器的读数绝不会上传到 iCloud，但 Emuqu 据此计算出的分数会上传"
           }
         }
       }

@@ -47,10 +47,17 @@ extension EmuquApp {
     /// runs the check again when the cover closes. A launch paywall held for
     /// this check (`paywallHeldForRecovery`) is presented once no alert is
     /// raised, or once the alert is answered.
+    ///
+    /// A night a background relaunch is continuing (`StrapRestoration`)
+    /// holds its recovery claim; the check waits for it to end, so the alert
+    /// is raised only for a night it left untouched.
     func checkForInterruptedSession() {
         let archiveBoot = LaunchArchiveBoot.start(collector.archive)
         Task { @MainActor in
             await archiveBoot.value
+            if let pending = collector.recordingStore.load() {
+                await InterruptedWorkoutAutoRecovery.waitUntilDone(pending.sessionId)
+            }
             logRebuildableWorkouts()
             guard activeModal == nil else {
                 debugLog("[App] Interrupted-session check deferred — a launch modal is on screen")
@@ -67,17 +74,7 @@ extension EmuquApp {
     /// dismissed. The backup is still recoverable via Settings → iCloud & Data → Recover Lost Sessions
     /// for users who change their mind. Returns whether the alert was raised.
     private func presentInterruptedSessionAlertIfNeeded() -> Bool {
-        guard let state = collector.recordingStore.load() else { return false }
-        // Only alert if the session isn't already archived (e.g. auto-archived
-        // on background), under its own id or folded into a night already held.
-        guard !collector.archive.holdsNight(state.sessionId) else {
-            collector.recordingStore.clear(ifItIs: state.sessionId)
-            return false
-        }
-        guard !PersistedRecordingState.isDismissed(state.sessionId) else {
-            debugLog("[App] Skipping interrupted-session alert for \(state.sessionId.uuidString.prefix(8)) — user dismissed previously")
-            return false
-        }
+        guard let state = collector.recordingStore.load(), isInterruption(state.sessionId) else { return false }
         debugLog("[App] Detected interrupted session: \(state.sessionId.uuidString.prefix(8)) started \(state.startTime)")
         // Write a termination report — iOS SIGKILL can't be caught by signal handlers
         launchServices.crashLogManager().recordTermination(sessionId: state.sessionId, sessionStart: state.startTime, sessionType: state.sessionType.rawValue)
@@ -86,6 +83,30 @@ extension EmuquApp {
             resumeAllowed: !paywallHeldForRecovery
         )
         return true
+    }
+
+    /// Whether the persisted recording `sessionId` is one to offer. The
+    /// marker of the recording this process is making is not an
+    /// interruption: a night continued after a background relaunch writes
+    /// its segment's marker before the user opens the app. A session already
+    /// archived (auto-archived on background, under its own id or folded into
+    /// a night already held) has its marker cleared instead.
+    private func isInterruption(_ sessionId: UUID) -> Bool {
+        guard !isRecordingNow(sessionId) else { return false }
+        guard !collector.archive.holdsNight(sessionId) else {
+            collector.recordingStore.clear(ifItIs: sessionId)
+            return false
+        }
+        guard !PersistedRecordingState.isDismissed(sessionId) else {
+            debugLog("[App] Skipping interrupted-session alert for \(sessionId.uuidString.prefix(8)) — user dismissed previously")
+            return false
+        }
+        return true
+    }
+
+    /// Whether `sessionId` is the recording this process has under way.
+    private func isRecordingNow(_ sessionId: UUID) -> Bool {
+        collector.sessionState.isCollecting && collector.sessionState.currentSession?.id == sessionId
     }
 
     /// Resume: recover backup data into paused state so the user can continue recording.
@@ -294,8 +315,22 @@ extension EmuquApp {
     /// acceptance is persisted across launches. The `-UITests-FreshInstall`
     /// launch argument (passed by the EmuquUITests suites that need a fresh
     /// install — onboarding, dashboard, settings, record, data deletion and
-    /// others) wipes the onboarding/disclaimer/paywall flags so the next
-    /// launch walks the new-install path. A no-op when the flag is absent.
+    /// others) puts the app back where a new install starts. A no-op when the
+    /// flag is absent.
+    ///
+    /// Everything goes, through the purge's own sweeps
+    /// (`DataPurgeService.eraseForFreshInstall`): every file in every
+    /// container and every stored preference, so a store added later is
+    /// cleared on the day it is written rather than when someone remembers to
+    /// list it here. A recording marker a killed test left behind otherwise
+    /// raises Session Interrupted on every later launch and holds the paywall
+    /// back. This is the precondition `Emuqu.xctestplan` names, and what lets
+    /// that plan's `testExecutionOrdering: random` be wired into
+    /// `Emuqu.xcscheme`.
+    ///
+    /// It runs from `EmuquMain.main()`, before any `EmuquApp` stored property
+    /// builds a store that reads a file or a preference, so every store loads
+    /// from the emptied containers rather than being repopulated behind them.
     ///
     /// Compiled out of Release. The UI suites run Debug builds, and a store
     /// binary should hold no code path that erases a user's data on a launch
@@ -303,91 +338,18 @@ extension EmuquApp {
     static func resetUITestStateIfRequested() {
         #if DEBUG
             guard CommandLine.arguments.contains("-UITests-FreshInstall") else { return }
-            NSLog("[App][launch] -UITests-FreshInstall — wiping onboarding/disclaimer/paywall state")
-            clearLaunchModalDefaults()
+            NSLog("[App][launch] -UITests-FreshInstall — erasing every container and preference")
+            for failure in DataPurgeService.eraseForFreshInstall() {
+                NSLog("[App][launch] -UITests-FreshInstall: %@", failure)
+            }
             // The entitlement anchor is built to survive app deletion, so a
             // reinstall cannot clear it and every run after the first would
             // otherwise inherit the previous run's trial clock and beta flag.
             EntitlementAnchor.resetForUITesting()
-            removeStoredSettingsFiles()
-            removeStoredSessionData()
             // Hosted unit tests connect scripted straps through the real link
             // path, which records them as paired in the same simulator.
             StrapPairingStore.removeAll()
         #endif
-    }
-
-    /// Wipe the session archive and raw-RR backups so the UI target starts
-    /// every test from a genuinely empty store.
-    ///
-    /// This is the precondition `Emuqu.xctestplan` names, and what lets that
-    /// plan's `testExecutionOrdering: random` be wired into `Emuqu.xcscheme`:
-    /// dashboard tests that read whatever the shared session archive happens
-    /// to hold when they run are a coin flip under shuffling. The unit target
-    /// has a hermetic archive (the `directory:` seam on `SessionArchive.init`)
-    /// and survives repeated shuffles; the UI target drives a whole app per
-    /// worker and cannot use that seam, so it needs the app to clear the
-    /// store at launch instead.
-    ///
-    /// Safe by construction: the only caller is gated on
-    /// `-UITests-FreshInstall`, which nothing but the UI suites passes. It runs
-    /// from `EmuquMain.main()`, before any `EmuquApp` stored property touches
-    /// `SessionArchive`s lazy `shared`, so the index is loaded from the empty
-    /// directory rather than repopulated behind it.
-    private static func removeStoredSessionData() {
-        for name in [AppConfig.archiveDirectoryName, AppConfig.backupDirectoryName] {
-            resetSharedDirectory(named: name)
-        }
-    }
-
-    /// Delete and recreate one App Group directory.
-    private static func resetSharedDirectory(named name: String) {
-        let directory = AppConfig.sharedContainerURL().appendingPathComponent(name, isDirectory: true)
-        do {
-            if FileManager.default.fileExists(atPath: directory.path) {
-                try FileManager.default.removeItem(at: directory)
-            }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        } catch {
-            NSLog("[App][launch] -UITests-FreshInstall could not reset \(name): \(error.localizedDescription)")
-        }
-    }
-
-    /// UserDefaults keys that gate launch modals. Mirror `UserDefaultsKeys` in
-    /// Constants.swift — keep the literal strings in sync if those constants
-    /// are ever renamed.
-    private static func clearLaunchModalDefaults() {
-        let defaults = UserDefaults.standard
-        let resetKeys = [
-            UserDefaultsKeys.disclaimerAccepted, // "hasAcceptedHealthDisclaimer"
-            UserDefaultsKeys.lastTrialReminderDate, // "lastTrialReminderDate"
-            AssistantViewModel.disclaimerKey, // AI assistant first-use disclaimer
-            // The paywall's "Skip (Debug)" grant. It persists, so one tap in
-            // any earlier run on this simulator lifted every forced paywall
-            // after it.
-            "debug_isPurchased"
-        ]
-        for key in resetKeys {
-            defaults.removeObject(forKey: key)
-        }
-        defaults.synchronize()
-    }
-
-    /// Most of the onboarding flags (`hasCompletedOnboarding`,
-    /// `hasAcknowledgedScoreArchitectureChange`, `hasRunScoreHistoryRecompute`,
-    /// `hasFixedTempAsymmetry`, `trialStartDate`) live in
-    /// `user_settings.json` inside the App Group container — deleting the file
-    /// makes SettingsManager load a fresh default UserSettings on next access.
-    /// The legacy Documents copy goes too, in case an older install
-    /// left one behind.
-    private static func removeStoredSettingsFiles() {
-        let settingsFile = AppConfig.sharedContainerURL().appendingPathComponent("user_settings.json")
-        _ = attempt("AppLaunchRecovery.remove") { try FileManager.default.removeItem(at: settingsFile) }
-        if let legacy = FileManager.default
-            .urls(for: .documentDirectory, in: .userDomainMask)
-            .first?.appendingPathComponent("user_settings.json") {
-            _ = attempt("AppLaunchRecovery.remove") { try FileManager.default.removeItem(at: legacy) }
-        }
     }
 }
 

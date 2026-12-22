@@ -38,7 +38,7 @@ extension HRVNamespace {
 
     /// The night's RR series bucketed on the clock. The lightweight decode
     /// skips the series, so the full session is loaded here.
-    static func timelineRecord(for session: HRVSession?, archive: SessionArchive) -> FactValue {
+    static func timelineRecord(for session: HRVSession?, archive: FactArchive) -> FactValue {
         guard let session else { return .missing(reason: .notRecorded, detail: "no overnight session matched") }
         guard let full = archive.retrieveOrLog(session.id), let series = full.rrSeries,
               let first = series.points.first, let last = series.points.last
@@ -115,7 +115,7 @@ extension HRVNamespace {
 
     /// The day's readings that carry an analysis, each labelled with whether
     /// it feeds trends. A reading with no analysis has no HRV to report.
-    static func readingsRecord(on iso: String, archive: SessionArchive) -> FactValue {
+    static func readingsRecord(on iso: String, archive: FactArchive) -> FactValue {
         let records: [FactValue] = OvernightArchive.readings(on: iso, archive: archive).compactMap { entry in
             guard let session = archive.retrieveLightweightOrLog(entry.sessionId),
                   case var .record(fields) = hrvRecord(for: session)

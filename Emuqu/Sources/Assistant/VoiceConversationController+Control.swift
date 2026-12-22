@@ -144,7 +144,7 @@ extension VoiceConversationController {
     @MainActor
     private func openFirstTurn() {
         beginUserTurn()
-        if state == .listening { VoiceAudioPipeline.announceVoiceChatStart() }
+        if state == .listening { VoiceAudioPipeline.announceVoiceChatStart(haptics: services.hapticCuePlayer) }
         drainPendingTriggersIfIdle()
     }
 
@@ -254,6 +254,13 @@ extension VoiceConversationController {
     /// `fallback` is said instead when the AI can't be asked, fails, or says nothing (`CoachCueSpeech`).
     @MainActor
     func speakAIResponse(toPrompt prompt: String, fallback: String? = nil) {
+        speakAIResponse(to: CoachPrompt(prompt), fallback: fallback)
+    }
+
+    /// `speakAIResponse(toPrompt:fallback:)` for a prompt worded per provider
+    /// (`CoachPrompt`), such as one quoting a figure from Apple Health.
+    @MainActor
+    func speakAIResponse(to prompt: CoachPrompt, fallback: String? = nil) {
         if shouldQueueTrigger(.routine) {
             queueTrigger(.aiPrompt(prompt, fallback: fallback))
             return
@@ -298,7 +305,7 @@ extension VoiceConversationController {
     }
 
     @MainActor
-    func playAIPromptTriggerNow(prompt: String, fallback: String?) {
+    func playAIPromptTriggerNow(prompt: CoachPrompt, fallback: String?) {
         preemptForTrigger()
         currentResponseText = ""
         textChunker.reset()
@@ -315,17 +322,20 @@ extension VoiceConversationController {
     /// the interjection and restore the voice state instead; the
     /// user enables it by accepting the provider notice in the
     /// Assistant tab once. A skipped, failed or stalled one says its `fallback`.
+    /// So does one whose prompt has nothing to say to this provider
+    /// (`CoachPrompt.text(for:)`).
     @MainActor
-    func startAIInterjectionStream(prompt: String, fallback: String?) {
+    func startAIInterjectionStream(prompt: CoachPrompt, fallback: String?) {
         coachCue.fallback = fallback
         let provider = services.providerRegistry.activeProvider
+        let sharing = HealthDataSharing.forProvider(provider.id)
         guard InterjectionGate.maySend(
             to: provider.id, disclaimerAccepted: assistantViewModel.hasAcceptedDisclaimer, services: services
-        ) else {
+        ), let text = prompt.text(for: sharing) else {
             finishInterjectionAfterError()
             return
         }
-        let stream = sendInterjection(prompt, to: provider)
+        let stream = sendInterjection(text, sharing: sharing, to: provider)
         llmTask?.cancel()
         llmTask = Task { [weak self] in await self?.consumeInterjection(stream) }
         coachCue.armFallbackDeadline { [weak self] in if self?.llmTask != nil { self?.finishInterjectionAfterError() } }
@@ -334,10 +344,13 @@ extension VoiceConversationController {
     /// Single-turn message list: just the prompt, no conversation history.
     /// This is intentional — interjections shouldn't leak into the main chat.
     /// The prompt and the live context sent with it are what the line's
-    /// numbers are checked against (`interjectionGroundingSources`).
+    /// numbers are checked against (`interjectionGroundingSources`). The
+    /// live context is the one `provider` may be given (`sharing`).
     @MainActor
-    private func sendInterjection(_ prompt: String, to provider: AIProvider) -> AsyncThrowingStream<AIStreamEvent, Error> {
-        let context = contextSnapshotProvider?() ?? ""
+    private func sendInterjection(
+        _ prompt: String, sharing: HealthDataSharing, to provider: AIProvider
+    ) -> AsyncThrowingStream<AIStreamEvent, Error> {
+        let context = contextSnapshotProvider?(sharing) ?? ""
         interjectionGroundingSources = [prompt, context]
         return provider.send(
             messages: [ChatTurn(role: .user, text: prompt)],
@@ -375,7 +388,7 @@ extension VoiceConversationController {
         switch event {
         case let .textDelta(delta): ingestInterjectionDelta(delta)
         case .done: finishInterjection()
-        case .toolUse, .usage, .serverToolResult: break
+        case .toolUse, .usage: break
         }
     }
 
@@ -402,7 +415,7 @@ extension VoiceConversationController {
     /// is spoken as it streams and is not asked again, so such a sentence is
     /// left unsaid; a line left with nothing says its fallback.
     static func groundedCoachLine(_ line: String, sources: [String]) -> String {
-        let ungrounded = ReplyNumberGrounding.ungrounded(in: line, sources: sources)
+        let ungrounded = ReplyNumberGrounding.ungrounded(in: line, sources: GroundingSources(appData: sources))
         guard !ungrounded.isEmpty else { return line }
         debugLog("[VoiceConv] coaching line: \(ungrounded.count) number(s) not in its data left unsaid", level: .warning)
         return ReplyNumberGrounding.sentences(of: line, withoutStating: ungrounded)
@@ -462,11 +475,10 @@ extension VoiceConversationController {
     ///   • urgent triggers (HR-spike alerts, threshold breaches,
     ///     strap-drop) — preempt regardless. Before
     ///     preempting, copy the in-progress `partialTranscript` to
-    ///     the system clipboard with a 60 s expiration so the user
-    ///     can paste their lost words back in once the alert is
-    ///     handled. The clipboard write mirrors the security
-    ///     pattern used elsewhere in the app
-    ///     (.localOnly + expirationDate).
+    ///     the system clipboard so the user can paste their lost
+    ///     words back in once the alert is handled. The clipboard
+    ///     write is every copy's (`PasteboardWriter`: .localOnly,
+    ///     cleared after ten minutes).
     ///
     /// Any trigger arriving while voice is starting waits for the mic to open
     /// (`shouldQueueTrigger`); the first turn drains it. A queued route line
@@ -486,24 +498,14 @@ extension VoiceConversationController {
 
     /// Copy the live `partialTranscript` to the system clipboard so
     /// it survives an urgent preempt. No-op when there's nothing to
-    /// save. 60-s expiration + `.localOnly` matches the per-message
-    /// copy path elsewhere in the app — clipboard contents don't
-    /// linger past the immediate paste-back window and never sync
-    /// to other devices.
+    /// save. Routed through `PasteboardWriter`: local-only, never synced
+    /// to other devices, and cleared after ten minutes, long enough to
+    /// hear the alert out and paste the words back.
     @MainActor
     private func saveInProgressWordsToClipboard(reason: String) {
         let words = partialTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return }
-        // Honor `preserveClipboardForPaste` (default
-        // true): an interrupting alert makes it easy to lose the thread, and a
-        // 60 s expiration would throw away the dictated words.
-        // When the toggle is on, the urgent-alert clipboard save
-        // sticks until the user pastes it or copies something else;
-        // when off, the 60 s security cap applies.
-        // Routed through `PasteboardWriter`, which owns the `.localOnly` +
-        // opt-out-expiry policy, so there is one copy of the rule across the
-        // app's write sites.
-        PasteboardWriter.copy(words, preserveForPaste: services.settingsManager.settings.preserveClipboardForPaste)
+        PasteboardWriter.copy(words)
         debugLog("[VoiceConv] saved \(words.count)-char partialTranscript to clipboard (\(reason))")
     }
 

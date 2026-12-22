@@ -36,16 +36,15 @@ extension SessionDataMigrations {
     /// could not be read, so a later launch folds it in, up to
     /// `MigrationConstants.maxIncompletePasses`. Runs once per install once it completes.
     func runNapRepairMigrationIfNeeded() async {
-        let defaults = UserDefaults.standard
         // Flag check FIRST, before touching the archive (matches the other
         // migrations — avoids loading session files on every launch once done).
         guard !defaults.bool(forKey: Self.napRepairMigrationKey) else { return }
-        guard let overnightEntries = napRepairCandidates(defaults: defaults) else { return }
+        guard let overnightEntries = napRepairCandidates() else { return }
         guard let scan = await repairNaps(in: overnightEntries) else {
             debugLog("[NapRepairMigration] HealthKit nap data unreadable — stopping; the rest is retried next launch", level: .warning)
             return
         }
-        guard Self.endMigrationPass(key: Self.napRepairMigrationKey, complete: scan.failed == 0) else {
+        guard Self.endMigrationPass(key: Self.napRepairMigrationKey, complete: scan.failed == 0, defaults: defaults) else {
             debugLog("[NapRepairMigration] \(scan.failed) nights could not be read or their naps written: retrying next launch", level: .warning)
             return
         }
@@ -92,7 +91,7 @@ extension SessionDataMigrations {
 
     /// Overnight entries inside the lookback window, or nil when there's
     /// nothing to scan (in which case the migration is marked complete).
-    private func napRepairCandidates(defaults: UserDefaults) -> [SessionArchiveEntry]? {
+    private func napRepairCandidates() -> [SessionArchiveEntry]? {
         let calendar = Calendar.current
         let endDate = Date()
         guard let startDate = calendar.date(

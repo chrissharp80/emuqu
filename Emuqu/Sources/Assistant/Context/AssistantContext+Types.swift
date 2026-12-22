@@ -2,8 +2,9 @@ import Foundation
 
 // The nested value types that make up an `AssistantContext`. Nested type
 // declarations are legal in an extension, so `AssistantContext.Recovery` is
-// still `AssistantContext.Recovery`. The context's own stored fields and the
-// renderers that read them are in `AssistantContext.swift`.
+// still `AssistantContext.Recovery`. The context's own stored fields are in
+// `AssistantContext.swift`; the renderers that read them are in the other
+// `AssistantContext+<Part>.swift` files.
 
 extension AssistantContext {
     // MARK: - Sub-structs
@@ -352,19 +353,21 @@ extension AssistantContext {
         /// absolute "we started at 2:47 pm" without any app-local math.
         let sessionStartAt: Date
         let elapsedSeconds: Int
-        let heartRate: Int?
+        var heartRate: Int?
         /// Session-observed peak HR. DO NOT use as the denominator for zone
         /// math — that gives "Zone 5 at 100 bpm" when peak is only
         /// 105. Use `userMaxHR` instead.
-        let peakHR: Int
+        var peakHR: Int
         /// User's physiological max HR (Settings override, else 208 − 0.7 × age, else
         /// 180). This is the correct denominator for "what zone are you in?"
-        /// Prefer this over session peak for zone math.
-        let userMaxHR: Int
+        /// Prefer this over session peak for zone math. A copy for a provider
+        /// not given Apple Health has it worked out from the settings that
+        /// provider sees (`LiveHeartRateProfile`).
+        var userMaxHR: Int
         let beatCount: Int
-        let distanceMeters: Double
-        let stepCount: Int
-        let cadenceStepsPerMin: Double?
+        var distanceMeters: Double
+        var stepCount: Int
+        var cadenceStepsPerMin: Double?
         let elevationGainMeters: Double
         let alpha1: Double?
         let alpha1Band: String
@@ -382,12 +385,13 @@ extension AssistantContext {
         let gpsAccuracyMeters: Double?
 
         // --- Pace, power, energy ---
-        let currentPaceSecPerKm: Double?
-        let currentSpeedMS: Double?
+        var currentPaceSecPerKm: Double?
+        var currentSpeedMS: Double?
         let powerWatts: Int?
-        let currentMETs: Double?
+        /// Banded from the current pace (`METLookup`).
+        var currentMETs: Double?
         /// Last up-to-3 split paces in sec / km (index 0 = most recent).
-        let recentSplitPaces: [Double]
+        var recentSplitPaces: [Double]
 
         // --- Map & terrain ---
         let currentLatitude: Double?
@@ -432,6 +436,13 @@ extension AssistantContext {
         /// Number of climbs the bound route has overall. Lets the assistant
         /// answer "how many climbs left?" without re-loading the polyline.
         var routeClimbCount: Int?
+        /// Whether the bound route is one read from Apple Health
+        /// (`Route.fromAppleHealth`, a saved route made from an Apple Watch
+        /// workout); nil with no route bound. A copy for a provider that may
+        /// train on its input leaves out the bound route and what is worked
+        /// out along it when true, or when a route is bound without saying
+        /// (`LiveWorkoutFeed`).
+        var routeFromAppleHealth: Bool?
 
         // --- Road context (reverse-geocoded street + locality so the
         // AI can say "you're on Elm Street" instead of "lat 39.78 lon
@@ -601,6 +612,10 @@ extension AssistantContext {
         /// moment the metric returns to safe range. Trigger-rule fires
         /// when a counter crosses the threshold's debounceSec.
         var thresholdBreachSec: [String: Int] = [:]
+        /// The thresholds whose breach count a copy for a provider that may
+        /// train on its input leaves out, since the reading it counts came
+        /// from Apple Health or the motion sensor (`LiveWorkoutFeed`).
+        var thresholdBreachWithheld: Set<String> = []
 
         struct ThresholdSnapshot: Codable, Equatable {
             let id: String              // UUID string for indexing into thresholdBreachSec
@@ -679,11 +694,35 @@ extension AssistantContext {
         var ergStrokeCount: Int?
         var ergDragFactor: Int?
         /// What the spoken coach said lately, newest last, so "why did you
-        /// tell me to slow down" has the cue and the rule behind it.
+        /// tell me to slow down" has the cue and the rule behind it. A copy
+        /// for a provider that may train on its input keeps only the cues
+        /// marked as built from what Emuqu measured (`LiveWorkoutFeed`).
         var recentCoachCues: [LiveCoachCue] = []
         /// True when `peakHR` is the Apple Watch's wrist HR, false when a
         /// strap measured it; nil when not recorded.
         var peakHRFromWatch: Bool?
+
+        // --- What measured the distance and pace ---
+
+        /// The sensor behind the distance, the pace and the rows' paces;
+        /// nil when not recorded, read as the iPhone pedometer's
+        /// (`LiveDistanceSources.unrecorded`).
+        var distanceSources: LiveDistanceSources?
+        /// True when this copy was given to a provider that may train on its
+        /// input without the distance, pace or split paces the pedometer
+        /// measured (`withoutAppleHealthReadings`), so a reader says they
+        /// were not shared rather than not measured.
+        var pedometerReadingsWithheld: Bool?
+
+        // --- The past, as a provider not given Apple Health sees it ---
+
+        /// The cross-workout figures (sport averages, race predictions, the
+        /// climb ahead and past passes here) computed from the past workouts
+        /// as a provider that may train on its input sees them; they stand in
+        /// for the whole-data ones in its copy (`withoutAppleHealthReadings`).
+        /// Nil when not computed, and a copy for such a provider then has
+        /// none of them.
+        var historyWithoutAppleHealth: LiveHistoryFigures?
     }
 
     /// Live HRV-recording snapshot. Populated whenever RRCollector is in
@@ -726,11 +765,15 @@ extension AssistantContext {
 }
 
 /// One thing the spoken coach said during a workout: the words, the rule
-/// that said it and when.
+/// that said it and when, and whether a provider that may train on its input
+/// may be shown it: only when every reading the rule built it from was one
+/// Emuqu measured itself when it fired (`WorkoutTriggerEngine.Rule.reads`).
+/// A copy for such a provider leaves the rest out (`LiveWorkoutFeed`).
 struct LiveCoachCue: Codable, Equatable {
     let said: String
     let ruleID: String
     let saidAt: Date
+    var sharedWithoutAppleHealth = false
 }
 
 // Climb and turn rows for `RouteTopologySnapshot`, declared in an extension so

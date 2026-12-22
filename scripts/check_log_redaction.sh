@@ -15,7 +15,7 @@
 #
 # What it looks for: interpolation of identifiable-person or raw-health values
 # directly into a log call. The app logs a LOT (deliberately — see
-# DebugLog.swift), and aggregate/derived numbers are fine to log. What is not
+# DebugLogger+PHIRedaction.swift), and aggregate/derived numbers are fine to log. What is not
 # fine is a name, an email, a coordinate pair, a raw RR/beat series, what the
 # user said or typed, the name of the street or city they are on, or the name
 # of their device or Apple Health source, which Apple forms from their own.
@@ -407,6 +407,17 @@ rm -f "$call_only"
 if [[ -n "$hits" ]]; then
     echo "FAIL: sensitive values passed as arguments to a log statement:"
     printf '%s\n' "$hits" | sed 's/^/    /'
+    echo
+    violations=1
+fi
+
+# NSLog's first argument is a format string: a value interpolated into it is
+# read for % specifiers and goes to the unified log unscrubbed. Values go in as
+# format arguments (%@, %ld) instead.
+nslog_interpolated="$(grep -rnE 'NSLog\("[^"]*\\\(' "${SOURCE_ROOTS[@]}" --include='*.swift' || true)"
+if [[ -n "$nslog_interpolated" ]]; then
+    echo "FAIL: NSLog with a value interpolated into its format string:"
+    printf '%s\n' "$nslog_interpolated" | sed 's/^/    /'
     echo
     violations=1
 fi

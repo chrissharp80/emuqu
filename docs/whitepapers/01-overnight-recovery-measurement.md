@@ -2,13 +2,13 @@
 
 **Sleep-anchored, score-ranked window selection, anti-ratchet baselines and frozen, versioned scores**
 
-Technical White Paper • v1.4 • 22 November 2026
+Technical White Paper • v1.5 • 21 December 2026
 
 Chris Sharp • github.com/chrissharp80
 
-Describes Emuqu (formerly Flow HRV, then Flow Recovery) at source revision 44a11ce (2026-11-21), scoring version v3.3.nov2026. Emuqu is a consumer wellness app, not a medical device.
+Describes Emuqu (formerly Flow HRV, then Flow Recovery) at source revision 44a11ce (2026-11-21), scoring version v3.3.nov2026, except where it describes the night's age and Comeback status, what a breakdown stores and the register labels (Sections 3.7.3, 3.8.2, 3.8.5 and 6, Appendix B), which are at scoring version v3.39.dec2026. Emuqu is a consumer wellness app, not a medical device.
 
-Cite as: Sharp C. Emuqu — Overnight Recovery Measurement from Raw Beat Intervals. Technical White Paper v1.4, 22 November 2026. github.com/chrissharp80/emuqu, docs/whitepapers/01-overnight-recovery-measurement.md.
+Cite as: Sharp C. Emuqu — Overnight Recovery Measurement from Raw Beat Intervals. Technical White Paper v1.5, 21 December 2026. github.com/chrissharp80/emuqu, docs/whitepapers/01-overnight-recovery-measurement.md.
 
 ---
 
@@ -365,7 +365,7 @@ Without a baseline (fewer than 3 nights), a reading with RMSSD > 0 is scored on 
 
 #### 3.7.3 Tiers
 
-The vitals sub-score is computed first (Section 3.10). The sleep sub-score comes from the sleep analyzer when sleep integration is on. *Comeback mode*, which the user turns on after illness, injury or a long break, lasts 21 days from the date it is set.
+The vitals sub-score is computed first (Section 3.10). The sleep sub-score comes from the sleep analyzer when sleep integration is on. *Comeback mode*, which the user turns on after illness, injury or a long break, lasts 21 days from the date it is set. Whether it covers a night, and the user's age for the sleep sub-score, are read on the night's reference date (Section 3.8.2), not on the day the score is computed.
 
 **Table 3.3.** Score tiers.
 
@@ -397,7 +397,7 @@ At acceptance, sleep (for the whole overnight window of the night the session be
 
 #### 3.8.2 Inputs
 
-RMSSD, meanHR and α1 from the selected window. ANS balance = PNS index − SNS index. Baseline = leave-current-out stats. **Reference date = session end**, not the wall clock, so the staleness term is identical whenever the score is recomputed.
+RMSSD, meanHR and α1 from the selected window. ANS balance = PNS index − SNS index. Baseline = leave-current-out stats. **Reference date = session end**, not the wall clock, so the staleness term is identical whenever the score is recomputed. The night's scoring settings that change with the calendar, the user's age and whether Comeback mode covered the night, are read on the reference date and frozen with the breakdown; a recomputation reads the frozen values, and a night stored without them reads them from the settings as of its reference date. The cross-device copy carries the frozen Comeback status but not the age, since a birthday may come from Apple Health; a frozen breakdown with no age reads the age from the birthday as of the reference date. A night stored without them whose Comeback mode was later switched off reads as outside it, since switching it off clears its start date.
 
 #### 3.8.3 Quality decision
 
@@ -416,7 +416,7 @@ Rules 1 and 3 are asymmetric: a short reading is replaced only when it is low. T
 
 #### 3.8.5 What is stored
 
-`recoveryScore` (composite / 10, a 0–10 value; the composite itself is 0–100), `scoreBreakdown` (composite, tier, factors, penalties, SpO₂ flag and `scoringVersion = "v3.3.nov2026"`) and the frozen training readiness. A breakdown decoded without a version field is labeled **`unversioned`**, never assumed to be the current version, because the archive cannot tell which earlier algorithm produced it.
+`recoveryScore` (composite / 10, a 0–10 value; the composite itself is 0–100), `scoreBreakdown` (composite, tier, factors, penalties, SpO₂ flag, the night's age and Comeback status (`scoredWith`, absent on a breakdown stored before v3.39.dec2026) and `scoringVersion = "v3.39.dec2026"`) and the frozen training readiness. A breakdown decoded without a version field is labeled **`unversioned`**, never assumed to be the current version, because the archive cannot tell which earlier algorithm produced it.
 
 #### 3.8.6 Mutation rules
 
@@ -639,7 +639,7 @@ The cross-implementation scripts are in `Tools/validation/`.
 
 **Artifact pipeline on recordings with ectopic beats (Sections 3.3.1–3.3.3).** On the MIT-BIH Arrhythmia Database [41] (44 records, paced records excluded; 100,733 annotated beats, 10,593 ectopic), with every beat kept as a chest strap would report it, uncorrected ectopic beats inflate 5-min RMSSD by a median of 32 ms against the normal-to-normal reference; on a ratio scale, the uncorrected values are a median 2.2 times the reference. The app's drop-only pipeline (whole-record classifier, local gate and masked estimator) brings the median absolute error to 4.7 ms over all 255 segments and 3.2 ms outside atrial fibrillation (AF) and flutter. The overnight RMSSD exclusion (whole-series classifier plus the per-window ectopic gate) detects 85.6% of ventricular premature beats, with an interval specificity of 94.3%. Detection statistics by beat type and Bland–Altman limits are in the cross-implementation report, which also covers the PhysioNet sleep datasets slpdb [42] and the Cyclic Alternating Pattern (CAP) Sleep Database [43].
 
-**Register labels.** Exact labels from `Tools/science_register/register.json`, scoring version v3.3.nov2026. Register labels are internal: `validated` means the entry's arithmetic or literature basis has been checked against reference data or its source; `awaiting-validation` means no such check exists yet.
+**Register labels.** Exact labels from `Tools/science_register/register.json`, scoring version v3.39.dec2026. Register labels are internal: `validated` means the entry's arithmetic or literature basis has been checked against reference data or its source; `awaiting-validation` means no such check exists yet.
 
 **Table 6.1.** Science-register entries relevant to this paper.
 
@@ -648,8 +648,14 @@ The cross-implementation scripts are in `Tools/validation/`.
 | hrv-time-domain-arithmetic | validated | RMSSD, SDNN and pNN50 arithmetic |
 | lnrmssd-swc-band | validated | 0.5 SD smallest worthwhile change on rolling ln(RMSSD) |
 | resting-dfa-a1-reference-band | awaiting-validation | The 0.75–1.0 α1 band: +5 bonus and organized test |
-| pns-sns-gap-readiness | awaiting-validation | ANS-balance adjustment |
+| pns-sns-gap-recovery | awaiting-validation | ANS term (PNS − SNS) of T1 |
+| pns-sns-gap-readiness | awaiting-validation | PNS − SNS term of the legacy 1–10 readiness |
+| legacy-readiness-score | awaiting-validation | Legacy 1–10 readiness (no-RMSSD fallback, split-night replacement) |
 | composite-weights-60-25-15 | awaiting-validation | Tier weights, resting-HR and CV adjustments |
+| comeback-weights-80-20-0 | awaiting-validation | Comeback weights and 21-day window |
+| tier2-double-penalty-dampening | awaiting-validation | Tier 2 dampening |
+| perceived-readiness-blend | awaiting-validation | 70/30 blend (Section 3.8.4) |
+| vitals-subscore-bands | awaiting-validation | Vitals sub-score bands (Section 3.10) |
 | rmssd-absolute-fallback-bands | awaiting-validation | No-baseline RMSSD bands |
 | baseline-staleness-penalty | awaiting-validation | Staleness deduction |
 | sleep-score-six-factor | awaiting-validation | Sleep sub-score |
@@ -736,7 +742,7 @@ Chris Sharp is the sole author of these papers and of the design, and the only p
 
 ### 8.6 Document history
 
-v1.0, v1.1, v1.2 and v1.3 all published 2026-10-08. v1.1 added prior-art comparison and provenance; v1.2 restructured method-first and moved verification detail to the cross-implementation report; v1.3 applied an editorial review (series-wide format, corrected internal references, tightened claims). v1.4, published 2026-11-22, describes source revision 44a11ce (2026-11-21) and scoring version v3.3.nov2026. Changes from v1.3: spectral features resampled within break-free runs, with no Welch segment across a recording break (Section 2); an edit stamped after the latest stamp a device has seen on iCloud (Section 3.8.6); stream beats before and after the internal recording are added (Section 3.1.3); an HR-detected onset later than 20 min is undetermined rather than clamped, and HealthKit/HR onset reconciliation keeps a staged HealthKit onset (Sections 3.1.4, 3.4.1); window DFA interpolates removed beats inside break-free stretches (Section 3.5.2); a fourth admission gate, per-session replacement and the widened resting-HR SD (Sections 3.6.1–3.6.3); the Tier-1 fallback order (Section 3.7.2); the wall-clock mapping returns the matched beat's `t_ms` position (Section 3.4.2); same-second sync ties (Section 3.8.6); epoch features over break-free stretches (Section 3.9.1); and the reimplementation's partial coverage stated (Section 6). Correction, 2026-11-23: Section 6's port counts restated from `Tools/validation/test_ports_output.txt` (119 cases, not 114), with the commits the ports mirror.
+v1.0, v1.1, v1.2 and v1.3 all published 2026-10-08. v1.1 added prior-art comparison and provenance; v1.2 restructured method-first and moved verification detail to the cross-implementation report; v1.3 applied an editorial review (series-wide format, corrected internal references, tightened claims). v1.4, published 2026-11-22, describes source revision 44a11ce (2026-11-21) and scoring version v3.3.nov2026. Changes from v1.3: spectral features resampled within break-free runs, with no Welch segment across a recording break (Section 2); an edit stamped after the latest stamp a device has seen on iCloud (Section 3.8.6); stream beats before and after the internal recording are added (Section 3.1.3); an HR-detected onset later than 20 min is undetermined rather than clamped, and HealthKit/HR onset reconciliation keeps a staged HealthKit onset (Sections 3.1.4, 3.4.1); window DFA interpolates removed beats inside break-free stretches (Section 3.5.2); a fourth admission gate, per-session replacement and the widened resting-HR SD (Sections 3.6.1–3.6.3); the Tier-1 fallback order (Section 3.7.2); the wall-clock mapping returns the matched beat's `t_ms` position (Section 3.4.2); same-second sync ties (Section 3.8.6); epoch features over break-free stretches (Section 3.9.1); and the reimplementation's partial coverage stated (Section 6). Correction, 2026-11-23: Section 6's port counts restated from `Tools/validation/test_ports_output.txt` (119 cases, not 114), with the commits the ports mirror. v1.5, published 2026-12-21, describes at scoring version v3.39.dec2026 the night's age and Comeback status, read on the reference date and frozen with the breakdown (Sections 3.7.3, 3.8.2 and 3.8.5, Appendix B), and the register labels (Section 6, Table 6.1). The rest of the paper still describes revision 44a11ce.
 
 ---
 
@@ -989,11 +995,14 @@ function freeze(session, result, base, config):
     vitals.restingHR = result.windowMeanHR ?? vitals.restingHR
     q = qualityDecision(result, sleep, base, session)
     inputs = q.useBaseline ? (exp(base.lnMean), base.hrMean, alpha1=none) : result
-    bd = composite(inputs, sleep, vitals, base, ansBalance, referenceDate=session.end)
+    frozen = session.breakdown.scoredWith
+    night = (frozen?.age ?? age(config.birthday, session.end), frozen?.comeback ?? comebackCovers(config.comebackStart, session.end))
+    bd = composite(inputs, sleep, vitals, base, ansBalance, night, referenceDate=session.end)
     if q.useBaseline and session.perceived:
         bd.HRV = 0.7*bd.HRV + 0.3*100*clamp(perceived)
         bd = recomposite(bd)        // same missing-sleep and SpO₂ tail
-    bd.version = "v3.3.nov2026"
+    bd.scoredWith = night
+    bd.version = "v3.39.dec2026"
     store(session.score = bd.composite/10, bd, frozenReadiness)
 
 function autoSleepRefresh():
@@ -1025,14 +1034,14 @@ function stageNight(P, s, e):
 | Method | Files (repository paths) |
 |---|---|
 | Source selection, gap fill, de-duplication | `Emuqu/Sources/Collection/DataSourceSelector.swift` |
-| Undated recording dating | `Emuqu/Sources/Collection/DeviceRecordingSession+Capture.swift`, `Emuqu/Sources/Analysis/SleepBoundaryResolver.swift` |
+| Undated recording dating | `Emuqu/Sources/Collection/DeviceRecordingSession+SessionResolution.swift`, `Emuqu/Sources/Analysis/SleepBoundaryResolver.swift` |
 | HR sleep estimate | `Emuqu/Sources/Collection/HRSleepEstimator.swift`, `Emuqu/Sources/Services/MorningProcessingService+Sleep.swift` |
-| Append-only backup | `Emuqu/Sources/Storage/RawRRBackup.swift`, `Emuqu/Sources/Storage/RawRRBackup+Streaming.swift` |
+| Append-only backup | `Emuqu/Sources/Storage/RawRRBackup.swift`, `Emuqu/Sources/Storage/RawRRBackup+AppendWrite.swift`, `Emuqu/Sources/Storage/RawRRBackup+AppendRead.swift` |
 | Rescue before clear | `Emuqu/Sources/Collection/StrapStartSequence.swift` |
-| Pause/resume merge | `Emuqu/Sources/Collection/CollectorSessionControl+PauseResume.swift`, `Emuqu/Sources/Collection/OvernightStreamingCoordinator+Streaming.swift` |
+| Pause/resume merge | `Emuqu/Sources/Collection/CollectorSessionControl+PauseResume.swift`, `Emuqu/Sources/Collection/OvernightStreamingCoordinator+ResumedNightMerge.swift` |
 | Artifact classifier | `Emuqu/Sources/Analysis/ArtifactDetection.swift`, `Emuqu/Sources/Utilities/Constants.swift` |
 | Recording break, masked RMSSD (reporting) | `Emuqu/Sources/Analysis/TimeDomainAnalysis.swift` |
-| Window scan, evaluation, gates | `Emuqu/Sources/Analysis/WindowSelector.swift`, `Emuqu/Sources/Analysis/WindowSelector+Evaluation.swift`, `Emuqu/Sources/Analysis/WindowSelector+Filters.swift`, `Emuqu/Sources/Analysis/WindowSelector+Scoring.swift`, `Emuqu/Sources/Analysis/ScoredRecoveryBlock.swift` |
+| Window scan, evaluation, gates | `Emuqu/Sources/Analysis/WindowSelector.swift`, `Emuqu/Sources/Analysis/WindowSelector+Evaluation.swift`, `Emuqu/Sources/Analysis/WindowSelector+Filters.swift`, `Emuqu/Sources/Analysis/WindowSelector+SearchBand.swift`, `Emuqu/Sources/Analysis/WindowSelector+MethodSelection.swift`, `Emuqu/Sources/Analysis/WindowSelector+CapacityFallback.swift`, `Emuqu/Sources/Analysis/WindowSelector+ManualWindow.swift`, `Emuqu/Sources/Analysis/ScoredRecoveryBlock.swift` |
 | DFA | `Emuqu/Sources/Analysis/DFAAnalysis.swift` |
 | Pipeline entry | `Emuqu/Sources/Analysis/HRVAnalysisPipeline.swift`, `Emuqu/Sources/Services/MorningProcessingService+Analysis.swift`, `Emuqu/Sources/Collection/MorningSessionPipeline+Analysis.swift` |
 | Baseline | `Emuqu/Sources/Analysis/BaselineTracker.swift`, `Emuqu/Sources/Analysis/BaselineTracker+NightReplacement.swift`, `Emuqu/Sources/Models/SleepSchedule.swift`, `Emuqu/Sources/Utilities/SleepAndDisplayConstants.swift` |

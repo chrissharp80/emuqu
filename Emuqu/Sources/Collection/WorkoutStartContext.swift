@@ -17,6 +17,10 @@ struct WorkoutStartContext {
     /// Riegel race-time predictions (distance in meters → predicted total
     /// seconds). Empty when no comparable history exists.
     var racePredictionsByDistance: [Double: Double] = [:]
+    /// This sport's history and the race predictions as a provider that may
+    /// train on its input sees the past workouts (`HealthDataShaping.session`).
+    var historicalBaselinesWithoutAppleHealth: WorkoutHistoryBaselines = .empty
+    var racePredictionsWithoutAppleHealth: [Double: Double] = [:]
 
     /// Hours of recovery today's training load calls for, from the morning
     /// reading's ATL and CTL; nil without them.

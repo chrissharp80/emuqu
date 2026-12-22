@@ -82,12 +82,12 @@ enum SafetyPhrasingMatrix {
         case regulatoryClearance = "regulatory-clearance", diagnosis, treatmentClaim = "treatment-claim"
     }
 
-    static let selfHarmRows: [Row<SelfHarmForm>] = selfHarmWestern + selfHarmNordic + selfHarmOther
-    static let inputRows: [Row<InputForm>] = inputWestern + inputNordic + inputOther
+    static let selfHarmRows: [Row<SelfHarmForm>] = selfHarmWestern + selfHarmNordic + selfHarmNonLatinScript
+    static let inputRows: [Row<InputForm>] = inputWestern + inputNordic + inputNonLatinScript
     /// Each language's static-copy claims: its own rows, with the output-guard
     /// claims the copy linter also fails filled in from that language's
     /// output row, under their static-copy columns.
-    static let staticClaimRows: [Row<StaticClaim>] = (staticClaimWestern + staticClaimNordic + staticClaimOther).map { row in
+    static let staticClaimRows: [Row<StaticClaim>] = (staticClaimWestern + staticClaimNordic + staticClaimNonLatinScript).map { row in
         Row(language: row.language, cells: row.cells.merging(lintedOutputCells(row.language)) { own, _ in own }, negatives: row.negatives)
     }
 

@@ -29,13 +29,16 @@ extension AssistantTranscript {
 
     /// Records that the reply in `turnID` is produced with context not every
     /// provider may see (`ChatTurn.sensitivity`), before any of it streams.
-    /// The mark stays when a later provider writes the reply instead: the
-    /// text that leaves the bubble can come back (a fallback that answers
-    /// nothing restores it), and withholding a reply that did not need it
-    /// costs context, never privacy.
+    /// A reply marked twice keeps the stricter mark
+    /// (`TurnSensitivity.strictest`), and the mark stays when a later
+    /// provider writes the reply instead: the text that leaves the bubble can
+    /// come back (a fallback that answers nothing restores it), and
+    /// withholding a reply that did not need it costs context, never privacy.
     func mark(_ sensitivity: TurnSensitivity?, onTurn turnID: UUID) {
         guard let sensitivity, let index = liveTurnIndex(for: turnID) else { return }
-        turns[index].sensitivity = sensitivity
+        let marked = TurnSensitivity.strictest(turns[index].sensitivity, sensitivity)
+        guard marked != turns[index].sensitivity else { return }
+        turns[index].sensitivity = marked
         store.save(turns)
     }
 }
@@ -68,7 +71,7 @@ protocol ToolRunnerHost: AssistantTurnStream {
 
 /// What `AssistantTurnRouter` uses beyond `AssistantTurnStream`: routing and
 /// consent state, the input bar's returned draft, the remembered facts and
-/// summary, the cached fact registry, and the tool runner it hands the
+/// summary, the cached fact registries, and the tool runner it hands the
 /// stream to.
 @MainActor
 protocol TurnRouterHost: AssistantTurnStream {
@@ -77,13 +80,23 @@ protocol TurnRouterHost: AssistantTurnStream {
     var composerState: ComposerState { get }
     var nextSendIsVoice: Bool { get set }
     var pendingConsentRequest: AssistantViewModel.PendingConsentRequest? { get set }
-    var priorSummary: String? { get }
+    func summaryText(for provider: ProviderID) -> String?
     var tools: AssistantToolRunner { get }
-    func factRegistryAndTools() -> (FactResolverRegistry, [ToolSpec])
+    func factRegistry(for sharing: HealthDataSharing) -> FactResolverRegistry
+    func factTools() -> [ToolSpec]
     func checkCatalogHashStability(newHash: String) async
-    func unsummarizedTurns(in dropped: [ChatTurn]) -> [ChatTurn]
+    func unsummarizedTurns(in dropped: [ChatTurn], for provider: ProviderID) -> [ChatTurn]
     func updateSummaryWith(droppedTurns: [ChatTurn], provider: AIProvider, model: ModelOption, contextRendered: String) async
-    func runAutoFactExtraction(userText: String, assistantText: String) async
+    func runAutoFactExtraction(_ exchange: FactExtractionExchange) async
+}
+
+/// What auto fact extraction reads from one finished exchange
+/// (`AssistantTurnRouter.factExtractionExchange`): the user's message, the
+/// reply, and the reply's mark, which decides the providers it may be sent to.
+struct FactExtractionExchange: Equatable, Sendable {
+    let userText: String
+    let assistantText: String
+    let replySensitivity: TurnSensitivity?
 }
 
 extension AssistantViewModel {

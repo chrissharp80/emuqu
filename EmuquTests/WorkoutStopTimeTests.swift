@@ -14,6 +14,8 @@ final class WorkoutStopTimeTests: XCTestCase {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
                 archive: SessionArchive(directory: directory),
+                rawBackup: TestCollectorStores.rawBackup(in: directory),
+                baselineTracker: TestCollectorStores.baselineTracker(in: directory),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )
@@ -34,7 +36,7 @@ final class WorkoutStopTimeTests: XCTestCase {
     /// A 60-minute recording whose End was tapped at 20 minutes: one sample a
     /// second with a power reading and a growing distance.
     private func recordingStartedAnHourAgo(now: Date) -> (WorkoutRecorder, Date) {
-        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
         var session = HRVSession(sessionType: .workout)
         session.workoutMetadata = WorkoutMetadata(sport: .run)
         let start = now.addingTimeInterval(-3_600)

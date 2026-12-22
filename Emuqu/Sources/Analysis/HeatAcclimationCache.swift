@@ -43,6 +43,9 @@ final class HeatAcclimationCache {
         /// Outdoor workouts exist but none has weather recorded with it.
         /// Carries the count so the card (and the user) can see what was found.
         case noRecordedWeather(outdoorWorkouts: Int)
+        /// Apple Health did not answer and no readout was there to keep; the
+        /// next refresh reads again.
+        case healthUnanswered
     }
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private let observers = NotificationTokens()
@@ -210,11 +213,23 @@ final class HeatAcclimationCache {
             // `clear()` already dropped it, and a refresh started since owns
             // it now.
             guard !Task.isCancelled else { return }
-            self.refreshTask = nil
-            self.status = computed
-            self.cacheIfSettled(computed)
-            self.recomputeIfOvertaken(startedFrom: start)
+            self.finishRefresh(computed, startedFrom: start)
         }
+    }
+
+    /// The end of a refresh that was not cancelled. When Apple Health did
+    /// not answer (`computed` nil), a status already shown and its persisted
+    /// readout stay, the loading state says Health could not be read, and
+    /// `lastUpdated` stays as it was, so the next refresh reads again.
+    private func finishRefresh(_ computed: Status?, startedFrom start: String) {
+        refreshTask = nil
+        guard let computed else {
+            if status == .computing { status = .healthUnanswered }
+            return
+        }
+        status = computed
+        cacheIfSettled(computed)
+        recomputeIfOvertaken(startedFrom: start)
     }
 
     /// Runs the compute again when a workout changed while it ran.
@@ -259,34 +274,74 @@ final class HeatAcclimationCache {
         let weather: WorkoutWeatherSnapshot?
     }
 
-    private func computeStatus() async -> Status {
-        let calendar = Calendar.current
+    /// Nil when Apple Health did not answer its workout read.
+    private func computeStatus() async -> Status? {
+        let window = Self.replayWindow(calendar: .current)
+        let archived = await archivedWorkouts(since: window.start, keepingAppleHealthImports: true)
+        guard let health = await training.fetchOutdoorWorkoutsForHeat(days: HeatConstants.replayLookbackDays) else {
+            debugLog("[HeatAcclimationCache] Apple Health workouts unanswered — readout kept, read again on the next refresh", level: .warning)
+            return nil
+        }
+        return Self.status(of: Self.merging(health, into: archived), in: window)
+    }
+
+    /// A readout replayed from the outdoor workouts Emuqu recorded only, for
+    /// a provider that may not be given what Apple Health supplied: no
+    /// Apple Health workout and no session imported from Apple Health
+    /// counts. Computed on each call, never shown on the card or persisted;
+    /// nil while heat tracking is off or when no such workout carries
+    /// recorded weather.
+    func readoutFromRecordedWorkouts() async -> Readout? {
+        guard trackingEnabled else { return nil }
+        let window = Self.replayWindow(calendar: .current)
+        let recorded = await archivedWorkouts(since: window.start, keepingAppleHealthImports: false)
+        guard case let .ready(readout) = Self.status(of: recorded, in: window) else { return nil }
+        return readout
+    }
+
+    /// The days the heat model replays: `replayLookbackDays` back from the
+    /// start of today.
+    struct ReplayWindow {
+        let start: Date
+        let today: Date
+        let calendar: Calendar
+    }
+
+    private static func replayWindow(calendar: Calendar) -> ReplayWindow {
         let today = calendar.startOfDay(for: Date())
-        let windowStart = calendar.date(byAdding: .day, value: -HeatConstants.replayLookbackDays, to: today)
+        let start = calendar.date(byAdding: .day, value: -HeatConstants.replayLookbackDays, to: today)
             .map { calendar.startOfDay(for: $0) } ?? today
-        let workouts = await Self.mergingHealthKitWorkouts(into: archivedWorkouts(since: windowStart), from: training)
+        return ReplayWindow(start: start, today: today, calendar: calendar)
+    }
+
+    /// The status `workouts` give over `window`.
+    static func status(of workouts: [WorkoutForHeat], in window: ReplayWindow) -> Status {
         guard !workouts.isEmpty else { return .noOutdoorWorkouts }
-        let exposuresByDay = Self.exposuresByDay(workouts, calendar: calendar)
+        let exposuresByDay = Self.exposuresByDay(workouts, calendar: window.calendar)
         guard !exposuresByDay.isEmpty else { return .noRecordedWeather(outdoorWorkouts: workouts.count) }
         return Self.replayReadout(
             exposuresByDay: exposuresByDay,
             attributedWorkoutCount: exposuresByDay.values.reduce(0) { $0 + $1.count },
-            from: windowStart, to: today, calendar: calendar
+            from: window.start, to: window.today, calendar: window.calendar
         )
     }
 
-    /// The app's own workout archive, outdoor sports only.
+    /// The app's own workout archive, outdoor sports only; without the
+    /// sessions Apple Health supplied whole unless
+    /// `keepingAppleHealthImports`.
     ///
     /// Decoded OFF the main actor. This loop decrypts + JSON-decodes every
     /// workout in the replay window; running it inline on the @MainActor
     /// cache is the dominant first-load lag on the Fitness tab. Mirrors
     /// TrainingMetricsCache.buildDailySeries, which is also detached.
-    private func archivedWorkouts(since windowStart: Date) async -> [WorkoutForHeat] {
+    private func archivedWorkouts(since windowStart: Date, keepingAppleHealthImports: Bool) async -> [WorkoutForHeat] {
         let archive = self.archive
         return await Task.detached(priority: .userInitiated) {
             archive.store.entries
                 .filter { $0.sessionType == .workout && $0.date >= windowStart }
+                .filter { keepingAppleHealthImports || $0.healthKitSourced != true }
                 .compactMap { archive.retrieveLightweightOrLog($0.sessionId, caller: "HeatAcclimationCache") }
+                .filter { keepingAppleHealthImports || !CloudSessionPayload.isHealthKitSourced($0) }
                 // Outdoor sports only: a treadmill or indoor-bike session
                 // must not be scored on the outdoor weather.
                 .filter { $0.workoutMetadata?.sport.usesGPS == true }
@@ -342,20 +397,15 @@ final class HeatAcclimationCache {
     /// against the archive, never against each other, so two separate Watch
     /// sessions 20 minutes apart both count. Their weather comes from the
     /// workout's HealthKit metadata when Apple Watch saved it.
-    private static func mergingHealthKitWorkouts(
-        into workouts: [WorkoutForHeat], from training: TrainingHealthQueries
-    ) async -> [WorkoutForHeat] {
-        var merged = workouts
-        let hkWorkouts = await training.fetchOutdoorWorkoutsForHeat(
-            days: HeatConstants.replayLookbackDays
-        )
-        for w in hkWorkouts {
-            let isDuplicate = workouts.contains { abs($0.date.timeIntervalSince(w.date)) < 1800 }
-            if isDuplicate { continue }
-            merged.append(WorkoutForHeat(date: w.date, minutes: w.durationMinutes, weather: w.weather))
-        }
-        return merged
+    nonisolated static func merging(_ healthWorkouts: [TrainingHealthQueries.HeatWorkoutInput], into workouts: [WorkoutForHeat]) -> [WorkoutForHeat] {
+        let fromHealth = healthWorkouts
+            .filter { w in !workouts.contains { abs($0.date.timeIntervalSince(w.date)) < sameSessionWindowSeconds } }
+            .map { WorkoutForHeat(date: $0.date, minutes: $0.durationMinutes, weather: $0.weather) }
+        return workouts + fromHealth
     }
+
+    /// A Health workout this close to an archived one is the same session.
+    nonisolated static let sameSessionWindowSeconds: TimeInterval = 1800
 
     /// Gap-fill every day in the window so rest days decay, then replay the
     /// whole series. A day with no exposure is a real input, not a missing one.

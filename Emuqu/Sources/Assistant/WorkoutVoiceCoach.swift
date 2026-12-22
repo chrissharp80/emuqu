@@ -1,9 +1,7 @@
-import AudioToolbox
 import AVFoundation
 import Combine
 import CoreLocation
 import Foundation
-import UIKit
 
 // MARK: - Workout Voice Coach
 //
@@ -32,9 +30,13 @@ final class WorkoutVoiceCoach {
         }
     }
 
-    /// The last `limit` cues the coach fired this workout, oldest first.
+    /// The last `limit` cues the coach fired this workout, oldest first,
+    /// each marked whether a provider that may train on its input may be
+    /// shown it (`WorkoutTriggerEngine.Event.sharedWithoutAppleHealth`).
     func recentCoachCues(limit: Int = 5) -> [LiveCoachCue] {
-        engine.history.suffix(limit).map { .init(said: $0.message, ruleID: $0.ruleID, saidAt: $0.firedAt) }
+        engine.history.suffix(limit).map {
+            .init(said: $0.message, ruleID: $0.ruleID, saidAt: $0.firedAt, sharedWithoutAppleHealth: $0.sharedWithoutAppleHealth)
+        }
     }
 
     // MARK: Dependencies
@@ -79,7 +81,8 @@ final class WorkoutVoiceCoach {
     private var routeEngagedAt: Date?
 
     /// Plays one alert haptic; `true` for an urgent alert. Defaults to the
-    /// phone's haptic plus a wrist haptic sent to the Watch.
+    /// phone's haptic (`HapticCuePlayer.Cue.coachAlert`, a vibration when
+    /// the app is in the background) plus a wrist haptic sent to the Watch.
     private let playAlertHaptic: @MainActor (_ urgent: Bool) -> Void
 
     /// The user's settings, read on every tick.
@@ -90,11 +93,13 @@ final class WorkoutVoiceCoach {
     private let ambientLocation: AmbientLocationService
 
     /// `engine` left out is one over the default rules, reading
-    /// `settingsProvider`.
+    /// `settingsProvider`. `haptics` plays the phone side of an alert unless
+    /// `alertHaptic` replaces the whole alert haptic.
     init(
         settingsProvider: @escaping @MainActor () -> UserSettings,
         activeRoute: ActiveRouteSession,
         ambientLocation: AmbientLocationService,
+        haptics: HapticCuePlayer,
         engine: WorkoutTriggerEngine? = nil,
         watchBridge: WatchConnectivityBridge? = nil,
         alertHaptic: (@MainActor (_ urgent: Bool) -> Void)? = nil
@@ -105,7 +110,7 @@ final class WorkoutVoiceCoach {
         self.engine = engine ?? WorkoutTriggerEngine(settingsProvider: settingsProvider)
         self.watchBridge = watchBridge
         self.playAlertHaptic = alertHaptic ?? { [weak watchBridge] urgent in
-            CoachAlertHaptic.playOnPhone(urgent: urgent)
+            haptics.play(.coachAlert(urgent: urgent))
             watchBridge?.sendCoachAlertHaptic(urgent: urgent)
         }
     }
@@ -113,6 +118,9 @@ final class WorkoutVoiceCoach {
     // MARK: - Evaluate
 
     /// Push a context snapshot through the engine and handle any events.
+    /// `withheld` names the readings a provider that may train on its input
+    /// is not given now, read only when a rule fires, so each cue is marked
+    /// with whether such a provider may be shown it.
     ///
     /// Alerts, spoken and haptic, are gated on BOTH the in-session `isMuted`
     /// toggle AND the persistent `coachAlertsEnabled` setting. The engines
@@ -142,10 +150,10 @@ final class WorkoutVoiceCoach {
     /// whichever engines the user has opted into. When no route is
     /// engaged, both engines no-op — cheaper than letting them
     /// walk through their state machines.
-    func tick(context: WorkoutAIContext) {
+    func tick(context: WorkoutAIContext, withheld: () -> Set<LiveReading>) {
         let settings = settingsProvider()
         let canAlert = settings.coachAlertsEnabled && !isMuted
-        let events = engine.evaluate(context: context, canAlert: canAlert)
+        let events = engine.evaluate(context: context, canAlert: canAlert, withheld: withheld)
         if canAlert {
             for event in events {
                 dispatch(event: event)
@@ -370,22 +378,5 @@ final class WorkoutVoiceCoach {
         WorkoutStartCue.cachedCompactVoiceIfReady(
             forLanguage: LanguageManager.appLocale.language.languageCode?.identifier ?? "en"
         )
-    }
-}
-
-// MARK: - Alert haptic
-
-/// The phone side of a coach alert's haptic. In the foreground the
-/// pre-warmed notification generator plays it; in the background, where a
-/// feedback generator plays nothing, the system vibration does, so an alert
-/// is felt through a pocket during a workout with the screen locked.
-enum CoachAlertHaptic {
-    @MainActor
-    static func playOnPhone(urgent: Bool) {
-        guard UIApplication.shared.applicationState == .active else {
-            AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-            return
-        }
-        WorkoutStartCue.notificationFeedback.notificationOccurred(urgent ? .error : .warning)
     }
 }

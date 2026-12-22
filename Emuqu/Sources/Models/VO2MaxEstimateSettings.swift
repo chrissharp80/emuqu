@@ -29,9 +29,10 @@ struct VO2MaxEstimateSettings: Codable, Equatable, Sendable {
     var pendingQuestion: VO2PendingMaxHeartRateQuestion?
     /// The 12-month look back on first launch asks at most once.
     var askedFirstLaunchQuestion = false
-    /// The body weight typed in settings, dated when it was noticed, so a
-    /// typed weight wins over an older Apple Health reading from its date on.
-    var typedWeights: [VO2DatedValue] = []
+    /// The body weight Settings held, typed or filled from Apple Health,
+    /// dated when it was noticed, so it wins over an older Apple Health
+    /// reading from its date on.
+    var typedWeights: [VO2SettingsWeight] = []
 
     private enum CodingKeys: String, CodingKey {
         case setup, featureStartDate, medicationAnswered, medications, anchors, maxHeartRateSource
@@ -55,7 +56,7 @@ struct VO2MaxEstimateSettings: Codable, Equatable, Sendable {
         highestRefusedReading = container.optionalValue(Double.self, .highestRefusedReading)
         pendingQuestion = container.optionalValue(VO2PendingMaxHeartRateQuestion.self, .pendingQuestion)
         askedFirstLaunchQuestion = container.value(Bool.self, .askedFirstLaunchQuestion, or: false)
-        typedWeights = container.value([VO2DatedValue].self, .typedWeights, or: [])
+        typedWeights = container.value([VO2SettingsWeight].self, .typedWeights, or: [])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -72,6 +73,27 @@ struct VO2MaxEstimateSettings: Codable, Equatable, Sendable {
         try container.encodeIfPresent(pendingQuestion, forKey: .pendingQuestion)
         try container.encode(askedFirstLaunchQuestion, forKey: .askedFirstLaunchQuestion)
         try container.encode(typedWeights, forKey: .typedWeights)
+    }
+}
+
+/// A body weight Settings held, dated as the VO2max estimate dates it
+/// (`VO2MaxCoordinator.dateTypedWeight`), and whether Settings filled it from
+/// Apple Health: true or false, nil on one dated before that was recorded.
+struct VO2SettingsWeight: Codable, Equatable, Sendable {
+    var date: Date
+    var value: Double
+    var filledFromAppleHealth: Bool?
+
+    /// Whether the weight may be Apple Health's: filled from it, or dated
+    /// before that was recorded. It then stays off iCloud
+    /// (`UserSettings.withoutHealthFilledProfile`), and energy worked out at
+    /// it is marked as resting on Apple Health (`WorkoutEnergyWriteBack`).
+    var mayBeFromAppleHealth: Bool {
+        filledFromAppleHealth != false
+    }
+
+    var dated: VO2DatedValue {
+        VO2DatedValue(date: date, value: value)
     }
 }
 

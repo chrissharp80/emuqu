@@ -50,50 +50,30 @@ extension AnthropicProvider {
     /// turn coaching sessions, one write covers dozens of reads
     /// at ~10% input cost.
     ///
-    /// Append Anthropic's server-side
-    /// `web_search_20250305` tool when web search is enabled.
-    /// No Tavily key needed; Anthropic resolves the search on
-    /// its end and returns results in the response stream. The
-    /// server tool is always named `web_search`, so the app's own
-    /// Tavily-based `web_search` tool is left out of the request
-    /// while it is on (Anthropic rejects duplicate tool names with
-    /// HTTP 400); other providers still get the Tavily tool. Both
-    /// are gated by the same `enableWebSearch` toggle. Server-side
-    /// searches are capped per turn — same cost philosophy as the
-    /// action tool's once-per-turn rule, since Anthropic bills them
-    /// as a separate line item — and skip the same sites Tavily's
-    /// searches exclude.
+    /// Web search is one of `tools`, the app's own `web_search`, as for
+    /// every other cloud model, so each query passes
+    /// `WebSearchQueryScreen` before it is sent. Anthropic's server-side web
+    /// search is not declared on a chat turn; it runs only in a request of
+    /// its own that carries the screened query (`ClaudeWebSearchRelay`).
     ///
     /// A send with no tools (the summarizer, fact extraction, a voice
-    /// interjection) gets no declarations at all, the server search
-    /// included: those sends are not meant to search, and a billed search
-    /// would also run into their short collect timeouts.
-    static func toolDeclarations(for tools: [ToolSpec], webSearchOn: Bool) -> [RequestBody.ToolDecl]? {
-        guard !tools.isEmpty else { return nil }
-        let customTools = webSearchOn ? tools.filter { $0.name != serverWebSearchToolName } : tools
-        var combined: [RequestBody.ToolDecl] = customTools.map { tool in
+    /// interjection) gets no declarations at all.
+    static func toolDeclarations(for tools: [ToolSpec]) -> [RequestBody.ToolDecl]? {
+        var combined: [RequestBody.ToolDecl] = tools.map { tool in
             .custom(name: tool.name, description: tool.description, schema: tool.inputSchema, cache: nil)
-        }
-        if webSearchOn {
-            combined.append(.serverWebSearch(maxUses: 3, blockedDomains: WebSearchService.excludeDomains, cache: nil))
         }
         guard let last = combined.last else { return nil }
         combined[combined.count - 1] = cacheTagged(last)
         return combined
     }
 
-    /// The name Anthropic gives its server-side web search tool.
-    static let serverWebSearchToolName = "web_search"
-
     /// Cache breakpoint goes on the LAST element so everything before it
-    /// caches as one prefix. Server-tools encode just as cleanly as customs.
+    /// caches as one prefix.
     static func cacheTagged(_ decl: RequestBody.ToolDecl) -> RequestBody.ToolDecl {
         let cache = RequestBody.SystemBlock.CacheControl(type: "ephemeral", ttl: "1h")
         switch decl {
         case let .custom(name, description, schema, _):
             return .custom(name: name, description: description, schema: schema, cache: cache)
-        case let .serverWebSearch(maxUses, blockedDomains, _):
-            return .serverWebSearch(maxUses: maxUses, blockedDomains: blockedDomains, cache: cache)
         }
     }
 
@@ -108,11 +88,21 @@ extension AnthropicProvider {
     /// non-determinism here blows Anthropic's prompt cache and every turn pays
     /// full input-token inference cost.
     static func makeRequest(url: URL, apiKey: String, body: RequestBody) throws -> URLRequest {
-        try ProviderHTTP.streamRequest(url: url, body: body, headers: [
+        try ProviderHTTP.streamRequest(url: url, body: body, headers: requestHeaders(apiKey: apiKey))
+    }
+
+    /// The Messages API's address, for a chat turn and for a web search run
+    /// with the user's Claude key (`ClaudeWebSearchRelay`).
+    static let messagesEndpoint = "https://api.anthropic.com/v1/messages"
+
+    /// Anthropic's key and version headers, on every request sent with the
+    /// user's Claude key.
+    static func requestHeaders(apiKey: String) -> [String: String] {
+        [
             "x-api-key": apiKey,
             "anthropic-version": "2023-06-01",
             "anthropic-beta": "extended-cache-ttl-2025-04-11"
-        ])
+        ]
     }
 
     /// SSE parsing — anthropic emits "event: <type>" then "data: <json>" pairs.
@@ -134,15 +124,10 @@ extension AnthropicProvider {
     /// Only `data:` payloads are parsed; comment lines (`:` keep-alives) are
     /// skipped. Takes the line sequence rather than the URL session's bytes
     /// so tests can feed it a reply.
-    ///
-    /// Returns the reply's content blocks when it stopped with `pause_turn`
-    /// (no `.done` was yielded; `continuingPausedTurns` sends it back), nil
-    /// when it completed.
-    @discardableResult
     static func consumeSSE<Lines: AsyncSequence>(
         _ lines: Lines,
         continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation
-    ) async throws -> PausedTurn? where Lines.Element == String {
+    ) async throws where Lines.Element == String {
         var state = StreamState()
         defer { flushUsage(&state, final: nil, to: continuation) }
         for try await event in SSEEvents(lines) {
@@ -150,131 +135,5 @@ extension AnthropicProvider {
         }
         try Task.checkCancellation()
         guard state.messageStopped else { throw URLError(.networkConnectionLost) }
-        return state.paused ? PausedTurn(content: state.content.orderedBlocks) : nil
-    }
-}
-
-// MARK: - Paused turns
-//
-// With the server-side web search on, Anthropic runs the search loop on its
-// side; a turn that reaches that loop's iteration limit stops with
-// `pause_turn`. The reply is not finished: the client sends the same request
-// again with the reply so far appended as the assistant's message (its raw
-// blocks, `server_tool_use` and `web_search_tool_result` included, and no
-// extra user message), and the model carries on from there.
-
-extension AnthropicProvider {
-    /// How many times a paused reply is sent back before it is ended with
-    /// the truncation marker. Each continuation is a billed request that
-    /// may run more searches.
-    static let maxPauseContinuations = 3
-
-    /// The content blocks of a reply that stopped with `pause_turn`.
-    struct PausedTurn {
-        let content: [[String: Any]]
-    }
-
-    /// Runs `body` through `perform` and, while the reply pauses, sends it
-    /// again with everything the model has produced so far appended as one
-    /// assistant message, so the chat layer sees one continuous reply. After
-    /// `maxPauseContinuations` continuations a reply that still pauses ends
-    /// with "…" and `.done`, as a token-cap stop does. `perform` is the
-    /// network request in the app and a canned reply in tests.
-    static func continuingPausedTurns(
-        _ body: RequestBody,
-        continuation: AsyncThrowingStream<AIStreamEvent, Error>.Continuation,
-        perform: (RequestBody) async throws -> PausedTurn?
-    ) async throws {
-        var pausedContent: [[String: Any]] = []
-        var request = body
-        for _ in 0 ... maxPauseContinuations {
-            guard let paused = try await perform(request) else { return }
-            pausedContent.append(contentsOf: paused.content)
-            request = body.resending(pausedContent: pausedContent)
-        }
-        debugLog("[Anthropic] reply still paused after \(maxPauseContinuations) continuations", level: .warning)
-        continuation.yield(.textDelta("…"))
-        continuation.yield(.done)
-    }
-
-    /// The raw content blocks of one reply, rebuilt from its stream events
-    /// by index: each block as `content_block_start` opened it, with text,
-    /// citations and partial JSON input added from the deltas.
-    struct ReplyContent {
-        private var byIndex: [Int: [String: Any]] = [:]
-        private var partialInput: [Int: String] = [:]
-
-        /// The blocks in order. Empty text blocks are left out: the API
-        /// rejects them.
-        var orderedBlocks: [[String: Any]] {
-            byIndex.sorted { $0.key < $1.key }.map { $0.value }.filter { block in
-                !((block["type"] as? String) == "text" && ((block["text"] as? String) ?? "").isEmpty)
-            }
-        }
-
-        /// One stream event: the content-block events update the blocks,
-        /// every other event is ignored.
-        mutating func record(_ json: [String: Any]) {
-            switch json["type"] as? String {
-            case "content_block_start": start(json)
-            case "content_block_delta": apply(json)
-            case "content_block_stop": stop(json)
-            default: break
-            }
-        }
-
-        /// `content_block_start`: the block as first sent.
-        private mutating func start(_ json: [String: Any]) {
-            guard let index = json["index"] as? Int,
-                  let block = json["content_block"] as? [String: Any] else { return }
-            byIndex[index] = block
-        }
-
-        /// `content_block_delta`: text and thinking are appended, a citation
-        /// joins the block's citations, and partial JSON input is held until
-        /// the block stops.
-        private mutating func apply(_ json: [String: Any]) {
-            guard let index = json["index"] as? Int, byIndex[index] != nil,
-                  let delta = json["delta"] as? [String: Any] else { return }
-            switch delta["type"] as? String {
-            case "text_delta": append(delta["text"], to: "text", at: index)
-            case "thinking_delta": append(delta["thinking"], to: "thinking", at: index)
-            case "signature_delta": append(delta["signature"], to: "signature", at: index)
-            case "input_json_delta": partialInput[index, default: ""] += (delta["partial_json"] as? String) ?? ""
-            case "citations_delta":
-                guard let citation = delta["citation"] else { return }
-                let citations = (byIndex[index]?["citations"] as? [Any]) ?? []
-                byIndex[index]?["citations"] = citations + [citation]
-            default: break
-            }
-        }
-
-        /// `content_block_stop`: held partial JSON becomes the block's
-        /// `input` object; input that does not parse leaves it as sent.
-        private mutating func stop(_ json: [String: Any]) {
-            guard let index = json["index"] as? Int,
-                  let raw = partialInput.removeValue(forKey: index), !raw.isEmpty,
-                  let input = attempt("anthropic.pausedInput.parse", { try JSONSerialization.jsonObject(with: Data(raw.utf8)) }),
-                  input is [String: Any] else { return }
-            byIndex[index]?["input"] = input
-        }
-
-        private mutating func append(_ value: Any?, to field: String, at index: Int) {
-            guard let piece = value as? String else { return }
-            let sofar = (byIndex[index]?[field] as? String) ?? ""
-            byIndex[index]?[field] = sofar + piece
-        }
-    }
-}
-
-extension AnthropicProvider.RequestBody {
-    /// This request again with `pausedContent` appended as the assistant's
-    /// reply so far, for the model to continue a paused turn.
-    func resending(pausedContent: [[String: Any]]) -> AnthropicProvider.RequestBody {
-        AnthropicProvider.RequestBody(
-            model: model, max_tokens: max_tokens, system: system,
-            messages: messages + [Message(role: "assistant", content: .blocks(pausedContent.map(ContentBlock.raw)))],
-            stream: stream, tools: tools
-        )
     }
 }

@@ -143,9 +143,9 @@ enum StressAnalyzer {
         vo2Max: Double? = nil
     ) -> Double {
         var score = StressNormativeConstants.readinessNeutralBaseline
-        score += rmssdAdjustment(rmssd: rmssd, baseline: baselineRMSSD, vo2Max: vo2Max)
-        score += dfaAdjustment(alpha1)
-        score += ansBalanceAdjustment(snsIndex: snsIndex, pnsIndex: pnsIndex)
+        score += readinessRMSSDRatioAdjustment(rmssd: rmssd, baseline: baselineRMSSD, vo2Max: vo2Max)
+        score += readinessDFAAdjustment(alpha1)
+        score += pnsSnsGapReadinessAdjustment(snsIndex: snsIndex, pnsIndex: pnsIndex)
         // Recent hard training: low HRV is expected, so don't penalize it.
         // Subtracting a negative adjustment raises the score.
         if trainingLoadAdjustment < 0 { score -= trainingLoadAdjustment }
@@ -154,10 +154,10 @@ enum StressAnalyzer {
 
     /// Against a baseline: optimal is a ratio near 1.0, with large deviations
     /// either way penalized. Without one, fall back to absolute RMSSD bands.
-    private static func rmssdAdjustment(rmssd: Double, baseline: Double?, vo2Max: Double?) -> Double {
+    private static func readinessRMSSDRatioAdjustment(rmssd: Double, baseline: Double?, vo2Max: Double?) -> Double {
         guard let baseline, baseline > 0 else {
             let t = rmssdThresholds(vo2Max: vo2Max)
-            return absoluteRMSSDAdjustment(rmssd, high: t.high, mid: t.mid, low: t.low)
+            return readinessAbsoluteRMSSDAdjustment(rmssd, high: t.high, mid: t.mid, low: t.low)
         }
         let ratio = rmssd / baseline
         let c = StressNormativeConstants.self
@@ -183,7 +183,7 @@ enum StressAnalyzer {
     }
 
     /// DFA α1 in its optimal recovery range.
-    private static func dfaAdjustment(_ alpha1: Double?) -> Double {
+    private static func readinessDFAAdjustment(_ alpha1: Double?) -> Double {
         guard let a1 = alpha1 else { return 0 }
         let c = StressNormativeConstants.self
         if a1 >= HRVThresholds.dfaAlpha1OptimalLower, a1 <= HRVThresholds.dfaAlpha1OptimalUpper {
@@ -213,7 +213,7 @@ enum StressAnalyzer {
     /// claim differs. Read it as: when the stress-side composite runs well above the
     /// rest-side one, readiness is nudged down. That is a heuristic about two
     /// derived numbers, not a measurement of autonomic balance.
-    private static func ansBalanceAdjustment(snsIndex: Double?, pnsIndex: Double?) -> Double {
+    private static func pnsSnsGapReadinessAdjustment(snsIndex: Double?, pnsIndex: Double?) -> Double {
         guard let sns = snsIndex, let pns = pnsIndex else { return 0 }
         let c = StressNormativeConstants.self
         let balance = pns - sns // Positive = parasympathetic dominant (good)
@@ -228,7 +228,7 @@ enum StressAnalyzer {
     /// Thresholds are fitness-adjusted by the caller; this only maps a value to
     /// its band. Split out so `computeReadinessScore` reads as a sequence of
     /// named adjustments rather than one long branch chain.
-    private static func absoluteRMSSDAdjustment(
+    private static func readinessAbsoluteRMSSDAdjustment(
         _ rmssd: Double,
         high: Double,
         mid: Double,

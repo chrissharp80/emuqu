@@ -1,8 +1,10 @@
+@preconcurrency import CoreLocation
+import MapKit
 import SwiftUI
 
 // The filter card — activity, radius, length, ascent, difficulty — of
-// `DiscoverTrailsView`. The members stay private to
-// the type via this extension.
+// `DiscoverTrailsView`, and the ordered length and ascent ranges both tabs
+// filter by, with their labels.
 
 extension DiscoverTrailsView {
     var filtersCard: some View {
@@ -193,5 +195,119 @@ extension DiscoverTrailsView {
             )
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+    }
+
+    /// The length range in km, ordered (a min stepped past max still filters
+    /// the range between them); `hi` is nil for "no max" (max stepper at its top).
+    var lengthBounds: (lo: Double, hi: Double?) {
+        let lo = min(minLengthKm, maxLengthKm)
+        let hi = max(minLengthKm, maxLengthKm)
+        return (lo, hi >= Self.lengthStepperMaxKm ? nil : hi)
+    }
+
+    /// The ascent range in meters, ordered like `lengthBounds`; `hi` is nil
+    /// for "no max" (max slider at its right edge).
+    var ascentBounds: (lo: Double, hi: Double?) {
+        let lo = min(minAscentMeters, maxAscentMeters)
+        let hi = max(minAscentMeters, maxAscentMeters)
+        return (lo, hi >= Self.ascentSliderMaxMeters ? nil : hi)
+    }
+
+    static func contains(_ bounds: (lo: Double, hi: Double?), _ value: Double) -> Bool {
+        value >= bounds.lo && (bounds.hi.map { value <= $0 } ?? true)
+    }
+
+    /// With nothing selected, a tap selects that one difficulty (min = max).
+    /// Then a tap on either end of the range clears it; a tap above the min
+    /// moves max there (extending the range, or narrowing it from the top when
+    /// inside); a tap below the min moves min there. A simple two-tap UX for
+    /// "show easy through moderate" without making the user manage two
+    /// separate pickers.
+    ///
+    /// No force-unwrap of `filters.minDifficulty` inside the
+    /// second branch. The outer `nil` check would guard it in practice, but the
+    /// spec forbids force-unwrap. Bound with `if let` for clarity and
+    /// future-proofing.
+    func cycleDifficulty(_ d: TrailDiscoveryService.Difficulty) {
+        guard let minDifficulty = filters.minDifficulty else {
+            filters.minDifficulty = d
+            filters.maxDifficulty = d
+            return
+        }
+        let alreadyAnEndpoint = filters.minDifficulty == d || filters.maxDifficulty == d
+        if alreadyAnEndpoint {
+            filters.minDifficulty = nil
+            filters.maxDifficulty = nil
+        } else if d > minDifficulty {
+            filters.maxDifficulty = d
+        } else {
+            filters.minDifficulty = d
+        }
+    }
+
+    static func difficultyColor(_ d: TrailDiscoveryService.Difficulty) -> Color {
+        switch d {
+        case .easy: return .green
+        case .moderate: return AppTheme.warning
+        case .hard: return .orange
+        case .expert: return .red
+        case .unknown: return AppTheme.textTertiary
+        }
+    }
+
+    /// The range the saved-routes filter applies: ordered, so crossed sliders
+    /// read low–high, and "no max" at the max slider's right edge.
+    var ascentRangeLabel: String {
+        Self.rangeLabel(ascentBounds, from: .meters, to: unitsAreImperial ? .feet : .meters)
+    }
+
+    /// "lo–hi unit", or "lo unit–no max" when the range has no upper bound.
+    static func rangeLabel(_ bounds: (lo: Double, hi: Double?), from stored: UnitLength, to unit: UnitLength) -> String {
+        let lo = Measurement(value: bounds.lo, unit: stored).converted(to: unit).value
+        guard let storedHi = bounds.hi else {
+            return "\(lengthText(lo, unit))–\(String(localized: "no max", bundle: LanguageManager.appBundle))"
+        }
+        let hi = Measurement(value: storedHi, unit: stored).converted(to: unit).value
+        return "\(wholeNumber(lo))–\(lengthText(hi, unit))"
+    }
+
+    /// "12 km" / "40 ft" in the app language, rounded to a whole number.
+    static func lengthText(_ value: Double, _ unit: UnitLength) -> String {
+        let style = Measurement<UnitLength>.FormatStyle(
+            width: .abbreviated,
+            locale: LanguageManager.appLocale,
+            usage: .asProvided,
+            numberFormatStyle: FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
+        )
+        return Measurement(value: value, unit: unit).formatted(style)
+    }
+
+    static func wholeNumber(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0)).locale(LanguageManager.appLocale))
+    }
+
+    var unitsAreImperial: Bool {
+        UnitsPreferenceStore.current.resolved == .imperial
+    }
+
+    /// The range both tabs filter by: ordered, with "no max" at the max
+    /// stepper's top.
+    var lengthRangeLabel: String {
+        Self.rangeLabel(lengthBounds, from: .kilometers, to: unitsAreImperial ? .miles : .kilometers)
+    }
+
+    /// Single value label for the length steppers, in the
+    /// user's units. The stepper still stores/steps in km (the trail
+    /// search filter is metric); this only formats the displayed number.
+    func stepperLengthLabel(_ km: Double) -> String {
+        let unit: UnitLength = unitsAreImperial ? .miles : .kilometers
+        return Self.lengthText(Measurement(value: km, unit: UnitLength.kilometers).converted(to: unit).value, unit)
+    }
+
+    /// The max stepper's value, or "no max" at the stepper's top.
+    var maxStepperLengthLabel: String {
+        maxLengthKm >= Self.lengthStepperMaxKm
+            ? String(localized: "no max", bundle: LanguageManager.appBundle)
+            : stepperLengthLabel(maxLengthKm)
     }
 }

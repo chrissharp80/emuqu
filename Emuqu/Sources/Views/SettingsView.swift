@@ -522,7 +522,6 @@ struct PermissionsSettingsPage: View {
     @State private var notifStatus: UNAuthorizationStatus = .notDetermined
     @State private var locationStatus: CLAuthorizationStatus = .notDetermined
     @State private var bluetoothStatus: CBManagerAuthorization = .notDetermined
-    @State private var locationManager = CLLocationManager()
 
     private var anyHealthDenied: Bool { healthWrites.contains { $0.status == .sharingDenied } }
 
@@ -534,7 +533,7 @@ struct PermissionsSettingsPage: View {
                     .foregroundStyle(AppTheme.textSecondary)
             }
 
-            markAppleHealthWriteSection40
+            markAppleHealthWriteSection
             markNotificationsSection
             markLocationSection
             markBluetoothSection
@@ -556,7 +555,7 @@ struct PermissionsSettingsPage: View {
         }
     }
 
-    private var markAppleHealthWriteSection40: some View {
+    private var markAppleHealthWriteSection: some View {
         // MARK: Apple Health (write)
         Section {
             ForEach(healthWrites) { perm in
@@ -627,7 +626,7 @@ struct PermissionsSettingsPage: View {
 
     private var allowLocationButton: some View {
         Button {
-            locationManager.requestWhenInUseAuthorization()
+            Task { locationStatus = await LocationFinder.requestWhenInUseAuthorization() }
         } label: {
             Label(String(localized: "Allow location", bundle: LanguageManager.appBundle), systemImage: "location")
         }
@@ -690,7 +689,7 @@ struct PermissionsSettingsPage: View {
     private func reload() async {
         healthWrites = dependencies.collection.healthKitManager.authorization.writePermissionSummary()
         notifStatus = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-        locationStatus = locationManager.authorizationStatus
+        locationStatus = LocationFinder.locationAuthorizationStatus()
         bluetoothStatus = CBCentralManager.authorization
     }
 

@@ -156,7 +156,7 @@ def joined_literals(text):
 DYNAMIC_HOSTS = {
     ("Emuqu/Sources/Assistant/Chat/AssistantCitationResolver.swift", "sessionHost"):
         "the app's own `flowrecovery://session/<id>` deep link, opened in the app, never fetched",
-    ("Emuqu/Sources/Views/GetMeBackView.swift", "sosDialNumber"):
+    ("Emuqu/Sources/Views/GetMeBackView+Actions.swift", "sosDialNumber"):
         "`tel://` to the local emergency number, dialled by the phone, not a network request",
 }
 

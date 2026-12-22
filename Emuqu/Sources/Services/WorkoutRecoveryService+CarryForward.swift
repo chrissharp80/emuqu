@@ -23,7 +23,9 @@ extension WorkoutRecoveryService {
         carrySessionFields(from: archived, into: &session)
         guard let old = archived.workoutMetadata, var new = session.workoutMetadata else { return }
         carryUserFields(from: old, into: &new)
-        if coversSameTime(archived, session) {
+        // The archived AI snapshot comes across whole, and its energy may.
+        new.carryProfileMarks(from: old)
+        if session.spansSameTime(as: archived) {
             carryMeasuredFields(from: old, into: &new)
             carryPowerFields(from: old, into: &new)
         }
@@ -64,15 +66,6 @@ extension WorkoutRecoveryService {
         archived.healthKitExportedAt != nil && archived.deviceProvenance?.deviceId != importedFromHealthDeviceId
     }
 
-    /// True when the rebuild starts and ends where the archived copy did, so
-    /// figures measured over that span still describe it. After a trim they
-    /// would describe time the workout no longer has.
-    private static func coversSameTime(_ archived: HRVSession, _ session: HRVSession) -> Bool {
-        guard abs(session.startDate.timeIntervalSince(archived.startDate)) < 1 else { return false }
-        guard let oldEnd = archived.endDate, let newEnd = session.endDate else { return archived.endDate == session.endDate }
-        return abs(newEnd.timeIntervalSince(oldEnd)) < 1
-    }
-
     /// What the user entered or the conditions on the day, true of any
     /// span of the workout. Kept only where the rebuild had nothing.
     private static func carryUserFields(from old: WorkoutMetadata, into new: inout WorkoutMetadata) {
@@ -82,7 +75,10 @@ extension WorkoutRecoveryService {
         new.effortTags = old.effortTags ?? new.effortTags
         new.workoutFeeling = new.workoutFeeling ?? old.workoutFeeling
         new.workoutFeelingNote = new.workoutFeelingNote ?? old.workoutFeelingNote
-        new.recognizedRouteName = new.recognizedRouteName ?? old.recognizedRouteName
+        if new.recognizedRouteName == nil {
+            new.recognizedRouteName = old.recognizedRouteName
+            new.recognizedRouteFromAppleHealth = old.recognizedRouteFromAppleHealth
+        }
         new.dragFactor = new.dragFactor ?? old.dragFactor
     }
 
@@ -108,7 +104,8 @@ extension WorkoutRecoveryService {
     /// (`activeOffset(forWallClockSeconds:)`): a paused workout's samples
     /// past the end are cut too. A trim that moved the start leaves them out rather than
     /// misplace every one. The rows marked as heart rate from Apple Health
-    /// keep their markers, so the iCloud upload still leaves them out.
+    /// keep their markers, so the iCloud upload still leaves them out, and
+    /// the rows marked as the pedometer's keep theirs.
     private static func carrySamples(from archived: HRVSession, into session: HRVSession, metadata new: inout WorkoutMetadata) {
         guard new.samples == nil, let old = archived.workoutMetadata?.samples, !old.isEmpty,
               abs(session.startDate.timeIntervalSince(archived.startDate)) < 1
@@ -117,6 +114,7 @@ extension WorkoutRecoveryService {
         let kept = end.map { limit in old.filter { $0.offsetSec <= limit } } ?? old
         new.samples = kept
         new.healthKitHROffsets = healthKitHROffsets(archived.workoutMetadata?.healthKitHROffsets ?? [], in: kept)
+        new.pedometerOffsets = WorkoutMetadata.pedometerOffsets(archived.workoutMetadata?.pedometerOffsets, in: kept)
         if kept.count == old.count {
             new.averageSplitSecPer500m = new.averageSplitSecPer500m ?? archived.workoutMetadata?.averageSplitSecPer500m
         }

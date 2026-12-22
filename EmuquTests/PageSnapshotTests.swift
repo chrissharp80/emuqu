@@ -19,7 +19,7 @@ final class PageSnapshotTests: XCTestCase {
     private func hosted(_ view: some View) -> some View {
         NavigationStack { view }
             .environment(SnapshotFixtures.collector())
-            .environment(SettingsManager.shared)
+            .environment(AppDependencies.current.app.settingsManager)
             .environment(StoreKitManager.shared)
             .environment(LanguageManager.shared)
             .environment(SnapshotFixtures.syncManager())
@@ -65,11 +65,11 @@ final class PageSnapshotTests: XCTestCase {
     }
 
     func testModesSettingsRenders() {
-        assertRenders(of: hosted(ModesSettingsPage(settingsManager: SettingsManager.shared)), named: "page-modes-settings")
+        assertRenders(of: hosted(ModesSettingsPage(settingsManager: AppDependencies.current.app.settingsManager)), named: "page-modes-settings")
     }
 
     func testReportsSettingsRenders() {
-        assertRenders(of: hosted(ReportsSettingsPage(settingsManager: SettingsManager.shared)), named: "page-reports-settings")
+        assertRenders(of: hosted(ReportsSettingsPage(settingsManager: AppDependencies.current.app.settingsManager)), named: "page-reports-settings")
     }
 
     func testSavedRoutesRenders() {

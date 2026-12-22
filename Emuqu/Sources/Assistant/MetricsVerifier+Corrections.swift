@@ -56,18 +56,19 @@ extension MetricsVerifier {
         }
     }
 
-    /// The reminder for the prompt being composed: every correction not yet
-    /// answered by a reply, or nil when there is none. Called by
+    /// The reminder for the prompt being composed for `provider`: every
+    /// correction not yet answered by a reply that `provider` may be given
+    /// (`Discrepancy.sensitivity`), or nil when there is none. Called by
     /// `AssistantSystemPrompt.compose` for every send. Does not retire
     /// anything, so a re-composed prompt (fallback provider, a test
     /// composing a prompt) carries the same reminder.
-    static func pendingCorrectionsBlock() -> String? {
+    static func pendingCorrectionsBlock(for provider: ProviderID) -> String? {
         let shown = corrections.withLock { buffer in
             buffer.delivered = Array((buffer.delivered + buffer.pending).suffix(4))
             buffer.pending = []
             return buffer.delivered
         }
-        return correctionsBlock(shown)
+        return correctionsBlock(shown.filter { $0.sensitivity?.allows(provider) != false })
     }
 
     /// Drop every correction, delivered or not. Called when the conversation

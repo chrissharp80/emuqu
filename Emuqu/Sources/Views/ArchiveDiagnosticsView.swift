@@ -30,7 +30,7 @@ struct ArchiveDiagnosticsView: View {
                 // Surface where RR data actually lives so we
                 // can answer "did my data get lost?" with file-system facts
                 // instead of guesses. Read-only inspection.
-                actionsSection
+                supportSections
 
                 fileSystemSection
             }
@@ -65,7 +65,7 @@ struct ArchiveDiagnosticsView: View {
     }
 
     @ViewBuilder
-    private var actionsSection: some View {
+    private var supportSections: some View {
         demoSessionSection
 
         rrStorageAuditSection
@@ -75,7 +75,7 @@ struct ArchiveDiagnosticsView: View {
         // trace samples from recordings.
         systemDiagnosticsSection
 
-        actionsSection2
+        archiveActionsSection
     }
 
     /// Sample nights, so the app can be evaluated without a chest strap. The
@@ -89,7 +89,7 @@ struct ArchiveDiagnosticsView: View {
     /// and the deletion list with it and, with no recording guard and no lock,
     /// loses unsynced nights for good. Deleting data goes through Delete
     /// All My Data, which has the typed-phrase gate and the recording guard.
-    private var actionsSection2: some View {
+    private var archiveActionsSection: some View {
         Section {
             refreshButton
 
@@ -203,9 +203,9 @@ struct ArchiveDiagnosticsView: View {
     /// requests (the same set `SessionArchive.reservedFileNames` keeps out of
     /// orphan adoption).
     nonisolated private static let nonSessionFileNames: Set<String> = [
-        "index.json", "deleted.json", "sync_state.json", "pending_uploads.json",
-        "quarantined_uploads.json", "local_only_sessions.json", "record_versions.json",
-        ReuploadRequestJournal.fileName
+        "index.json", "deleted.json", DeletionRecords.fileName, "sync_state.json", "sync_state.unreadable.json",
+        "pending_uploads.json", "quarantined_uploads.json", "quarantine_reasons.json", "local_only_sessions.json",
+        "record_versions.json", ReuploadRequestJournal.fileName
     ]
 
     nonisolated private static func fileCensus(_ files: [URL], indexedFileNames: Set<String>) -> String {

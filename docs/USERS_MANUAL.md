@@ -273,7 +273,7 @@ The default is Extended. After selecting a session type, the connection and reco
 - Shows progress spinner with "Scanning for Polar devices..."
 - Lists discovered devices with signal strength (dBm)
 - Tap a device name to connect
-- **"Stop Scanning"** button
+- **"Stop Scanning"** button. A scan also stops on its own after 20 seconds, and when you leave the screen.
 
 **When Connecting:**
 - Shows progress spinner with "Connecting..."
@@ -434,6 +434,25 @@ After recording completes, shows:
   archive when that finishes, and to recover it from **Recover Lost Sessions**
   if it is not.
 
+**If iOS closed Emuqu during a night:**
+- iOS sometimes closes an app in the background, for example when another
+  app needs the memory while your phone is locked. When the strap is still
+  on and connected, iOS can reopen Emuqu in the background for it. The
+  night then carries on by itself: what was recorded is kept, the recording
+  picks up again, and the strap's own copy of the gap (on an H10 recording
+  to its memory) joins the night when you finish it. There is no alert;
+  the Record tab shows the night recording when you open the app.
+- If the strap does not reconnect within a minute, nothing changes and the
+  **Session Interrupted** alert offers the night at your next launch. If
+  the night was saved but the recording could not pick up again, it waits
+  paused on the Record tab with **Resume** and **Done**.
+- This needs Bluetooth already allowed, a night that stopped recording
+  less than six hours ago and that you did not end or dismiss, and Emuqu
+  unlocked (purchase or trial). If you open Emuqu yourself before the night
+  picks up again, the **Session Interrupted** alert asks you instead. It
+  does not happen after you force-quit Emuqu from the app switcher: iOS
+  does not reopen an app you closed yourself.
+
 ---
 
 ## Flo Tab (the AI Assistant)
@@ -486,7 +505,7 @@ If no cloud model is set up, every mode answers on Apple Intelligence, and Setti
 
 A one-time disclaimer explains:
 - **Apple Intelligence** runs on this iPhone — your recovery data and questions stay on the device. Only a web search or place lookup it makes goes out, to that service.
-- **Connected models** (Claude, ChatGPT, Gemini, Grok, DeepSeek) require your own API key and send your data to that vendor when used. Their privacy policy applies; Emuqu cannot control what those services do with your data or everything they say.
+- **Connected models** (Claude, ChatGPT, Gemini, Grok, DeepSeek) require your own API key and send your data to that vendor when used. Their privacy policy applies; Emuqu cannot control what those services do with your data or everything they say. DeepSeek and Gemini, which may train on what they receive, are not sent anything Emuqu reads from Apple Health or your iPhone's pedometer, nor the barometer's second-by-second readings. They do get the elevation gain and loss, grade and climbs Emuqu works out from the barometer, which measure the terrain, not you. Each model's data-sharing notice lists what it will see.
 - **Filtering and reporting (every model):** replies are kept only in the chat on your iPhone — Emuqu has no server and keeps no other copy. Before a reply is shown or spoken, the app removes sentences that make diagnostic claims or contain offensive English words, and corrects numbers about your current data that contradict it. To flag a reply, long-press it → **Report response**; it opens a pre-filled email to the developer that you can review before sending.
 - AI responses are informational coaching, not medical advice.
 
@@ -672,7 +691,7 @@ even when the chat is going to a paid model.
 **Speech recognizer.** Settings → Flo → Speech recognizer picks the recognizer for voice conversation mode. Dictation always uses Apple on-device recognition.
 
 - **Apple Speech (default)** — `SFSpeechRecognizer`. Zero setup, low CPU, immediate. On-device where the language supports it, otherwise Apple's speech recognition service. Solid in quiet rooms; degrades in wind / footfall / traffic and can stall without finalizing in noisy environments.
-- **WhisperKit (open-source)** — CoreML port of OpenAI Whisper, English only. Better accuracy in wind / footfall / noise; transcribes per turn, with no live partials. First use downloads a ~100 MB model, then it runs entirely on-device with no API key. Apple stays as the fallback, and is used when the app language isn't English.
+- **WhisperKit (open-source)** — CoreML port of OpenAI Whisper, English only. Better accuracy in wind / footfall / noise; transcribes per turn, with no live partials. First use downloads a ~150 MB model, a fixed version checked file by file against hashes built into the app (a file that does not match is not used, and voice stays on Apple), then it runs entirely on-device with no API key. Apple stays as the fallback, and is used when the app language isn't English.
 
 Selection switches at the next listening start, not mid-session.
 
@@ -726,7 +745,7 @@ been captured.
 
 Context menu options:
 - **Remember this** — Saves the message text as one of your own facts in cross-session memory (see below).
-- **Copy** — Copies the message text to clipboard.
+- **Copy** — Copies the message text to the clipboard on this iPhone; it clears after 10 minutes.
 - **Share** and **Send email** — Hand the message to the share sheet or a new email.
 - **Regenerate** (last assistant message only, not while a reply is streaming) — Drops the response and re-runs against the same prompt with the current model. Useful when you switch models and want the new one's take, or the answer was bad. If that model's data-sharing notice still needs accepting, it asks first; with Flo turned off it does nothing and says why.
 - **Report response** (assistant messages) — Opens a pre-filled email to the developer.
@@ -740,12 +759,16 @@ your on-device data can't answer (recent research, manufacturer
 firmware, hardware specs, normative ranges).
 
 **Setup:** Settings → Flo → Web Search section.
-1. Get a Tavily API key — tap the "Get a Tavily API key" link — and
-   paste it in, tapping **Save key**. On
-   Claude this step is optional: with web search on, Anthropic runs the
-   search itself, skipping the excluded sites below but not limited to
-   the whitelists.
-2. Flip the **Allow web search** toggle on
+1. If you've set up Claude (its key added and its data-sharing notice
+   accepted), you can skip this step: with no Tavily key, searches use
+   your Claude key. The search query alone goes to Anthropic, which runs
+   the search, whichever AI provider you're using. Otherwise get a
+   Tavily API key — tap the "Get a Tavily API key" link — and paste it
+   in, tapping **Save key**. With a Tavily key saved, every AI provider
+   searches through Tavily.
+2. Flip the **Allow web search** toggle on. It can only be turned on
+   once a Tavily key is saved or Claude is set up; without either it
+   stays off and says what is needed.
 
 **What it can search** (curated whitelist):
 - **Research intent** (default): PubMed, scholar.google, frontiersin,
@@ -764,10 +787,21 @@ firmware, hardware specs, normative ranges).
   content
 - Source URLs always cited in Markdown link syntax so you can verify
 - One search per turn unless you explicitly asked for a survey
+- Your own figures stay out of the query: the AI searches the general
+  question and compares the results with your data itself. Emuqu
+  refuses any query that carries a number (in digits in any script, or
+  spelled out in English or another of the app's languages, ordinals,
+  decades like "forties", "dozen" and Roman numerals like "XII"
+  included), an age band ("teenager", "middle-aged") or a sex (including
+  "she" or "his", "pregnancy" or "menopause"). Words are read in the
+  languages the app is translated into: a number, age or sex spelled out
+  in another language is not recognized. When it refuses a query, Flo
+  searches the general question instead and tells you your details were
+  kept out
 
 Off by default. Your Tavily key is stored in the iOS Keychain on this
-device, never synced to iCloud. Search queries are sent to Tavily —
-their privacy policy applies.
+device, never synced to iCloud. Search queries are sent to Tavily, or
+to Anthropic when no Tavily key is saved — their privacy policies apply.
 
 ### Cross-Session Memory ("What the AI Remembers")
 
@@ -788,7 +822,7 @@ When the AI mentions a date that matches a session in your archive (e.g., "your 
 
 ### Switching Models Mid-Conversation
 
-The chat history carries over when you switch providers. The new model receives the full conversation (truncated to its token budget), the same recovery context, the same remembered facts, and any earlier conversation summary. From its perspective, it has been there the whole time.
+The chat history carries over when you switch providers. The new model receives the full conversation (truncated to its token budget), the same recovery context, the same remembered facts, and any earlier conversation summary. From its perspective, it has been there the whole time. DeepSeek and Gemini are the exception: they get only the replies, remembered facts and notes written without your Apple Health data, and they keep a summary of their own older turns, separate from the one the other models share.
 
 One nuance: Apple Intelligence has a tighter chat-history budget than paid models. Switching to Apple in the middle of a long chat truncates more aggressively, but the auto-summary of dropped turns still flows through, so context isn't lost.
 
@@ -1006,7 +1040,7 @@ The list covers the last 90 days, newest first. Tap a report to open its page:
 
 - **Preview** — the PDF, with the share button in its corner.
 - **Email Report** — always shown. With Apple Mail set up, the mail composer opens with the PDF attached, addressed from **Settings → Profile**: the Recovery report to your recovery recipients, the Workout and Daily reports to your training recipients. Without Apple Mail, your own mail app opens with the same To, Cc and subject and the report's first page as text, and the share sheet opens with the PDF, because iOS attaches files only through Apple Mail.
-- **Copy as text** — the report's text on the clipboard. This one copy can reach your other Apple devices through Universal Clipboard; everything else Emuqu copies stays on this iPhone.
+- **Copy as text** — the report's text on the clipboard. This one copy can reach your other Apple devices through Universal Clipboard; everything else Emuqu copies stays on this iPhone. Every copy clears after 10 minutes.
 
 A report's PDF stays on the iPhone while the app runs, so its page opens it again without remaking it, and is deleted the next time the app starts.
 
@@ -1031,7 +1065,8 @@ the full post-workout report. The hero shows:
   load (LOAD), HRSS — only renders the badges with real data
 
 Below the hero: workout-count tiles for the past 7/30 days, a passive
-activity card (phone-tracked steps/distance), the **Get Me Back card**
+activity card (phone-tracked steps/distance; today's split into workout and
+passive shows "—" while Apple Health can't be read, rather than 0), the **Get Me Back card**
 (see below), and a recent-workouts list. Long-press a recent workout for
 **Delete Workout**: it asks first, then moves the workout to the Trash
 (restore it from **Settings → iCloud & Data → Trash**). If the move fails,
@@ -1237,6 +1272,11 @@ metrics:
   FTMS. Streams cycling power.
 - **Concept2 PM5 rower** — pairs over the PM5 Rowing service. Streams
   stroke rate, distance, drag factor, and instantaneous power.
+
+A sensor that drops mid-workout is reconnected on its own. If the reconnect
+keeps failing, Emuqu waits longer between tries (2, 4, 8, 16, then every 30
+seconds) until the sensor answers again. A scan for a sensor stops after 20
+seconds, and when you close the Sensors sheet.
 
 Set your **running FTP** and **cycling FTP** separately in **Settings →
 Biometrics**. Every workout with power records average and peak power,
@@ -1450,7 +1490,7 @@ Most users have never done a 20-minute FTP test and never will. If you have a St
 - Scans workouts from the **last 90 days** in the running family (run, trail run, walk, hike, treadmill) where Stryd power was captured, so the estimate follows you down after a lay-off as well as up.
 - Slides a 20-minute window over each workout's moving time (at least 90 % of its seconds must carry a power reading; 0 W while coasting counts as a reading and lowers the mean, as in every mean-maximal power curve) and keeps the **best 20-minute mean power**: a single hard 20 minutes is a better threshold proxy than a whole-session average diluted by warm-up and cool-down.
 - Applies the TrainingPeaks convention: `FTP = best 20-min mean power × 0.95`.
-- Caches the estimate in `UserDefaults`, along with the source session ID and the date the scan ran. Recomputed weekly off the main thread, and sooner when a workout was added or the one it came from was deleted. If no recent workout qualifies (or the one it came from was deleted), the estimate is cleared rather than kept.
+- Keeps the estimate and the workout it came from sealed with the app's key in `UserDefaults`, as the other health caches are, along with the date the scan ran. Recomputed weekly off the main thread, and sooner when a workout was added or the one it came from was deleted. If no recent workout qualifies (or the one it came from was deleted), the estimate is cleared rather than kept.
 - A workout that can't be read for now (the phone is locked, the disk is full) leaves the scan open: it runs again at the next launch, and meanwhile the estimate is never lowered or cleared. A workout that can never be read (a damaged file) doesn't hold the scan open; the weekly rescan tries it again.
 
 **Where it's used:** the estimate fills in for power-based training-load computations when you haven't set a running FTP manually. Settings → Biometrics still wins if you set one yourself.
@@ -1759,7 +1799,7 @@ There is no on/off switch on this page. To turn Flo off, use **Settings → Perf
 API keys are stored in the iOS Keychain on this device only — they are never synced to iCloud and are sent only to the corresponding provider when you actively chat with it.
 
 ### iCloud & Data
-- **iCloud Sync**: Toggle automatic CloudKit backup (off by default). Readings from Apple Health are never uploaded; scores Emuqu computes from them are, encrypted on your iPhone first. Each device reads Apple Health itself. Sample nights are never uploaded
+- **iCloud Sync**: Toggle automatic CloudKit backup (off by default). Readings from Apple Health or your iPhone's pedometer (steps, cadence, step-counted distance and pace) are never uploaded, nor the zones, max heart rate and calories worked out from a birthday or weight filled from Apple Health, nor the METs and calories worked out from the pedometer's pace; scores and load Emuqu computes from them are, encrypted on your iPhone first. The barometer measures the terrain, not you: the elevation gain and loss, grade and climbs worked out from it are uploaded, its second-by-second readings are not. Each device reads Apple Health itself and keeps the readings it took. Sample nights are never uploaded
   - Sync belongs to the iCloud account it was turned on for. If this device is later signed into a different iCloud account, or Emuqu's data in iCloud is deleted (by **Delete All My Data** on any of your devices, or in iCloud settings), sync turns itself off, nothing is uploaded, and a line under the switch says why. Your sessions stay on the device. Turn iCloud Sync on again to back up to the account you are signed into now
 - **Sync Status**: Current state (idle / syncing / error) and last sync time
 - **Force iCloud Sync**: Runs a sync now and says how many sessions it uploaded, or that nothing was synced because another sync may still be running
@@ -1771,7 +1811,7 @@ API keys are stored in the iOS Keychain on this device only — they are never s
   - **Kubios** — Export files from Kubios HRV software
   - **EliteHRV** — Summary CSV exports with pre-computed metrics (batch import of multiple sessions). RMSSD, and SDNN and pNN50 when the export has those columns, are Elite HRV's own values, and so are mean HR and the reading's length when the export states them. Metrics the export doesn't carry (mean RR, mean HR and the length, when it has no mean HR, are worked out from its RR extremes) are shown marked "estimate" and are left out of baselines, trends, the assistant and Apple Health; no stress index, score or beat count is made up (earlier imports lose the ones they were given)
   - A CSV, JSON, TXT or Kubios file, and an Emuqu export from before it carried each recording's type, does not say what kind of reading it holds: a recording of at least 4,000 beats over at least an hour is imported as an overnight, a shorter one as a quick reading, which is never merged into the night beside it
-  - An imported overnight or nap gets its recovery score when it is saved, scored as a recorded one is, against your nights before it (in a batch, the batch's earlier nights included, oldest first); quick readings and workouts are saved unscored, as when recorded. Slash dates are read day/month when any date in the file has a day over 12, and month/day (the US order) when every date could be either. If a batch import fails partway, the sessions it saved still join your baseline and iCloud
+  - An imported overnight or nap gets its recovery score when it is saved, scored as a recorded one is, against your nights before it (in a batch, the batch's earlier nights included, oldest first); quick readings and workouts are saved unscored, as when recorded. Slash dates are read day/month when any date in the file has a day over 12, and month/day (the US order) when every date could be either. If a batch import fails partway, the sessions it saved still join your baseline and iCloud. Leaving the Import screen while it reads or analyzes stops the import and saves nothing, so the file can be imported again; once the save has started, the screen cannot be left until it ends, and the save finishes
   - Minimum 60 RR intervals required; at least three-quarters of them must be in the 300–2000 ms physiological range. A file is rejected as damaged when its intervals add up to more than a week, or (Emuqu exports) when a session's timestamps cannot belong to one recording
 - **Export Data**: Opens export options view with three formats:
   - **Export RR Intervals (CSV)** — Raw RR data with timestamps, for every session (a morning report's **Export RR** writes the same format for its one reading). Each row carries its recording's start as an exact time, to the second, with its UTC offset, so importing the file on a phone in another time zone keeps every start, and two recordings that began at the same clock time on the night the clocks go back stay two. Files from older versions, which wrote the start to the minute with no offset, still import; recordings they wrote under one start time are imported as separate recordings
@@ -1825,7 +1865,7 @@ Manage deleted sessions.
 - "Deleted sessions will appear here for recovery"
 
 ### With Deleted Sessions
-- List showing each deleted session:
+- List showing each deleted session (read from the backup list, so a session whose backup file can no longer be read is still listed and can be removed for good; restoring it fails with "Failed to restore session"):
   - Date and time
   - Beat count
   - **Restore button** (green arrow): Recovers and re-analyzes the session
@@ -1963,15 +2003,15 @@ Emuqu has no server and no account. Nothing is ever sent to the developer. The f
 
 - **On the device.** Your data lives in the app's private container until you delete it or delete the app. Raw RR backups sit in the app's App Group container, which iOS removes with the app. A raw backup older than 90 days is removed once the saved session it belongs to holds all of its beats; one the Trash still lists stays until the Trash removes it. Your recordings, raw backups, workout routes, settings, saved routes, email contacts, trails and Flo's chat and memory are encrypted by the app with a key kept in this device's keychain, on top of iOS's own file protection.
 - **What deleting the app leaves.** iOS keeps an app's keychain items after the app is deleted. Emuqu's are your API keys, the keys that encrypt your recordings and your iCloud copies, and a record of your free trial and of any beta access. Use **Delete All My Data** before deleting the app to remove the API keys. The other items hold no health data; the trial record stays so that reinstalling continues the same trial.
-- **iCloud sync** is off until you turn it on (on its page during setup, or in Settings → iCloud & Data). Once on, recordings, their analysis and your settings go to your own iCloud CloudKit private database, encrypted on the device before upload. Sync stays with the iCloud account it was turned on for: signed into another account, it turns itself off and uploads nothing there until you turn it on again. Nothing read from Apple Health is uploaded — sleep, vitals, VO2max, Apple Watch heart rate, and profile values filled from Health stay on the device, and each of your devices reads Health itself.
-- **Cloud AI** (Anthropic, OpenAI, Google, xAI, DeepSeek), only with your own key and after you accept that provider's data-sharing notice. Anthropic, OpenAI and xAI say they do not train their models on what you send through their APIs unless you have opted in with them. Google does not use what you send with a paid Gemini key to improve its products; with a free key it may, including health data, and people may review it. DeepSeek says it may use what you send to train its models, with an opt-out by email to privacy@deepseek.com. It receives your chat, the tool results the model asks for, your saved memory facts in every conversation, and, on every cloud tool round, a live-state block: the latest recovery score and tier, RMSSD, SDNN, mean HR, overnight HR, sleep duration and efficiency, the previous day's score, RMSSD and mean HR, and your location during a live workout. A provider without tool support gets a compact summary of the whole context instead. Routing can send turns to a consented cloud even while Apple Intelligence is selected (see *Adaptive Routing*).
+- **iCloud sync** is off until you turn it on (on its page during setup, or in Settings → iCloud & Data). Once on, recordings, their analysis and your settings go to your own iCloud CloudKit private database, encrypted on the device before upload. Sync stays with the iCloud account it was turned on for: signed into another account, it turns itself off and uploads nothing there until you turn it on again. Nothing read from Apple Health or your iPhone's motion sensor is uploaded — sleep, vitals, VO2max, Apple Watch heart rate, profile values filled from Health, your iPhone's steps, cadence, step-counted distance and barometer readings, and the zones, max heart rate and calories worked out from a Health-filled birthday or weight stay on the device, and each of your devices reads Health itself.
+- **Cloud AI** (Anthropic, OpenAI, Google, xAI, DeepSeek), only with your own key and after you accept that provider's data-sharing notice. Anthropic, OpenAI and xAI say they do not train their models on what you send through their APIs unless you have opted in with them. Google does not use what you send with a paid Gemini key to improve its products; with a free key it may, including health data, and people may review it. DeepSeek says it may use what you send to train its models, with an opt-out by email to privacy@deepseek.com. Because DeepSeek and a free Gemini key may train on what they receive, and Emuqu can't tell a paid Gemini key from a free one, neither is sent anything Emuqu reads from Apple Health or your iPhone's pedometer: no sleep, vitals, steps, distance, pace or METs your iPhone's pedometer measured (during a workout or after it), no second-by-second barometer readings, VO2 max, Apple Watch heart rate or route (or a route saved before Emuqu kept where it came from, which may be one), or Apple Health workouts, no age, sex or weight filled from Apple Health, and no reply, memory fact or note another assistant wrote from them. They do get the elevation gain and loss, grade and climbs worked out from the barometer, which measure the terrain, not you. Ask them about those and Flo says it can't see them; Apple Intelligence, Claude, ChatGPT and Grok can. A provider receives your chat, the tool results the model asks for, your saved memory facts in every conversation (for DeepSeek and Gemini, only those you typed yourself or kept from a reply written without Apple Health data), and, on every cloud tool round, a live-state block: the latest recovery score and tier, RMSSD, SDNN, mean HR, overnight HR, sleep duration and efficiency (not for DeepSeek or Gemini), the previous day's score, RMSSD and mean HR, and your location during a live workout. A provider without tool support gets a compact summary of the whole context instead. Routing can send turns to a consented cloud even while Apple Intelligence is selected (see *Adaptive Routing*).
 - **Other services:**
-  - **Tavily** — web search queries, if you add a Tavily key; Tavily may use parts of them to improve its results. With web search on while using Claude, Anthropic runs the searches.
+  - **Tavily** — web search queries, if you add a Tavily key. Tavily's terms let it keep them, use them to improve its service and train AI models, and pass them to other search providers such as Google. Emuqu refuses any query with a number in digits, or with a number, an age or a sex written in words in English or another language Emuqu is translated into, so no figure from your data, your age or your sex goes to Tavily or Anthropic's search in those languages. Every AI provider searches through Tavily when you've added a Tavily key; without one, if you've set up Claude, each query goes to Anthropic with your Claude key instead, on its own, and Anthropic runs the search.
   - **MET Norway** — weather during outdoor workouts, with your location rounded to about 1 km (weather data: MET Norway, CC BY 4.0). Heat tracking uses the weather saved with each workout; while it is on, that weather is looked up during outdoor workouts even with the assistant off.
-  - **OpenTopoData** — route elevation, when you tap to look it up for a workout, including one imported from Apple Health: up to 100 of the route's points, rounded to about 11 m. OpenTopoData publishes no privacy policy.
+  - **OpenTopoData** — route elevation, when you tap to look it up for a workout, including one whose route came from Apple Health (an imported workout, or the Apple Watch route a crashed workout was rebuilt from): up to 100 of the route's points, rounded to about 11 m. OpenTopoData publishes no privacy policy.
   - **Overpass (OpenStreetMap)** — trail discovery (the centre of the search, rounded to about 100 m), and nearby roads during outdoor workouts or for each turn of a saved route Flo loads (the centre of a 250 m square). overpass.private.coffee publishes a privacy policy; overpass-api.de, the fallback, publishes none.
   - **Diagnostic log** — only if you share it. Health values and GPS coordinates are removed from it, but it can contain parts of what you said to Flo by voice and nearby street names.
   - **Apple** — the geocoder for addresses, Apple Maps search for places and cross streets, walking directions and the route map in a workout's PDF report, server speech recognition when your device can't recognise your language on-device, and the App Store for the purchase.
-  - **Hugging Face** — the one-time WhisperKit model download, if you choose WhisperKit.
+  - **Hugging Face** — the one-time WhisperKit model download, a fixed and checked version, if you choose WhisperKit.
 - HealthKit data access requires explicit permission.
 - Export options are available for backup and data portability.

@@ -17,6 +17,8 @@ final class WorkoutSaveRetryTests: XCTestCase {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
                 archive: SessionArchive(directory: directory),
+                rawBackup: TestCollectorStores.rawBackup(in: directory),
+                baselineTracker: TestCollectorStores.baselineTracker(in: directory),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )
@@ -35,7 +37,7 @@ final class WorkoutSaveRetryTests: XCTestCase {
     }
 
     private func makeRecorder() -> WorkoutRecorder {
-        WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
     }
 
     private func finishedWorkout() -> HRVSession {

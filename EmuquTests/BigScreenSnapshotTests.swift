@@ -37,10 +37,33 @@ final class BigScreenSnapshotTests: XCTestCase {
         let dependencies = isolatedDependencies()
         return NavigationStack { view }
             .environment(\.dependencies, dependencies)
-            .environment(RRCollector(dependencies: dependencies))
+            .environment(collector(over: dependencies))
             .environment(dependencies.app.settingsManager)
             .environment(dependencies.collection.archiveSignal)
             .environment(MorningCoordination())
+    }
+
+    /// A collector over `dependencies`, wired as `RRCollector(dependencies:)`
+    /// wires the app's, with its raw beat backups in a temporary folder of
+    /// the test's own rather than the app's backup store.
+    private func collector(over dependencies: AppDependencies) -> RRCollector {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BigScreenSnapshotTests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock {
+            do {
+                try FileManager.default.removeItem(at: directory)
+            } catch {
+                // swallow-ok: the folder is temporary and may never have been created.
+            }
+        }
+        let collection = dependencies.collection
+        return RRCollector(
+            polarManager: PolarManager(), healthKit: collection.healthKitManager,
+            archive: dependencies.storage.sessionArchive, rawBackup: TestCollectorStores.rawBackup(in: directory),
+            baselineTracker: collection.baselineTracker, settingsManager: dependencies.app.settingsManager,
+            archiveSignal: collection.archiveSignal, scoring: collection.sessionScoring,
+            services: CollectorServices(dependencies)
+        )
     }
 
     /// Tall enough to hold the trend and history cards below the score: the

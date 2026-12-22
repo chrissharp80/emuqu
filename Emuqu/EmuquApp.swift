@@ -93,6 +93,11 @@ struct InterruptedSessionInfo {
 // `AppDependencies.current`, so a substitute a test installs there is the one
 // the app holds.
 struct EmuquApp: App {
+    /// Registers what the system can wake the app for before any scene
+    /// (`EmuquAppDelegate`). Declared once, here: Apple says to "define the
+    /// delegate adaptor only in your App declaration, and only once for a
+    /// given app."
+    @UIApplicationDelegateAdaptor(EmuquAppDelegate.self) private var appDelegate
     @State var collector = launchStep("collector", "init.collector") { RRCollector.makeDefault(dependencies: .current) }
     /// Saved-session reanalysis, built at launch so its rescore, CloudKit
     /// backfill and HealthKit-sleep listeners are installed before any
@@ -124,8 +129,8 @@ struct EmuquApp: App {
     @State var voiceChat = launchStep("voiceChat", "init.voiceChat") {
         AppDependencies.current.assistant.voiceConversationController
     }
-    /// Watch bridge — held here so the Watch-triggered voice-chat
-    /// closure is wired before any Watch message can arrive.
+    /// Watch bridge, for the strap mirror and the deferred boot. Its Watch
+    /// handlers are installed before the first scene (`WatchWorkoutControl`).
     @State var watchBridge = launchStep("watchBridge", "init.watchBridge") {
         AppDependencies.current.services.watchConnectivityBridge
     }
@@ -518,7 +523,7 @@ struct EmuquApp: App {
 
     /// A workout is recording or still being saved on the phone.
     private var isWorkoutInProgress: Bool {
-        switch AppDependencies.current.app.recorderBox.recorder?.lifecycle.phase {
+        switch launchServices.recorderBox().recorder?.lifecycle.phase {
         case .recording?, .finalizing?: return true
         default: return false
         }
@@ -705,17 +710,10 @@ struct EmuquApp: App {
             .task { await rescheduleMorningPushOnSettingsChange() }
             .task { await recomputeLoadOnSettingsChange() }
             .task { await updateFTPEstimateOnWorkoutChange() }
-            // Watch-initiated workout control. The Watch's
-            // Start/Stop/Pause/Resume/Acknowledge gestures post these
-            // notifications via WCSession → onStart/Stop/etc closures
-            // wired above. They live at app level, not on FitnessTabView, so
-            // they listen from launch: a Watch gesture made before the user
-            // opens the Fitness tab still reaches a listener. The shared `RecorderBox` is pre-bound at launch (next
-            // Task) so the Watch's first Start gesture has a recorder
-            // ready to go. These are the only start/stop/pause/resume
-            // handlers; FitnessTabView listens only to the
-            // acknowledge-finished notification, to clear its summary.
-            .task { await runWatchAndSyncWiring() }
+            // The shared `RecorderBox` is pre-bound here so the Watch's first
+            // Start finds a recorder ready; the Watch handlers themselves are
+            // installed before the first scene (`WatchWorkoutControl`).
+            .task { runRecorderAndSyncSetup() }
     }
 
     /// Setup that must wait until the first frame is on screen.
@@ -734,7 +732,7 @@ struct EmuquApp: App {
         runDeferredBoot()
         bootArchiveOffMain()
         prewarmSpeechVoices()
-        wireWatchBridgeCallbacks()
+        mirrorStrapToWatch()
     }
 
     /// Install the window-level tap recognizer that dismisses the keyboard.
@@ -771,132 +769,34 @@ struct EmuquApp: App {
         LaunchArchiveBoot.start(collector.archive)
     }
 
-    /// Prewarm `AVSpeechSynthesisVoice.speechVoices()` on a detached task.
-    /// The first call after launch IPCs into the speech daemon and has been
-    /// seen to block ~14 s; `WorkoutStartCue.prewarm` runs it off the main
-    /// actor, so launch never waits on it and the first workout cue finds the
-    /// voice cached. Keyed by the app language's code — the same key the start
+    /// Prewarm `AVSpeechSynthesisVoice.speechVoices()`. The first call after
+    /// launch IPCs into the speech daemon; `WorkoutStartCue.prewarm` runs it
+    /// on a queue of its own, off the main actor and off the Swift
+    /// concurrency pool, so launch never waits on it and the first workout
+    /// cue finds the voice cached. Keyed by the app language's code — the same key the start
     /// cue and the workout coach look up.
     private func prewarmSpeechVoices() {
         WorkoutStartCue.prewarm(forLanguage: LanguageManager.appLocale.language.languageCode?.identifier ?? "en")
     }
 
-    /// Wire every Watch → iOS trigger once, at launch, and mirror the phone's
-    /// strap to the Watch. In display-only mode the phone owns the strap, so
-    /// the Watch's Start button tint and hint can only come from this mirror.
-    /// It follows `PolarManager.connectionState`, which hears a strap taken
-    /// off the body only when the Polar SDK reports the disconnect, and that
-    /// can lag by up to a minute; the Watch's own direct link
-    /// (`WatchStrapConnector`, legacy mode) is not affected.
-    private func wireWatchBridgeCallbacks() {
+    /// Mirror the phone's strap to the Watch. In display-only mode the phone
+    /// owns the strap, so the Watch's Start button tint and hint can only
+    /// come from this mirror. It follows `PolarManager.connectionState`,
+    /// which hears a strap taken off the body only when the Polar SDK reports
+    /// the disconnect, and that can lag by up to a minute; the Watch's own
+    /// direct link (`WatchStrapConnector`, legacy mode) is not affected.
+    ///
+    /// Every Watch → iPhone handler is installed before the first scene
+    /// (`WatchWorkoutControl`), which mirrors the strap too when the
+    /// collector already exists; this call does nothing then.
+    private func mirrorStrapToWatch() {
         watchBridge.mirrorStrapState(from: collector.polarManager)
-        wireWatchVoiceChatTrigger()
-        wireWatchWorkoutStartTrigger()
-        wireWatchWorkoutTransportTriggers()
     }
 
-    /// Uses the shared controllers so the closure reaches the same instance
-    /// every surface (Fitness view, Assistant tab) talks to. `toggle()` is used
-    /// instead of `start()` so a second tap on the Watch can also end the
-    /// conversation. The return value is the refusal the Watch shows (nil =
-    /// accepted), as for a Watch Start.
-    private func wireWatchVoiceChatTrigger() {
-        watchBridge.onStartVoiceChatFromWatch = { toggleVoiceChatFromWatch() }
-    }
-
-    /// Refused with `.needsUnlock` for a user the paywall would stop on the
-    /// phone, the same check a Watch Start meets: voice chat must not run
-    /// behind the paywall. Never before the AI disclaimer either; the bridge
-    /// tells the Watch that one.
-    private func toggleVoiceChatFromWatch() -> WatchControlRefusal? {
-        if let refusal = watchAccessRefusal() { return refusal }
-        guard AppDependencies.current.assistant.assistantViewModel.hasAcceptedDisclaimer else { return nil }
-        voiceChat.toggle()
-        return nil
-    }
-
-    /// `.needsUnlock` when the paywall would stop this user on the phone.
-    /// Every Watch request that starts something on the phone asks this.
-    private func watchAccessRefusal() -> WatchControlRefusal? {
-        StoreKitManager.paywallEnabled && !hasAccess ? .needsUnlock : nil
-    }
-
-    /// When the user taps Start on the wrist, iOS wakes (if suspended, not
-    /// force-quit), delivers the message, and we post a notification that the
-    /// app-level listener (`appLevelWatchStartListener`) turns into a start on
-    /// the one shared `WorkoutRecorder`. The sport string comes from the Watch
-    /// UI as `Sport.rawValue`.
-    ///
-    /// The return value is the refusal the Watch words in its own language
-    /// (nil = success). A user the paywall would stop on the phone gets
-    /// `.needsUnlock`, which the Watch shows as a prompt to open Emuqu on the
-    /// iPhone; a workout already recording or saving on the phone gets
-    /// `.strapBusy`, since the listener would ignore the start. Otherwise nil
-    /// is returned once the Sport string parses: the
-    /// start itself runs asynchronously and any throw there is logged on the
-    /// phone, not reported back to the Watch.
-    private func wireWatchWorkoutStartTrigger() {
-        watchBridge.onStartWorkoutFromWatch = { sportRaw, targetZone in
-            if let refusal = watchStartRefusal(sportRaw: sportRaw) { return refusal }
-            var userInfo: [AnyHashable: Any] = ["sport": sportRaw]
-            if let targetZone { userInfo["targetZone"] = targetZone }
-            NotificationCenter.default.post(
-                name: .watchRequestedWorkoutStart,
-                object: nil,
-                userInfo: userInfo
-            )
-            return nil
-        }
-    }
-
-    /// Why a Watch Start can't go ahead, answered before the start runs so
-    /// the Watch shows the reason. The Watch starts with the strap as its
-    /// source, and the start refuses a strap that is mid-recording
-    /// (`WorkoutHRSourceResolver`), and a start while a workout is already
-    /// recording or finalizing on the phone (`startWorkoutFromWatch` ignores
-    /// one), each with its own reason.
-    private func watchStartRefusal(sportRaw: String) -> WatchControlRefusal? {
-        guard Sport(rawValue: sportRaw) != nil else { return .unknownSport }
-        if let refusal = watchAccessRefusal() { return refusal }
-        guard !collector.polarManager.isRecordingOnDevice else { return .strapBusy }
-        guard !isWorkoutInProgress else { return .workoutInProgress }
-        return nil
-    }
-
-    /// Stop, pause, resume and acknowledge-finished each post the notification
-    /// the app-level listeners (`runAppLevelWatchWorkoutListeners`) act on;
-    /// FitnessTabView also hears acknowledge-finished, to clear its summary.
-    private func wireWatchWorkoutTransportTriggers() {
-        watchBridge.onStopWorkoutFromWatch = { tappedAt in
-            postWatchTransport(.watchRequestedWorkoutStop, userInfo: tappedAt.map { [WatchConnectivityBridge.stopTappedAtKey: $0] })
-        }
-        watchBridge.onPauseWorkoutFromWatch = { tappedAt in
-            postWatchTransport(.watchRequestedWorkoutPause, userInfo: tappedAt.map { [WatchConnectivityBridge.stopTappedAtKey: $0] })
-        }
-        watchBridge.onResumeWorkoutFromWatch = { tappedAt in
-            postWatchTransport(.watchRequestedWorkoutResume, userInfo: tappedAt.map { [WatchConnectivityBridge.stopTappedAtKey: $0] })
-        }
-        watchBridge.onAcknowledgeFinishedFromWatch = { tappedAt in
-            postWatchTransport(.watchAcknowledgedFinished, userInfo: tappedAt.map { [WatchConnectivityBridge.stopTappedAtKey: $0] })
-        }
-    }
-
-    /// Forward one Watch transport gesture to the app-level listeners.
-    ///
-    /// The `WatchControlRefusal?` return is the refusal shown back on the Watch.
-    /// Posting a notification cannot fail, so it is always nil — the four
-    /// transport gestures differ only in which name they post.
-    private func postWatchTransport(_ name: Notification.Name, userInfo: [AnyHashable: Any]? = nil) -> WatchControlRefusal? {
-        NotificationCenter.default.post(name: name, object: nil, userInfo: userInfo)
-        return nil
-    }
-
-    /// Bind the recorder and push settings to iCloud, off the launch path,
-    /// then install the app-level Watch workout listeners.
-    private func runWatchAndSyncWiring() async {
+    /// Bind the recorder and push settings to iCloud, off the launch path.
+    private func runRecorderAndSyncSetup() {
         prebindWorkoutRecorder()
         pushSettingsToCloudAfterLaunch()
-        await runAppLevelWatchWorkoutListeners()
     }
 
     /// Pre-bind the recorder in a separate main-actor task. `WorkoutRecorder.init`
@@ -904,7 +804,7 @@ struct EmuquApp: App {
     /// launch frame means the Watch's first Start gesture is instant.
     private func prebindWorkoutRecorder() {
         Task { @MainActor in
-            AppDependencies.current.app.recorderBox.bind(core: collector.recordingCore, conversation: voiceChat)
+            launchServices.recorderBox().bind(core: collector.recordingCore, conversation: voiceChat)
         }
     }
 

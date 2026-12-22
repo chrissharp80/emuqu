@@ -3,7 +3,8 @@ import XCTest
 
 /// Every stored field of every type inside an uploaded session is classified:
 /// stripped by `CloudSessionPayload.uploadable` because it can hold an Apple
-/// Health reading, or carried as it is. A field added to a nested type
+/// Health or motion reading, or a figure worked out from a profile value
+/// Apple Health filled in, or carried as it is. A field added to a nested type
 /// (`WorkoutMetadata`, `HRVAnalysisResult`, `TrainingContext`, a score
 /// breakdown row...) fails here until someone decides which it is.
 /// `CloudSessionPayloadHealthReadingsTests` classifies `HRVSession`'s own fields.
@@ -12,19 +13,30 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
     private let earlier = Date(timeIntervalSince1970: 1_800_000_000)
     private let later = Date(timeIntervalSince1970: 1_800_028_800)
 
-    /// Fields `uploadable` clears, wholly or where an Apple Health reading
-    /// fills them, by the name of the type that stores them.
+    /// Fields `uploadable` clears, wholly or where an Apple Health or motion
+    /// reading, or a figure worked out from a profile value Apple Health
+    /// filled in, fills them, by the name of the type that stores them.
     private static let stripped: [String: Set<String>] = [
         "HRVAnalysisResult": ["analysisSegmentLabel"],
         "ANSMetrics": ["daytimeRestingHR"],
         "TrainingContext": ["vo2Max", "recentWorkouts"],
         "ScoreBreakdown": ["penalties", "spo2PenaltyApplied"],
+        "NightScoringSettings": ["userAge"],
         "ScoreFactor": ["detail", "facts"],
-        "WorkoutMetadata": ["hrrSamples"],
-        "WorkoutSample": ["heartRate"],
+        "WorkoutMetadata": [
+            "hrrSamples", "distanceMeters", "gpsPolyline", "gpsFixTimes", "gpsSegmentStarts", "splits",
+            "elevationGainMeters", "elevationLossMeters", "activeKilocalories", "recognizedRouteName", "extrapolationRouteName"
+        ],
+        "WorkoutSample": ["heartRate", "distanceMeters", "paceSecPerKm", "cadenceStepsPerMin", "mets"],
+        "WorkoutSensorTrace": ["barometer"],
         "Split": ["averageHR"],
         "Lap": ["averageHR", "maxHR"],
-        "WorkoutAnalysisSnapshot": ["firstAT1CrossingHR", "heroNarrative", "narrativeLanguage"]
+        "WorkoutAnalysisSnapshot": [
+            "firstAT1CrossingHR", "heroNarrative", "narrativeLanguage", "fastestSplitIndex", "fastestSplitPaceSecPerKm",
+            "slowestSplitIndex", "slowestSplitPaceSecPerKm", "vamMetersPerHour", "strideLengthMeters", "gradeAdjustedPaceSecPerKm",
+            "howYouDidNarrative", "hrZoneSeconds", "dominantHRZone", "dominantHRZonePercent", "calorieRatePerHour",
+            "estimatedTotalCalories"
+        ]
     ]
 
     /// Fields that travel as they are: what the app measured, computed or the
@@ -51,7 +63,8 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         "PeakCapacity": ["peakRMSSD", "peakSDNN", "peakTotalPower", "windowDurationMinutes", "windowRelativePosition", "windowMeanHR"],
         "TrainingContext": ["recordedATL", "recordedCTL", "recordedTSB", "recordedYesterdayLoad", "daysSinceHardWorkout", "loadScale"],
         "WorkoutSnapshot": ["date", "type", "durationMinutes", "trimp"],
-        "ScoreBreakdown": ["compositeScore", "tier", "factors", "scoringVersion", "refreshedFactorShift"],
+        "ScoreBreakdown": ["compositeScore", "tier", "factors", "scoringVersion", "refreshedFactorShift", "scoredWith"],
+        "NightScoringSettings": ["isComebackModeActive"],
         "ScoreFactor": ["id", "label", "score", "weight", "impact"],
         "ScoreFactorFacts": ["hrv", "sleep", "vitals", "note"],
         "HRV": ["rmssd", "z", "baseScore", "adjustments"],
@@ -67,15 +80,16 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         "StoredDeviceType": ["type"],
         "DataSourceSummary": ["selectedSource", "streamingBeats", "deviceBeats", "totalBeats", "beatDifferencePercent", "reconnectCount", "deviceModel"],
         "WorkoutMetadata": [
-            "sport", "unrecognizedSportRawValue", "gpsPolyline", "gpsFixTimes", "gpsSegmentStarts", "distanceMeters",
-            "elevationGainMeters", "elevationLossMeters", "splits", "laps", "liveMarkers", "pauseSpans", "activeSeconds",
-            "samples", "healthKitHROffsets", "decouplingPercent", "efficiencyFactor", "luciaTRIMP", "hrTSS",
-            "activeKilocalories", "analysisSnapshot", "partialDataReason", "recoveredAt", "extrapolatedTRIMP", "extrapolationConfidence",
-            "extrapolationRouteName", "recognizedRouteName", "weatherSnapshot", "workoutFeeling", "workoutFeelingNote",
+            "sport", "unrecognizedSportRawValue", "distanceSource", "routeFromAppleHealth", "elevationFromAppleHealth",
+            "laps", "liveMarkers", "pauseSpans", "activeSeconds",
+            "samples", "healthKitHROffsets", "pedometerOffsets", "decouplingPercent", "efficiencyFactor", "luciaTRIMP", "hrTSS", "metLoad",
+            "analysisSnapshot", "partialDataReason", "recoveredAt", "extrapolatedTRIMP", "extrapolationConfidence",
+            "extrapolationRouteFromAppleHealth", "recognizedRouteFromAppleHealth", "maxHeartRateFromAppleHealth",
+            "bodyWeightFromAppleHealth", "weatherSnapshot", "workoutFeeling", "workoutFeelingNote",
             "averagePowerWatts", "normalizedPowerWatts", "peakPowerWatts", "powerTSS", "intensityFactor", "variabilityIndex",
             "ftpAtTimeOfSession", "strokeCount", "averageSplitSecPer500m", "dragFactor", "sensorTrace", "effortTags"
         ],
-        "WorkoutSensorTrace": ["barometer", "fixes"],
+        "WorkoutSensorTrace": ["fixes"],
         "Barometer": ["seconds", "meters"],
         "Fix": ["seconds", "latitude", "longitude", "horizontalAccuracy", "speed", "speedAccuracy"],
         "WorkoutEffortTags": ["surface", "packKg", "usedPoles"],
@@ -83,14 +97,12 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         "Lap": ["index", "startOffsetSec", "endOffsetSec", "distanceMeters", "averagePaceSecPerKm"],
         "LiveMarker": ["kind", "offsetSec", "note"],
         "WorkoutPauseSpan": ["atElapsed", "seconds"],
-        "WorkoutSample": ["offsetSec", "distanceMeters", "paceSecPerKm", "cadenceStepsPerMin", "altitudeMeters", "alpha1", "mets", "powerWatts"],
+        "WorkoutSample": ["offsetSec", "altitudeMeters", "alpha1", "powerWatts"],
         "HRRSample": ["offsetSec", "hr", "drop", "peakHR", "provenance", "sessionPeakHR", "shownFrom"],
         "WorkoutAnalysisSnapshot": [
             "schemaVersion", "alpha1Mean", "alpha1Max", "alpha1Min", "secondsBelowAT1", "secondsBetweenAT1AT2", "secondsAboveAT2",
-            "firstAT1CrossingOffsetSec", "dominantAlpha1BandRaw", "hrZoneSeconds", "dominantHRZone", "dominantHRZonePercent",
-            "fastestSplitIndex", "fastestSplitPaceSecPerKm", "slowestSplitIndex", "slowestSplitPaceSecPerKm", "movingTimeSec",
-            "movingTimePercent", "vamMetersPerHour", "calorieRatePerHour", "estimatedTotalCalories", "strideLengthMeters",
-            "powerHRRatio", "gradeAdjustedPaceSecPerKm", "relativeEffortLabel", "howYouDidNarrative"
+            "firstAT1CrossingOffsetSec", "dominantAlpha1BandRaw", "movingTimeSec", "movingTimePercent", "powerHRRatio",
+            "relativeEffortLabel"
         ],
         "WorkoutWeatherSnapshot": ["temperatureC", "apparentTemperatureC", "relativeHumidityPercent", "windKMH", "conditions", "observedAt", "backfilled"]
     ]
@@ -126,7 +138,18 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         let held = walk.values.filter { Self.stripped[$0.type]?.contains($0.field) == true && !Self.isEmpty($0.value) }
         XCTAssertEqual(held.map { "\($0.type).\($0.field)" }, [], "uploaded although stripped")
         let reached = Set(walk.values.map(\.type))
-        XCTAssertTrue(reached.isSuperset(of: ["ScoreFactor", "WorkoutSample", "Lap", "Split", "WorkoutAnalysisSnapshot", "ANSMetrics"]))
+        // The splits are measured along the route read from Apple Health, so
+        // none is uploaded (`CloudSessionPayloadHealthReadingsTests` checks a
+        // split's heart rate).
+        XCTAssertTrue(reached.isSuperset(of: ["ScoreFactor", "WorkoutSample", "Lap", "WorkoutAnalysisSnapshot", "ANSMetrics"]))
+    }
+
+    /// The night's Comeback status travels, so a device that restores the
+    /// night re-scores it with the weights it was scored with; the age does
+    /// not, and is read there from the birthday as of the night.
+    func testTheComebackStatusTravelsWithoutTheAge() {
+        let uploaded = CloudSessionPayload.uploadable(makeEverything())
+        XCTAssertEqual(uploaded.scoreBreakdown?.scoredWith, .init(isComebackModeActive: true, userAge: nil))
     }
 
     // MARK: - Walk
@@ -192,7 +215,8 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
     }
 
     /// Only the rows and penalty line that quote Apple Health readings, so
-    /// each stripped field is empty in the upload.
+    /// each stripped field is empty in the upload. The night's age (from a
+    /// birthday Apple Health may hold) stays on the device too.
     private func makeBreakdown() -> RecoveryScoreCalculator.ScoreBreakdown {
         var facts = ScoreFactorFacts(hrv: .init(rmssd: 45, z: 0.5, baseScore: 70, adjustments: [.restingHR(points: 3)]))
         facts.sleep = .init(score: 70, hours: 7, creditedHours: 7, efficiency: 91, target: 8)
@@ -203,12 +227,22 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
                 .init(label: "Vitals", detail: "SpO₂ 93%", score: 55, weight: 0.15, impact: .negative, facts: facts),
                 .init(label: "Sleep", detail: "7.0 h asleep", score: 70, weight: 0.25, impact: .neutral, facts: facts)
             ],
-            penalties: ["Low blood oxygen (−10)"], spo2PenaltyApplied: true
+            penalties: ["Low blood oxygen (−10)"], spo2PenaltyApplied: true,
+            scoredWith: .init(isComebackModeActive: true, userAge: 40)
         )
     }
 
     private func makeWorkout() -> WorkoutMetadata {
         var workout = WorkoutMetadata(sport: .run)
+        workout.distanceMeters = 4_800
+        workout.distanceSource = .appleHealth
+        workout.gpsPolyline = Data([1, 2, 3])
+        workout.gpsFixTimes = Data([4, 5, 6])
+        workout.gpsSegmentStarts = [1]
+        workout.routeFromAppleHealth = true
+        workout.elevationGainMeters = 42
+        workout.elevationLossMeters = 40
+        workout.elevationFromAppleHealth = true
         workout.samples = [WorkoutSample(offsetSec: 0, heartRate: 140), WorkoutSample(offsetSec: 1, heartRate: 150)]
         workout.healthKitHROffsets = [0, 1]
         workout.splits = [Split(
@@ -219,7 +253,9 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
         workout.pauseSpans = [WorkoutPauseSpan(atElapsed: 1, seconds: 10)]
         workout.hrrSamples = [HRRSample(offsetSec: 60, hr: 130, drop: 28, peakHR: 158, provenance: .watchSamples)]
         workout.analysisSnapshot = WorkoutAnalysisSnapshot(
-            firstAT1CrossingOffsetSec: 0, firstAT1CrossingHR: 140, heroNarrative: "Crossed at 140 bpm"
+            firstAT1CrossingOffsetSec: 0, firstAT1CrossingHR: 140, fastestSplitIndex: 1, fastestSplitPaceSecPerKm: 290,
+            slowestSplitIndex: 2, slowestSplitPaceSecPerKm: 310, vamMetersPerHour: 300, strideLengthMeters: 1.1,
+            gradeAdjustedPaceSecPerKm: 295, howYouDidNarrative: "Climbed 42 m.", heroNarrative: "Crossed at 140 bpm"
         )
         workout.weatherSnapshot = WorkoutWeatherSnapshot(
             temperatureC: 24, apparentTemperatureC: 26, relativeHumidityPercent: 60, windKMH: 12, conditions: "Clear", observedAt: earlier, backfilled: false
@@ -229,6 +265,8 @@ final class CloudSessionPayloadNestedFieldsTests: XCTestCase {
             fixes: [.init(seconds: 1, latitude: 47.6, longitude: -122.3, horizontalAccuracy: 5, speed: 1.3, speedAccuracy: 0.2)]
         )
         workout.effortTags = WorkoutEffortTags(surface: .trail, packKg: 5, usedPoles: false)
+        workout.recognizedRouteName = "Lake loop"
+        workout.extrapolationRouteName = "Lake loop"
         return workout
     }
 }

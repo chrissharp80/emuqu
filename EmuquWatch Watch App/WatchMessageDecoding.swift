@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 
 /// Pure decoding of the phone → Watch `WCSession` message payload.
 ///
@@ -6,7 +7,7 @@ import Foundation
 /// out of a `[String: Any]`, decide which state transitions those values
 /// imply, and perform the side effects those transitions require (starting
 /// and stopping `HKWorkoutSession`, cancelling in-flight timeout tasks,
-/// updating `@Published` properties).
+/// updating observed properties).
 ///
 /// The first two are pure and carry all the subtle rules. The third is not
 /// testable without a paired Watch and a live `WCSession`. So the first two
@@ -450,6 +451,17 @@ extension WatchMessageDecoding {
         sentAt >= newestApplied || newestApplied > now + maxSendTimeLead
     }
 
+    /// Whether a not-recording report the iPhone sent at `sentAt` was sent
+    /// before the iPhone opened this app for its workout (`launchedAt`, both
+    /// seconds since 1970). A context queued before the start is delivered
+    /// first on activation, and says nothing about the workout the iPhone
+    /// just started. An undated report, or one with no launch to compare,
+    /// is not.
+    nonisolated static func predatesPhoneLaunch(sentAt: Double?, launchedAt: Double?) -> Bool {
+        guard let sentAt, let launchedAt else { return false }
+        return sentAt < launchedAt
+    }
+
     /// The `type` of a Watch End request.
     nonisolated static let stopIntentType = "stopWorkoutFromWatch"
 
@@ -467,6 +479,42 @@ extension WatchMessageDecoding {
               payloadType != stopIntentType,
               let expiresAt = pending["expiresAt"] as? Double else { return false }
         return expiresAt > now
+    }
+}
+
+// MARK: - Workout configuration
+
+extension WatchMessageDecoding {
+
+    /// The Watch's workout configuration for the iPhone's `Sport` raw value:
+    /// the activity and location watchOS shows, which also turn on
+    /// sport-specific collection such as GPS distance. An unknown or missing
+    /// sport is `.other` / `.unknown`, which turns on none.
+    nonisolated static func workoutConfiguration(forSport sportRaw: String?) -> HKWorkoutConfiguration {
+        let configuration = HKWorkoutConfiguration()
+        let (activity, location) = workoutActivityAndLocation(forSport: sportRaw)
+        configuration.activityType = activity
+        configuration.locationType = location
+        return configuration
+    }
+
+    /// The iPhone's `Sport` raw values → HealthKit activity and location. The
+    /// iPhone opens the Watch app with the same pairs
+    /// (`WatchWorkoutLaunch.activityAndLocation`); a test holds the two equal.
+    nonisolated static func workoutActivityAndLocation(
+        forSport sportRaw: String?
+    ) -> (HKWorkoutActivityType, HKWorkoutSessionLocationType) {
+        switch sportRaw {
+        case "run", "trail_run": (.running, .outdoor)
+        case "treadmill": (.running, .indoor)
+        case "walk": (.walking, .outdoor)
+        case "hike": (.hiking, .outdoor)
+        case "bike": (.cycling, .outdoor)
+        case "indoor_bike", "air_bike": (.cycling, .indoor)
+        case "row": (.rowing, .indoor)
+        case "crossfit": (.crossTraining, .indoor)
+        default: (.other, .unknown)
+        }
     }
 }
 

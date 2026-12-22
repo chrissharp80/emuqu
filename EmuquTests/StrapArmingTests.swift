@@ -14,11 +14,21 @@ final class StrapArmingTests: XCTestCase {
         .appendingPathComponent("StrapArmingTests-\(UUID().uuidString)", isDirectory: true)
     private lazy var archive = SessionArchive(directory: directory)
     private var collectors: [RRCollector] = []
+    /// The host's recording state, set aside so a recording left by an
+    /// earlier suite or by the app does not own the strap in these tests,
+    /// and put back in `tearDown`.
+    private var hostRecordingState: HostDefaults?
+
+    override func setUp() async throws {
+        try await super.setUp()
+        hostRecordingState = HostDefaults.setAside(HostDefaults.recordingState)
+    }
 
     override func tearDown() async throws {
         for collector in collectors { await collector.overnightStreaming.endDeviceRecordingArming() }
         collectors = []
         PersistedRecordingState.clear()
+        hostRecordingState?.restore()
         do {
             try FileManager.default.removeItem(at: directory)
         } catch {
@@ -28,9 +38,8 @@ final class StrapArmingTests: XCTestCase {
     }
 
     private func linkedManager(_ radio: FakeStrapRadio) -> PolarManager {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
-        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        let manager = PolarManager(radio: radio)
+        manager.connectForTest(id: deviceId, type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.settleWithoutSummary()
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(
@@ -46,7 +55,11 @@ final class StrapArmingTests: XCTestCase {
     private func armingNight(_ radio: FakeStrapRadio, battery: Int? = nil) -> RRCollector {
         let manager = linkedManager(radio)
         manager.linkState.batteryLevel = battery
-        let collector = RRCollector(polarManager: manager, healthKit: HealthKitManager.forTests(), archive: archive, settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current))
+        let collector = RRCollector(
+            polarManager: manager, healthKit: HealthKitManager.forTests(), archive: archive,
+            rawBackup: TestCollectorStores.rawBackup(in: directory), baselineTracker: TestCollectorStores.baselineTracker(in: directory),
+            settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current)
+        )
         collectors.append(collector)
         collector.overnightRun.armingRetryInterval = 0.05
         collector.overnightRun.usesDeviceBackup = true
@@ -278,9 +291,8 @@ final class StrapArmingTests: XCTestCase {
         let radio = FakeStrapRadio()
         let lastNight = Date().addingTimeInterval(-20 * 3600)
         radio.addExercise(entryId: exerciseId(lastNight), date: lastNight, rrMs: Array(repeating: 900, count: 700))
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
-        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        let manager = PolarManager(radio: radio)
+        manager.connectForTest(id: deviceId, type: .h10)
         manager.linkState.readiness.linkEstablished()
         do {
             try await manager.recording.discardStoredExercises()
@@ -314,7 +326,11 @@ final class StrapArmingTests: XCTestCase {
     func testAHeldDownloadRunsWhenTheLastClaimIsReleased() async throws {
         let radio = FakeStrapRadio()
         let manager = linkedManager(radio)
-        let collector = RRCollector(polarManager: manager, healthKit: HealthKitManager.forTests(), archive: archive, settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current))
+        let collector = RRCollector(
+            polarManager: manager, healthKit: HealthKitManager.forTests(), archive: archive,
+            rawBackup: TestCollectorStores.rawBackup(in: directory), baselineTracker: TestCollectorStores.baselineTracker(in: directory),
+            settingsManager: AppDependencies.current.app.settingsManager, services: CollectorServices(.current)
+        )
         collectors.append(collector)
         collector.appIsInFront = { true }
         manager.deviceRecording.hasStoredExercise = true
@@ -346,8 +362,31 @@ final class StrapArmingTests: XCTestCase {
         try await waitUntil { radio.calls.contains(.fetchExercise(entryId: self.exerciseId(lastNight))) }
 
         XCTAssertGreaterThan(manager.deviceRecording.transfersInFlight, 0, "the strap looked free mid-download")
-        manager.recording.cancelActiveTransfer()
+        manager.recording.cancelShownTransfer()
         _ = await download.result
+        XCTAssertEqual(manager.deviceRecording.transfersInFlight, 0)
+    }
+
+    /// The held download is one transfer for every recording it takes, so
+    /// a Cancel that lands during the first one is not cleared when the next
+    /// one begins, and the rest stay on the strap.
+    func testACancelDuringTheFirstHeldRecordingStopsTheRest() async throws {
+        let radio = FakeStrapRadio()
+        let firstNight = Date().addingTimeInterval(-44 * 3600)
+        let secondNight = Date().addingTimeInterval(-20 * 3600)
+        radio.addExercise(entryId: exerciseId(firstNight), date: firstNight, rrMs: Array(repeating: 900, count: 700))
+        radio.addExercise(entryId: exerciseId(secondNight), date: secondNight, rrMs: Array(repeating: 1000, count: 600))
+        let manager = linkedManager(radio)
+        manager.deviceRecording.onUnrecoveredDataRescued = { _ in UUID() }
+        radio.onFetchExercise = { Task { @MainActor in manager.recording.cancelShownTransfer() } }
+
+        do {
+            _ = try await manager.recording.rescueHeldRecordings(belongsToKeptNight: { _ in true })
+            XCTFail("a Cancel during the first download did not end the rescue")
+        } catch {
+            let fetches = radio.calls.filter { if case .fetchExercise = $0 { true } else { false } }
+            XCTAssertEqual(fetches.count, 1, "the next recording was downloaded after the Cancel")
+        }
         XCTAssertEqual(manager.deviceRecording.transfersInFlight, 0)
     }
 

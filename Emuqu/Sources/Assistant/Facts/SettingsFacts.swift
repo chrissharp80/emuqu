@@ -3,7 +3,7 @@ import CoreMotion
 import Foundation
 import os
 
-// The app.settings toggles and the web.search action (Tavily).
+// The app.settings toggles and the web.search action (Tavily, or Anthropic with the Claude key).
 
 // MARK: - app.settings.* namespace (toggles)
 //
@@ -81,21 +81,21 @@ struct AppSettingsNamespace: FactNamespaceResolver {
 // There is no lock-protected box bridging `Task.detached` results back
 // across a `DispatchSemaphore` wait: awaitable resolvers are
 // `.fixedAsync` / `.actionAsync` and suspend on
-// `FactResolveTimeout.withTimeout(seconds:)` (FactCatalog.swift).
+// `FactResolveTimeout.withTimeout(_:onDeadline:_:)` (FactCatalog.swift).
 
-// MARK: - web.* namespace (Tavily search)
+// MARK: - web.* namespace (web search)
 //
 // The AI's only window onto the open web. Two surfaces:
 //   • `web.available` — cheap read; tells the AI whether web.search is
-//     callable RIGHT NOW (toggle on + key set). Saves a wasted action
+//     callable RIGHT NOW (toggle on + a search route). Saves a wasted action
 //     call when the user hasn't enabled it.
 //   • `web.search` — the action. Multi-param (query + intent), routes
 //     through `services.webSearchService` which gates on the Settings
-//     toggle, the keychain'd Tavily key, and the curated domain
-//     whitelists.
+//     toggle, the route (a Tavily key, or a Claude key Claude may be sent a
+//     request with), the query screen and the curated domain whitelists.
 //
 // Why an action and not a read entry: it has side effects (third-party
-// API call, billed against the user's Tavily account) and takes
+// API call, billed against the user's Tavily or Anthropic account) and takes
 // multi-string args that the read-entry single-string-param shape
 // doesn't accommodate. The system-prompt overlay's mutation-tool rules
 // apply here AND `web.search` gets its own additional safety rule
@@ -117,27 +117,15 @@ struct WebSearchNamespace: FactNamespaceResolver {
             description: Self.webAvailableDescription,
             valueType: "Bool"
         ) {
-            let enabled = services.settingsManager.settingsSnapshot.enableWebSearch
-            let hasTavilyKey = services.apiKeyStore.hasServiceKey(for: .tavilyWebSearch)
-            // The resolver runs on the main actor (`.fixed` takes a
-            // `@MainActor` closure), where `ProviderRegistry.activeProvider`
-            // is read.
-            let nativeSearch = providerHasNativeSearch()
-            return .boolean(enabled && (hasTavilyKey || nativeSearch))
+            .boolean(WebSearchService.isOn(setting: services.settings.enableWebSearch, hasSearchRoute: services.webSearchService.hasRoute))
         }
     }
 
-    /// Anthropic's `web_search_20250305` server-side tool is wired into the
-    /// request body in `AnthropicProvider` and needs no Tavily key, so on
-    /// that provider the model can search without the `web.search` action.
-    @MainActor private func providerHasNativeSearch() -> Bool {
-        services.providerRegistry.activeProvider.id == .anthropic
-    }
-
     private static let webAvailableDescription = """
-    Whether the AI can currently search the web. True iff the user enabled web search in Settings AND ((a) a Tavily API key is set for the `web.search` action, OR (b) the active provider has built-in server-side search — Anthropic \
-    Claude does). When true on a provider with native server-side search, the model can search directly via the conversation (no `web.search` action call needed); when true with a Tavily key, the AI calls `web.search` \
-    explicitly. When false, refuse 'look it up' / 'search for' requests with the suggestion 'turn on Web Search in Settings → Flo'.
+    Whether the AI can currently search the web. True iff the user switched on 'Allow web search' in Settings → Flo → Web Search AND a search can be sent: their own Tavily API key is saved, or, without one, \
+    Claude is set up with their Claude key and its data-sharing notice accepted. Every model searches by calling `web.search`; the query goes to Tavily, or to Anthropic, which runs the search, when no \
+    Tavily key is saved. When false, refuse 'look it up' / 'search for' requests and tell the user web search needs a Tavily API key, or Claude set up with their Claude key: add either in Settings → Flo, \
+    where 'Allow web search' can then be switched on under Web Search.
     """
 
     private var webSearchEntry: FactEntry {
@@ -169,8 +157,8 @@ struct WebSearchNamespace: FactNamespaceResolver {
         let raced = await racedSearch(query: q, intent: intent, maxResults: maxResults)
         let elapsed = String(format: "%.2f", Date().timeIntervalSince(webStartedAt))
         guard let capturedResult = raced else {
-            debugLog("[WebSearch] TIMEOUT after \(elapsed)s — Tavily didn't respond within the 15 s budget", level: .warning)
-            return .missing(reason: .internalError, detail: "Tavily request timed out (>15s)")
+            debugLog("[WebSearch] TIMEOUT after \(elapsed)s — the search didn't answer within the 15 s budget", level: .warning)
+            return .missing(reason: .internalError, detail: "web search request timed out (>15s)")
         }
         return searchOutcome(capturedResult, query: q, intent: intent, elapsed: elapsed)
     }
@@ -197,22 +185,21 @@ struct WebSearchNamespace: FactNamespaceResolver {
         }
     }
 
-    // A suspending timeout race with a 15 s budget, so the main actor is
-    // never parked. WebSearchService is non-@MainActor, so the transport
-    // await runs off-main while this resolver suspends. The budget is wider
-    // than the request's own 12 s timeout, so a network error normally
-    // arrives first; the race only stops a wedged request hanging the
-    // assistant.
+    // A suspending timeout race (`AssistantTimeout.webSearch`), so the main
+    // actor is never parked. WebSearchService is non-@MainActor, so the
+    // transport await runs off-main while this resolver suspends. The race
+    // only stops a wedged request hanging the assistant.
     //
     // Every call logs a [WebSearch] line with its outcome, because the
-    // failure modes (model never calls it, Tavily key missing, Tavily
-    // erroring) look identical to the user and only the log tells them apart.
+    // failure modes (model never calls it, no search route, the search
+    // service erroring) look identical to the user and only the log tells
+    // them apart.
     @MainActor private func racedSearch(
         query q: String,
         intent: WebSearchService.Intent,
         maxResults: Int
     ) async -> Result<[WebSearchService.Result], WebSearchService.SearchError>? {
-        await FactResolveTimeout.withTimeout(seconds: 15) {
+        await FactResolveTimeout.withTimeout(.webSearch) {
             do {
                 let results = try await services.webSearchService.search(
                     query: q, intent: intent, maxResults: maxResults
@@ -264,45 +251,57 @@ struct WebSearchNamespace: FactNamespaceResolver {
     }
 
     @MainActor private func searchFailure(_ error: WebSearchService.SearchError, elapsed: String) -> FactValue {
+        if case let .queryRefused(refusal) = error {
+            debugLog("[WebSearch] REFUSED query holding a \(refusal.logLabel) in \(elapsed)s")
+        } else {
+            debugLog("[WebSearch] FAIL in \(elapsed)s: \(error.errorDescription ?? "unknown")", level: .warning)
+        }
+        let note = Self.failureNote(error)
+        return .missing(reason: note.reason, detail: note.detail)
+    }
+
+    /// Why a search failed, and what the model is told.
+    static func failureNote(_ error: WebSearchService.SearchError) -> (reason: MissingReason, detail: String) {
         switch error {
-        case .notEnabled:
-            debugLog("[WebSearch] FAIL .notEnabled in \(elapsed)s — enableWebSearch is off in Settings", level: .warning)
-            return .missing(reason: .notRecorded, detail: "web search is disabled — user must enable it in Settings → Flo")
-        case .missingKey:
-            return missingKeyAnswer(elapsed: elapsed)
-        case .rateLimited:
-            debugLog("[WebSearch] FAIL .rateLimited in \(elapsed)s — Tavily 429 (free tier is 1000/mo)", level: .warning)
-            return .missing(reason: .rateLimited, detail: "Tavily rate limit hit — try again in a moment")
-        case .network(let s):
-            debugLog("[WebSearch] FAIL .network in \(elapsed)s: \(s)", level: .warning)
-            return .missing(reason: .internalError, detail: "Tavily network error: \(s)")
-        case .decode(let s):
-            debugLog("[WebSearch] FAIL .decode in \(elapsed)s: \(s)", level: .warning)
-            return .missing(reason: .internalError, detail: "Tavily response decode error: \(s)")
+        case .notEnabled: (.notRecorded, switchedOffDetail)
+        case .noRoute: (.notRecorded, noRouteDetail)
+        case .rateLimited: (.rateLimited, "web search rate limit hit — try again in a moment")
+        case let .claudeRefused(status, message): (.notRecorded, claudeRefusedDetail(status: status, message: message))
+        case let .network(s): (.internalError, "web search network error: \(s)")
+        case let .decode(s): (.internalError, "web search response decode error: \(s)")
+        case let .queryRefused(refusal): (.invalidParameter, refusal.modelNote)
         }
     }
 
-    /// `web.available` is true without a Tavily key on a provider with native
-    /// search, so a model that calls `web.search` anyway is pointed at the
-    /// search it does have rather than told search is unavailable.
-    @MainActor private func missingKeyAnswer(elapsed: String) -> FactValue {
-        debugLog("[WebSearch] FAIL .missingKey in \(elapsed)s — Tavily API key isn't in Keychain. Settings → Flo → Web Search.", level: .warning)
-        guard providerHasNativeSearch() else {
-            return .missing(reason: .notRecorded, detail: "no Tavily API key configured in Settings → Flo")
-        }
-        return .missing(
-            reason: .notRecorded,
-            detail: "web.search needs a Tavily API key, which isn't set; the active provider searches the web natively — search directly in the conversation instead of calling web.search"
-        )
+    /// What the model is told when a search route exists and the setting is
+    /// off.
+    private static let switchedOffDetail =
+        "web search is switched off: tell the user to switch on 'Allow web search' in Settings → Flo → Web Search"
+
+    /// What the model is told when no search route exists, whatever the
+    /// setting: no Tavily key, and no Claude key Claude may be sent a
+    /// request with.
+    private static let noRouteDetail =
+        "web search needs the user's own Tavily API key, or Claude set up with their Claude key and its data-sharing notice accepted: tell them to add either in Settings → Flo and switch on 'Allow web search' under Web Search"
+
+    /// What the model is told when Anthropic refuses the search made with
+    /// the user's Claude key: Anthropic's reason, and that a Tavily key lets
+    /// Flo search without it.
+    static func claudeRefusedDetail(status: Int, message: String?) -> String {
+        let reason = message.map { "Anthropic said: \($0)" } ?? "Anthropic gave no reason"
+        return "Anthropic refused the web search made with the user's Claude key (HTTP \(status); \(reason)). "
+            + "Tell them what Anthropic said, and that a Tavily API key, added in Settings → Flo → Web Search, lets Flo search without it"
     }
 
     private static let webSearchDescription = """
-    [ACTION] Search the web for authoritative sources via Tavily. Use ONLY when the on-device fact catalog can't answer the question (e.g. recent research, manufacturer firmware, hardware specs you don't already have). FIVE \
+    [ACTION] Search the web for authoritative sources, via Tavily or, without a Tavily key, Anthropic's search with the user's Claude key. Use ONLY when the on-device fact catalog can't answer the question (e.g. recent research, manufacturer firmware, hardware specs you don't already have). SIX \
     rules: (1) results are reference material, NOT medical advice — never synthesise a new training/diet/medication protocol from them; (2) MEDICAL TREATMENTS — do NOT use web search to research medications, supplements, vaccines, \
     or medical interventions, and never synthesise a dosing protocol or personal recommendation from any result. General mechanism-level discussion is governed by the system prompt's MEDICAL BOUNDARY section (information, not \
     prescription); this tool is for training-science, hardware, and research-methodology sources, not pharmacology. If the user wants to know whether or how much of a substance to take — a personal-prescription question — don't \
     search it; decline and suggest their doctor or pharmacist; (3) ALWAYS cite the source URL alongside any fact you quote so the user can verify; (4) prefer the user's own data (other facts) over web results when both are available; \
-    (5) the AFib / arrhythmia / symptom-triage refusal in the system prompt's MEDICAL BOUNDARY section overrides any search result — if the user's question crosses that line, do not call this tool. The `intent` parameter constrains \
+    (5) the AFib / arrhythmia / symptom-triage refusal in the system prompt's MEDICAL BOUNDARY section overrides any search result — if the user's question crosses that line, do not call this tool; (6) never put the user's own numbers, \
+    dates, age or sex in the query — search the general question and compare the results with their data yourself; a query with a digit, a number word, an ordinal, an age band ('forties', 'teenager') or a word for a \
+    sex or a sex-specific life stage ('women', 'pregnancy', 'menopause') is refused, and when one is, tell the user in one sentence that Emuqu kept their details out of the search. The `intent` parameter constrains \
     which domains are searched: 'research' (default — peer-reviewed + established training-science blogs), 'manufacturer' (Polar/Garmin/Stryd/etc. official docs), or 'general' (open web, only when neither fits).
     """
 }

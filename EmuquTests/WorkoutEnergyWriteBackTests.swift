@@ -3,7 +3,8 @@ import Foundation
 import XCTest
 
 /// End saves a workout without its active energy; the energy is written to
-/// the saved copy afterwards, once the weight for its date is known.
+/// the saved copy afterwards, once the weight for its date is known, with
+/// whether that weight rests on Apple Health.
 @MainActor
 final class WorkoutEnergyWriteBackTests: XCTestCase {
     private let directory = FileManager.default.temporaryDirectory
@@ -33,12 +34,16 @@ final class WorkoutEnergyWriteBackTests: XCTestCase {
         return session
     }
 
-    private func job(_ session: HRVSession, settingsWeights: [VO2DatedValue] = []) -> WorkoutEnergyWriteBack.Job {
+    private func job(_ session: HRVSession, settingsWeights: [VO2SettingsWeight] = []) -> WorkoutEnergyWriteBack.Job {
         WorkoutEnergyWriteBack.Job(sessionId: session.id, startDate: start, settingsWeights: settingsWeights)
     }
 
     private func storedEnergy(_ id: UUID) -> Double? {
         archive.retrieveOrLog(id)?.workoutMetadata?.activeKilocalories
+    }
+
+    private func storedWeightMark(_ id: UUID) -> Bool? {
+        archive.retrieveOrLog(id)?.workoutMetadata?.bodyWeightFromAppleHealth
     }
 
     /// The saved workout exists without its energy while the Apple Health
@@ -61,6 +66,7 @@ final class WorkoutEnergyWriteBackTests: XCTestCase {
         XCTAssertTrue(wrote)
         let expected = try XCTUnwrap(WorkoutEnergy.savedKilocalories(of: try XCTUnwrap(walk.workoutMetadata), bodyWeightKg: 82))
         XCTAssertEqual(try XCTUnwrap(storedEnergy(walk.id)), expected, accuracy: 1e-9)
+        XCTAssertEqual(storedWeightMark(walk.id), true, "the energy rests on Apple Health's body mass")
     }
 
     func testAnUnansweredReadWritesNothing() async throws {
@@ -73,7 +79,7 @@ final class WorkoutEnergyWriteBackTests: XCTestCase {
     /// A Settings weight is used without reading Apple Health.
     func testASettingsWeightWritesWithoutReadingAppleHealth() async throws {
         let walk = try savedWalk()
-        let settings = [VO2DatedValue(date: .distantPast, value: 70)]
+        let settings = [VO2SettingsWeight(date: .distantPast, value: 70, filledFromAppleHealth: false)]
         let wrote = await WorkoutEnergyWriteBack.run(job(walk, settingsWeights: settings), readAppleHealth: {
             XCTFail("Apple Health read with a Settings weight")
             return nil
@@ -81,14 +87,33 @@ final class WorkoutEnergyWriteBackTests: XCTestCase {
         XCTAssertTrue(wrote)
         let expected = try XCTUnwrap(WorkoutEnergy.savedKilocalories(of: try XCTUnwrap(walk.workoutMetadata), bodyWeightKg: 70))
         XCTAssertEqual(try XCTUnwrap(storedEnergy(walk.id)), expected, accuracy: 1e-9)
+        XCTAssertEqual(storedWeightMark(walk.id), false, "a typed weight rests on no Apple Health value")
+    }
+
+    /// A Settings weight Apple Health filled in is marked so, from the job
+    /// taken at Stop to the energy saved at it.
+    func testASettingsWeightAppleHealthFilledMarksTheEnergy() async throws {
+        let walk = try savedWalk()
+        var settings = UserSettings()
+        settings.bodyWeightKg = 88
+        settings.profileFieldsFromHealth = [.bodyWeight]
+        let job = WorkoutEnergyWriteBack.job(for: walk, settings: settings)
+        XCTAssertEqual(job.settingsWeights.map(\.filledFromAppleHealth), [true])
+        let wrote = await WorkoutEnergyWriteBack.run(job, readAppleHealth: {
+            XCTFail("Apple Health read with a Settings weight")
+            return nil
+        }, archive: archive)
+        XCTAssertTrue(wrote)
+        XCTAssertEqual(storedWeightMark(walk.id), true)
     }
 
     /// A workout that already has its energy keeps it.
     func testSavedEnergyIsNeverRewritten() async throws {
         let walk = try savedWalk()
-        XCTAssertTrue(WorkoutEnergyWriteBack.write(bodyWeightKg: 70, sessionId: walk.id, archive: archive))
+        XCTAssertTrue(WorkoutEnergyWriteBack.write(.init(kg: 70, restsOnAppleHealth: false), sessionId: walk.id, archive: archive))
         let first = storedEnergy(walk.id)
-        XCTAssertFalse(WorkoutEnergyWriteBack.write(bodyWeightKg: 95, sessionId: walk.id, archive: archive))
+        XCTAssertFalse(WorkoutEnergyWriteBack.write(.init(kg: 95, restsOnAppleHealth: true), sessionId: walk.id, archive: archive))
         XCTAssertEqual(storedEnergy(walk.id), first)
+        XCTAssertEqual(storedWeightMark(walk.id), false)
     }
 }

@@ -222,12 +222,12 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
     func testRecordCarriesTheStampOnlyWhenTheSessionHasOne() {
         var session = makeSession()
         let unstamped = makeRecord(for: session.id)
-        CloudKitSessionFreshness.stampRecord(unstamped, from: session)
+        CloudKitSessionFreshness.stampRecord(unstamped, from: session, fields: CloudOptionalFields())
         XCTAssertNil(unstamped[CloudKitSessionFreshness.modifiedAtField])
 
         session.modifiedAt = later
         let stamped = makeRecord(for: session.id)
-        CloudKitSessionFreshness.stampRecord(stamped, from: session)
+        CloudKitSessionFreshness.stampRecord(stamped, from: session, fields: CloudOptionalFields())
         XCTAssertEqual(CloudKitSessionFreshness.modifiedAt(of: stamped), later)
     }
 
@@ -240,7 +240,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         var state = makeSyncState()
         state.markRemoved(id)
 
-        XCTAssertFalse(CloudKitSessionFreshness.overwrite(server, with: local, yieldingIn: &state))
+        XCTAssertFalse(CloudKitSessionFreshness.overwrite(server, with: local, fields: CloudOptionalFields(), yieldingIn: &state))
         XCTAssertEqual(server["probe"] as? String, "server")
         XCTAssertTrue(state.uploadedSessionIds.contains(id))
         XCTAssertFalse(state.pendingUploadIds.contains(id))
@@ -251,7 +251,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         let server = makeRecord(for: id, modifiedAt: earlier, probe: "server")
         let local = makeRecord(for: id, modifiedAt: nil, probe: "local")
         var state = makeSyncState()
-        XCTAssertFalse(CloudKitSessionFreshness.overwrite(server, with: local, yieldingIn: &state))
+        XCTAssertFalse(CloudKitSessionFreshness.overwrite(server, with: local, fields: CloudOptionalFields(), yieldingIn: &state))
         XCTAssertEqual(server["probe"] as? String, "server")
     }
 
@@ -260,7 +260,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         let server = makeRecord(for: id, modifiedAt: earlier, probe: "server")
         let local = makeRecord(for: id, modifiedAt: later, probe: "local")
         var state = makeSyncState()
-        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: local, yieldingIn: &state))
+        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: local, fields: CloudOptionalFields(), yieldingIn: &state))
         XCTAssertEqual(server["probe"] as? String, "local")
         XCTAssertEqual(CloudKitSessionFreshness.modifiedAt(of: server), later)
         XCTAssertFalse(state.uploadedSessionIds.contains(id))
@@ -275,7 +275,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         let local = makeRecord(for: id, modifiedAt: earlier, probe: "local")
         local["isDeleted"] = 0 as CKRecordValue
         var state = makeSyncState()
-        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: local, restoring: true, yieldingIn: &state))
+        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: local, restoring: true, fields: CloudOptionalFields(), yieldingIn: &state))
         XCTAssertEqual(server["probe"] as? String, "local")
     }
 
@@ -288,7 +288,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         let local = makeRecord(for: id, modifiedAt: later)
         local["isDeleted"] = 0 as CKRecordValue
         var state = makeSyncState()
-        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: local, yieldingIn: &state))
+        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: local, fields: CloudOptionalFields(), yieldingIn: &state))
         XCTAssertEqual(server["isDeleted"] as? Int64, TrashRestoreCoordinator.restoredMarker)
     }
 
@@ -309,7 +309,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         tagEdit["isDeleted"] = 0 as CKRecordValue
         var state = makeSyncState()
 
-        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: tagEdit, yieldingIn: &state))
+        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: tagEdit, fields: CloudOptionalFields(), yieldingIn: &state))
 
         XCTAssertEqual(TrashRestoreCoordinator.restoredAt(of: server), restoredAt, "the re-upload moved the restore's time")
         XCTAssertFalse(TrashRestoreCoordinator.restoreIsNewer(
@@ -331,7 +331,8 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         let lastSaved = Date(timeIntervalSince1970: 1_790_000_000)
 
         TrashRestoreCoordinator.carryRestore(
-            onto: server, serverDeleted: TrashRestoreCoordinator.restoredMarker, restoredAt: nil, modifiedAt: lastSaved
+            onto: server, serverDeleted: TrashRestoreCoordinator.restoredMarker, restoredAt: nil, modifiedAt: lastSaved,
+            fields: CloudOptionalFields()
         )
 
         XCTAssertEqual(server["isDeleted"] as? Int64, TrashRestoreCoordinator.restoredMarker)
@@ -345,7 +346,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         server["recoveryScore"] = 7.5 as CKRecordValue
         let local = makeRecord(for: id, modifiedAt: later, probe: "local")
         var state = makeSyncState()
-        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: local, yieldingIn: &state))
+        XCTAssertTrue(CloudKitSessionFreshness.overwrite(server, with: local, fields: CloudOptionalFields(), yieldingIn: &state))
         XCTAssertNil(server["recoveryScore"])
         XCTAssertEqual(server["probe"] as? String, "local")
     }
@@ -453,7 +454,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         )
         let zone = CKRecordZone.ID(zoneName: "FreshnessTests", ownerName: CKCurrentUserDefaultName)
         XCTAssertTrue(CloudSessionPayload.isHealthKitSourced(imported))
-        XCTAssertThrowsError(try CloudKitSyncManager.buildSessionRecord(from: imported, zoneID: zone, recordTypeName: "HRVSession")) {
+        XCTAssertThrowsError(try CloudKitSyncManager.buildSessionRecord(from: imported, zoneID: zone, recordTypeName: "HRVSession", fields: CloudOptionalFields())) {
             XCTAssertTrue($0 is CloudUploadExclusion)
         }
         var breathe = makeSession()
@@ -468,7 +469,7 @@ final class CloudKitSessionFreshnessTests: XCTestCase {
         var sample = makeSession()
         sample.tags = [DemoSessionSeeder.demoTag]
         let zone = CKRecordZone.ID(zoneName: "FreshnessTests", ownerName: CKCurrentUserDefaultName)
-        XCTAssertThrowsError(try CloudKitSyncManager.buildSessionRecord(from: sample, zoneID: zone, recordTypeName: "HRVSession")) {
+        XCTAssertThrowsError(try CloudKitSyncManager.buildSessionRecord(from: sample, zoneID: zone, recordTypeName: "HRVSession", fields: CloudOptionalFields())) {
             guard case CloudUploadExclusion.sampleData? = $0 as? CloudUploadExclusion else {
                 return XCTFail("expected the sample-data exclusion, got \($0)")
             }

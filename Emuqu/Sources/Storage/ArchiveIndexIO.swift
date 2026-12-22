@@ -1,8 +1,9 @@
 import CryptoKit
 import Foundation
+import os
 
 // Index persistence, the archive error taxonomy, and the index-entry factory:
-// the layer beneath the lock-free session methods in `ArchiveStore+Internal.swift`
+// the layer beneath the lock-free session methods in `ArchiveStore+Read.swift` and `ArchiveStore+Write.swift`
 // that reads and writes the index file itself.
 
 extension ArchiveIndexState {
@@ -233,47 +234,185 @@ extension ArchiveIndexState {
         return true
     }
 
-    /// A read error (the file locked by data protection) is not corruption,
-    /// as for the index: the file stays where it is, the deletion times kept
-    /// beside it stand in, and `deletedIndexReadFailed` makes the next save
-    /// (or `boot()`) read it again and merge it first. Only bytes that read
-    /// but do not decode are set aside; when that move fails they are handled
-    /// as a failed read too, so no save writes over them until they move.
+    /// When `id` was deleted; nil when it is not deleted or its deletion has
+    /// no time. Safe with or without `archiveLock` held.
+    func deletionTime(of id: UUID) -> Date? {
+        deletionTimes.withLock { $0[id] }
+    }
+
+    /// `date` as the deletion time of `id` (nil: none); the next
+    /// `saveDeletedIndex` writes it. Caller holds `archiveLock`.
+    func stageDeletionTime(_ date: Date?, for id: UUID) {
+        deletionTimes.withLock { $0[id] = date }
+    }
+
+    /// `date` as the deletion time of each of `ids`. Caller holds `archiveLock`.
+    func stageDeletionTime(_ date: Date, for ids: Set<UUID>) {
+        deletionTimes.withLock { times in
+            for id in ids { times[id] = date }
+        }
+    }
+
+    /// Every deletion time, to put back with `restoreDeletionTimes` when a
+    /// save fails. Caller holds `archiveLock`.
+    var deletionTimesSnapshot: [UUID: Date] {
+        deletionTimes.withLock { $0 }
+    }
+
+    func restoreDeletionTimes(_ snapshot: [UUID: Date]) {
+        deletionTimes.withLock { $0 = snapshot }
+    }
+
+    /// `deletions.json` when it exists, else `deleted.json` with the times
+    /// kept in `UserDefaults` (`loadLegacyDeletedIndex`). A read error (the
+    /// file locked by data protection) is not corruption, as for the index:
+    /// the file stays where it is, a stand-in list is held until it reads
+    /// (`standInForUnreadDeletedList`), and `deletedIndexReadFailed` makes
+    /// the next save (or `boot()`) read it again and merge it first. Bytes
+    /// that read but do not decode are set aside; when that move fails they
+    /// are handled as a failed read too, so no save writes over them until
+    /// they move.
     func loadDeletedIndex() {
-        guard fileManager.fileExists(atPath: deletedIndexFile.path) else { return }
+        guard fileManager.fileExists(atPath: deletionRecordsFile.path) else { return loadLegacyDeletedIndex() }
+        do {
+            applyDeletionRecords(withOlderBuildMembership(try Self.decodeDeletionRecords(Data(contentsOf: deletionRecordsFile))))
+        } catch let error as DecodingError {
+            guard setAsideUnreadable(deletionRecordsFile, error) else { return standInForUnreadDeletedList() }
+            loadLegacyDeletedIndex()
+        } catch {
+            debugLog("[Archive] Failed to read \(DeletionRecords.fileName): \(error) — keeping it and retrying before the next save", level: .error) // log-redaction-ok: constant file name
+            standInForUnreadDeletedList()
+        }
+    }
+
+    /// `deleted.json` written after `deletions.json`, with other ids: an
+    /// older build, which reads and writes only `deleted.json`, ran since.
+    /// Its list stands, with this file's times, and the `UserDefaults` times
+    /// that build kept for ids this file has none for; the next whole read
+    /// writes it as `deletions.json`. A `deleted.json` that is older (a write
+    /// cut short after `deletions.json`) is left to this file.
+    private func withOlderBuildMembership(_ records: DeletionRecords) -> DeletionRecords {
+        guard Self.isNewer(deletedIndexFile, than: deletionRecordsFile, fileManager: fileManager),
+              let data = attempt("Archive.readOlderBuildDeletedList", { try Data(contentsOf: deletedIndexFile) }),
+              let ids = attempt("Archive.decodeOlderBuildDeletedList", { try Self.decodeDeletedIds(data) }),
+              ids != records.ids else { return records }
+        debugLog("[Archive] deleted.json changed by an older build; taking its list", level: .info)
+        deletionRecordsNeedWriting = true
+        return DeletionRecords.olderBuildList(ids, recorded: records, legacyTimes: ArchiveStore.legacyDeletionTimes())
+    }
+
+    private static func isNewer(_ file: URL, than other: URL, fileManager: FileManager) -> Bool {
+        guard fileManager.fileExists(atPath: file.path) else { return false }
+        let modified = { (url: URL) -> Date? in
+            attempt("Archive.modificationDate") { try fileManager.attributesOfItem(atPath: url.path)[.modificationDate] as? Date } ?? nil
+        }
+        guard let fileDate = modified(file), let otherDate = modified(other) else { return false }
+        return fileDate > otherDate
+    }
+
+    /// `deleted.json` and the `UserDefaults` times of the ids it holds; the
+    /// next whole read writes them as `deletions.json`
+    /// (`deletionRecordsNeedWriting`).
+    private func loadLegacyDeletedIndex() {
+        guard fileManager.fileExists(atPath: deletedIndexFile.path) else { return applyLegacyRecords(ids: []) }
         let data: Data
         do {
             data = try Data(contentsOf: deletedIndexFile)
         } catch {
             debugLog("Failed to read deleted index: \(error) — keeping it and retrying before the next save", level: .error)
-            deletedIndexReadFailed = true
-            deletedSessionIds = ArchiveStore.idsWithRecordedDeletionTime()
-            return
+            return standInForUnreadDeletedList()
         }
         do {
-            deletedSessionIds = try Self.decodeDeletedIds(data)
+            applyLegacyRecords(ids: try Self.decodeDeletedIds(data))
         } catch {
-            deletedIndexReadFailed = !setAsideUnreadableDeletedIndex(error)
-            deletedSessionIds = ArchiveStore.idsWithRecordedDeletionTime()
+            guard setAsideUnreadable(deletedIndexFile, error) else { return standInForUnreadDeletedList() }
+            applyLegacyRecords(ids: ArchiveStore.idsWithLegacyDeletionTime())
         }
     }
 
-    /// Read the deleted list that failed to load and merge it into the
-    /// in-memory one. Throws while the file still cannot be read, or does not
-    /// decode and cannot be moved aside, so a save never writes the partial
-    /// list over the full one. Caller holds `archiveLock`.
+    private func applyLegacyRecords(ids: Set<UUID>) {
+        applyDeletionRecords(.migrated(ids: ids, legacyTimes: ArchiveStore.legacyDeletionTimes()))
+        deletionRecordsNeedWriting = true
+    }
+
+    private func applyDeletionRecords(_ records: DeletionRecords) {
+        deletedSessionIds = records.ids
+        deletionTimes.withLock { $0 = records.times }
+    }
+
+    /// While no list file reads, a stand-in list is held, and replaced, not
+    /// joined, when the file reads (`mergeRead`). Once `deletions.json`
+    /// exists the `UserDefaults` times are no longer kept current, so the
+    /// stand-in is empty: those ids would bring back sessions restored since
+    /// and older times. Before it exists, the ids that key holds times for
+    /// stand in, with those times. Saves, sync and reconcile wait for the
+    /// read meanwhile (`deletedIndexReadFailed`).
+    private func standInForUnreadDeletedList() {
+        deletedIndexReadFailed = true
+        let records = fileManager.fileExists(atPath: deletionRecordsFile.path)
+            ? DeletionRecords(ids: [], times: [:])
+            : DeletionRecords.migrated(ids: ArchiveStore.idsWithLegacyDeletionTime(), legacyTimes: ArchiveStore.legacyDeletionTimes())
+        applyDeletionRecords(records)
+        standInDeletedIds = records.ids
+    }
+
+    /// Read the list that failed to load and merge it into the in-memory one:
+    /// `deletions.json` when it exists, else `deleted.json`. Throws while the
+    /// file still cannot be read, or does not decode and cannot be moved
+    /// aside, so a save never writes the partial list over the full one.
+    /// Caller holds `archiveLock`.
     func mergeDeletedIndexThatFailedToLoad() throws {
         guard deletedIndexReadFailed else { return }
-        let data = try Data(contentsOf: deletedIndexFile)
+        let usesRecords = fileManager.fileExists(atPath: deletionRecordsFile.path)
+        let file = usesRecords ? deletionRecordsFile : deletedIndexFile
+        let data = try Data(contentsOf: file)
         deletedIndexReadFailed = false
         do {
-            deletedSessionIds.formUnion(try Self.decodeDeletedIds(data))
+            try mergeRead(data, asRecords: usesRecords)
         } catch {
-            guard setAsideUnreadableDeletedIndex(error) else {
+            guard setAsideUnreadable(file, error) else {
                 deletedIndexReadFailed = true
                 throw error
             }
+            if usesRecords { try mergeLegacyListAfterUndecodableRecords() }
         }
+    }
+
+    /// `deletions.json` read but did not decode and was set aside:
+    /// `deleted.json`, which holds the same ids, is merged the legacy way, as
+    /// at load. Throws, and the merge is tried again, while it cannot be read.
+    private func mergeLegacyListAfterUndecodableRecords() throws {
+        guard fileManager.fileExists(atPath: deletedIndexFile.path) else { return }
+        do {
+            try mergeRead(Data(contentsOf: deletedIndexFile), asRecords: false)
+        } catch {
+            deletedIndexReadFailed = true
+            throw error
+        }
+    }
+
+    /// The list read from `data` replaces the stand-in held while it could
+    /// not be read: a stand-in id the file lacks was restored since, and for
+    /// a stand-in id the file holds, the file's time is the one. A time
+    /// already in memory for any other id (recorded this launch) is kept. A
+    /// list read the legacy way is written as `deletions.json` by the next
+    /// save.
+    private func mergeRead(_ data: Data, asRecords: Bool) throws {
+        let read = try asRecords
+            ? Self.decodeDeletionRecords(data)
+            : DeletionRecords.migrated(ids: Self.decodeDeletedIds(data), legacyTimes: ArchiveStore.legacyDeletionTimes())
+        let standIn = standInDeletedIds
+        standInDeletedIds = []
+        deletedSessionIds = read.ids.union(deletedSessionIds.subtracting(standIn))
+        deletionTimes.withLock { times in
+            for id in standIn { times[id] = nil }
+            times.merge(read.times) { current, _ in current }
+        }
+        if !asRecords { deletionRecordsNeedWriting = true }
+    }
+
+    private static func decodeDeletionRecords(_ data: Data) throws -> DeletionRecords {
+        try SessionArchive.sessionDecoder.decode(DeletionRecords.self, from: data)
     }
 
     private static func decodeDeletedIds(_ data: Data) throws -> Set<UUID> {
@@ -282,24 +421,35 @@ extension ArchiveIndexState {
 
     /// Not emptied and then saved over: the next deletion would write a
     /// one-entry list over every tombstone the pull relies on, and sessions
-    /// the user deleted would download again. The file is set aside; the
-    /// caller rebuilds the list from the deletion times kept beside it.
+    /// the user deleted would download again. The file is set aside.
     /// False when the move failed and the file is still in place.
-    private func setAsideUnreadableDeletedIndex(_ error: Error) -> Bool {
-        debugLog("Failed to decode deleted index: \(error) — rebuilding from recorded deletion times", level: .error)
-        let aside = deletedIndexFile.deletingLastPathComponent()
-            .appendingPathComponent("\(deletedIndexFile.lastPathComponent).unreadable_\(Int(Date().timeIntervalSince1970))")
-        return attempt("Archive.preserveDeletedIndex") { try fileManager.moveItem(at: deletedIndexFile, to: aside) } != nil
+    private func setAsideUnreadable(_ file: URL, _ error: any Error) -> Bool {
+        debugLog("Failed to decode \(file.lastPathComponent): \(error) — setting it aside", level: .error)
+        let aside = file.deletingLastPathComponent()
+            .appendingPathComponent("\(file.lastPathComponent).unreadable_\(Int(Date().timeIntervalSince1970))")
+        return attempt("Archive.preserveDeletedIndex") { try fileManager.moveItem(at: file, to: aside) } != nil
     }
 
+    /// The tombstones and their times in one write of `deletions.json`,
+    /// then the id list `deleted.json` older builds read, from the same set.
+    /// `deletions.json` is what this build reads, so its write comes first
+    /// and is the one that counts: when it throws nothing is written, and a
+    /// caller that rolls its change back in memory still matches it. A
+    /// `deleted.json` write that fails is logged, not thrown; that file is
+    /// then older than `deletions.json`, so a load leaves it to
+    /// `deletions.json` (`withOlderBuildMembership`).
     /// While "Delete All My Data" runs the save throws `PurgeGate.Refused`
     /// and writes nothing (`PurgeGate`).
     func saveDeletedIndex() throws {
         try PurgeGate.admitWrite {
             try mergeDeletedIndexThatFailedToLoad()
-            let uuidStrings = deletedSessionIds.map(\.uuidString)
-            let data = try SessionArchive.indexEncoder.encode(uuidStrings)
-            try data.write(to: deletedIndexFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            let records = DeletionRecords(ids: deletedSessionIds, times: deletionTimesSnapshot)
+            let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            try SessionArchive.indexEncoder.encode(records).write(to: deletionRecordsFile, options: options)
+            deletionRecordsNeedWriting = false
+            attempt("Archive.writeDeletedList") {
+                try SessionArchive.indexEncoder.encode(deletedSessionIds.map(\.uuidString)).write(to: deletedIndexFile, options: options)
+            }
         }
     }
 

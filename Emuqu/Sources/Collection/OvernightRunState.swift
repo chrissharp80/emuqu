@@ -14,6 +14,10 @@ final class OvernightRunState {
     /// set by the Record screen's Skip.
     var deviceFetchPolicy: RRCollector.DeviceFetchPolicy = .automatic
 
+    /// The morning download's transfer while it runs (`fetchNightFromStrap`),
+    /// so the Skip ends that download and no other flow's.
+    @ObservationIgnored var nightFetchTransfer: StrapTransfer?
+
     /// Whether overnight streaming also records to the strap's internal
     /// memory as a backup. Off means streaming only: no internal recording
     /// and no morning download.
@@ -54,4 +58,11 @@ final class OvernightRunState {
     /// Straps already told this run that they may not record to their own
     /// memory, so a retry every few minutes does not repeat it.
     @ObservationIgnored var ownMemoryNoticeShown: Set<String> = []
+
+    /// The Record screen's Skip: this night is scored from the stream, and
+    /// the morning download, if one is running, stops.
+    func skipNightFetch() {
+        deviceFetchPolicy = .skipByUser
+        nightFetchTransfer?.cancel()
+    }
 }

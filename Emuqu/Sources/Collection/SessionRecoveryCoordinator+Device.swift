@@ -1,6 +1,7 @@
 import Foundation
 
-// MARK: - Data Recovery (Backup, Lost Sessions, Device Recovery)
+// Taking a recording off the strap for review (Recover, Retry), where that
+// recording is placed, and the recovery service built over this coordinator's parts.
 
 extension SessionRecoveryCoordinator {
     // MARK: - Recovery Service
@@ -66,7 +67,6 @@ extension SessionRecoveryCoordinator {
         try checkRecoverable()
         let claim = sessionState.claimRecorder()
         defer { sessionState.releaseRecorder(claim) }
-        strapRecorder.beginTransfer()
         let recording = try await downloadForRecovery()
         let placement = try await recoveryPlacementShowingFailure(for: recording)
         let session = await deviceRecording.assembleDownloadedSession(recording, placement: placement)
@@ -100,8 +100,10 @@ extension SessionRecoveryCoordinator {
     }
 
     private func downloadForRecovery() async throws -> StrapRecording {
+        let transfer = strapRecorder.beginTransfer()
+        defer { strapRecorder.endTransfer(transfer) }
         do {
-            let recording = try await strapRecorder.fetchRecording(recordedSince: nil, budget: .attended)
+            let recording = try await strapRecorder.fetchRecording(recordedSince: nil, budget: .attended, transfer: transfer)
             debugLog("[Recovery] Got \(recording.points.count) beats from strap, started \(recording.startedAt?.description ?? "unknown")")
             return recording
         } catch {
@@ -186,4 +188,26 @@ extension SessionRecoveryCoordinator {
         debugLog("[Recovery] Same-night session \(session.id.uuidString.prefix(8)) (\(session.rrSeries?.points.count ?? 0) beats, source \(session.dataSourceSummary?.selectedSource ?? "nil"))")
         return session
     }
+}
+
+extension SessionRecoveryCoordinator {
+    /// The last moment the workout's own backup records: its newest GPS fix
+    /// or sample, else its start.
+    static func lastKnownMoment(of backup: WorkoutTrackBackup.Recovered) -> Date {
+        let start = backup.header.startDate
+        let lastSample = backup.samples.map(\.offsetSec).max().map { start.addingTimeInterval(TimeInterval($0)) }
+        return [start, backup.track.last?.timestamp, lastSample].compactMap { $0 }.max() ?? start
+    }
+
+    /// Whether a recording that began at `start` can be the workout's: one
+    /// with no start cannot be placed, and one that began more than
+    /// `armingSlackSeconds` after the workout was last heard from is a later
+    /// session's. The slack covers a workout that died before its first
+    /// sample, while the strap was still being armed.
+    static func recording(startedAt start: Date?, belongsToWorkoutLastHeardAt lastKnown: Date) -> Bool {
+        guard let start else { return false }
+        return start <= lastKnown.addingTimeInterval(armingSlackSeconds)
+    }
+
+    static let armingSlackSeconds: TimeInterval = 15 * 60
 }

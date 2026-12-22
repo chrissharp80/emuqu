@@ -295,6 +295,38 @@ final class RecoveryScoreCalculatorTests: XCTestCase {
         XCTAssertLessThanOrEqual(veryLow, 100.0)
     }
 
+    // MARK: - PNS − SNS gap (register `pns-sns-gap-recovery`)
+
+    /// The bands at and around each boundary: below −1.5 is −6, below −0.5
+    /// is −3, +1.5 or above is +2, everything between is 0, and no gap is 0.
+    func testThePNSSNSGapBandsAtTheirBoundaries() {
+        let table: [(gap: Double?, points: Double)] = [
+            (-1.6, -6), (-1.5, -3), (-0.6, -3), (-0.5, 0), (0, 0), (1.49, 0), (1.5, 2), (nil, 0)
+        ]
+        for row in table {
+            XCTAssertEqual(
+                RecoveryScoreCalculator.pnsSnsGapRecoveryAdjustment(row.gap), row.points,
+                "gap \(row.gap.map { String($0) } ?? "nil")"
+            )
+        }
+    }
+
+    /// The gap's points reach the composite through the HRV factor.
+    func testAStronglySympatheticGapLowersTheComposite() {
+        let inputs = RecoveryScoreCalculator.ScoreInputs(
+            hrvReadiness: nil, rmssd: 44.0, meanHR: 57.0, dfaAlpha1: 0.85, baselineStats: baselineStats,
+            sleepData: nil, vitals: nil, typicalSleepHours: 7.5
+        )
+        let night = Date(timeIntervalSince1970: 1_800_000_000)
+        let neutral = RecoveryScoreCalculator.calculateWithBreakdown(
+            inputs, trainingContext: nil, config: defaultConfig, referenceDate: night
+        ).scoredForTest.compositeScore
+        let sympathetic = RecoveryScoreCalculator.calculateWithBreakdown(
+            inputs, trainingContext: nil, config: defaultConfig, ansBalance: -2, referenceDate: night
+        ).scoredForTest.compositeScore
+        XCTAssertEqual(sympathetic - neutral, -6, accuracy: 0.001)
+    }
+
     // MARK: - Tier 1 Baseline Staleness Tests
 
     /// The staleness penalty must follow the injected referenceDate, not the

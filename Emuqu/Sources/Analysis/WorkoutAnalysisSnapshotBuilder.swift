@@ -240,6 +240,17 @@ enum WorkoutAnalysisSnapshotBuilder {
         return (heroNarrative, howYouDid)
     }
 
+    /// The zone figures the snapshot stores for `samples` binned at
+    /// `userMaxHR`, by the same pass as `build`: what a provider not given
+    /// Apple Health is told in place of the stored ones
+    /// (`HealthDataShaping.withProfileFigures`).
+    static func heartRateZones(samples: [WorkoutSample], userMaxHR: Int) -> WorkoutAnalysisSnapshot.HeartRateZones {
+        let zoneSecs = scan(samples: samples, userMaxHR: userMaxHR).zoneSecs
+        let zoneTotal = zoneSecs.reduce(0, +)
+        let dominant = dominantZone(zoneSecs: zoneSecs, zoneTotal: zoneTotal)
+        return .init(seconds: zoneTotal > 0 ? zoneSecs : nil, dominantZone: dominant.0, dominantPercent: dominant.1)
+    }
+
     /// The zone that took the most time, and its share, as (1-based index, %).
     private static func dominantZone(zoneSecs: [Int], zoneTotal: Int) -> (Int?, Int?) {
         guard zoneTotal > 0,

@@ -7,7 +7,7 @@ struct RecordView: View {
     // Direct sub-object observation. Recording state lives on these
     // @Observable sub-objects, not on `RRCollector`; holding them here shows
     // which object each read depends on. Recording-state reads in this view
-    // (and its +Panels / +Sections extensions) go through these references.
+    // (and its extensions) go through these references.
     @Environment(DeviceStatus.self) var deviceStatus
     @Environment(StreamingLifecycle.self) var streamingLifecycle
     @Environment(SessionState.self) var sessionState
@@ -553,4 +553,10 @@ struct RecordView: View {
         return await collector.morning.updateCompositeRecoveryScore(for: latestSession, exportMetrics: true)
     }
 
+}
+
+extension RecordView {
+    func scrollToTop(_ proxy: ScrollViewProxy) {
+        withAnimation { proxy.scrollTo("recordTop", anchor: .top) }
+    }
 }

@@ -22,8 +22,9 @@ extension AssistantToolRunner {
             if let index = owner.liveTurnIndex(for: round.turnID) {
                 owner.turns[index].suggestions = owner.services.appleToolDispatcher.recordReply?.suggestions
                 // Written from the records or the Help Center, never from the
-                // render that holds the location, so any provider may see it.
-                owner.turns[index].sensitivity = nil
+                // render that holds the location, but the records hold Apple
+                // Health data, so only a provider given it may see the reply.
+                owner.turns[index].sensitivity = HealthDataSharing.allData.replyMark
             }
             return nil
         }
@@ -62,7 +63,12 @@ extension AssistantToolRunner {
     }
 
     private func madeAChange(_ round: RoundContext, state: ToolLoopState) -> Bool {
-        if state.toolRounds.joined().contains(where: { UnmadeChangeClaim.didChange(tool: $0.toolName, resultJSON: $0.resultJSON) }) { return true }
+        let registry = round.factRegistries?.registry(for: round.provider.id)
+        let wrote = state.toolRounds.joined().contains { call in
+            let write = registry.flatMap { CompactToolRouter.declaredWrite(toolName: call.toolName, rawArgs: call.inputJSON, in: $0) }
+            return UnmadeChangeClaim.didChange(write: write, resultJSON: call.resultJSON)
+        }
+        if wrote { return true }
         return round.provider.id == .apple && owner.services.appleToolDispatcher.madeAChange
     }
 
@@ -95,16 +101,22 @@ extension AssistantToolRunner {
         return nil
     }
 
-    /// The user's data the model was given this turn: the live state, the
-    /// conversation and every tool result, Apple's in-session ones and the
-    /// provider's server-side web search (`serverToolResults`) included.
-    /// The system prompt is left out: its example numbers would ground a reply
-    /// that copied them. So are the loop's own re-asks, which name the numbers
-    /// they question.
-    private func groundingSources(_ round: RoundContext, state: ToolLoopState) async -> [String] {
-        let liveState = await owner.contextSource.currentContext().renderLiveStateForCloud()
-        let results = state.toolRounds.flatMap { $0.map(\.resultJSON) }
+    /// The data the model was given this turn (`GroundingSources`): every
+    /// tool result, Apple's in-session ones and web searches included; the
+    /// live-state block and the prompt's data section, each rendered for this
+    /// round's sharing; and the user's own messages. Flo's earlier replies are left out: a
+    /// number it made up once is not data the next turn. So is the prompt's
+    /// instruction text, whose example numbers would ground a reply that
+    /// copied them, and the loop's own re-asks, which name the numbers they
+    /// question.
+    private func groundingSources(_ round: RoundContext, state: ToolLoopState) async -> GroundingSources {
+        let liveState = await owner.contextSource.currentContext(sharing: round.sharing).renderLiveStateForCloud()
+        let dataSection = AssistantSystemPrompt.currentDataSection(of: round.systemPrompt)
         let apple = round.provider.id == .apple ? owner.services.appleToolDispatcher.resultsThisAttempt : []
-        return [liveState] + state.conversation.map(\.text) + results + state.serverToolResults + apple
+        return GroundingSources(
+            toolResults: state.toolRounds.flatMap { $0.map(\.resultJSON) } + apple,
+            appData: [liveState] + (dataSection.map { [$0] } ?? []),
+            userStated: state.conversation.filter { $0.role == .user }.map(\.text)
+        )
     }
 }

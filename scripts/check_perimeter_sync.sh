@@ -20,8 +20,8 @@
 # in STATIC copy and unhandled in MODEL OUTPUT. A build-time perimeter that a
 # language model can walk straight through is not a perimeter.
 #
-# The vocabulary now lives in `Emuqu/Sources/Assistant/MedicalTermLexicon.swift`
-# and both guards compose from it. This gate proves the lexicon still covers the
+# The vocabulary now lives in the `Emuqu/Sources/Assistant/MedicalTermLexicon*.swift`
+# family and both guards compose from it. This gate proves the lexicon still covers the
 # build-time list: for every regex in `user_facing_prohibited` it synthesises a
 # string that regex matches, and asserts some lexicon concept matches it too.
 #

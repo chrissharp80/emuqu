@@ -1,6 +1,6 @@
-import Combine
 import Foundation
 import HealthKit
+import os
 import WatchConnectivity
 
 // Runs an HKWorkoutSession on the Watch for two reasons:
@@ -11,65 +11,85 @@ import WatchConnectivity
 //      takes it off during HRR capture), the Watch's wrist HR is forwarded
 //      back to the phone so HRR capture can still succeed.
 //
+// A workout reaches it three ways: the iPhone opening this app for the
+// workout it started (`HKHealthStore.startWatchApp`, which watchOS hands to
+// `WatchAppDelegate.handle(_:)`), the iPhone's live state saying it records,
+// and in legacy mode the iPhone's `startWorkout` message. All three call the
+// same idempotent `start`, so the Watch runs one session.
+//
 // The Watch session never writes a standalone HKWorkout — that would
-// duplicate the canonical workout the iOS app writes. Stopping ends the
-// session and discards the builder's workout rather than finishing it.
-final class WatchWorkoutManager: NSObject, ObservableObject {
+// duplicate the canonical workout the iOS app writes. Stopping follows
+// Apple's order (stop the activity; once `.stopped`, end the builder's
+// collection; then end the session) and discards the builder's workout
+// rather than finishing it.
+@Observable
+final class WatchWorkoutManager: NSObject {
     private let healthStore = HKHealthStore()
-    private var session: HKWorkoutSession?
-    private var builder: HKLiveWorkoutBuilder?
+    private let log = Logger(subsystem: "com.chrissharp.flowrecovery", category: "WatchWorkout")
+    @ObservationIgnored private var session: HKWorkoutSession?
+    @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
+    /// Sessions asked to stop, with their builders, until each reaches
+    /// `.stopped` and its builder's collection has ended.
+    @ObservationIgnored private var stopping: [ObjectIdentifier: StoppingSession] = [:]
     /// True once we've successfully requested HK authorization. The
     /// Watch app needs its own auth grant — iOS auth doesn't transfer.
     /// Without this, the first `HKWorkoutSession(...)` call throws and
     /// the keep-alive never starts, so the Watch app drops out mid-
     /// workout and needs a soft restart.
-    private var hasRequestedAuth = false
+    @ObservationIgnored private var hasRequestedAuth = false
     /// A start is waiting on the authorization answer or on a recovery (see
     /// `finishPendingStart`); a second start (iOS sends it twice) must not
     /// begin another wait. `stop()` clears it, so a workout that ended during
     /// the wait does not start a session afterwards.
-    private var startPending = false
-    /// The sport of the pending start, applied once the wait resolves.
-    private var pendingSportRaw: String?
+    @ObservationIgnored private var startPending = false
+    /// The configuration of the pending start, applied once the wait resolves.
+    @ObservationIgnored private var pendingConfiguration: HKWorkoutConfiguration?
     /// The authorization request a pending start waits on is outstanding.
-    private var authorizationInFlight = false
+    @ObservationIgnored private var authorizationInFlight = false
     /// watchOS is handing back a session that was running when the app was
     /// ended (`recoverActiveSession`); a start waits for it rather than
     /// running a second session beside it.
-    private var recoveryPending = false
-    /// The running session is one `recoverActiveSession` took over, which the
-    /// iPhone has not yet asked for (`start`).
-    private var sessionWasRecovered = false
+    @ObservationIgnored private var recoveryPending = false
+    /// The running session is one the iPhone has not yet confirmed with its
+    /// recording state: taken over by `recoverActiveSession`, or started by
+    /// `handle(_:)` (`launchedByPhone`). A not-recording report stops it
+    /// (`notePhoneNotRecording`).
+    @ObservationIgnored private var sessionAwaitsPhoneRecording = false
+    /// When the iPhone opened this app for the session awaiting it (seconds
+    /// since 1970); a not-recording report sent before then is ignored.
+    @ObservationIgnored private var launchedByPhoneAt: Double?
     /// What the iPhone last said while a recovery was outstanding: true for a
     /// start (it is recording), false for a stop or a report that it is not
     /// recording, nil for nothing yet. `finishRecovery` applies it to the
     /// session it takes over, which did not exist yet when the iPhone spoke.
-    private var phoneRecordingDuringRecovery: Bool?
+    @ObservationIgnored private var phoneRecordingDuringRecovery: Bool?
 
     /// Most recent HKWorkoutSession start failure, shown under the live
     /// metrics so the user knows wrist-HR fallback won't fire. nil when start
     /// succeeded or hasn't been attempted. Silently swallowing the start
     /// error makes strap-drop fallback look broken when the real cause is
     /// missing HK auth.
-    @Published private(set) var lastStartError: String?
+    private(set) var lastStartError: String?
 
     /// The Watch ended its own session without the iPhone: the wrist End with
     /// the iPhone out of reach, or the iPhone app silent for
     /// `WatchMessageDecoding.phoneSilenceLimit`. The live screen says so
     /// instead of showing the last numbers as if the workout were still
     /// running. Cleared when a session starts again.
-    @Published private(set) var endedWithoutPhone = false
+    private(set) var endedWithoutPhone = false
 
     /// When the iPhone app last sent the Watch anything; see
     /// `watchForPhoneSilence`.
-    private var lastPhoneContact = Date()
-    private var phoneSilenceTask: Task<Void, Never>?
+    @ObservationIgnored private var lastPhoneContact = Date()
+    @ObservationIgnored private var phoneSilenceTask: Task<Void, Never>?
     /// The session was ended because the iPhone app went quiet, and the
     /// iPhone has not been heard from since.
-    private var endedForPhoneSilence = false
-    /// The sport of the running (or silence-ended) session, to restart it with.
-    private var sessionSportRaw: String?
-    private var phoneMessagesTask: Task<Void, Never>?
+    @ObservationIgnored private var endedForPhoneSilence = false
+    /// The configuration of the running (or silence-ended) session, to
+    /// restart it with.
+    @ObservationIgnored private var sessionConfiguration: HKWorkoutConfiguration?
+    /// `followPhoneMessages` has run.
+    @ObservationIgnored private var followsPhoneMessages = false
 
     /// Request HK authorization on Watch. Idempotent; a no-op after the
     /// first successful call. The system shows its prompt only for types
@@ -93,29 +113,51 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         }
     }
 
-    /// Idempotent. iOS sends `startWorkout` over both `sendMessage` and
-    /// `transferUserInfo` so the Watch reliably receives it, which means the
-    /// Watch may see two `start` calls for one workout. Without the guard the
-    /// second builds a fresh session on top of the first, leaking it and
-    /// confusing the delegate callbacks.
-    ///
-    /// `sportRaw` is the iPhone's `Sport` raw value; it sets the session's
-    /// activity and location so watchOS shows the right workout.
+    /// A start from the iPhone's live state or its `startWorkout` message
+    /// (`sportRaw` is the iPhone's `Sport` raw value). It also confirms a
+    /// session the iPhone has not yet confirmed, since the iPhone records.
     func start(sportRaw: String?) {
-        // The iPhone is recording, so a recovered session is this workout's.
-        sessionWasRecovered = false
-        if recoveryPending { phoneRecordingDuringRecovery = true }
-        if session != nil || startPending { return }
-        sessionSportRaw = sportRaw
+        start(configuration: WatchMessageDecoding.workoutConfiguration(forSport: sportRaw), launchedByPhone: false)
+    }
+
+    /// Idempotent. iOS sends `startWorkout` over both `sendMessage` and
+    /// `transferUserInfo`, its live state repeats `isRecording`, and it also
+    /// opens this app for the workout (`handle(_:)`), so the Watch sees
+    /// several starts for one workout; only the first starts a session, and
+    /// a session running or pending keeps the rest from starting a second.
+    ///
+    /// A start from `handle(_:)` (`launchedByPhone`) has not been confirmed by
+    /// the iPhone's recording state yet: until it is, a not-recording report
+    /// stops it, as for a recovered session.
+    func start(configuration: HKWorkoutConfiguration, launchedByPhone: Bool) {
+        noteStartRequest(launchedByPhone: launchedByPhone)
+        guard session == nil, !startPending else {
+            log.info("[WatchWorkout] start ignored: session \(self.session == nil ? "pending" : "running")")
+            return
+        }
+        sessionAwaitsPhoneRecording = launchedByPhone
+        launchedByPhoneAt = launchedByPhone ? Date().timeIntervalSince1970 : nil
+        sessionConfiguration = configuration
         endedWithoutPhone = false
         startPending = true
-        pendingSportRaw = sportRaw
+        pendingConfiguration = configuration
+        log.info("[WatchWorkout] start activity=\(configuration.activityType.rawValue) launchedByPhone=\(launchedByPhone)")
         // Most launches already requested this from `WatchApp.onAppear`, but a
         // fresh install where the user taps Start before that settles has
         // not, and neither has a relaunch watchOS made in the background:
         // wait for the answer, or the session throws for lack of it.
         if !hasRequestedAuth, !authorizationInFlight { awaitAuthorization() }
         finishPendingStart()
+    }
+
+    /// A start from the iPhone's state or message says the iPhone records:
+    /// a session it had not confirmed is now its workout's, and a recovery
+    /// still outstanding learns it.
+    private func noteStartRequest(launchedByPhone: Bool) {
+        guard !launchedByPhone else { return }
+        sessionAwaitsPhoneRecording = false
+        launchedByPhoneAt = nil
+        if recoveryPending { phoneRecordingDuringRecovery = true }
     }
 
     private func awaitAuthorization() {
@@ -128,13 +170,14 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     }
 
     /// Starts the session a start is holding, once nothing it waits on is
-    /// outstanding (the authorization answer, a recovery), unless `stop()`
+    /// outstanding (the authorization answer, a recovery, a session still
+    /// stopping: watchOS runs one workout session per app), unless `stop()`
     /// cancelled it in the meantime. A recovered session already running is
     /// kept, not joined by a second one.
     private func finishPendingStart() {
-        guard startPending, !authorizationInFlight, !recoveryPending else { return }
+        guard startPending, !authorizationInFlight, !recoveryPending, stopping.isEmpty else { return }
         startPending = false
-        if session == nil { startWorkoutSession(sportRaw: pendingSportRaw) }
+        if session == nil { startWorkoutSession(configuration: pendingConfiguration) }
     }
 
     // MARK: - Recovery after a relaunch
@@ -160,7 +203,7 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
 
     /// A session that started while the recovery was outstanding (none
     /// should: a start waits for it) keeps running, and the recovered one is
-    /// ended rather than left beside it. What the iPhone said during the wait
+    /// stopped rather than left beside it. What the iPhone said during the wait
     /// (`phoneRecordingDuringRecovery`) then applies to the session taken
     /// over: after a start it is the iPhone's workout's session, and after a
     /// stop or a not-recording report it is stopped at once.
@@ -171,8 +214,8 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         if let recovered, session == nil {
             adopt(recovered, askedForByPhone: phoneRecording == true)
             if phoneRecording == false { stop() }
-        } else {
-            recovered?.end()
+        } else if let recovered {
+            beginStopping(recovered, builder: recovered.associatedWorkoutBuilder())
         }
         finishPendingStart()
     }
@@ -183,56 +226,33 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         recoveredBuilder.delegate = self
         session = recovered
         builder = recoveredBuilder
-        sessionWasRecovered = !askedForByPhone
+        sessionAwaitsPhoneRecording = !askedForByPhone
         watchForPhoneSilence()
     }
 
     /// The iPhone reports it is not recording, and was not before either (a
-    /// stop it reports goes to `stop()`). A recovered session the iPhone never
-    /// asked for is stopped, rather than holding the sensor until the
-    /// phone-silence check ends it; a session started for the iPhone's
+    /// stop it reports goes to `stop()`). A session the iPhone never
+    /// confirmed (recovered, or started by `handle(_:)` for a start that then
+    /// failed on the iPhone) is stopped, rather than holding the sensor until
+    /// the phone-silence check ends it; a session started for the iPhone's
     /// workout is left to the iPhone's stop. While watchOS has not yet
-    /// handed the session back, the report is kept for `finishRecovery`.
-    func notePhoneNotRecording() {
+    /// handed the session back, the report is kept for `finishRecovery`. A
+    /// report sent before the iPhone opened this app for its workout
+    /// (`sentAt`, seconds since 1970) is older than that start and ignored.
+    func notePhoneNotRecording(sentAt: Double?) {
         if recoveryPending { phoneRecordingDuringRecovery = false }
-        guard sessionWasRecovered else { return }
+        guard sessionAwaitsPhoneRecording,
+              !WatchMessageDecoding.predatesPhoneLaunch(sentAt: sentAt, launchedAt: launchedByPhoneAt) else { return }
+        log.info("[WatchWorkout] iPhone not recording: stopping the unconfirmed session")
         stop()
     }
 
-    private func startWorkoutSession(sportRaw: String?) {
-        let config = Self.configuration(forSport: sportRaw)
+    private func startWorkoutSession(configuration: HKWorkoutConfiguration?) {
         do {
-            try beginSession(with: config)
-            Task { @MainActor in self.lastStartError = nil }
+            try beginSession(with: configuration ?? WatchMessageDecoding.workoutConfiguration(forSport: nil))
+            lastStartError = nil
         } catch {
             noteStartFailure(error)
-        }
-    }
-
-    /// The iPhone's `Sport` raw values → HealthKit activity and location. An
-    /// unknown or missing sport is `.other` / `.unknown`, which turns on no
-    /// sport-specific collection such as GPS distance.
-    static func configuration(forSport sportRaw: String?) -> HKWorkoutConfiguration {
-        let config = HKWorkoutConfiguration()
-        let (activity, location) = activityAndLocation(forSport: sportRaw)
-        config.activityType = activity
-        config.locationType = location
-        return config
-    }
-
-    private static func activityAndLocation(
-        forSport sportRaw: String?
-    ) -> (HKWorkoutActivityType, HKWorkoutSessionLocationType) {
-        switch sportRaw {
-        case "run", "trail_run": (.running, .outdoor)
-        case "treadmill": (.running, .indoor)
-        case "walk": (.walking, .outdoor)
-        case "hike": (.hiking, .outdoor)
-        case "bike": (.cycling, .outdoor)
-        case "indoor_bike", "air_bike": (.cycling, .indoor)
-        case "row": (.rowing, .indoor)
-        case "crossfit": (.crossTraining, .indoor)
-        default: (.other, .unknown)
         }
     }
 
@@ -281,27 +301,43 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         return attempt == current
     }
 
+    /// Idempotent. iOS sends stopWorkout via dual-channel (sendMessage +
+    /// transferUserInfo) so the Watch may see it twice; the references are
+    /// cleared first, so the second call finds no session and stops nothing
+    /// twice. The session's activity stops here; the rest of the teardown
+    /// runs when it reports `.stopped` (`finishStopped`).
     func stop() {
-        // Idempotent. iOS sends stopWorkout via dual-channel
-        // (sendMessage + transferUserInfo) so the Watch may see it twice;
-        // the references are cleared first, so the second call finds no
-        // session and ends nothing twice.
         startPending = false
         endedForPhoneSilence = false
-        sessionWasRecovered = false
+        sessionAwaitsPhoneRecording = false
+        launchedByPhoneAt = nil
         if recoveryPending { phoneRecordingDuringRecovery = false }
         phoneSilenceTask?.cancel()
         phoneSilenceTask = nil
         guard let session, let builder else { return }
         self.session = nil
         self.builder = nil
-        // Discarded rather than finished — the iOS app owns the canonical
-        // HKWorkout. `end()` ends the session and `discardWorkout()` stops the
-        // builder's collection and throws its workout away; neither takes a
-        // callback, so nothing of this teardown runs later on HealthKit's
-        // queue.
-        session.end()
-        builder.discardWorkout()
+        beginStopping(session, builder: builder)
+    }
+
+    /// Stops `session`'s activity, keeping its builder until the session
+    /// reports `.stopped`, when its collection ends (Apple's order: stop the
+    /// activity, then end the collection, then end the session).
+    /// A recovered session not taken over gets its delegate here, so its
+    /// `.stopped` report reaches `finishStopped` too. A session whose
+    /// activity is not running or paused (it has not reported running yet)
+    /// will never report `.stopped`, so it is discarded and ended at once.
+    private func beginStopping(_ session: HKWorkoutSession, builder: HKLiveWorkoutBuilder) {
+        guard session.state == .running || session.state == .paused else {
+            log.info("[WatchWorkout] ending a session that was not running (state \(session.state.rawValue))")
+            builder.discardWorkout()
+            session.end()
+            return
+        }
+        session.delegate = self
+        stopping[ObjectIdentifier(session)] = StoppingSession(session: session, builder: builder)
+        log.info("[WatchWorkout] stopping session")
+        session.stopActivity(with: Date())
     }
 
     // MARK: - Ending without the iPhone
@@ -318,17 +354,15 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         endedWithoutPhone = true
     }
 
-    /// Follows the messages `sessionManager` takes from the iPhone app for
-    /// the life of the app; each one is phone contact. Each is noted after
-    /// the session manager has applied it, so `isRecording` is the iPhone's
+    /// Follows every message `sessionManager` applies from the iPhone app for
+    /// the life of the app; each one is phone contact. Called after the
+    /// session manager has applied it, so `phoneRecording` is the iPhone's
     /// state in that message. Safe to call repeatedly; only the first sticks.
     func followPhoneMessages(of sessionManager: WatchSessionManager) {
-        guard phoneMessagesTask == nil else { return }
-        let messages = sessionManager.$messagesReceived.dropFirst().values
-        phoneMessagesTask = Task { [weak self, weak sessionManager] in
-            for await _ in messages {
-                self?.notePhoneContact(phoneRecording: sessionManager?.isRecording ?? false)
-            }
+        guard !followsPhoneMessages else { return }
+        followsPhoneMessages = true
+        sessionManager.onPhoneMessageApplied = { [weak self] phoneRecording in
+            self?.notePhoneContact(phoneRecording: phoneRecording)
         }
     }
 
@@ -339,7 +373,8 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
         lastPhoneContact = Date()
         guard endedForPhoneSilence else { return }
         endedForPhoneSilence = false
-        if phoneRecording { start(sportRaw: sessionSportRaw) }
+        guard phoneRecording else { return }
+        start(configuration: sessionConfiguration ?? WatchMessageDecoding.workoutConfiguration(forSport: nil), launchedByPhone: false)
     }
 
     /// While the session runs, checks once a minute whether the iPhone app
@@ -388,22 +423,74 @@ final class WatchWorkoutManager: NSObject, ObservableObject {
     }
 }
 
+/// A session asked to stop, and the builder whose collection ends once the
+/// session reports `.stopped`.
+struct StoppingSession {
+    let session: HKWorkoutSession
+    let builder: HKLiveWorkoutBuilder
+}
+
 extension WatchWorkoutManager: HKWorkoutSessionDelegate {
-    /// A session watchOS ended or failed on its own (another workout app
-    /// took over, say) is let go. Held on to, it made every later `start()`
-    /// return early, so no keep-alive and no wrist-HR fallback until the
-    /// Watch app was relaunched.
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState, from fromState: HKWorkoutSessionState, date: Date) {
-        guard toState == .ended || toState == .stopped else { return }
-        Task { @MainActor in self.forget(workoutSession) }
+        Task { @MainActor in self.sessionChanged(workoutSession, to: toState, at: date) }
     }
 
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
-        Task { @MainActor in self.forget(workoutSession) }
+        Task { @MainActor in
+            self.log.error("[WatchWorkout] session failed: \(error.localizedDescription)")
+            self.release(workoutSession)
+        }
     }
 
-    @MainActor
-    private func forget(_ workoutSession: HKWorkoutSession) {
+    /// `.stopped`, whether asked for here or by watchOS (another workout app
+    /// took over, say): the builder's collection ends, its workout is
+    /// discarded (the iPhone owns the saved one) and the session is ended,
+    /// in the order Apple gives. `.ended`: nothing is left to do.
+    private func sessionChanged(_ workoutSession: HKWorkoutSession, to state: HKWorkoutSessionState, at date: Date) {
+        switch state {
+        case .stopped: finishStopped(workoutSession, at: date)
+        case .ended: release(workoutSession)
+        default: break
+        }
+    }
+
+    private func finishStopped(_ workoutSession: HKWorkoutSession, at date: Date) {
+        let id = ObjectIdentifier(workoutSession)
+        if stopping[id] == nil, session === workoutSession, let builder {
+            stopping[id] = StoppingSession(session: workoutSession, builder: builder)
+        }
+        forgetIfCurrent(workoutSession)
+        guard let entry = stopping[id] else {
+            workoutSession.end()
+            return
+        }
+        // `@Sendable`: HealthKit calls this on its own queue.
+        entry.builder.endCollection(withEnd: date) { @Sendable _, error in
+            Task { @MainActor in self.endStopped(id, collectionError: error) }
+        }
+    }
+
+    private func endStopped(_ id: ObjectIdentifier, collectionError: Error?) {
+        guard let entry = stopping.removeValue(forKey: id) else { return }
+        if let collectionError {
+            log.error("[WatchWorkout] endCollection failed: \(collectionError.localizedDescription)")
+        }
+        entry.builder.discardWorkout()
+        entry.session.end()
+        log.info("[WatchWorkout] session stopped, collection ended, workout discarded, session ended")
+        finishPendingStart()
+    }
+
+    private func release(_ workoutSession: HKWorkoutSession) {
+        stopping[ObjectIdentifier(workoutSession)] = nil
+        forgetIfCurrent(workoutSession)
+        finishPendingStart()
+    }
+
+    /// A session watchOS ended, stopped or failed is let go: held on to, it
+    /// made every later `start()` return early, so no keep-alive and no
+    /// wrist-HR fallback until the Watch app was relaunched.
+    private func forgetIfCurrent(_ workoutSession: HKWorkoutSession) {
         guard session === workoutSession else { return }
         session = nil
         builder = nil

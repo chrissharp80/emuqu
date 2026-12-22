@@ -148,16 +148,11 @@ enum CloudKitSessionFreshness {
 
     // MARK: - Upload
 
-    /// Set once per launch when the production schema rejects the field (it is
-    /// added in Development and must be deployed). Uploads then go without it:
-    /// edits stop propagating, but backups keep working instead of every
-    /// stamped session failing on every sync.
-    private static let fieldRejected = OSAllocatedUnfairLock(initialState: false)
-
-    /// Write the session's edit time onto its record.
-    static func stampRecord(_ record: CKRecord, from session: HRVSession) {
-        guard let modifiedAt = session.modifiedAt, !fieldRejected.withLock({ $0 }) else { return }
-        record[modifiedAtField] = modifiedAt as CKRecordValue
+    /// Write the session's edit time onto its record, unless this launch
+    /// found the production schema without the field (`fields`).
+    static func stampRecord(_ record: CKRecord, from session: HRVSession, fields: CloudOptionalFields) {
+        guard let modifiedAt = session.modifiedAt else { return }
+        fields.set(modifiedAt, for: modifiedAtField, on: record)
     }
 
     /// Stamp an edit that reaches the archive without `requestingReupload`
@@ -179,29 +174,6 @@ enum CloudKitSessionFreshness {
         }
     }
 
-    /// Notice a save the production schema refused because of this field, so
-    /// the next attempt leaves it out. With `sessionId`, the failed upload is
-    /// logged too.
-    static func noteSaveFailure(_ error: Error, uploading sessionId: UUID? = nil) {
-        let text = (error as NSError).localizedDescription
-        if let sessionId {
-            debugLog("[CloudKit] Upload failed for \(sessionId.uuidString.prefix(8)): \(text)")
-        }
-        TrashRestoreCoordinator.noteRejection(ofFieldIn: text, isSchemaRejection: isSchemaRejection(error))
-        guard text.contains(modifiedAtField), text.contains("production schema") || isSchemaRejection(error) else { return }
-        fieldRejected.withLock { $0 = true }
-        debugLog("[CloudKit] Session record field \(modifiedAtField) is not in the production schema — uploading without it; edits will not propagate until it is deployed", level: .error)
-    }
-
-    /// The error codes CloudKit gives a save the schema refuses. With the
-    /// field's name in the message (an identifier, the same in every
-    /// language), they identify the rejection without relying on the
-    /// English wording "production schema".
-    private static func isSchemaRejection(_ error: Error) -> Bool {
-        guard let ckError = error as? CKError else { return false }
-        return ckError.code == .serverRejectedRequest || ckError.code == .invalidArguments
-    }
-
     /// Copy this device's record onto the server's, keeping the server's change
     /// tag — unless the server's copy was edited more recently, or in the same
     /// second as a version this device does not hold (`onTie`). Returns false
@@ -219,9 +191,11 @@ enum CloudKitSessionFreshness {
     /// upload would let a restore undo a deletion made after it.
     /// Other server fields this build does not write (older builds wrote
     /// plaintext health values) are cleared, so the record holds only what
-    /// `local` holds.
+    /// `local` holds. A restore time is carried only while this launch has
+    /// not found the production schema without it (`fields`).
     static func overwrite(
-        _ server: CKRecord, with local: CKRecord, restoring: Bool = false, yieldingIn state: inout CloudKitSyncState
+        _ server: CKRecord, with local: CKRecord, restoring: Bool = false, fields: CloudOptionalFields,
+        yieldingIn state: inout CloudKitSyncState
     ) -> Bool {
         let serverDeleted = server["isDeleted"] as? Int64
         let serverRestoredAt = TrashRestoreCoordinator.restoredAt(of: server)
@@ -236,7 +210,8 @@ enum CloudKitSessionFreshness {
         guard restoring || !waitsForUnseenVersion(server, held: sessionId.flatMap { state.recordVersions[$0] }) else { return false }
         copyFields(of: local, onto: server)
         TrashRestoreCoordinator.carryRestore(
-            onto: server, serverDeleted: serverDeleted, restoredAt: serverRestoredAt, modifiedAt: server.modificationDate
+            onto: server, serverDeleted: serverDeleted, restoredAt: serverRestoredAt, modifiedAt: server.modificationDate,
+            fields: fields
         )
         return true
     }

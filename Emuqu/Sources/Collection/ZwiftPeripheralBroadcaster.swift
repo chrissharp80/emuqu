@@ -25,6 +25,29 @@ import Foundation
 //
 // Spec: bluetooth.com/specifications. Zwift confirms support for any BLE
 // HRS / CPS sensor: support.zwift.com/en_us/ant-and-ble-overview-B1S1BVgr
+
+/// Which measurement characteristics each subscribed central listens to. A
+/// central (Zwift) usually subscribes to both heart rate and power; it stops
+/// being a subscriber only when it has left both.
+struct ZwiftSubscribers: Equatable {
+    private(set) var byCentral: [UUID: Set<CBUUID>] = [:]
+
+    var count: Int { byCentral.count }
+
+    mutating func add(_ central: UUID, _ characteristic: CBUUID) {
+        byCentral[central, default: []].insert(characteristic)
+    }
+
+    mutating func remove(_ central: UUID, _ characteristic: CBUUID) {
+        byCentral[central]?.remove(characteristic)
+        if byCentral[central]?.isEmpty == true { byCentral[central] = nil }
+    }
+
+    mutating func removeAll() {
+        byCentral = [:]
+    }
+}
+
 @Observable
 @MainActor
 final class ZwiftPeripheralBroadcaster: NSObject {
@@ -37,7 +60,9 @@ final class ZwiftPeripheralBroadcaster: NSObject {
     // feature is OFF. Their getters MUST NOT touch `peripheralManager`, or
     // they'd force-create the CBPeripheralManager and trigger the iOS
     // bluetooth-peripheral permission prompt on users who never enabled the
-    // feature. The manager is created lazily in `startBroadcasting()`.
+    // feature. The manager is created by `prepare()` or `startBroadcasting()`.
+    // `isAdvertising` turns true only when CoreBluetooth reports that
+    // advertising started.
     private(set) var isAdvertising: Bool = false
     private(set) var subscriberCount: Int = 0
     /// A broadcast is wanted but cannot run: Bluetooth is off, denied or
@@ -51,13 +76,22 @@ final class ZwiftPeripheralBroadcaster: NSObject {
 
     // MARK: BLE infra
 
-    // Created lazily on first `startBroadcasting()` — NOT in `init()` — to
-    // avoid triggering the BT-peripheral permission prompt when the feature
-    // is off (the default). nil until then.
+    // Created by `prepare()` or the first `startBroadcasting()`, never in
+    // `init()`, so the Bluetooth prompt only appears for a user who turned
+    // broadcasting on. nil until then.
     @ObservationIgnored private var peripheralManager: CBPeripheralManager?
     @ObservationIgnored private var hrMeasurementChar: CBMutableCharacteristic?
     @ObservationIgnored private var cpMeasurementChar: CBMutableCharacteristic?
-    private var subscribedCentrals: Set<CBCentral> = []
+    @ObservationIgnored private var subscribers = ZwiftSubscribers()
+    /// The services this publish sent to `add(_:)` whose `didAdd` has not
+    /// arrived. Held by identity, so a late `didAdd` for a service an earlier
+    /// publish added (before a quick stop and restart) is not counted.
+    @ObservationIgnored private var servicesAwaitingAdd: Set<ObjectIdentifier> = []
+    /// `startAdvertising` was called and its answer has not arrived.
+    @ObservationIgnored private var advertisingRequested = false
+    /// The newest packet per characteristic that `updateValue` refused because
+    /// the transmit queue was full; resent from `peripheralManagerIsReady`.
+    @ObservationIgnored private var pendingPackets: [CBUUID: Data] = [:]
 
     // MARK: Service / characteristic UUIDs (BLE SIG)
 
@@ -76,9 +110,9 @@ final class ZwiftPeripheralBroadcaster: NSObject {
 
     // MARK: Public control
 
-    /// Begin advertising HRS + CPS. Safe to call before BT is powered on —
-    /// the request is remembered and `peripheralManagerDidUpdateState`
-    /// starts advertising once the radio is ready.
+    /// Publish HRS + CPS, then advertise once both are in the GATT database
+    /// (`serviceAdded`). Safe to call before Bluetooth is powered on: the
+    /// request is remembered and `.poweredOn` starts it.
     func startBroadcasting() {
         wantsBroadcast = true
         let manager = existingOrNewPeripheralManager()
@@ -87,22 +121,26 @@ final class ZwiftPeripheralBroadcaster: NSObject {
             debugLog("[Zwift] Waiting for Bluetooth before advertising", level: isBroadcastBlocked ? .warning : .info)
             return
         }
-        if isAdvertising { return }
+        guard !isAdvertising, !advertisingRequested, servicesAwaitingAdd.isEmpty else { return }
         // A failed advertise leaves its services registered; adding them
         // again would list each one twice.
         manager.removeAllServices()
-        configureServices()
-        manager.startAdvertising([
-            CBAdvertisementDataLocalNameKey: "Emuqu",
-            CBAdvertisementDataServiceUUIDsKey: [Self.heartRateService, Self.cyclingPowerService]
-        ])
-        isAdvertising = true
-        isBroadcastBlocked = false
+        configureServices(on: manager)
+        debugLog("[Zwift] publishing heart rate and power services", level: .info)
     }
 
-    /// Lazily create the peripheral manager on first use. This is the only
-    /// place that instantiates it, so the BT-peripheral permission prompt only
-    /// appears once the user actually starts the Zwift broadcaster.
+    /// Builds the peripheral manager ahead of the broadcast: when the user
+    /// turns broadcasting on, and on the preflight screen when it is on. A new
+    /// manager reports `.unknown` until the radio answers, so building it
+    /// early also lets the radio be `.poweredOn` by the Start tap. Only the
+    /// opted-in user reaches this, so the Bluetooth prompt never shows to a
+    /// user who left the feature off.
+    func prepare() {
+        _ = existingOrNewPeripheralManager()
+    }
+
+    /// The one place that instantiates the manager. Its events arrive on the
+    /// main queue (`queue: .main`), where this main-actor class handles them.
     private func existingOrNewPeripheralManager() -> CBPeripheralManager {
         if let existing = peripheralManager { return existing }
         let manager = CBPeripheralManager(delegate: self, queue: .main)
@@ -116,19 +154,28 @@ final class ZwiftPeripheralBroadcaster: NSObject {
         peripheralManager?.removeAllServices()
         isAdvertising = false
         isBroadcastBlocked = false
+        forgetPendingRequests()
         clearSubscribers()
     }
 
     /// Whether broadcasting is allowed; when it is not, a broadcast running
     /// or waiting for the radio is stopped.
     func stopUnlessAllowed(_ allowed: Bool) -> Bool {
-        if !allowed, wantsBroadcast || isAdvertising { stopBroadcasting() }
+        if !allowed, wantsBroadcast || isAdvertising || advertisingRequested { stopBroadcasting() }
         return allowed
     }
 
     private func clearSubscribers() {
-        subscribedCentrals.removeAll()
+        subscribers.removeAll()
         subscriberCount = 0
+    }
+
+    /// Nothing asked of CoreBluetooth is still awaited, and no refused packet
+    /// waits to be resent.
+    private func forgetPendingRequests() {
+        servicesAwaitingAdd = []
+        advertisingRequested = false
+        pendingPackets = [:]
     }
 
     /// Push the latest heart rate + power values out to any subscribed
@@ -137,10 +184,43 @@ final class ZwiftPeripheralBroadcaster: NSObject {
     func update(heartRate: Int?, powerWatts: Int?) {
         guard isAdvertising, let peripheralManager else { return }
         if let hr = heartRate, let char = hrMeasurementChar, let data = Self.heartRateMeasurementPacket(bpm: hr) {
-            peripheralManager.updateValue(data, for: char, onSubscribedCentrals: nil)
+            send(data, on: char, via: peripheralManager)
         }
         if let watts = powerWatts, let char = cpMeasurementChar, let data = Self.cyclingPowerMeasurementPacket(watts: watts) {
-            peripheralManager.updateValue(data, for: char, onSubscribedCentrals: nil)
+            send(data, on: char, via: peripheralManager)
+        }
+    }
+
+    /// A packet the full transmit queue refused waits for
+    /// `peripheralManagerIsReady`; only the newest per characteristic is kept,
+    /// since an older reading is stale by the time there is room.
+    private func send(_ data: Data, on characteristic: CBMutableCharacteristic, via manager: CBPeripheralManager) {
+        if manager.updateValue(data, for: characteristic, onSubscribedCentrals: nil) {
+            pendingPackets[characteristic.uuid] = nil
+        } else {
+            pendingPackets[characteristic.uuid] = data
+        }
+    }
+
+    /// The transmit queue has room again: resend what it refused, stopping at
+    /// the first refusal (the next ready call resumes).
+    private func resendPending() {
+        guard isAdvertising, let peripheralManager else {
+            pendingPackets = [:]
+            return
+        }
+        for (uuid, data) in pendingPackets {
+            guard let characteristic = measurementCharacteristic(uuid) else { continue }
+            guard peripheralManager.updateValue(data, for: characteristic, onSubscribedCentrals: nil) else { return }
+            pendingPackets[uuid] = nil
+        }
+    }
+
+    private func measurementCharacteristic(_ uuid: CBUUID) -> CBMutableCharacteristic? {
+        switch uuid {
+        case Self.heartRateMeasurementChar_UUID: hrMeasurementChar
+        case Self.cyclingPowerMeasurementChar_UUID: cpMeasurementChar
+        default: nil
         }
     }
 
@@ -164,9 +244,11 @@ final class ZwiftPeripheralBroadcaster: NSObject {
 
     // MARK: Internal
 
-    private func configureServices() {
-        peripheralManager?.add(heartRateService())
-        peripheralManager?.add(cyclingPowerService())
+    /// Adds heart rate and cycling power, each awaited by identity.
+    private func configureServices(on manager: CBPeripheralManager) {
+        let services = [heartRateService(), cyclingPowerService()]
+        servicesAwaitingAdd = Set(services.map(ObjectIdentifier.init))
+        for service in services { manager.add(service) }
     }
 
     private func heartRateService() -> CBMutableService {
@@ -218,17 +300,50 @@ final class ZwiftPeripheralBroadcaster: NSObject {
 
 // MARK: - CBPeripheralManagerDelegate
 
-extension ZwiftPeripheralBroadcaster: CBPeripheralManagerDelegate {
-    nonisolated func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
-        let state = peripheral.state
-        Task { @MainActor in self.radioStateChanged(state) }
+/// The peripheral manager runs on the main queue (`existingOrNewPeripheralManager`),
+/// so these arrive on the main thread in delivery order; the
+/// `@preconcurrency` conformance makes them main-actor methods and checks
+/// that at each call (see `FootPodManager`'s central conformance).
+extension ZwiftPeripheralBroadcaster: @preconcurrency CBPeripheralManagerDelegate {
+    func peripheralManagerDidUpdateState(_ peripheral: CBPeripheralManager) {
+        radioStateChanged(peripheral.state)
     }
 
+    func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        serviceAdded(service, error: error)
+    }
+
+    func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
+        advertisingStarted(error: error)
+    }
+
+    /// A subscribe that arrives after the broadcast ended (or the radio was
+    /// lost) adds nothing.
+    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
+        guard isAdvertising else { return }
+        subscribers.add(central.identifier, characteristic.uuid)
+        subscriberCount = subscribers.count
+    }
+
+    func peripheralManager(_ peripheral: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
+        subscribers.remove(central.identifier, characteristic.uuid)
+        subscriberCount = subscribers.count
+    }
+
+    func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) {
+        resendPending()
+    }
+}
+
+// MARK: - Answers from CoreBluetooth
+
+extension ZwiftPeripheralBroadcaster {
     /// A broadcast asked for before the radio was ready starts now.
     /// Losing the radio ends the advertisement and drops every subscriber.
     private func radioStateChanged(_ state: CBManagerState) {
         guard state == .poweredOn else {
             isAdvertising = false
+            forgetPendingRequests()
             clearSubscribers()
             isBroadcastBlocked = wantsBroadcast && Self.isRadioUnusable(state)
             return
@@ -236,30 +351,39 @@ extension ZwiftPeripheralBroadcaster: CBPeripheralManagerDelegate {
         if wantsBroadcast, !isAdvertising { startBroadcasting() }
     }
 
-    nonisolated func peripheralManager(_: CBPeripheralManager, central: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
-        Task { @MainActor in
-            // A subscribe queued before stopBroadcasting (or a radio loss)
-            // must not re-add a subscriber to a broadcast that has ended.
-            guard self.isAdvertising else { return }
-            self.subscribedCentrals.insert(central)
-            self.subscriberCount = self.subscribedCentrals.count
+    /// One service of this publish reached the GATT database (or failed
+    /// to). Advertising starts when both have.
+    private func serviceAdded(_ service: CBService, error: Error?) {
+        guard servicesAwaitingAdd.remove(ObjectIdentifier(service)) != nil else { return }
+        if let error {
+            servicesAwaitingAdd = []
+            isBroadcastBlocked = wantsBroadcast
+            debugLog("[Zwift] service \(service.uuid.uuidString) not published: \(error.localizedDescription)", level: .warning)
+            return
         }
+        guard servicesAwaitingAdd.isEmpty, wantsBroadcast, let peripheralManager else { return }
+        advertisingRequested = true
+        peripheralManager.startAdvertising([
+            CBAdvertisementDataLocalNameKey: "Emuqu",
+            CBAdvertisementDataServiceUUIDsKey: [Self.heartRateService, Self.cyclingPowerService]
+        ])
     }
 
-    nonisolated func peripheralManager(_: CBPeripheralManager, central: CBCentral, didUnsubscribeFrom characteristic: CBCharacteristic) {
-        Task { @MainActor in
-            self.subscribedCentrals.remove(central)
-            self.subscriberCount = self.subscribedCentrals.count
+    /// CoreBluetooth answered `startAdvertising`.
+    private func advertisingStarted(error: Error?) {
+        advertisingRequested = false
+        guard wantsBroadcast else {
+            peripheralManager?.stopAdvertising()
+            return
         }
-    }
-
-    nonisolated func peripheralManagerDidStartAdvertising(_: CBPeripheralManager, error: Error?) {
-        Task { @MainActor in
-            if let error {
-                debugLog("[Zwift] Advertising failed: \(error.localizedDescription)", level: .warning)
-                self.isAdvertising = false
-                self.isBroadcastBlocked = self.wantsBroadcast
-            }
+        if let error {
+            debugLog("[Zwift] Advertising failed: \(error.localizedDescription)", level: .warning)
+            isAdvertising = false
+            isBroadcastBlocked = true
+            return
         }
+        isAdvertising = true
+        isBroadcastBlocked = false
+        debugLog("[Zwift] advertising heart rate and power", level: .info)
     }
 }

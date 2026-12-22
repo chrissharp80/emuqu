@@ -34,7 +34,7 @@ struct TrialReminderView: View {
     private var freeTrialSection: some View {
         VStack(spacing: 24) {
             // Icon
-            iconSection2
+            trialIntroContent
                 .font(.subheadline)
                 .foregroundColor(AppTheme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -50,7 +50,7 @@ struct TrialReminderView: View {
     }
 
     @ViewBuilder
-    private var iconSection2: some View {
+    private var trialIntroContent: some View {
         iconSection
 
         // Title

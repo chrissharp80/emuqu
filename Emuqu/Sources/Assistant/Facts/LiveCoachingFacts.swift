@@ -4,7 +4,7 @@ import Foundation
 // The live-coaching namespace: the workout's reverse-geocoded location and
 // the location.current / location.situation actions. Thresholds, intervals,
 // HRR, journey, roads-ahead and directions are in
-// `LiveNavigationFacts.swift`.
+// `LiveNavigationFacts.swift` and its `WorkoutLiveCoachingNamespace+*.swift` parts.
 //
 // Lives in a separate namespace from `WorkoutLiveNamespace` so the
 // existing one stays focused on per-tick sensor metrics and these
@@ -18,7 +18,7 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
     // The broker is a lock-guarded Sendable class, so this reads it from
     // whatever context the resolve runs on; no main-actor assumption.
     func snapshot() -> AssistantContext.LiveWorkoutSnapshot? {
-        services.liveWorkoutBroker.currentSnapshot()
+        services.liveWorkoutFeed.snapshot()
     }
 
     /// Privacy: the `location.*` action family
@@ -71,7 +71,7 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
 
     /// The workout's reverse-geocoded location and the location actions. The
     /// thresholds, intervals, HRR and navigation facts are in
-    /// `LiveNavigationFacts.swift`.
+    /// `LiveNavigationFacts.swift` and its `WorkoutLiveCoachingNamespace+*.swift` parts.
     private var coachingEntries: [FactEntry] {
         [
             locationFieldEntries,
@@ -237,7 +237,7 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
         // both anchor on its coordinate. Already on the MainActor here.
         let cached = services.ambientLocationService.cachedLocation(maxAgeSec: 60)
         guard let cached else {
-            return .missing(reason: .notRecorded, detail: "no current location fix in the last 60 s — open the app foreground or start a workout to warm the GPS pipeline")
+            return .missing(reason: .notRecorded, detail: "the phone has had no location for the user in the last 60 s — opening the app or starting a workout lets it find one")
         }
         let search = await nearbyPOIs(cached.coordinate)
         var rec = situationFixFields(cached)
@@ -258,13 +258,13 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
         services.roadGeocodingService.cachedIfCloseTo(cached)
     }
 
-    // A suspending timeout race with a 3 s budget. A timeout means no
+    // A suspending timeout race (`AssistantTimeout.onDeviceRead`). A timeout means no
     // category was searched, so every category is reported as failed rather
     // than empty. This resolver runs on the MainActor, so it must suspend,
     // never block: a blocked main thread would starve the search and risk
     // the watchdog.
     @MainActor private func nearbyPOIs(_ coord: CLLocationCoordinate2D) async -> SurroundingsPOIService.SearchResult {
-        await FactResolveTimeout.withTimeout(seconds: 3) {
+        await FactResolveTimeout.withTimeout(.onDeviceRead) {
             await services.surroundingsPOIService.searchWithStatus(
                 near: coord,
                 radiusMeters: 500,
@@ -367,6 +367,10 @@ struct WorkoutLiveCoachingNamespace: FactNamespaceResolver {
         guard services.activeRouteSession.snapshot() != nil,
               let route = services.activeRouteSession.peekStep(for: cached)
         else { return }
+        guard !services.engagedRouteWithheld else {
+            rec["active_route"] = AppleHealthWithheld.answer("The route being followed")
+            return
+        }
         rec["active_route"] = .record([
             "destination_label": .string(route.destinationLabel),
             "current_instruction": .string(route.currentInstruction),
@@ -429,7 +433,7 @@ extension WorkoutLiveCoachingNamespace {
     @MainActor func clearDirections() -> FactValue {
         let session = services.activeRouteSession
         guard let engaged = session.snapshot() else { return ConfirmationAudit.unchanged("no directions are engaged") }
-        let question = Self.stopDirectionsQuestion(engaged.destinationLabel)
+        let question = Self.stopQuestion(for: engaged, services: services)
         let context = AssistantMemoryNamespace.DestructiveActionContext.live(services)
         if let ask = context.gate(action: "directions.clear", target: engaged.destinationLabel, question: question) { return ask }
         session.disengage()
@@ -440,17 +444,33 @@ extension WorkoutLiveCoachingNamespace {
         String(localized: "Stop the directions to “\(destination)”?", bundle: LanguageManager.appBundle)
     }
 
+    /// The question that stops `engaged`. It goes back to the provider as the
+    /// tool's answer, so it names the destination only when the provider may
+    /// be told it (`FactServices.withholds`): a saved route read from Apple
+    /// Health is named after that route.
+    static func stopQuestion(for engaged: ActiveRouteSession.Snapshot, services: FactServices) -> String {
+        guard services.withholds(engaged) else { return stopDirectionsQuestion(engaged.destinationLabel) }
+        return stopUnnamedDirectionsQuestion
+    }
+
+    /// `stopDirectionsQuestion` without the destination's name.
+    private static var stopUnnamedDirectionsQuestion: String {
+        String(localized: "Stop the directions you're following?", bundle: LanguageManager.appBundle)
+    }
+
     /// Nil once routing to `destination` may go ahead. A `typed` address is
     /// confirmed every time; a place the app holds only while directions are
     /// engaged, which routing replaces. The question then asks to stop those
     /// directions first (`replacingEngaged`), and the yes is bound to them.
     @MainActor func routeUnconfirmed(_ destination: DirectionsService.Destination, typed: Bool) -> FactValue? {
-        let engaged = services.activeRouteSession.snapshot()?.destinationLabel
+        let engaged = services.activeRouteSession.snapshot()
         guard typed || engaged != nil else { return nil }
         let name = Self.destinationName(destination)
-        let question = Self.replacingEngaged(engaged, then: Self.routeToAddressQuestion(name))
+        let question = Self.replacing(engaged, services: services, then: Self.routeToAddressQuestion(name))
         let context = AssistantMemoryNamespace.DestructiveActionContext.live(services)
-        return context.gate(action: "directions.routeTo", target: Self.engagedTarget(name, replacing: engaged), question: question)
+        return context.gate(
+            action: "directions.routeTo", target: Self.engagedTarget(name, replacing: engaged?.destinationLabel), question: question
+        )
     }
 
     /// `question` after the question to stop the directions `engaged`, so the
@@ -460,6 +480,13 @@ extension WorkoutLiveCoachingNamespace {
     static func replacingEngaged(_ engaged: String?, then question: String) -> String {
         guard let engaged else { return question }
         return stopDirectionsQuestion(engaged) + " " + question
+    }
+
+    /// `replacingEngaged` for the directions `engaged`, naming their
+    /// destination only as `stopQuestion(for:services:)` does.
+    static func replacing(_ engaged: ActiveRouteSession.Snapshot?, services: FactServices, then question: String) -> String {
+        guard let engaged, services.withholds(engaged) else { return replacingEngaged(engaged?.destinationLabel, then: question) }
+        return stopUnnamedDirectionsQuestion + " " + question
     }
 
     /// What a yes to engaging directions is bound to: the directions engaged

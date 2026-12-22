@@ -12,7 +12,7 @@ extension WorkoutLiveCoachingNamespace {
         guard status != .notDetermined else {
             return .missing(reason: .notRecorded, detail: "waiting for your location permission answer — ask again once you've chosen")
         }
-        return .missing(reason: .notRecorded, detail: "couldn't get a current location fix to route from — open the app foreground or start a workout to warm up the GPS pipeline")
+        return .missing(reason: .notRecorded, detail: "couldn't find the user's location to route from — opening the app or starting a workout lets the phone find it")
     }
 
     // Fast-path the cache. Workout running
@@ -29,15 +29,14 @@ extension WorkoutLiveCoachingNamespace {
     }
 
     // Cold-GPS fix as a suspending timeout race (no
-    // semaphore bridge). Budgets:
-    // 7 s outer ceiling around LocationFinder's own 5 s
-    // fix timeout. On nil the caller reads the authorization
+    // semaphore bridge), for `AssistantTimeout.coldLocationFix`
+    // around LocationFinder's own fix timeout. On nil the caller reads the authorization
     // status: still undetermined gives the "waiting for your
     // permission answer" wording, anything else "couldn't get
     // a fix". Fix only: routing needs no address, so no
     // reverse geocode is spent here.
     @MainActor private func coldGPSFix() async -> CLLocation? {
-        await FactResolveTimeout.withTimeout(seconds: 7) {
+        await FactResolveTimeout.withTimeout(.coldLocationFix) {
             do {
                 return try await LocationFinder.detachedFirstUsableLocation(timeoutSec: 5)
             } catch {

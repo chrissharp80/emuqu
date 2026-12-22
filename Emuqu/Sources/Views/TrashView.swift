@@ -4,7 +4,9 @@ import SwiftUI
 /// Shows sessions that were intentionally deleted and can be restored or permanently removed
 struct TrashView: View {
     @Environment(RRCollector.self) var collector
-    @State private var deletedSessions: [(id: UUID, date: Date, beatCount: Int)] = []
+    @State private var deletedSessions: [SessionRecoveryService.DeletedSessionRow] = []
+    /// Bumped to read the list again (`.task(id: listVersion)`).
+    @State private var listVersion = 0
     @State private var isRestoring = false
     /// A permanent delete is running; every action waits for it.
     @State private var isDeleting = false
@@ -23,8 +25,8 @@ struct TrashView: View {
         .zenFormBackground()
         .navigationTitle(String(localized: "Trash", bundle: LanguageManager.appBundle))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            loadDeletedSessions()
+        .task(id: listVersion) {
+            await loadDeletedSessions()
         }
         .confirmationDialog(
             String(localized: "Permanently Delete All?", bundle: LanguageManager.appBundle),
@@ -58,7 +60,7 @@ struct TrashView: View {
 
     private var deletedSessionsSection: some View {
         Section {
-            ForEach(deletedSessions, id: \.id) { session in
+            ForEach(deletedSessions) { session in
                 deletedSessionRow(session)
             }
         } header: {
@@ -122,7 +124,7 @@ struct TrashView: View {
     /// While a restore or a permanent delete runs, every row's buttons are
     /// disabled, not only the affected row's, so a second action cannot start
     /// over it.
-    private func deletedSessionRow(_ session: (id: UUID, date: Date, beatCount: Int)) -> some View {
+    private func deletedSessionRow(_ session: SessionRecoveryService.DeletedSessionRow) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text(formatDate(session.date))
@@ -176,8 +178,16 @@ struct TrashView: View {
 
     // MARK: - Actions
 
-    private func loadDeletedSessions() {
-        deletedSessions = collector.recovery.recoveryService.checkForDeletedSessions()
+    /// Read off the main actor (`SessionRecoveryService.deletedSessions`); a
+    /// read the screen's leaving cancelled leaves the list as it was.
+    private func loadDeletedSessions() async {
+        guard let rows = await collector.recovery.recoveryService.deletedSessions() else { return }
+        deletedSessions = rows
+    }
+
+    /// Reads the list again (`.task(id: listVersion)`).
+    private func reloadDeletedSessions() {
+        listVersion += 1
     }
 
     private func restoreSession(_ id: UUID) {
@@ -196,7 +206,7 @@ struct TrashView: View {
     private func finishRestore(succeeded: Bool) {
         isRestoring = false
         restoringId = nil
-        loadDeletedSessions()
+        reloadDeletedSessions()
         if succeeded {
             showTransientStatus(String(localized: "Session restored successfully", bundle: LanguageManager.appBundle))
         } else {
@@ -236,7 +246,7 @@ struct TrashView: View {
         Task { @MainActor in
             let outcome = await collector.recovery.permanentlyDelete(ids)
             isDeleting = false
-            loadDeletedSessions()
+            reloadDeletedSessions()
             report(outcome, successMessage: successMessage)
         }
     }

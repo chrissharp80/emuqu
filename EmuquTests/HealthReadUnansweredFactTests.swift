@@ -9,7 +9,7 @@ import XCTest
 @MainActor
 final class HealthReadUnansweredFactTests: XCTestCase {
     /// Short enough that a test of a read that never finishes stays fast.
-    private let shortTimeout = 0.05
+    private let shortTimeout = AssistantTimeout(seconds: 0.05)
 
     private func reason(_ value: FactValue) -> MissingReason? {
         if case let .missing(reason, _) = value { return reason }

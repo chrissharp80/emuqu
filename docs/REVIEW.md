@@ -76,7 +76,8 @@ the build ships with. Do not make a reviewer guess.
 >   Claude** and the answer streams in. The model name at the top of the Flo
 >   tab opens **Choose model**, which lists each provider's models.
 > • **API keys are the user's own** accounts with each provider (Anthropic,
->   OpenAI, Google, xAI, DeepSeek, and Tavily for web search). Emuqu sells
+>   OpenAI, Google, xAI, DeepSeek, and Tavily for web search; with no Tavily
+>   key, web search uses the Claude key, if Claude is set up). Emuqu sells
 >   nothing through them, takes no share of their charges, and the purchase
 >   does not depend on them. Keys are kept in the device Keychain and sent
 >   only to their provider, in request headers.
@@ -89,8 +90,8 @@ the build ships with. Do not make a reviewer guess.
 >   provider's privacy policy. **Don't send** sends nothing. Consent is
 >   withdrawn at More → Settings → Flo → the provider → **Withdraw consent**,
 >   and removing the key withdraws it too. Apple Intelligence shows no sheet:
->   it answers on the device, and only a web search (with a Tavily key) or a
->   place lookup leaves it.
+>   it answers on the device, and only a web search (with a Tavily key or
+>   Claude set up) or a place lookup leaves it.
 > • Long-press any reply → **Report response** to report it.
 >
 > Health data is stored on device. Optional paths can send it elsewhere, all

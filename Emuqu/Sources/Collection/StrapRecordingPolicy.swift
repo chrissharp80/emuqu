@@ -101,6 +101,12 @@ enum StrapRecordingPolicy {
     /// setup on a busy phone, with margin.
     static let featureReadyWindowSeconds: TimeInterval = 60
 
+    /// How many times, and how far apart, the Verity Sense listing is read
+    /// after a stop while the recording just closed is not listed yet: about
+    /// 15 s, as the H10's finalize wait.
+    static let verityListingPolls = 30
+    static let verityListingPollNanoseconds: UInt64 = 500_000_000
+
     /// How long a deliberate disconnect waits for the SDK to report the drop.
     static let linkDropWaitSeconds: TimeInterval = 5
 

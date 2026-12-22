@@ -3,10 +3,10 @@ import XCTest
 
 /// Tests for the import path's sleep-window arithmetic.
 ///
-/// This logic lived inside `ImportDataView+Actions.swift` and
-/// had no test reaching it, because it sat in a SwiftUI view. It decides what
-/// window an imported overnight recording is analysed over, from dates that
-/// come out of a user-supplied file.
+/// `ImportSleepWindow` is pure so a test reaches it. It decides what window
+/// an imported overnight recording is analysed over
+/// (`ImportViewModel.sleepBounds`), from dates that come out of a
+/// user-supplied file.
 final class ImportSleepWindowTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_622_534_400)
 

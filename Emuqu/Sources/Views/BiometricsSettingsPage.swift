@@ -260,3 +260,34 @@ struct BiometricsSettingsPage: View {
         )
     }
 }
+
+// The form: each section is its own computed property on this struct (one
+// file per section, `BiometricsSettingsPage+<Section>.swift`), so the form
+// and its focus state behave exactly as they would written inline.
+extension BiometricsSettingsPage {
+    var biometricsForm: some View {
+        Form {
+            appleHealthFillSection
+            vo2maxSection
+            bodyWeightSection
+            homeAddressSection
+            hrZonesModeSection
+            maxHRSection
+            restingHRSection
+            lthrSection
+            functionalThresholdPowerSection
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .zenFormBackground()
+        .toolbar { dismissKeyboardToolbar }
+    }
+
+    var dismissKeyboardToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button(String(localized: "Done", bundle: LanguageManager.appBundle)) {
+                isNumericFieldFocused = false
+            }
+        }
+    }
+}

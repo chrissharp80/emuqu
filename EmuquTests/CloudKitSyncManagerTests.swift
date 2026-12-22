@@ -325,14 +325,7 @@ final class CloudKitSyncManagerTests: XCTestCase {
         XCTAssertEqual(decoded.state, session.state, "Session state should survive round-trip")
     }
 
-    // MARK: - Permanent Schema-Error Detection
-    //
-    // Reproduces the exact CKError shapes that appeared in a beta
-    // tester's debug log against the un-promoted production
-    // schema. Without detection, the app retried these errors
-    // every sync cycle (and every RR-collector minute for live backup),
-    // burning battery and stalling the main actor. The detection
-    // helper now short-circuits the whole retry loop.
+    // MARK: - CKError fixtures
 
     private func ckError(_ code: CKError.Code, message: String) -> Error {
         // CKError is a stored-NSError bridge — building from NSError is
@@ -343,65 +336,6 @@ final class CloudKitSyncManagerTests: XCTestCase {
             userInfo: [NSLocalizedDescriptionKey: message]
         )
         return CKError(_nsError: nsError)
-    }
-
-    func testIsPermanentSchemaErrorMatchesProductionUploadFailure() {
-        // From the beta debug log:
-        //   "Cannot create new type HRVSession in production schema"
-        let error = ckError(.serverRejectedRequest, message: "Cannot create new type HRVSession in production schema")
-        XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(error))
-    }
-
-    func testIsPermanentSchemaErrorMatchesPullSideMessage() {
-        // From the beta debug log:
-        //   "Did not find record type: HRVSession"
-        let error = ckError(.serverRejectedRequest, message: "Did not find record type: HRVSession")
-        XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(error))
-    }
-
-    func testIsPermanentSchemaErrorMatchesRawBackupLiveSession() {
-        // Same root cause, different record type — live backup loop.
-        let error = ckError(.serverRejectedRequest, message: "Cannot create new type RawBackup in production schema")
-        XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(error))
-    }
-
-    func testIsPermanentSchemaErrorMatchesMissingIndexMessages() {
-        // Real CloudKit phrasing for a production container
-        // whose record type exists but lacks the queryable/sortable
-        // indexes the pull path's CKQuery needs. Matching on
-        // "indexable" alone lets these slip past the breaker, so the pull
-        // fails silently forever while Settings shows "Up to date".
-        let queryable = ckError(.invalidArguments, message: "Field 'recordName' is not marked queryable")
-        XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(queryable))
-
-        let sortable = ckError(.invalidArguments, message: "Field 'startDate' is not marked sortable")
-        XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(sortable))
-
-        let indexable = ckError(.invalidArguments, message: "Field 'beatCount' is not marked indexable")
-        XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(indexable))
-    }
-
-    func testIsPermanentSchemaErrorRejectsTransientErrors() {
-        let network = ckError(.networkFailure, message: "Network unavailable")
-        XCTAssertFalse(CloudKitSyncManager.isPermanentSchemaError(network))
-
-        let recordChanged = ckError(.serverRecordChanged, message: "newer record on server")
-        XCTAssertFalse(CloudKitSyncManager.isPermanentSchemaError(recordChanged))
-
-        let unknownItem = ckError(.unknownItem, message: "record not found")
-        // unknownItem with a "schema" message is unlikely in practice,
-        // but the bare-error form must NOT match.
-        XCTAssertFalse(CloudKitSyncManager.isPermanentSchemaError(unknownItem))
-    }
-
-    func testIsPermanentSchemaErrorRejectsBareNSError() {
-        // A plain NSError without a CK domain should not match.
-        let nsError = NSError(domain: NSURLErrorDomain, code: -1, userInfo: [NSLocalizedDescriptionKey: "Cannot create new type Whatever in production schema"])
-        // Plain NSError carries the magic string but no CK code wrapper —
-        // helper still recognizes it (we matched on message + tolerant
-        // code path) so future SDK-wrapping changes don't break detection.
-        // This pins the current intent: matching is message-led.
-        XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(nsError))
     }
 
     // MARK: - A failed save, on every upload path
@@ -425,15 +359,18 @@ final class CloudKitSyncManagerTests: XCTestCase {
         XCTAssertTrue(manager.state.pendingUploadIds.contains(id))
     }
 
-    /// A schema the container lacks stops the push and queues nothing: no
-    /// retry this launch can succeed.
-    func testAMissingSchemaStopsThePushWithoutQueueing() async {
+    /// A save the server refused (nonrecoverable, CKError.h) holds that
+    /// session back and lets the push go on, whatever the server's message
+    /// says: the message is never read.
+    func testARefusedSaveHoldsTheSessionBackAndThePushGoesOn() async {
         let id = UUID()
-        let schema = ckError(.serverRejectedRequest, message: "Cannot create new type HRVSession in production schema")
-        let stops = await manager.handleSaveFailure(schema, sessionId: id)
+        let refused = ckError(.serverRejectedRequest, message: "Cannot create new type HRVSession in production schema")
+        let stops = await manager.handleSaveFailure(refused, sessionId: id)
 
-        XCTAssertTrue(stops)
+        XCTAssertFalse(stops)
+        XCTAssertFalse(manager.schemaUnavailable)
         XCTAssertFalse(manager.state.pendingUploadIds.contains(id))
+        XCTAssertEqual(manager.heldBackByServer[id], CKError.Code.serverRejectedRequest.rawValue)
     }
 
     // MARK: - Remote Deletion (GDPR / App Store)
@@ -523,9 +460,9 @@ final class CloudKitSyncManagerTests: XCTestCase {
         // Raw key strings intentionally duplicated here — they pin the
         // persisted format (renaming the constants must not orphan
         // existing users' drip state).
-        let remainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v6.remaining"
-        let initializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v6.initialized"
-        let legacyRemainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v5.remaining"
+        let remainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v8.remaining"
+        let initializedKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v8.initialized"
+        let legacyRemainingKey = "FlowRecovery.cloudkit.hkSanitizeReupload.v7.remaining"
         let defaults = UserDefaults.standard
         // The host's values of all three, the legacy one included, go back
         // afterwards, and a key the host did not have is removed again.
@@ -539,7 +476,7 @@ final class CloudKitSyncManagerTests: XCTestCase {
         manager.deletion.clearSanitizeDripState()
 
         XCTAssertNil(defaults.stringArray(forKey: legacyRemainingKey),
-                     "The v5 drip's list must go too")
+                     "The v7 drip's list must go too")
 
         XCTAssertNil(defaults.stringArray(forKey: remainingKey),
                      "Remote deletion must clear the drip's remaining-id list — those records no longer exist")
@@ -669,7 +606,6 @@ final class CloudKitSyncManagerTests: XCTestCase {
     /// syncs with: the queue fills while sync is off. Uploaded sessions do.
     func testTheUploadQueueIsNotAccountBookkeeping() {
         preserveTheZoneFlagsAndLastSync()
-        let manager = CloudKitSyncManager.shared
         manager.resetLocalSyncState()
         defer { manager.resetLocalSyncState() }
 
@@ -677,28 +613,6 @@ final class CloudKitSyncManagerTests: XCTestCase {
         XCTAssertFalse(manager.hasAccountBookkeeping, "a queued upload counted as another account's bookkeeping")
         manager.state.markUploaded(UUID())
         XCTAssertTrue(manager.hasAccountBookkeeping)
-    }
-
-    func testIsPermanentSchemaErrorUnwrapsPartialFailures() {
-        // CloudKit batch operations wrap per-item errors inside
-        // `partialErrorsByItemID`. The detection must look inside.
-        let innerNSError = NSError(
-            domain: CKErrorDomain,
-            code: CKError.Code.serverRejectedRequest.rawValue,
-            userInfo: [NSLocalizedDescriptionKey: "Cannot create new type HRVSession in production schema"]
-        )
-        let innerCKError = CKError(_nsError: innerNSError)
-        let recordID = CKRecord.ID(recordName: "test", zoneID: CKRecordZone.ID(zoneName: "z", ownerName: CKCurrentUserDefaultName))
-        let outerNSError = NSError(
-            domain: CKErrorDomain,
-            code: CKError.Code.partialFailure.rawValue,
-            userInfo: [
-                NSLocalizedDescriptionKey: "Partial failure",
-                CKPartialErrorsByItemIDKey: [recordID: innerCKError]
-            ]
-        )
-        let outer = CKError(_nsError: outerNSError)
-        XCTAssertTrue(CloudKitSyncManager.isPermanentSchemaError(outer))
     }
 }
 
@@ -801,19 +715,19 @@ extension CloudKitSyncManagerTests {
             ensureZone: { throw failure.error }, confirmAccount: { true }, zoneGone: {}
         )
         let points = [RRPoint(t_ms: 0, rr_ms: 1000)]
-        let before = await liveBackupProblems()
+        let start = Date()
 
         await backup.upload(sessionId: UUID(), points: points, recordingStart: Date(), deviceId: nil, force: true)
         await backup.upload(sessionId: UUID(), points: points, recordingStart: Date(), deviceId: nil, force: true)
-        let afterRealFailures = await liveBackupProblems()
-        XCTAssertEqual(afterRealFailures - before, 1, "a real failure is reported once per run")
+        let afterRealFailures = await liveBackupProblems(since: start)
+        XCTAssertEqual(afterRealFailures, 1, "a real failure is reported once per run")
 
         for code in [CKError.Code.networkUnavailable, .notAuthenticated] {
             failure.error = CKError(code)
             await backup.upload(sessionId: UUID(), points: points, recordingStart: Date(), deviceId: nil, force: true)
         }
-        let afterOutsideCauses = await liveBackupProblems()
-        XCTAssertEqual(afterOutsideCauses - before, 1, "no network or no iCloud account is not a problem")
+        let afterOutsideCauses = await liveBackupProblems(since: start)
+        XCTAssertEqual(afterOutsideCauses, 1, "no network or no iCloud account is not a problem")
     }
 
     /// A success ends the run of failures, so the next one is reported again.
@@ -826,11 +740,14 @@ extension CloudKitSyncManagerTests {
         XCTAssertEqual(episode.entry(for: CKError(.serverRejectedRequest)), .problem)
     }
 
-    /// Recent Problems entries about a live-backup upload, once the logger's
-    /// main-queue hop has filed what was logged before this call.
-    private func liveBackupProblems() async -> Int {
+    /// Recent Problems entries about a live-backup upload logged from
+    /// `start` on, once the logger's main-queue hop has filed what was logged
+    /// before this call. Counting only this test's entries keeps the count
+    /// apart from the host's own and from the catalog's cap.
+    private func liveBackupProblems(since start: Date) async -> Int {
         await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
-        return AppDependencies.current.app.debugLogger.errorCatalog.filter { $0.message.contains("Live backup upload failed") }.count
+        return AppDependencies.current.app.debugLogger.errorCatalog
+            .filter { $0.timestamp >= start && $0.message.contains("Live backup upload failed") }.count
     }
 }
 

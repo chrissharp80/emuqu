@@ -25,6 +25,13 @@ struct ConnectionPanel: View {
         .cornerRadius(12)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Device connection", bundle: LanguageManager.appBundle))
+        // A scan started from this panel ends when the panel goes.
+        .onDisappear { stopScanOnLeave() }
+    }
+
+    private func stopScanOnLeave() {
+        guard polarManager.connectionState == .scanning else { return }
+        polarManager.sensorActions.stopFinding()
     }
 
     @ViewBuilder
@@ -53,7 +60,7 @@ struct ConnectionPanel: View {
 
     private var cancelConnectionButton: some View {
         Button {
-            polarManager.discovery.cancelConnection()
+            polarManager.sensorActions.abandonConnect()
         } label: {
             Text(String(localized: "Cancel", bundle: LanguageManager.appBundle))
         }
@@ -209,8 +216,8 @@ private struct ConnectionPanelDisconnected: View {
         ForEach(filteredKnownDevices) { device in
             KnownDeviceRow(
                 device: device,
-                onConnect: { polarManager.discovery.connect(deviceId: device.id) },
-                onRemove: { polarManager.pairings.removeKnownDevice(id: device.id) }
+                onConnect: { polarManager.sensorActions.pair(deviceId: device.id) },
+                onRemove: { polarManager.sensorActions.forget(deviceId: device.id) }
             )
         }
         scanButton
@@ -220,7 +227,7 @@ private struct ConnectionPanelDisconnected: View {
 
     private var scanButton: some View {
         Button {
-            polarManager.discovery.startScanning()
+            polarManager.sensorActions.findStraps()
         } label: {
             Label(String(localized: "Scan for Devices", bundle: LanguageManager.appBundle), systemImage: "antenna.radiowaves.left.and.right")
                 .frame(maxWidth: .infinity)
@@ -273,7 +280,7 @@ private struct ConnectionPanelScanning: View {
             }
             discoveredDeviceList
             Button {
-                polarManager.discovery.stopScanning()
+                polarManager.sensorActions.stopFinding()
             } label: {
                 Text(String(localized: "Stop Scanning", bundle: LanguageManager.appBundle))
             }
@@ -304,7 +311,7 @@ private struct ConnectionPanelScanning: View {
 
     private func discoveredDeviceRow(_ device: PolarManager.DiscoveredDevice) -> some View {
         Button {
-            polarManager.discovery.connect(deviceId: device.id)
+            polarManager.sensorActions.pair(deviceId: device.id)
         } label: {
             discoveredDeviceLabel(device)
         }
@@ -371,7 +378,7 @@ private struct ConnectionPanelConnected: View {
 
     private var disconnectSection: some View {
         Button {
-            polarManager.discovery.disconnect()
+            polarManager.sensorActions.dropLink()
         } label: {
             Text(String(localized: "Disconnect", bundle: LanguageManager.appBundle))
         }

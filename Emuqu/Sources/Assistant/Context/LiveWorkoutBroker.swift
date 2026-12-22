@@ -43,7 +43,7 @@ final class LiveWorkoutBroker: Sendable {
         var lastUpdate: Date?
         var samplesProvider: SamplesProvider?
         /// The provider's answer at the last publish.
-        var samples: [WorkoutSample] = []
+        var samples = LiveWorkoutSamples.empty
     }
     /// Provider for the recorder's recent-sample buffer, which lives on the
     /// main actor. The broker asks it once per `publish` (the recorder's
@@ -53,7 +53,7 @@ final class LiveWorkoutBroker: Sendable {
     /// samples from any thread without touching main-actor state. The
     /// buffer is a copy-on-write array, so keeping it costs a reference.
     /// `@MainActor`, like the buffer it reads and the only caller, `publish`.
-    typealias SamplesProvider = @MainActor @Sendable () -> [WorkoutSample]
+    typealias SamplesProvider = @MainActor @Sendable () -> LiveWorkoutSamples
 
     /// The app publishes to `shared` through its container. A container built
     /// for a test may hold a broker of its own
@@ -66,7 +66,7 @@ final class LiveWorkoutBroker: Sendable {
     @MainActor
     func publish(_ snapshot: AssistantContext.LiveWorkoutSnapshot) {
         let provider = lock.withLock { state in state.samplesProvider }
-        let samples = provider?() ?? []
+        let samples = provider?() ?? LiveWorkoutSamples.empty
         lock.withLock { state in
             state.snapshot = snapshot
             state.lastUpdate = Date()
@@ -94,7 +94,7 @@ final class LiveWorkoutBroker: Sendable {
             state.snapshot = nil
             state.lastUpdate = nil
             state.samplesProvider = nil
-            state.samples = []
+            state.samples = LiveWorkoutSamples.empty
         }
     }
 
@@ -115,7 +115,38 @@ final class LiveWorkoutBroker: Sendable {
     /// AI's request. Safe from any thread: it reads only the lock. Returns
     /// empty when no workout is active.
     func currentSamples() -> [WorkoutSample] {
+        lock.withLock { state in state.samples.rows }
+    }
+
+    /// The rows and which of them the Apple Watch or the pedometer measured,
+    /// as of the last publish, read together (`LiveWorkoutFeed`).
+    func currentLiveSamples() -> LiveWorkoutSamples {
         lock.withLock { state in state.samples }
+    }
+}
+
+/// The recorder's per-second rows as of one publish, which of them carry
+/// the Apple Watch's wrist heart rate rather than the strap's
+/// (`WorkoutCapture.wristHROffsets`), and which the iPhone pedometer's
+/// distance or a pace measured from it (`WorkoutCapture.pedometerOffsets`).
+struct LiveWorkoutSamples: Sendable {
+    let rows: [WorkoutSample]
+    let wristHROffsets: Set<Int>
+    var pedometerOffsets: Set<Int> = []
+
+    /// No rows: nothing records.
+    static let empty = LiveWorkoutSamples(rows: [], wristHROffsets: [])
+
+    /// The rows a provider that may train on its input is given: without the
+    /// Apple Watch's wrist heart rate, the distance and pace the pedometer
+    /// measured with the METs banded from that pace, and the cadence
+    /// (`HealthDataShaping`).
+    func withoutAppleHealthReadings() -> [WorkoutSample] {
+        rows.map { row in
+            let shown = wristHROffsets.contains(row.offsetSec) ? row.withHeartRate(nil) : row
+            let measured = pedometerOffsets.contains(row.offsetSec) ? shown.withoutDistanceAndPace() : shown
+            return measured.withoutCadence()
+        }
     }
 }
 

@@ -3,7 +3,7 @@ import Foundation
 // The projection half of `TrainingLoadNamespace`: the forward-looking
 // facts (recovery hours, days-until-fresh, race predictions, pace zones).
 // The load snapshot facts — CTL / ATL / TSB / ACWR and the per-period
-// rollups — are in `SessionFacts.swift`.
+// rollups — are in `TrainingLoadFacts.swift`.
 
 extension TrainingLoadNamespace {
     /// Forward-looking projections derived from the same load model.
@@ -54,7 +54,7 @@ extension TrainingLoadNamespace {
                 guard let cutoff = cal.date(byAdding: .day, value: -7, to: services.now) else {
                     return .missing(reason: .internalError)
                 }
-                let samples = services.trainingMetricsCache.samplesSince(cutoff)
+                let samples = services.trainingMetrics.days(since: cutoff)
                 guard !samples.isEmpty else {
                     return .missing(reason: .notRecorded, detail: "cache cold — no daily samples")
                 }
@@ -81,7 +81,7 @@ extension TrainingLoadNamespace {
         guard let start = Calendar.current.date(byAdding: .day, value: -28, to: now) else {
             return .missing(reason: .internalError)
         }
-        let samples = services.trainingMetricsCache.samplesSince(start)
+        let samples = services.trainingMetrics.days(since: start)
         guard !samples.isEmpty else {
             return .missing(reason: .notRecorded, detail: "cache cold — no daily samples")
         }
@@ -178,7 +178,7 @@ extension TrainingLoadNamespace {
     /// `training.race_predictions` resolves on the main actor, mid-workout
     /// too, and decoding a years-deep archive there stalls the recorder.
     nonisolated private func racePredictions(for sport: Sport) -> [Double: RaceTimePrediction.Prediction] {
-        let workouts = archive.store.entries.filter { $0.sessionType == .workout }
+        let workouts = archive.entries.filter { $0.sessionType == .workout }
         let cutoff = services.now.addingTimeInterval(-RaceTimePrediction.recentWindowDays * 86_400)
         let recent = loadSessions(workouts.filter { $0.date >= cutoff })
         let fromRecent = RaceTimePrediction.predictWithBasis(from: recent, sport: sport)
@@ -255,7 +255,7 @@ extension TrainingLoadNamespace {
     /// rather than decrypting the whole history.
     private func recentWorkouts(of sport: Sport, limit: Int) -> [HRVSession] {
         var out: [HRVSession] = []
-        for entry in archive.store.entries.filter({ $0.sessionType == .workout }).sorted(by: { $0.date > $1.date }) {
+        for entry in archive.entries.filter({ $0.sessionType == .workout }).sorted(by: { $0.date > $1.date }) {
             guard out.count < limit else { break }
             guard let session = archive.retrieveLightweightOrLog(entry.sessionId),
                   session.workoutMetadata?.sport == sport else { continue }

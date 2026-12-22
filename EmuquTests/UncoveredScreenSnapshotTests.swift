@@ -28,8 +28,9 @@ import XCTest
 /// alone. The check still builds and draws each whole screen.
 @MainActor
 final class UncoveredScreenSnapshotTests: XCTestCase {
-    /// Fresh-install settings for every render (restored afterwards), so
-    /// the pictures do not depend on the host's settings.
+    /// Settings of the test's own on fresh-install defaults for every test
+    /// (`useDefaultSettings`), so the pictures do not depend on the host's
+    /// settings and the host's are never written.
     override func setUp() async throws {
         try await super.setUp()
         useDefaultSettings()
@@ -39,7 +40,7 @@ final class UncoveredScreenSnapshotTests: XCTestCase {
     private func hosted(_ view: some View) -> some View {
         NavigationStack { view }
             .environment(SnapshotFixtures.collector())
-            .environment(SettingsManager.shared)
+            .environment(AppDependencies.current.app.settingsManager)
             .environment(StoreKitManager.shared)
             .environment(LanguageManager.shared)
             .environment(SnapshotFixtures.syncManager())
@@ -210,7 +211,8 @@ final class UncoveredScreenSnapshotTests: XCTestCase {
             morningCoordination: MorningCoordination(),
             streamingLifecycle: StreamingLifecycle(),
             sessionState: SessionState(),
-            settingsManager: SettingsManager.shared,
+            settingsManager: AppDependencies.current.app.settingsManager,
+            screenWake: ScreenWakeController(setIdleTimerDisabled: { _ in }, screen: { nil }),
             isActivelyRecording: false,
             isBatteryLow: false,
             isBatteryCritical: false,
@@ -280,7 +282,7 @@ extension UncoveredScreenSnapshotTests {
     func testSampleDataFitsThePhoneStack() { check(SampleDataPage(), "sample-data") }
     func testTermsOfUseFitsThePhoneStack() { check(TermsOfUseView(), "terms") }
     func testTrialReminderFitsThePhoneStack() { check(TrialReminderView(onEvent: { _ in }), "trial-reminder") }
-    func testAvatarPickerFitsThePhoneStack() { check(AvatarPickerView(settingsManager: SettingsManager.shared), "avatar-picker") }
+    func testAvatarPickerFitsThePhoneStack() { check(AvatarPickerView(settingsManager: AppDependencies.current.app.settingsManager), "avatar-picker") }
 
     func testLongestLicenseFitsThePhoneStack() throws {
         let longest = try XCTUnwrap(OpenSourceLicenseTexts.documents.max { $0.text.count < $1.text.count })

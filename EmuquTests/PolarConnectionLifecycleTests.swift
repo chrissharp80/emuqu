@@ -22,12 +22,12 @@ final class PolarConnectionLifecycleTests: XCTestCase {
         recordingOnDevice: Bool = true
     ) -> PolarManager {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        manager.connectForTest(id: deviceId, type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.markReady(.heartRate)
         manager.linkState.readiness.markReady(.h10Recording)
         manager.linkState.feedStatus = .live
-        if streaming { manager.stream.prepareStreamingStateForTesting() }
+        if streaming { manager.stream.beginForTest() }
         manager.deviceRecording.isRecordingOnDevice = recordingOnDevice
         manager.deviceRecording.recordingState = .recording
         manager.linkState.batteryLevel = 88
@@ -330,7 +330,7 @@ final class PolarConnectionLifecycleTests: XCTestCase {
     /// own guard decide.
     func testASummaryWithoutAFeatureLeavesItUnconfirmed() {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "H10-ABC123", type: .h10)
+        manager.connectForTest(id: "H10-ABC123", type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.linkEvents.apply(.readinessSummary(deviceId: "H10-ABC123", ready: [.heartRate], unavailable: [.offlineRecording]))
 
@@ -344,7 +344,7 @@ final class PolarConnectionLifecycleTests: XCTestCase {
     /// Waiting for a feature resumes on the report itself, not on a timer.
     func testAWaiterResumesWhenTheFeatureIsReported() async {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "H10-ABC123", type: .h10)
+        manager.connectForTest(id: "H10-ABC123", type: .h10)
         manager.linkState.readiness.linkEstablished()
 
         let waiter = Task { @MainActor in
@@ -369,7 +369,7 @@ final class PolarConnectionLifecycleTests: XCTestCase {
     /// confirms the feature.
     func testANotReadyRefusalIsRetriedAndSuccessConfirmsTheFeature() async throws {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "H10-ABC123", type: .h10)
+        manager.connectForTest(id: "H10-ABC123", type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.settleWithoutSummary()
         var attempts = 0
@@ -388,7 +388,7 @@ final class PolarConnectionLifecycleTests: XCTestCase {
     /// Any other error is the operation's own and is not retried.
     func testAnOperationsOwnErrorIsNotRetried() async {
         let manager = PolarManager()
-        manager.setConnectedDeviceForTesting(id: "H10-ABC123", type: .h10)
+        manager.connectForTest(id: "H10-ABC123", type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.markReady(.h10Recording)
         var attempts = 0

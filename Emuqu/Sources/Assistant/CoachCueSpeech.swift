@@ -6,10 +6,10 @@ import Foundation
 /// interjections (interval calls, the post-workout recovery line).
 ///
 /// Each line claims the workout-cue audio session before it is spoken, as
-/// `BackgroundAudioManager` asks of every spoken workout cue: `beginCue()`
-/// runs off the main actor (activation can block for seconds after a phone
-/// call), the line is handed to the conversation's speech output once the
-/// session is up, and
+/// `BackgroundAudioManager` asks of every spoken workout cue: `activateCue()`
+/// activates the session on the cue manager's own queue and resumes here
+/// once it is up (activation can take seconds after a phone call), the line
+/// is handed to the conversation's speech output then, and
 /// the line's finish or cancel callback ends its hold (`lineEnded(_:)`). With
 /// voice chat idle that activates the session for the line and deactivates
 /// it afterwards, so other apps' audio is told to resume; with voice chat on,
@@ -83,12 +83,12 @@ final class CoachCueSpeech {
 
     /// One line at a time, in order: claim, then speak. A line dropped while
     /// its claim came up (`stopAll`) gives its hold straight back. A line
-    /// whose claim failed (`beginCue()` returned nil) is skipped, as when the
+    /// whose claim failed (`activateCue()` returned nil) is skipped, as when the
     /// speech output refuses it.
     private func claimAndSpeakWaitingLines() async {
         let manager = audio()
         while let next = waiting.first {
-            let token = await Task.detached(priority: .userInitiated) { manager.beginCue() }.value
+            let token = await manager.activateCue()
             guard let line = waiting.first, line.utterance === next.utterance else {
                 _ = token.map(manager.endCue)
                 continue

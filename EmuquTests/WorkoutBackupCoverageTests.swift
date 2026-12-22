@@ -16,6 +16,8 @@ final class WorkoutBackupCoverageTests: XCTestCase {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
                 archive: SessionArchive(directory: directory.appendingPathComponent("archive", isDirectory: true)),
+                rawBackup: TestCollectorStores.rawBackup(in: directory),
+                baselineTracker: TestCollectorStores.baselineTracker(in: directory),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )
@@ -76,7 +78,7 @@ final class WorkoutBackupCoverageTests: XCTestCase {
     /// A workout whose oldest rows left memory is saved with all of them,
     /// their wrist-HR marks and their power readings.
     func testACappedWorkoutSavedNormallyKeepsAllSamples() async throws {
-        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
         var session = HRVSession(sessionType: .workout)
         session.workoutMetadata = WorkoutMetadata(sport: .crossFit)
         let start = Date().addingTimeInterval(-2_400)

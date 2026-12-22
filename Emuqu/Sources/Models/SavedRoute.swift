@@ -50,14 +50,33 @@ struct SavedRoute: Codable, Identifiable, Equatable, Hashable {
     /// time the user runs the loop.
     var enrichedClimbs: [Route.Climb]?
 
+    /// True when the polyline is a route read from an Apple Watch workout in
+    /// Apple Health (`WorkoutMetadata.routeFromAppleHealth` of the workout it
+    /// was saved from); false for a route the phone recorded or a trail. Nil
+    /// for a route saved before where it came from was kept: a route saved
+    /// from a workout whose route a crash recovery read from the Watch looks
+    /// the same, and the route records no workout to tell by. Such a route,
+    /// and one marked true, is not given to a provider that may train on its
+    /// input (`mayBeFromAppleHealth`, `HealthDataShaping.savedRoutes`).
+    var routeFromAppleHealth: Bool?
+
+    /// Whether the polyline is, or may be, a route read from Apple Health:
+    /// marked so, or saved without saying (`routeFromAppleHealth`).
+    var mayBeFromAppleHealth: Bool {
+        routeFromAppleHealth != false
+    }
+
     /// Decode the polyline into a runnable `Route` (with climbs detected
     /// and cumulative distances baked in). Lazy because the live workout
     /// only needs this once per session — at the moment recognition fires.
     /// If `enrichedClimbs` is present, it replaces the freshly-detected
-    /// climbs so the road-name annotations land in the live topology.
+    /// climbs so the road-name annotations land in the live topology. The
+    /// route is marked from Apple Health when this one may be
+    /// (`mayBeFromAppleHealth`).
     func toRoute() -> Route {
         let track = GPXExporter.decode(polyline: encodedPolyline, startDate: createdAt)
-        let route = Route.fromGPX(name: name, track: track, segmentStarts: segmentStarts ?? [])
+        var route = Route.fromGPX(name: name, track: track, segmentStarts: segmentStarts ?? [])
+        route.fromAppleHealth = mayBeFromAppleHealth
         guard let enriched = enrichedClimbs, !enriched.isEmpty else { return route }
         // Replace the auto-detected climbs with the enriched ones; the
         // rest of the Route (trackpoints, cumulative distances, totals)
@@ -71,13 +90,16 @@ struct SavedRoute: Codable, Identifiable, Equatable, Hashable {
             totalDistanceMeters: route.totalDistanceMeters,
             totalAscentMeters: route.totalAscentMeters,
             totalDescentMeters: route.totalDescentMeters,
-            segmentStarts: route.segmentStarts
+            segmentStarts: route.segmentStarts,
+            fromAppleHealth: mayBeFromAppleHealth
         )
     }
 
     /// Build a SavedRoute from a finished workout. Pulls the encoded
     /// polyline straight off the metadata — no re-encoding — so save is
-    /// fast even on a long route.
+    /// fast even on a long route. It records where the route came from: from
+    /// Apple Health when the workout's route was read from there, else the
+    /// phone's.
     static func from(session: HRVSession, name: String) -> SavedRoute? {
         guard let meta = session.workoutMetadata else { return nil }
         guard let polyline = meta.gpsPolyline else { return nil }
@@ -95,7 +117,8 @@ struct SavedRoute: Codable, Identifiable, Equatable, Hashable {
             totalAscentMeters: route.totalAscentMeters,
             totalDescentMeters: route.totalDescentMeters,
             climbCount: route.climbs.count,
-            segmentStarts: route.segmentStarts
+            segmentStarts: route.segmentStarts,
+            routeFromAppleHealth: meta.routeMayBeFromAppleHealth
         )
     }
 }

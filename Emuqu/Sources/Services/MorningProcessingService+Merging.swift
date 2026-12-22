@@ -466,7 +466,7 @@ extension MorningProcessingService {
             ),
             // Use training context from analysis result, or the one passed in
             trainingContext: result.trainingContext ?? trainingContext,
-            config: settings.scoringConfig,
+            config: settings.scoringConfig.frozen(session.scoreBreakdown?.scoredWith),
             // The baseline HRV stands in for a night the gate marked
             // untrustworthy, as acceptance does; the staleness term is
             // measured from the night itself, so a repaired past night is

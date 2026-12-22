@@ -42,6 +42,9 @@ struct FloLiveSnapshots {
         place(&live, truth: truth)
         live.routeTopology = topology(row, truth: truth)
         live.weather = weather(at: now)
+        // The scenario's distance and pace come from its GPS track, as the
+        // recorder marks an outdoor run whose GPS leads.
+        live.distanceSources = LiveDistanceSources(current: .gps, paceFromPedometer: false, rowsIncludePedometer: false)
         zones(&live, rows: rows)
         if !row.strapOk {
             live.heartRateFromWatch = true
@@ -65,6 +68,9 @@ struct FloLiveSnapshots {
     private func place(_ live: inout AssistantContext.LiveWorkoutSnapshot, truth: FloLiveScenario.Truth?) {
         live.recognizedRouteName = scenario.route.name
         live.recognizedRouteWasAutoDetected = true
+        // The scenario's route stands in for one saved from a phone-recorded
+        // workout, not one read from Apple Health.
+        live.routeFromAppleHealth = false
         live.routeTotalDistanceMeters = scenario.route.lengthM
         live.routeClimbCount = 1
         live.currentRoadName = truth.flatMap { $0.road.isEmpty ? nil : $0.road }

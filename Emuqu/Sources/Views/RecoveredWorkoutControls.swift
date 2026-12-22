@@ -264,7 +264,9 @@ fileprivate extension RecoveredRouteFromWatchButton {
             message = Self.routeRecoveryMessage(result)
         }
     }
+}
 
+extension RecoveredRouteFromWatchButton {
     static func routeRecoveryMessage(_ result: SessionRecoveryCoordinator.WatchRouteRecoveryResult) -> String {
         switch result {
         case let .recovered(meters):
@@ -273,6 +275,8 @@ fileprivate extension RecoveredRouteFromWatchButton {
             return String(format: NSLocalizedString("Distance recovered from Apple Health — now %@. (No GPS route was recorded, so the map still shows only the part the phone captured.)", bundle: LanguageManager.appBundle, comment: ""), distanceText(meters))
         case .noRoute:
             return String(localized: "Apple Health has no extra distance for this workout's time window.", bundle: LanguageManager.appBundle)
+        case .healthUnanswered:
+            return String(localized: "Apple Health couldn't be read just now. Try again.", bundle: LanguageManager.appBundle)
         case .failed:
             return String(localized: "Couldn't recover — try again.", bundle: LanguageManager.appBundle)
         }

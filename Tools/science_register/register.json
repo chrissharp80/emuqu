@@ -22,7 +22,7 @@
     "lowBloodOxygenPenalty": "The localized text of the SpO2 penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score; the penalty itself is spo2-flat-penalty.",
     "missingSleepPenalty": "The localized text of the missing-sleep penalty line (ScoreBreakdownCopy). It reads text only and adjusts no score."
   },
-  "scoring_version": "v3.38.dec2026",
+  "scoring_version": "v3.39.dec2026",
   "entries": [
     {
       "id": "hrv-time-domain-arithmetic",
@@ -86,7 +86,6 @@
       "id": "resting-dfa-a1-reference-band",
       "status": "awaiting-validation",
       "symbols": [
-        "dfaAdjustment",
         "dfaAlpha1Adjustment"
       ],
       "affects": [
@@ -115,7 +114,7 @@
       "id": "pns-sns-gap-readiness",
       "status": "awaiting-validation",
       "symbols": [
-        "ansBalanceAdjustment"
+        "pnsSnsGapReadinessAdjustment"
       ],
       "affects": [
         "readiness score 1-10"
@@ -163,9 +162,7 @@
       "symbols": [
         "rhrAdjustment",
         "cvAdjustment",
-        "baselineStalenessPenalty",
-        "rmssdAdjustment",
-        "absoluteRMSSDAdjustment"
+        "baselineStalenessPenalty"
       ],
       "affects": [
         "recovery score 0-100"
@@ -237,11 +234,13 @@
       "status": "supported-transfer",
       "affects": [
         "workout HRR label",
-        "PDF report classification"
+        "PDF report classification",
+        "which post-Stop readings are stored (all of them, in offset order)"
       ],
-      "evidence": "Cole 1999 (NEJM, n=2428): one-minute recovery <=12 bpm carried relative risk of death 4.0 — but after symptom-limited maximal testing, against a mortality endpoint. Applied here to self-paced sessions, and only to recovery measured from the heart rate at Stop, the reference it was set on.",
+      "evidence": "Cole 1999 (NEJM, n=2428): one-minute recovery <=12 bpm carried relative risk of death 4.0 — but after symptom-limited maximal testing, against a mortality endpoint. Applied here to self-paced sessions, and only to recovery measured from the heart rate at Stop, the reference it was set on. Every reading the capture takes is kept: a heart rate above the rate at Stop is stored as a drop below zero, which the workout card grades in its lowest band and the PDF report and coach report leave ungraded, as a failed capture (the coach report and the spoken line say it as a rise), and a later reading under an earlier one is shown as measured, since Cole 1999 defines recovery as the decrease from the peak to one minute after cessation and a filter on how a reading looks would leave out only the poor ones.",
       "tests": [
-        "EmuquTests/HRRBaselineTests.swift"
+        "EmuquTests/HRRBaselineTests.swift",
+        "EmuquTests/HRRMonotonicDropTests.swift"
       ],
       "allowed_language": "Conventional threshold, with its original context stated."
     },
@@ -374,20 +373,6 @@
       "allowed_language": "A fitness estimate from your workouts, with a range, labeled as estimated, still learning, a starting estimate or anchored by a test. Never a medical measurement, never lab-equivalent, never a diagnosis."
     },
     {
-      "id": "hrr-regression-tolerance",
-      "status": "awaiting-validation",
-      "affects": [
-        "which post-Stop HRR samples are stored (a later reading more than 10 bpm below the best drop is left out)",
-        "workout HRR card",
-        "PDF report HRR rows"
-      ],
-      "evidence": "No published source. HRRCaptureService.regressionToleranceBpm guards an inversion after Stop from movement or a passive-sampler spike, set from one observed case (1-min drop 45 bpm, 2-min drop 24 bpm). Cole 1999 defines recovery from peak exercise to one minute after cessation; whether recovery was measured walking or still is not stated in what has been read, so no movement-based rule replaces it.",
-      "tests": [
-        "EmuquTests/HRRMonotonicDropTests.swift"
-      ],
-      "allowed_language": "A contamination filter, app convention. Never a physiological limit."
-    },
-    {
       "id": "hrr-minimum-stop-rate",
       "status": "awaiting-validation",
       "affects": [
@@ -398,6 +383,107 @@
         "EmuquTests/HRRCaptureServiceTests.swift"
       ],
       "allowed_language": "A capture floor, app convention. Never a clinical threshold."
+    },
+    {
+      "id": "pns-sns-gap-recovery",
+      "status": "awaiting-validation",
+      "affects": [
+        "recovery score 0-100 (HRV factor: -6, -3, 0 or +2 points)",
+        "the PNS-SNS line of the HRV factor's breakdown"
+      ],
+      "evidence": "RecoveryScoreCalculator.pnsSnsGapRecoveryAdjustment: PNS index minus SNS index below -1.5 takes 6 points off the HRV factor, below -0.5 takes 3, at +1.5 or above adds 2, nothing in between (RecoveryScoreConstants.HRVAdjustments). The two indices are this app's equal-thirds composites of the inputs Kubios publishes (StressAnalysis, PNS / SNS note); the gap, its bands and its points are ours. The gap has never been validated against any autonomic measure. A separate rule on the same gap adjusts the legacy 1-10 readiness (pns-sns-gap-readiness).",
+      "tests": [
+        "EmuquTests/RecoveryScoreCalculatorTests.swift"
+      ],
+      "symbols": [
+        "pnsSnsGapRecoveryAdjustment"
+      ],
+      "allowed_language": "Composite of two derived numbers. Never autonomic balance or dominance."
+    },
+    {
+      "id": "legacy-readiness-score",
+      "status": "awaiting-validation",
+      "affects": [
+        "legacy 1-10 readiness stored on each analysis",
+        "the HRV factor of a night with no usable RMSSD (readiness x 10)",
+        "which reading holds a night's baseline slot when two readings of one night compete (BaselineTracker+NightReplacement compares their readiness)"
+      ],
+      "evidence": "StressAnalysis.computeReadinessScore: from a neutral start, an RMSSD-to-baseline ratio band (or, with no baseline, absolute RMSSD bands raised for a VO2max above the fit threshold), a resting DFA a1 band and the PNS-SNS gap each add or take hand-set points (StressNormativeConstants), clamped to 1-10. No source sets any band or point value.",
+      "tests": [
+        "EmuquTests/StressAnalysisTests.swift"
+      ],
+      "symbols": [
+        "readinessRMSSDRatioAdjustment",
+        "readinessAbsoluteRMSSDAdjustment",
+        "readinessDFAAdjustment"
+      ],
+      "allowed_language": "Legacy summary number. Never readiness to train, never a verdict."
+    },
+    {
+      "id": "perceived-readiness-blend",
+      "status": "awaiting-validation",
+      "affects": [
+        "the HRV factor of a night whose recording was unusable and whose baseline stood in, when the user rated how they feel"
+      ],
+      "evidence": "70% the baseline-derived HRV factor, 30% the user's 0-1 rating x 100 (ScoringWeights.PerceivedReadiness, RecoveryScoreCalculator.blendedFactors). The split is ours; no study sets it.",
+      "tests": [
+        "EmuquTests/ScoringCharacterizationTests.swift"
+      ],
+      "symbols": [],
+      "allowed_language": "Blends your own rating in when the reading was unusable. Never a measurement."
+    },
+    {
+      "id": "comeback-weights-80-20-0",
+      "status": "awaiting-validation",
+      "affects": [
+        "recovery score 0-100 at Tier 3 for the 21 days after Comeback mode is switched on, read on each night's own date and frozen with its score"
+      ],
+      "evidence": "HRV 80 / Sleep 20 / Vitals 0 (ScoringWeights.Comeback) for ComebackMode.durationDays = 21 days from the day it is switched on. The weights and the window are ours; no study sets either.",
+      "tests": [
+        "EmuquTests/RecoveryScoreCalculatorTests+Composite.swift",
+        "EmuquTests/NightScoringSettingsTests.swift"
+      ],
+      "symbols": [],
+      "allowed_language": "A user-chosen mode that leaves vitals out of the score. Never a recovery protocol."
+    },
+    {
+      "id": "tier2-double-penalty-dampening",
+      "status": "awaiting-validation",
+      "affects": [
+        "recovery score 0-100 at Tier 2 when the HRV z-score is below -1 and the sleep sub-score below 50"
+      ],
+      "evidence": "The Tier 2 weights move from HRV 70 / Sleep 30 to 85 / 15 (ScoringWeights.Tier2, ScoreDetailBuilder) so poor sleep is not counted again on top of the HRV drop it usually causes. The z and sleep cut-offs and the weights are ours.",
+      "tests": [
+        "EmuquTests/RecoveryScoreCalculatorTests+Composite.swift"
+      ],
+      "symbols": [],
+      "allowed_language": "Product rule. Never a claim about how sleep affects HRV."
+    },
+    {
+      "id": "vitals-subscore-bands",
+      "status": "awaiting-validation",
+      "affects": [
+        "the Vitals factor of the recovery score (15% at Tier 3)"
+      ],
+      "evidence": "The mean of the sub-scores present (VitalsScoring.calculateVitalsScore). Resting HR: 100 at or below the personal baseline, then 10 points per baseline SD above it. Respiratory rate: 100 up to 1 br/min above the personal baseline, then 15 points per br/min; without a baseline 12-18 br/min scores 100, above 18 the same 15 per br/min, below 12 scores 90 (the code cites Park 2017 for the 12-18 range; not read for this entry). Wrist temperature above the personal baseline: up to +0.3 C 100, up to +0.5 C 75, up to +1.0 C 50, above 25; cooler scores 100. All bands and points are ours.",
+      "tests": [
+        "EmuquTests/VitalsScoringTests.swift"
+      ],
+      "symbols": [],
+      "allowed_language": "Deviation from your own baseline, product bands. Never a fever or illness call."
+    },
+    {
+      "id": "foster-monotony-warning",
+      "status": "awaiting-validation",
+      "affects": [
+        "the monotony warning on Load & Trajectory and Training Load"
+      ],
+      "evidence": "Monotony (daily mean / SD) and strain (load x monotony) are Foster 1998's definitions (Med Sci Sports Exerc 30(7):1164-8, doi:10.1097/00005768-199807000-00023, abstract read): a high percentage of illnesses were accounted for when athletes exceeded individually identifiable thresholds, mostly of strain. The abstract states no fixed threshold. The warning's monotony above 2.0, strain above 1600 and the monotony cap of 10 (RecoveryScoreConstants.Training) are this app's.",
+      "tests": [
+        "EmuquTests/FosterMonotonyWarningTests.swift"
+      ],
+      "symbols": [],
+      "allowed_language": "Your week's load was unusually similar day to day. Never an illness prediction."
     }
   ]
 }

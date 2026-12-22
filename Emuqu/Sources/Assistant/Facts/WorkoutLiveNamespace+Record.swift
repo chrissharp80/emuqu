@@ -14,6 +14,8 @@ extension WorkoutLiveNamespace {
     climb_forecast (when the climb ahead, by what it did on earlier passes, will take the heart rate over the limit: climb_distance_meters, expected_rise_bpm, predicted_hr_bpm, limit_bpm, limit_is) \
     and recent_coach_cues (what the spoken coach said lately, with the rule behind it and seconds_ago: the answer to 'why did you tell me that'). \
     Each distance, elevation, pace, speed and temperature comes with a `…_display` in the user's units. \
+    grade_percent is the road's grade where the user is now (negative downhill); alpha1_fit_r2 is the R² of the DFA fit behind α1, how much \
+    of that window's variance the fit explains (low when an ectopic beat or an RR artifact dominated the window). \
     From the user's past GPS workouts, with or without a saved route: `climb_ahead_from_past_workouts` (the next climb this way, and `past_hr_rise_bpm`, what it did to their heart \
     rate) and `this_spot_in_past_workouts` (their pace and HR here before); with `threshold_hr` these answer 'should I ease off before this hill'. \
     Use this when answering any 'what's happening right now' question about the active workout. IMPORTANT for training load: `today_atl` / `today_ctl` / `today_tsb` are the CURRENT values the user sees on their Dashboard — those \

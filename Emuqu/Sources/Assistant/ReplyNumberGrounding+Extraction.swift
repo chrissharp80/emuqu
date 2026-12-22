@@ -98,7 +98,7 @@ extension ReplyNumberGrounding {
                   let score = Double(reply[scoreRange]), let scale = capture(2, of: match, in: reply) ?? capture(3, of: match, in: reply),
                   score <= scale else { return nil }
             let decimals = reply[scoreRange].split(separator: ".").dropFirst().first?.count ?? 0
-            return (whole, StatedNumber(text: String(reply[scoreRange]), value: score, halfStep: 0.5 * pow(10, -Double(decimals)), alternates: []))
+            return (whole, StatedNumber(text: String(reply[scoreRange]), value: score, halfStep: 0.5 * pow(10, -Double(decimals)), alternates: [], spanKind: .score))
         }
     }
 
@@ -110,7 +110,7 @@ extension ReplyNumberGrounding {
                   let seconds = capture(2, of: match, in: reply), seconds < 60,
                   let perRange = Range(match.range(at: 3), in: reply) else { return nil }
             let unit = reply[perRange].lowercased().hasPrefix("mi") ? "/mi" : "/km"
-            return (whole, StatedNumber(text: String(reply[whole]), value: minutes * 60 + seconds, halfStep: 0.5, alternates: [], unit: unit))
+            return (whole, StatedNumber(text: String(reply[whole]), value: minutes * 60 + seconds, halfStep: 0.5, alternates: [], unit: unit, spanKind: .pace))
         }
     }
 
@@ -120,7 +120,7 @@ extension ReplyNumberGrounding {
             guard let whole = Range(match.range, in: reply), let hours = capture(1, of: match, in: reply),
                   let minutes = capture(2, of: match, in: reply) else { return nil }
             let total = hours * 60 + minutes
-            let number = StatedNumber(text: String(reply[whole]), value: total, halfStep: 0.5, alternates: [total / 60, total * 60])
+            let number = StatedNumber(text: String(reply[whole]), value: total, halfStep: 0.5, alternates: [total / 60, total * 60], spanKind: .duration)
             return (whole, number)
         }
     }
@@ -143,9 +143,15 @@ extension ReplyNumberGrounding {
         let after = String(reply[(unitFrom ?? range.upperBound)...].prefix(14))
         let before = String(reply[..<range.lowerBound].suffix(24))
         if isNotAMeasurement(value: value, text: text, before: before, after: after) { return nil }
+        return StatedNumber(text: text, value: value, halfStep: roundingHalfStep(of: text, before: before), alternates: [], unit: unitWord(after: after.lowercased()))
+    }
+
+    /// Half a unit in the last place `text` shows (0.5 for "58", 0.05 for
+    /// "32.0"), or half the step an approximate word before it rounds to
+    /// ("about 820": 5). The verifier holds a claim to the same rounding.
+    static func roundingHalfStep(of text: String, before: String) -> Double {
         let decimals = groundingNormalized(text).split(separator: ".").dropFirst().first?.count ?? 0
-        let step = groundingApproximateStep(text: text, before: before) ?? 0.5 * pow(10, -Double(decimals))
-        return StatedNumber(text: text, value: value, halfStep: step, alternates: [], unit: unitWord(after: after.lowercased()))
+        return groundingApproximateStep(text: text, before: String(before.suffix(24))) ?? 0.5 * pow(10, -Double(decimals))
     }
 
     /// Words that say the number after them is rounded.
@@ -230,7 +236,7 @@ extension ReplyNumberGrounding {
     /// The unit written right after a number: "mi" in "3.96 mi", "%" in
     /// "92%", "km" in "3.96kmです", "/min" in "172/min", "hours" in "7時間"
     /// and in "7 Stunden".
-    private static func unitWord(after text: String) -> String {
+    static func unitWord(after text: String) -> String {
         let trimmed = text.drop { $0 == " " }
         if let written = cjkUnits.first(where: { trimmed.hasPrefix($0.written) }) { return written.unit }
         if let localized = localizedUnit(openingWith: trimmed) { return localized }

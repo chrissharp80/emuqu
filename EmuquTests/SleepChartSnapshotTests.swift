@@ -12,7 +12,7 @@ final class SleepChartSnapshotTests: XCTestCase {
     private func hosted(_ view: some View) -> some View {
         view
             .environment(SnapshotFixtures.collector())
-            .environment(SettingsManager.shared)
+            .environment(AppDependencies.current.app.settingsManager)
     }
 
     /// A plausible night: core-dominant with deep early and REM weighted late,

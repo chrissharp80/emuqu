@@ -27,7 +27,10 @@ extension TrainingHealthQueries {
     /// Emuqu's own exports are left out, as for the load
     /// (`otherSourcesWorkoutPredicate`): the archive holds those sessions,
     /// and an export stays in Health after its session is trashed.
-    func fetchOutdoorWorkoutsForHeat(days: Int) async -> [HeatWorkoutInput] {
+    ///
+    /// Nil when the query failed or timed out, which is not the same as no
+    /// outdoor workouts.
+    func fetchOutdoorWorkoutsForHeat(days: Int) async -> [HeatWorkoutInput]? {
         guard access.isAvailable else { return [] }
         let calendar = Calendar.current
         let end = Date()
@@ -41,10 +44,20 @@ extension TrainingHealthQueries {
                 predicate: predicate,
                 limit: HKObjectQueryNoLimit,
                 sortDescriptors: [sort]
-            ) { _, samples, _ in
-                resolve(Self.heatInputs(from: samples))
+            ) { _, samples, error in
+                resolve(Self.heatInputs(from: samples, unlessFailed: error))
             }
-        } ?? []
+        }
+    }
+
+    /// The outdoor workouts as heat inputs (`heatInputs(from:)`); none when
+    /// the app may not read workouts; nil (logged) for any other error.
+    nonisolated static func heatInputs(from samples: [HKSample]?, unlessFailed error: (any Error)?) -> [HeatWorkoutInput]? {
+        if let error, !answersAsNone(error) {
+            debugLog("[TrainingHealthQueries] Heat workout query failed: \(error.localizedDescription)", level: .warning)
+            return nil
+        }
+        return heatInputs(from: samples)
     }
 
     /// Ghost workouts (under a minute) and indoor sessions are dropped.

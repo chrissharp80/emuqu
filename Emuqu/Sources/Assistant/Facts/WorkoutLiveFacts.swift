@@ -29,10 +29,10 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
     /// Needed by the per-route history baseline tool
     /// (`workout.live.route_history_baseline`) to look up past
     /// sessions tagged with the same `recognizedRouteName`.
-    let archive: SessionArchive
+    let archive: FactArchive
 
     var snapshot: AssistantContext.LiveWorkoutSnapshot? {
-        services.liveWorkoutBroker.currentSnapshot()
+        services.liveWorkoutFeed.snapshot()
     }
 
     func missing(_ detail: String = "no workout active") -> FactValue {
@@ -52,7 +52,7 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
     /// through the registry makes `workout.live.today_readiness`,
     /// `training.load.*`, and the Dashboard share one source of truth.
     func liveTrainingLoad() -> (atl: Double, ctl: Double, tsb: Double)? {
-        guard let load = TrainingLoadRegistry.live(from: services.trainingMetricsCache) else {
+        guard let load = services.trainingMetrics.liveLoad else {
             return nil
         }
         return (load.atl, load.ctl, load.tsb)
@@ -81,8 +81,24 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
         rec.merge(Self.climbForecastFields(s)) { current, _ in current }
         rec.merge(Self.routeAheadFields(s)) { current, _ in current }
         rec.merge(Self.intervalStepFields(s)) { current, _ in current }
-        rec.merge(Self.alpha1BandFields(services.liveWorkoutBroker.currentSamples())) { current, _ in current }
+        rec.merge(Self.alpha1BandFields(services.liveWorkoutFeed.samples())) { current, _ in current }
+        rec.merge(Self.withheldPedometerFields(s)) { _, withheld in withheld }
         return .record(rec)
+    }
+
+    /// In place of each reading the iPhone pedometer measured that this
+    /// provider is not given, the reason (`AppleHealthWithheld`), so the
+    /// model says it was not shared rather than that the user has not moved.
+    static func withheldPedometerFields(_ s: AssistantContext.LiveWorkoutSnapshot) -> [String: FactValue] {
+        guard let withheld = s.withheldPedometerReadings else { return [:] }
+        var rec: [String: FactValue] = [:]
+        if withheld.distanceFromPedometer { rec["distance_meters"] = AppleHealthWithheld.answer("The live distance") }
+        if withheld.paceFromPedometer {
+            rec["current_pace_sec_per_km"] = AppleHealthWithheld.answer("The live pace")
+            rec["current_speed_m_per_s"] = AppleHealthWithheld.answer("The live speed")
+        }
+        if withheld.rowsIncludePedometer { rec["recent_split_paces_sec_per_km"] = AppleHealthWithheld.answer("The split paces") }
+        return rec
     }
 
     /// From the user's past GPS workouts: the climb ahead they agree on
@@ -367,6 +383,7 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
             valueType: "Double"
         ) {
             guard let s = self.snapshot else { return self.missing() }
+            if s.withheldPedometerReadings?.paceFromPedometer == true { return AppleHealthWithheld.answer("The live pace") }
             return s.currentPaceSecPerKm.map { .double($0) } ?? self.missing("pace not yet resolvable")
         }
     }
@@ -378,6 +395,7 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
             valueType: "Double"
         ) {
             guard let s = self.snapshot else { return self.missing() }
+            if s.withheldPedometerReadings?.paceFromPedometer == true { return AppleHealthWithheld.answer("The live speed") }
             return s.currentSpeedMS.map { .double($0) } ?? self.missing("speed not yet resolvable")
         }
     }
@@ -388,7 +406,9 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
             description: "Total distance covered in the active workout, in metres.",
             valueType: "Double"
         ) {
-            self.snapshot.map { .double($0.distanceMeters) } ?? self.missing()
+            guard let s = self.snapshot else { return self.missing() }
+            if s.withheldPedometerReadings?.distanceFromPedometer == true { return AppleHealthWithheld.answer("The live distance") }
+            return .double(s.distanceMeters)
         }
     }
 
@@ -469,7 +489,7 @@ struct WorkoutLiveNamespace: FactNamespaceResolver {
     private var workoutLiveLocationEntry: FactEntry {
         .fixed(
             key: "workout.live.location",
-            description: "Current GPS position + heading + grade. Returns lat / lon / altitude_meters / heading_degrees / grade_percent when a fix is available.",
+            description: "Current GPS position + heading + grade. Returns lat / lon / altitude_meters / heading_degrees / grade_percent (the road's grade where the user is now, negative downhill) when a fix is available.",
             valueType: "Record"
         ) {
             guard let s = self.snapshot else { return self.missing() }

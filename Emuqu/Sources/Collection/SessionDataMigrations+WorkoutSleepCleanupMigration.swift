@@ -18,7 +18,6 @@ extension SessionDataMigrations {
     private static let workoutSleepCleanupKey = "didRunWorkoutSleepCleanup_v1"
 
     func runWorkoutSleepCleanupIfNeeded() async {
-        let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: Self.workoutSleepCleanupKey) else { return }
         // Only workout files are opened, and off the main actor: retrieval
         // decrypts and decodes each one (SessionArchive owns its own lock).
@@ -30,7 +29,7 @@ extension SessionDataMigrations {
         }.value
         // A workout that could not be read or written may still carry the
         // snapshot: leave the flag unset so a later launch tries again.
-        guard Self.endMigrationPass(key: Self.workoutSleepCleanupKey, complete: failed == 0) else {
+        guard Self.endMigrationPass(key: Self.workoutSleepCleanupKey, complete: failed == 0, defaults: defaults) else {
             debugLog("[WorkoutSleepCleanup] Stripped sleepSnapshot from \(cleaned) of \(examined) workouts; \(failed) could not be read or written: retrying next launch", level: .warning)
             return
         }

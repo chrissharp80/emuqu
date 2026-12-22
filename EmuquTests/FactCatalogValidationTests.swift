@@ -23,13 +23,26 @@ import XCTest
 ///      Cache stability depends on this.
 @MainActor
 final class FactCatalogValidationTests: XCTestCase {
-    // Build a registry once per test against an in-memory archive. Tests
-    // only touch schema shape, so the archive can be the shared singleton
-    // — no mutation happens here.
+    /// An empty archive of the test's own, removed in `tearDown`: the host's
+    /// archive and settings are not read.
+    private let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("FactCatalogValidationTests-\(UUID().uuidString)", isDirectory: true)
+
+    override func tearDown() async throws {
+        do {
+            try FileManager.default.removeItem(at: directory)
+        } catch {
+            // swallow-ok: a test that built no archive left no directory.
+        }
+        try await super.tearDown()
+    }
+
+    /// A registry over an empty archive and default settings; the tests
+    /// check its schema, which neither changes.
     private func makeRegistry() -> FactResolverRegistry {
         AppFactResolverFactory.build(
-            archive: .shared,
-            settings: { SettingsManager.shared.settingsSnapshot },
+            archive: SessionArchive(directory: directory),
+            settings: { UserSettings() },
             services: FactServices(.current)
         )
     }

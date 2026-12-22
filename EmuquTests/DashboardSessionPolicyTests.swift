@@ -523,7 +523,9 @@ final class AssistantTodayNightTests: XCTestCase {
             WorkoutSample(offsetSec: $0, heartRate: 150, distanceMeters: Double($0) * 8_000 / 2_400, mets: nil)
         }
         run.workoutMetadata = meta
-        let card = WorkoutStatsCards(session: run, settingsManager: SettingsManager.shared, track: [])
+        let settings = SettingsManager(settingsURL: FileManager.default.temporaryDirectory
+            .appendingPathComponent("DashboardSessionPolicyTests-\(UUID().uuidString)/user_settings.json"))
+        let card = WorkoutStatsCards(session: run, settingsManager: settings, track: [])
 
         guard case let .record(record) = SessionNamespace.fullRecord(for: run, ftp: .none),
               case let .integer(durationSec)? = record["duration_sec"] else {

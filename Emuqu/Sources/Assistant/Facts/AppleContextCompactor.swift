@@ -42,18 +42,21 @@ import Foundation
 /// (string math + array transforms), no shared state, so
 /// nonisolated access is safe.
 enum AppleContextCompactor {
-    /// Apple's hard ceiling per WWDC25 session 248, and the smallest window
-    /// a supported device has.
-    static let contextWindow: Int = 4096
+    /// The smallest window a supported device has (iOS 26's model): the
+    /// floor every budget test plans against, and the window where no model
+    /// can report one.
+    static let minimumWindow: Int = 4096
 
     /// The window of the model on this device, which every budget here is
-    /// planned against: iOS 27's model reports its own (8,192 where
-    /// measured), iOS 26's is `contextWindow`.
+    /// planned against, as the model reports it
+    /// (`SystemLanguageModel.contextSize`, from iOS 26: 8,192 where measured
+    /// on iOS 27). Never below `minimumWindow`, so a model that reports
+    /// nothing usable is planned as the smallest one.
     static let deviceWindow: Int = {
         #if canImport(FoundationModels)
-            if #available(iOS 27, *) { return max(contextWindow, SystemLanguageModel.default.contextSize) }
+            if #available(iOS 26, *) { return max(minimumWindow, SystemLanguageModel.default.contextSize) }
         #endif
-        return contextWindow
+        return minimumWindow
     }()
 
     /// Trip the compaction at 70% of the window. Leaves 30%
@@ -268,7 +271,7 @@ extension AppleContextCompactor {
 
         /// The allowance before a provider has sized the turn.
         static let unsized = ToolOutputAllowance(
-            remaining: AppleContextCompactor.contextWindow / 4,
+            remaining: AppleContextCompactor.minimumWindow / 4,
             perCallCap: Attempt.full.toolOutputCap
         )
 

@@ -164,6 +164,34 @@ A variable used without the include or `source` fails too, since it would expand
 to nothing. Invocations that open no project (`-version`, `-exportArchive`) are
 exempt.
 
+### `check_health_read_errors.sh`
+
+Fails when an Apple Health read can turn a failure into an empty answer. A
+HealthKit query that fails or times out is not "no workouts", "0 steps" or "no
+route"; only an authorization refusal, `errorNoData` or Health missing from the
+device answers a read with none (`TrainingHealthQueries.answersAsNone`).
+
+Two rules, over `Emuqu` and the Watch app:
+
+1. Every result handler of a HealthKit query (`HKSampleQuery`,
+   `HKStatisticsQuery`, `HKAnchoredObjectQuery`, `HKWorkoutRouteQuery` and the
+   other `HK…Query` types, including an `initialResultsHandler` /
+   `statisticsUpdateHandler` / `updateHandler` assigned to a query) is written
+   inline, and its last parameter, the error, is named and read in its body.
+   `_` there, a name the body never reads, or a handler passed by name fails.
+2. A `runBoundedQuery` result is never defaulted to an empty value (`?? 0`,
+   `?? []`, `?? [:]`, `?? false`, `?? ""`, `?? .zero`) right after the call:
+   `nil` is how it says the query timed out.
+
+Lexical, like the other source gates: comments and string literals are blanked
+first, and a result stored first and defaulted later, or a helper that returns
+nil for unanswered and is then defaulted, is not seen.
+
+```bash
+./scripts/check_health_read_errors.sh            # Emuqu and the Watch app
+./scripts/check_health_read_errors.sh Some/Dir   # other roots
+```
+
 ### `remove_swift_file.py`
 
 The inverse of `add_swift_file.py` — strips all four `project.pbxproj` entries

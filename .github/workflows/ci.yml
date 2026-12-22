@@ -311,6 +311,12 @@ jobs:
       - name: CoreMotion handler isolation
         run: ./scripts/check_coremotion_handler_isolation.sh
 
+      # A failed or timed-out Apple Health read is not an empty answer: a
+      # query handler that drops its error, or a bounded query whose timeout
+      # is defaulted to 0 / [] / false, keeps "no workouts" and "0 steps" as data.
+      - name: Apple Health read errors
+        run: ./scripts/check_health_read_errors.sh
+
       # `MainActor.assumeIsolated` traps when the caller is off the main
       # actor and compiles cleanly anyway. The fact catalog holds none (its
       # isolation is compiler-checked); everywhere else is a falling budget.

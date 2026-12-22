@@ -131,3 +131,35 @@ final class SystemNetworkReturnEvents: NetworkReturnEvents {
         monitor = nil
     }
 }
+
+extension StoreKitManager {
+    /// What a verified environment says about the beta-tester route: true for
+    /// production, false for sandbox and Xcode, nil for an environment this
+    /// build does not know.
+    nonisolated static func verifiedProductionInstall(for environment: AppStore.Environment) -> Bool? {
+        switch environment {
+        case .production: true
+        case .sandbox, .xcode: false
+        default: nil
+        }
+    }
+
+    /// What a verified environment says about the developer-install route:
+    /// true for Xcode, false for production, nil for no change. Sandbox
+    /// (TestFlight and App Review alike) is nil: it grants nothing, so a
+    /// reviewer meets the paywall a customer meets. No API tells a reviewer
+    /// from a tester, and the beta cohort is already anchored.
+    nonisolated static func verifiedXcodeInstall(for environment: AppStore.Environment) -> Bool? {
+        switch environment {
+        case .xcode: true
+        case .production: false
+        default: nil
+        }
+    }
+
+    /// Only a build that can be on the store looks the install up. A Debug
+    /// build is already a developer install (`isDebugBuild`), which the
+    /// lookup could grant nothing more, and on a simulator with no Apple
+    /// Account the lookup's sign-in alert takes the app out of the foreground.
+    nonisolated static var looksUpAppTransaction: Bool { !isDebugBuild }
+}

@@ -100,6 +100,24 @@ struct ProviderConsentSheet: View {
         }
     }
 
+    /// Every assistant searches the web through Tavily when a Tavily key is
+    /// saved; without one, through Anthropic with the user's Claude key once
+    /// Claude is set up (`WebSearchService.Route`), whichever assistant asked,
+    /// so every sheet names both. Every query passes `WebSearchQueryScreen`
+    /// first, and on the Claude route it goes in a request of its own
+    /// (`ClaudeWebSearchRelay`). Tavily's terms (May 4, 2026) let it keep
+    /// queries and use them to train AI models.
+    static var webSearchBullet: String {
+        String(localized: """
+            If you've turned on web search and the assistant looks something up, the search query is sent to Tavily \
+            (tavily.com) to fetch results when you've saved a Tavily key, whichever assistant you use. Tavily keeps queries \
+            and may use them to train AI models. Without a Tavily key, if you've set up Claude, the query goes to Anthropic \
+            with your Claude key instead, on its own, without your messages or data, and Anthropic runs the search. Emuqu \
+            refuses a query with a number in figures, or with a number, age or sex in words in English or another language \
+            Emuqu is translated into, so none of your figures, your age or your sex is searched for in those languages.
+            """, bundle: LanguageManager.appBundle)
+    }
+
     /// Location-aware features call free, no-account geo services with the
     /// user's coordinates, truncated (~110 m) before they leave the device for
     /// reverse geocoding. The sheet says "the only places your data goes are
@@ -113,13 +131,6 @@ struct ProviderConsentSheet: View {
             workouts) and OpenTopoData (elevation). Street names come from Apple's geocoder. Place searches and \
             directions use Apple Maps. No account, no Emuqu server; subject to each service's policy.
             """, bundle: LanguageManager.appBundle)
-    }
-
-    /// Claude is the one provider that searches the web on its own side, with
-    /// Anthropic's server tool, so its sheet names that route as well.
-    private static func serverSearchBullets(for provider: ProviderID) -> [String] {
-        guard provider == .anthropic else { return [] }
-        return [String(localized: "If you've turned on web search, Claude can also search the web itself: Anthropic receives the search query and runs the search.", bundle: LanguageManager.appBundle)]
     }
 
     /// What each vendor's current API terms say about training or improving
@@ -194,6 +205,10 @@ struct ProviderConsentSheet: View {
                 With a key from a Google Cloud project that has billing turned on, Google does not use what you send to \
                 improve its products and keeps it only for a limited time to detect misuse. Use a paid key if you choose \
                 Gemini.
+                """, bundle: LanguageManager.appBundle),
+            String(localized: """
+                Because Emuqu can't tell a paid key from a free one, Apple's App Store rules leave it no choice: Gemini is \
+                never sent what Emuqu reads from Apple Health or your iPhone's pedometer.
                 """, bundle: LanguageManager.appBundle)
         ]
     }
@@ -243,8 +258,8 @@ struct ProviderConsentSheet: View {
 // MARK: - What the sheet discloses
 
 /// The sheet's text as data: the view shows these, and
-/// `ProviderConsentTrackerTests` fingerprints them against
-/// `ProviderConsentTracker.consentSchemaVersion`.
+/// `ProviderConsentTrackerTests` fingerprints each provider's against its
+/// version in `ProviderConsentTracker.disclosures`.
 extension ProviderConsentSheet {
     /// A heading and its bullets, as the sheet shows them.
     struct DisclosureSection {
@@ -280,7 +295,7 @@ extension ProviderConsentSheet {
         let bundle = LanguageManager.appBundle
         let residency = residencyNote(for: provider).map { [$0] } ?? []
         return [
-            DisclosureSection(heading: String(localized: "What \(provider.displayName) will see", bundle: bundle), bullets: seenItems),
+            DisclosureSection(heading: String(localized: "What \(provider.displayName) will see", bundle: bundle), bullets: seenItems(for: provider)),
             DisclosureSection(heading: String(localized: "How it leaves your device", bundle: bundle), bullets: howItLeavesItems(for: provider)),
             DisclosureSection(heading: String(localized: "How \(provider.vendorName) may use it", bundle: bundle), bullets: dataUseNotes(for: provider)),
             DisclosureSection(heading: String(localized: "Where your data is processed", bundle: bundle), bullets: residency),
@@ -288,12 +303,46 @@ extension ProviderConsentSheet {
         ].filter { !$0.bullets.isEmpty }
     }
 
-    /// What every hosted provider will see.
-    private static var seenItems: [String] {
-        seenHealthItems + seenPersonalItems
+    /// What `provider` will see: everything for a provider that does not
+    /// train on what it receives; for one that may, the health data Emuqu
+    /// measures and computes itself, and nothing from Apple Health or the
+    /// pedometer (`HealthDataSharing`).
+    private static func seenItems(for provider: ProviderID) -> [String] {
+        switch provider.dataUse {
+        case .notUsedForTraining: seenHealthItems + seenPersonalItems(liveWorkout: liveWorkoutItem)
+        case .mayTrainModels: seenMeasuredHealthItems + seenPersonalItems(liveWorkout: measuredLiveWorkoutItem)
+        }
     }
 
-    /// The health and training data every hosted provider will see.
+    /// The health data Emuqu measures and computes itself, all a provider
+    /// that may train on what it receives is given: the strap's readings,
+    /// the workouts Emuqu recorded as they are shaped for it
+    /// (`HealthDataShaping.session`), the profile values the user entered
+    /// (`HealthDataShaping.settings`) and the figures worked out from them,
+    /// the elevation figures worked out from the barometer, which measure the
+    /// terrain rather than the body (the raw barometer trace is withheld),
+    /// and the scores and load Emuqu computes, which are sent whole although
+    /// they can count Apple Health's sleep and workouts and the pedometer's
+    /// pace (`HealthDataShaping.trainingMetrics` keeps the load figures).
+    private static var seenMeasuredHealthItems: [String] {
+        [
+            String(localized: "Your HRV readings and the heart rate your strap measures", bundle: LanguageManager.appBundle),
+            String(localized: "Your latest and previous recovery scores, with Emuqu's analysis of the latest: likely causes, findings and suggestions", bundle: LanguageManager.appBundle),
+            String(localized: "Your training load (ATL / CTL / TSB) and the workouts recorded in Emuqu", bundle: LanguageManager.appBundle),
+            String(localized: """
+                Your recovery scores and training load can count your Apple Health sleep and workouts and the pace your \
+                iPhone's pedometer measured: Emuqu computes them on your iPhone and sends the results, not those readings
+                """, bundle: LanguageManager.appBundle),
+            String(localized: "Your heart-rate zones and maximum heart rate, and the age, sex, weight and VO2 max you entered in Emuqu yourself", bundle: LanguageManager.appBundle),
+            String(localized: """
+                Your elevation gain and loss, grade and climbs, which Emuqu works out from your iPhone's barometer: they \
+                measure the terrain, not your body. The barometer's own second-by-second readings are not sent
+                """, bundle: LanguageManager.appBundle)
+        ]
+    }
+
+    /// The health and training data a provider that does not train on what
+    /// it receives will see.
     private static var seenHealthItems: [String] {
         [
             String(localized: "Your HRV readings, heart rate, and resting heart rate", bundle: LanguageManager.appBundle),
@@ -306,9 +355,26 @@ extension ProviderConsentSheet {
         ]
     }
 
+    /// The live workout figures a provider that does not train on what it
+    /// receives will see.
+    private static var liveWorkoutItem: String {
+        String(localized: "Your live pace, distance, power, cadence and α1 during a workout, including in the coach's AI-worded interval calls", bundle: LanguageManager.appBundle)
+    }
+
+    /// The live workout figures a provider that may train on what it
+    /// receives will see: no pace or distance the pedometer measured, and a
+    /// foot pod's cadence only (`LiveWorkoutFeed`, `WorkoutAIContext.limited`).
+    private static var measuredLiveWorkoutItem: String {
+        String(localized: """
+            Your live pace and distance from GPS, a foot pod or an indoor trainer, your power, a foot pod's cadence and α1 \
+            during a workout, including in the coach's AI-worded interval calls
+            """, bundle: LanguageManager.appBundle)
+    }
+
     /// The places, memory, notes, contacts and messages every hosted
-    /// provider will see.
-    private static var seenPersonalItems: [String] {
+    /// provider will see, with `liveWorkout`, the live workout figures it is
+    /// given, in its place in the list.
+    private static func seenPersonalItems(liveWorkout: String) -> [String] {
         [
             String(localized: """
                 Your route, current GPS and saved-route names during a workout, including the coach's spoken updates; your \
@@ -317,7 +383,7 @@ extension ProviderConsentSheet {
                 """, bundle: LanguageManager.appBundle),
             String(localized: "Your saved home address and its coordinates, when you ask to be led home", bundle: LanguageManager.appBundle),
             String(localized: "Live weather + reverse-geocoded street name during a workout", bundle: LanguageManager.appBundle),
-            String(localized: "Your live pace, distance, power, cadence and α1 during a workout, including in the coach's AI-worded interval calls", bundle: LanguageManager.appBundle),
+            liveWorkout,
             String(localized: "Facts, notes and to-dos you or the assistant saved to its memory, which can include health conditions", bundle: LanguageManager.appBundle),
             String(localized: "Your notes, tags and morning check-ins on your recordings, which can mention symptoms or mood", bundle: LanguageManager.appBundle),
             String(localized: "The names, email addresses and notes of your saved email contacts, and your default email recipients, when the assistant looks up a contact or writes an email", bundle: LanguageManager.appBundle),
@@ -326,14 +392,14 @@ extension ProviderConsentSheet {
     }
 
     /// How data leaves the device for `provider`, and every other service
-    /// it can reach. Tavily is named so it is not an undisclosed third party
-    /// while the sheet says the only places data goes are the ones it names.
+    /// it can reach. Tavily and Anthropic's search are named so neither is an
+    /// undisclosed third party while the sheet says the only places data goes
+    /// are the ones it names.
     private static func howItLeavesItems(for provider: ProviderID) -> [String] {
         [
             String(localized: "Sent over HTTPS directly to \(provider.vendorName)'s API. No Emuqu server in between.", bundle: LanguageManager.appBundle),
-            String(localized: "Your API key (stored on-device in Keychain) authenticates the request.", bundle: LanguageManager.appBundle)
-        ] + serverSearchBullets(for: provider) + [
-            String(localized: "If you've turned on web search and the assistant looks something up, the search query — which may reference what you asked — is sent to Tavily (tavily.com) to fetch results. Tavily may use queries to improve its search results.", bundle: LanguageManager.appBundle),
+            String(localized: "Your API key (stored on-device in Keychain) authenticates the request.", bundle: LanguageManager.appBundle),
+            webSearchBullet,
             locationServicesBullet,
             String(localized: "Weather data: MET Norway (CC BY 4.0)", bundle: LanguageManager.appBundle),
             String(localized: "Subject to \(provider.vendorName)'s privacy policy — open it below.", bundle: LanguageManager.appBundle),
@@ -360,11 +426,36 @@ extension ProviderConsentSheet {
 
     /// What the app does not share. The second line claims no analytics and
     /// names this screen as the only list of places data goes, since the geo
-    /// services and Tavily are named above.
+    /// services and the search services are named above.
     private static func notSharedItems(for provider: ProviderID) -> [String] {
-        [
+        appleHealthWithheldItems(for: provider) + [
             String(localized: "Apple Intelligence is on-device. To stop sharing with \(provider.vendorName), withdraw consent in Settings → Flo: choosing Apple Intelligence alone still lets Flo use it when Apple Intelligence can't answer.", bundle: LanguageManager.appBundle),
             String(localized: "Emuqu has no analytics SDK and no ad tracking. The only places your data goes are the ones named on this screen.", bundle: LanguageManager.appBundle)
+        ]
+    }
+
+    /// For a provider that may train on what it receives, what it is never
+    /// sent (`HealthDataSharing.withoutAppleHealth`); nothing for the others.
+    /// Memory saved before replies and facts carried a mark
+    /// (`TurnSensitivity`) cannot be told apart from text a model wrote from
+    /// Apple Health data, so none of it is sent.
+    private static func appleHealthWithheldItems(for provider: ProviderID) -> [String] {
+        guard provider.dataUse == .mayTrainModels else { return [] }
+        return [
+            String(localized: """
+                No reading Emuqu takes from Apple Health or your iPhone's pedometer goes to \(provider.displayName): no \
+                sleep, blood oxygen, respiratory rate, wrist temperature, flights, VO2 max, Apple Watch heart rate or workouts \
+                from Apple Health, no steps or the distance, pace, cadence and METs the pedometer measured, no age, sex or \
+                weight filled from Apple Health, and no reply, coach cue or memory written from them. \
+                \(provider.vendorName) may use what it receives to train its models, and Apple's App Store rules (App Review \
+                Guidelines 5.1.2 and 5.1.3) don't let an app give Apple Health or motion data to a company that may mine it, \
+                so Emuqu has no choice here. Ask about those with Apple Intelligence, Claude, ChatGPT or Grok.
+                """, bundle: LanguageManager.appBundle),
+            String(localized: """
+                Facts, notes and to-dos saved to the assistant's memory before this version of Emuqu are not sent to \
+                \(provider.displayName), because Emuqu can't tell which of them were written from Apple Health data, and \
+                Apple's rules then leave it no choice.
+                """, bundle: LanguageManager.appBundle)
         ]
     }
 }

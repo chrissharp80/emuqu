@@ -147,23 +147,27 @@ extension WorkoutRecorder {
         guard shouldFetchDeviceRecording(streamingPoints: streamingPoints, startDate: startDate, stopDate: stopDate) else {
             return StrapAtStop(points: streamingPoints, stopAfterSave: true, droppedByWindow: [])
         }
-        guard await strapIsBackForTransfer() else { return StrapAtStop(points: streamingPoints, stopAfterSave: false, droppedByWindow: []) }
+        let transfer = core.strapRecorder.beginTransfer()
+        defer { core.strapRecorder.endTransfer(transfer) }
+        guard await strapIsBackForTransfer(transfer) else { return StrapAtStop(points: streamingPoints, stopAfterSave: false, droppedByWindow: []) }
         let merged = await mergeWorkoutRRWithDeviceFetch(
-            session: session, streamingPoints: streamingPoints, startDate: startDate, stopDate: stopDate
+            session: session, streamingPoints: streamingPoints, startDate: startDate, stopDate: stopDate, transfer: transfer
         )
         return StrapAtStop(points: merged.points, stopAfterSave: false, droppedByWindow: merged.droppedByWindow)
     }
 
     /// The download and merge for a stream that lacks beats, with the
-    /// downloaded beats the workout window left out.
+    /// downloaded beats the workout window left out. `transfer` is the stop's,
+    /// begun before its reconnect.
     private func mergeWorkoutRRWithDeviceFetch(
         session: HRVSession?,
         streamingPoints: [RRPoint],
         startDate: Date,
-        stopDate: Date
+        stopDate: Date,
+        transfer: StrapTransfer
     ) async -> (points: [RRPoint], droppedByWindow: [RRPoint]) {
         debugLog("[Recorder.finalize] fetching H10 internal RR for workout merge…")
-        guard let recording = await core.strapRecorder.fetchRecordingIfAvailable(recordedSince: startDate),
+        guard let recording = await core.strapRecorder.fetchRecordingIfAvailable(recordedSince: startDate, transfer: transfer),
               !recording.points.isEmpty
         else {
             debugLog("[Recorder.finalize] H10 fetch returned no points — using streaming only (\(streamingPoints.count) beats)")
@@ -190,10 +194,8 @@ extension WorkoutRecorder {
 
     /// The strap is brought back if the link dropped, so it can be
     /// downloaded at all.
-    private func strapIsBackForTransfer() async -> Bool {
-        let recorder = core.strapRecorder
-        recorder.beginTransfer()
-        guard await recorder.reconnectForTransfer() else {
+    private func strapIsBackForTransfer(_ transfer: StrapTransfer) async -> Bool {
+        guard await core.strapRecorder.reconnectForTransfer(transfer) else {
             debugLogExternal("The strap didn't come back after the workout, so its own recording couldn't be stopped or read — using the live stream. The strap keeps recording until it is next connected, when the Record screen offers to recover it.", cause: .strap)
             return false
         }

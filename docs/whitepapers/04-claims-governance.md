@@ -886,7 +886,7 @@ count_for_budget(src):
 | Constants-hash lock, ranking-weight containment | `scripts/check_scoring_governance.sh`, `scripts/lib/scoring_hash.py` (hashing schemes), `.ci/scoring_constants_hash.txt` (baseline), `Emuqu/Sources/Utilities/RecoveryScoreConstants.swift`, `Emuqu/Sources/Analysis/HRVThresholds.swift`, `Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift` |
 | Version string and sentinel | `Emuqu/Sources/Analysis/ScoringVersion.swift` |
 | Version persisted on breakdowns | `Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift`, `Emuqu/Sources/Analysis/VitalsScoring.swift`, `Emuqu/Sources/Storage/CloudSessionPayload.swift` |
-| Version shown | `Emuqu/Sources/Views/RecoveryScoreDetailView+Sections.swift`; legacy breakdown pinned as `unversioned` in `Emuqu/Sources/ViewModels/MorningResultsViewModel.swift` |
+| Version shown | `Emuqu/Sources/Views/RecoveryScoreDetailView+ScoreBreakdown.swift`; legacy breakdown pinned as `unversioned` in `Emuqu/Sources/ViewModels/MorningResultsViewModel.swift` |
 | Version given to the assistant | `Emuqu/Sources/Assistant/Facts/AppFactResolver.swift`, `Emuqu/Sources/Assistant/Context/ContextBuilder.swift` |
 | Score bounds and composite weights (hashed enums) | `Emuqu/Sources/Utilities/Constants.swift` |
 | Science register and gate | `Tools/science_register/register.json`, `scripts/check_science_register.sh`, register floor file in `.ci/` |

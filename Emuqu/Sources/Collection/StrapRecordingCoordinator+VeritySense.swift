@@ -278,6 +278,37 @@ extension StrapRecordingCoordinator {
                 )
             })
         }
+
+        /// The recording keys a Verity Sense lists now; none (logged) when the
+        /// listing cannot be read, so every recording listed after a stop
+        /// counts as new.
+        func verityListedKeys(api: any StrapRadio, deviceId: String) async -> Set<String> {
+            do {
+                return Set(try await Self.listPpiSummary(api: api, deviceId: deviceId).bytes.keys)
+            } catch {
+                debugLog("[PolarManager] Verity Sense listing failed: \(error)")
+                return []
+            }
+        }
+
+        /// After a stop, waits for the sensor to list the recording it just
+        /// closed: a key `before` did not have. Polls the listing
+        /// (`StrapRecordingPolicy.verityListingPolls` times,
+        /// `verityListingPollNanoseconds` apart) and returns early on a
+        /// Cancel; a recording that never appears falls through to the read,
+        /// which reports what it finds.
+        func awaitVerityListing(api: any StrapRadio, deviceId: String, before: Set<String>, transfer: StrapTransfer?) async {
+            let started = Date()
+            for poll in 1 ... StrapRecordingPolicy.verityListingPolls {
+                if transfer?.isCancelled == true || Task.isCancelled { return }
+                if await !verityListedKeys(api: api, deviceId: deviceId).subtracting(before).isEmpty {
+                    debugLog("[MorningTiming] Verity Sense listed the stopped recording after \(Int(Date().timeIntervalSince(started) * 1000))ms (\(poll) polls)")
+                    return
+                }
+                await sleepQuietly(StrapRecordingPolicy.verityListingPollNanoseconds, context: "awaitVerityListing")
+            }
+            debugLog("[MorningTiming] Verity Sense: no new listed recording after the listing wait — reading what is listed")
+        }
     #endif
 }
 

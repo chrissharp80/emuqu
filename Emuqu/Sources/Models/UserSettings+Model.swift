@@ -1,8 +1,9 @@
 import Foundation
 
-// The `UserSettings` value type itself. The enums it is built from (fitness
-// level, training goal, routing mode, units, themes, merge mode) live in
-// `UserSettings.swift`.
+// The `UserSettings` value type itself: its stored settings, their defaults
+// and `init()`. The enums it is built from (fitness level, training goal,
+// routing mode, units, themes, merge mode, biological sex) live in
+// `UserSettings.swift`; its derived values live in `UserSettings+<What>.swift`.
 
 /// User settings for personalized insights and preferences
 struct UserSettings: Codable, Equatable {
@@ -35,14 +36,6 @@ struct UserSettings: Codable, Equatable {
     /// to sleep. Stored as a minute of the day rather than an instant so a
     /// change of time zone keeps the bedtime at the same clock time.
     var expectedBedtimeMinuteOfDay: Int
-
-    /// `expectedBedtimeMinuteOfDay` as a `Date` for the time picker (only its
-    /// hour and minute are meaningful): built in the current calendar on every
-    /// read, so its hour and minute are always the stored clock time.
-    var expectedBedtime: Date {
-        get { Self.wallClockDate(minuteOfDay: expectedBedtimeMinuteOfDay) }
-        set { expectedBedtimeMinuteOfDay = Self.minuteOfDay(newValue) }
-    }
 
     /// Session merge mode: off (no linking), default (4.5h), or custom window
     var sessionMergeMode: SessionMergeMode = .defaultGap
@@ -88,15 +81,6 @@ struct UserSettings: Codable, Equatable {
     /// it themselves.
     var homeAddress: String?
 
-    /// Resolved body weight: the user's entry when set, else the population
-    /// baseline (labelled "est" in the UI so no one mistakes it for a
-    /// measurement). A workout saved with its energy used the weight in
-    /// effect on its date instead (`BodyWeightInEffect`).
-    var effectiveBodyWeightKg: Double {
-        if let kg = bodyWeightKg, kg > 0 { return kg }
-        return BodyWeightInEffect.populationBaselineKg
-    }
-
     /// User's maximum heart rate (bpm). Used for workout HR-zone classification
     /// and voice-coach trigger thresholds. Session-peak HR is not a usable
     /// denominator: it produces output like "Zone 5 at 100 bpm" when the
@@ -119,29 +103,6 @@ struct UserSettings: Codable, Equatable {
     /// accurate* than a tested number (Friel explicitly warns against it)
     /// but good enough to anchor hrTSS comparability across sessions.
     var lactateThresholdHR: Int?
-
-    /// Resolved LTHR — user override, else `effectiveMaxHR` times
-    /// `TrainingLoadSeries.HeartRateAnchors.estimatedLTHRFractionOfMaxHR`, with a 120
-    /// floor.
-    ///
-    /// The 120 floor binds only for a max HR under 137: a low user-entered
-    /// value, or the formula's 130 bpm floor (about age 111 and over). The
-    /// derived max is clamped to 130-220 (180 without a birthday), so without
-    /// an override the result lands at 120-193.
-    /// Deliberately not raised to 160, because LTHR is the denominator hrTSS
-    /// divides by and raising it would shift every historical training-load
-    /// figure.
-    var effectiveLTHR: Int {
-        if hasUserLTHR, let user = lactateThresholdHR { return user }
-        let fromMax = Int(Double(effectiveMaxHR) * TrainingLoadSeries.HeartRateAnchors.estimatedLTHRFractionOfMaxHR)
-        return max(120, fromMax)
-    }
-
-    /// True when `effectiveLTHR` is the user's own entry, not the estimate.
-    /// Under the field's 80 bpm minimum reads as unset, as for max HR.
-    var hasUserLTHR: Bool {
-        (lactateThresholdHR ?? 0) >= MaxHeartRate.minimumUserEntered
-    }
 
     /// Functional Threshold Power in watts — the highest average power the
     /// user can sustain for ~1 hour. Anchors power-based intensity factor,
@@ -195,8 +156,9 @@ struct UserSettings: Codable, Equatable {
 
     /// Allow the AI assistant to search the web for authoritative sources
     /// on questions the on-device facts can't answer. The search runs
-    /// through Tavily (with a Tavily key in Settings → AI Assistant) or,
-    /// on Anthropic, through Anthropic's server-side search tool. Off by
+    /// through Tavily, with a Tavily key in Settings → Flo, for every cloud
+    /// model; with no Tavily key, through Anthropic with the user's Claude
+    /// key, once Claude is set up (`WebSearchService.Route`). Off by
     /// default — explicit opt-in because (a) it sends the user's question
     /// to a third party and (b) opens the door to the AI quoting
     /// non-medical-grade sources for health questions. The system-prompt
@@ -241,104 +203,11 @@ struct UserSettings: Codable, Equatable {
     var defaultEmailRecipient: String?
     var defaultEmailCC: String?
 
-    /// Generic-default resolver for the "uncategorised"
-    /// email path (per-message chat notes from the AI, anything else
-    /// that doesn't have a recovery/training tag), and the recovery
-    /// report's. Returns the first set address in: recovery → training →
-    /// legacy generic, so an address the user set in Settings always wins
-    /// over the old single field (`firstAddress`). Nil when nothing is
-    /// configured. Callers `.flatMap { ... }` into a recipients array.
-    var resolvedDefaultEmailRecipient: String? {
-        Self.firstAddress(in: [defaultRecoveryEmailRecipient, defaultTrainingEmailRecipient, defaultEmailRecipient])
-    }
-
-    /// CC list for the uncategorised email path and the recovery report.
-    /// Same precedence as `resolvedDefaultEmailRecipient` (`firstAddresses`).
-    /// Returns a parsed array (empty when nothing configured), suitable for
-    /// direct use as `MailComposerView.ccRecipients`.
-    var resolvedDefaultEmailCC: [String] {
-        Self.firstAddresses(in: [defaultRecoveryEmailCC, defaultTrainingEmailCC, defaultEmailCC])
-    }
-
-    /// The workout reports' recipient: training → recovery → legacy generic.
-    var resolvedTrainingEmailRecipient: String? {
-        Self.firstAddress(in: [defaultTrainingEmailRecipient, defaultRecoveryEmailRecipient, defaultEmailRecipient])
-    }
-
-    /// The workout reports' CC list: training → recovery → legacy generic.
-    var resolvedTrainingEmailCC: [String] {
-        Self.firstAddresses(in: [defaultTrainingEmailCC, defaultRecoveryEmailCC, defaultEmailCC])
-    }
-
-    /// The first field holding an address, trimmed. A field that is empty
-    /// or holds only spaces counts as unset, so the next one is used.
-    static func firstAddress(in fields: [String?]) -> String? {
-        fields.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty })
-    }
-
-    /// The addresses of the first field naming anybody. A field that holds
-    /// only spaces or commas counts as unset, so the next one is used.
-    static func firstAddresses(in fields: [String?]) -> [String] {
-        fields.map(addresses(in:)).first(where: { !$0.isEmpty }) ?? []
-    }
-
-    /// The comma-separated addresses in `field`, each trimmed, blanks dropped.
-    static func addresses(in field: String?) -> [String] {
-        (field ?? "")
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
-
-    /// Resolved running FTP. User-entered value wins; otherwise
-    /// falls back to the archive-derived auto-estimate so users
-    /// with a Stryd but no FTP test still get power-based TSS.
-    /// Returns nil only when neither path has a value — that's
-    /// when callers render "set FTP to unlock power-TSS" guidance.
-    ///
-    /// Auto-estimate fallback convention: 0.95 × the best 20-minute
-    /// mean power from the last 90 days of running-family workouts
-    /// (TrainingPeaks / Coggan). See `FTPAutoEstimator`.
-    @MainActor
-    var effectiveRunningFTP: Int? {
-        if let ftp = runningFTPWatts, ftp > 0 { return ftp }
-        return FTPAutoEstimator.cachedRunningFTP
-    }
-
-    var effectiveCyclingFTP: Int? {
-        guard let ftp = cyclingFTPWatts, ftp > 0 else { return nil }
-        return ftp
-    }
-
     /// User-entered resting HR override (bpm). When set, takes precedence over
     /// the auto-tracked `baselineHR` that's derived from HRV recordings. Users
     /// with lab-measured or watch-nightly-low values often know their real
     /// resting HR better than anything we can infer from short HRV windows.
     var userRestingHR: Int?
-
-    /// Resting HR for HRR / Karvonen-style calculations. Preference order:
-    /// user override → HRV-derived baseline → 60 bpm typical-adult default.
-    /// Never returns 0 so TRIMP math never divides into nonsense.
-    var effectiveRestingHR: Int {
-        if let user = userRestingHR, user >= 30 { return user }
-        if let baseline = baselineHR, baseline > 30 {
-            return Int(baseline.rounded())
-        }
-        return 60
-    }
-
-    /// Resolved max HR — user override if set (80 bpm or more), else
-    /// Tanaka 2001 (208 − 0.7 × age) from the birthday, else 180. Always
-    /// returns a usable number so downstream zone math never divides by nil
-    /// or zero.
-    var effectiveMaxHR: Int {
-        MaxHeartRate.effective(
-            userEntered: maxHR,
-            birthday: birthday,
-            reference: Date(),
-            calendar: Calendar.current
-        )
-    }
 
     /// Whether to include HealthKit sleep data in recovery score and charts
     var enableSleepIntegration: Bool = true
@@ -389,18 +258,6 @@ struct UserSettings: Codable, Equatable {
     /// toggles the mode again, and `isComebackModeActive` reads it as off.
     var comebackModeStartDate: Date?
 
-    /// Whether Comeback mode is currently active. Window is 21 days
-    /// from `comebackModeStartDate`. Returns false (without clearing
-    /// the date) once the window has passed.
-    var isComebackModeActive: Bool {
-        guard let start = comebackModeStartDate else { return false }
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let startDay = calendar.startOfDay(for: start)
-        guard let daysSince = calendar.dateComponents([.day], from: startDay, to: today).day else { return false }
-        return daysSince >= 0 && daysSince < 21
-    }
-
     // MARK: - Modes
     //
     // Two additional modes that pair with Comeback mode for the v2.0
@@ -419,37 +276,12 @@ struct UserSettings: Codable, Equatable {
     /// users opt in from Settings → Notifications.
     var dailyReportEnabled: Bool = false
 
-    enum DailyReportDelivery: String, Codable, CaseIterable {
-        /// As soon as Apple Health records the end of sleep, with the
-        /// fixed-time push as the fallback.
-        case smart
-        /// Fixed wall-clock time (`dailyReportFixedTime`).
-        case fixed
-    }
-
     var dailyReportDelivery: DailyReportDelivery = .smart
 
     /// Wall-clock time for `.fixed` delivery, in minutes after local
     /// midnight. Default 7:00am. A minute of the day rather than an instant,
     /// so a change of time zone keeps the report at the same clock time.
     var dailyReportFixedMinuteOfDay: Int = 7 * 60
-
-    /// `dailyReportFixedMinuteOfDay` as a `Date` for the time picker and the
-    /// scheduler (only its hour and minute are meaningful).
-    var dailyReportFixedTime: Date {
-        get { Self.wallClockDate(minuteOfDay: dailyReportFixedMinuteOfDay) }
-        set { dailyReportFixedMinuteOfDay = Self.minuteOfDay(newValue) }
-    }
-
-    enum DailyReportFormat: String, Codable, CaseIterable {
-        /// "Recovery 38 · Easy Z2 today — body still digesting Tuesday's load."
-        case full
-        /// "Your recovery is in."
-        case teaser
-        /// Auto-pick: teaser until 30 nights, then full once the morning's
-        /// feeling is given and the Lock Screen hides previews.
-        case auto
-    }
 
     var dailyReportFormat: DailyReportFormat = .auto
 
@@ -476,18 +308,6 @@ struct UserSettings: Codable, Equatable {
     /// button on the recording view): EITHER off kills alerts. On by
     /// default — most users want them.
     var coachAlertsEnabled: Bool = true
-
-    /// Clipboard preservation. When true (default),
-    /// Emuqu's clipboard writes (per-message chat copies,
-    /// urgent-alert in-progress dictation saves) are written
-    /// without an expiration date — content sticks around until
-    /// the user pastes it or copies something else. When false,
-    /// writes set a 60 s `.expirationDate` so the clipboard
-    /// auto-clears as a security measure. User feedback: an
-    /// interrupting alert makes it easy to lose the thread, so the
-    /// clipboard is preserved by default, with an opt-in to the
-    /// security behaviour.
-    var preserveClipboardForPaste: Bool = true
 
     /// Speech-to-text provider preference. Apple's
     /// `SFSpeechRecognizer` is the default — fast, on-device, zero
@@ -554,12 +374,6 @@ struct UserSettings: Codable, Equatable {
     /// When set, the mode deactivates at the start of this date (see
     /// `isIntentionalOverreachInEffect`).
     var intentionalOverreachEndDate: Date?
-
-    /// Intentional overreach is on and its end date, if any, hasn't
-    /// arrived yet.
-    var isIntentionalOverreachInEffect: Bool {
-        intentionalOverreachActive && (intentionalOverreachEndDate.map { Date() < $0 } ?? true)
-    }
 
     /// Temperature unit preference (Celsius or Fahrenheit); starts as the
     /// device region's unit.
@@ -721,43 +535,11 @@ struct UserSettings: Codable, Equatable {
     /// start even when no Watch is paired.
     var enableWatchConnectivity: Bool = true
 
-    /// Keep screen on during active recording (overnight HRV, workouts,
-    /// Polar device download). DEFAULT ON at every recording surface, so
-    /// a recording is not interrupted by auto-lock. The toggle
-    /// in Settings → Performance & Battery lets battery-conscious
-    /// users (or older devices) flip it off so iOS auto-lock kicks in.
+    /// Keep the screen on while a recording downloads from the strap and
+    /// during Get Me Back navigation. On by default; the toggle in Settings
+    /// → Performance & Battery turns it off so iOS auto-lock kicks in, and
+    /// Low Power Mode overrides it (`shouldKeepScreenOnDuringRecording`).
     var keepScreenOnDuringRecording: Bool = true
-
-    /// UserDefaults mirror keys. The heavy singletons (which can init
-    /// before SettingsManager.shared has finished loading the settings
-    /// JSON from the App Group container) peek these keys directly.
-    /// Write-through happens on every save in `SettingsManager.save()`.
-    enum PerformanceFlagKey: String {
-        case enableAIAssistant = "perf.enableAIAssistant"
-        case enableVoiceMode = "perf.enableVoiceMode"
-        case enableWatchConnectivity = "perf.enableWatchConnectivity"
-    }
-
-    /// Read a performance flag from UserDefaults at app-launch time
-    /// (before SettingsManager.shared has finished reading the JSON
-    /// settings file). Defaults to true if no value is set — preserves
-    /// existing-user behaviour on first run after the toggles ship.
-    static func performanceFlag(_ key: PerformanceFlagKey) -> Bool {
-        let defaults = UserDefaults.standard
-        if defaults.object(forKey: key.rawValue) == nil { return true }
-        return defaults.bool(forKey: key.rawValue)
-    }
-
-    /// Should the app pin the screen awake during recording right now?
-    /// True only when (a) the user opted in via the toggle AND (b) iOS
-    /// Low Power Mode is OFF. LPM is the user explicitly telling the
-    /// system "save battery" — overriding it with a private app
-    /// preference would be rude ("doesn't obey her system battery
-    /// prefs"). Every `isIdleTimerDisabled = true` site reads this
-    /// instead of the raw toggle.
-    var shouldKeepScreenOnDuringRecording: Bool {
-        keepScreenOnDuringRecording && !ProcessInfo.processInfo.isLowPowerModeEnabled
-    }
 
     // MARK: - Apple Health Export
 
@@ -786,140 +568,6 @@ struct UserSettings: Codable, Equatable {
     /// "internalCapture" = device-only recording.
     var defaultCaptureMode: String = "both"
 
-    /// Whether user is currently on a training break (within date range)
-    var isOnTrainingBreak: Bool {
-        guard let start = trainingBreakStartDate else { return false }
-        let now = Date()
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: now)
-        let startDay = calendar.startOfDay(for: start)
-
-        // Must be on or after start date
-        guard today >= startDay else { return false }
-
-        // If end date set, must be on or before end date
-        if let end = trainingBreakEndDate {
-            let endDay = calendar.startOfDay(for: end)
-            return today <= endDay
-        }
-
-        return true // No end date = ongoing
-    }
-
-    // MARK: - Coding Keys and Migration
-
-    /// Derived sleep schedule from bedtime + typical sleep hours.
-    /// Use this everywhere instead of hardcoded clock assumptions.
-    var sleepSchedule: SleepSchedule {
-        SleepSchedule(
-            bedtimeHour: expectedBedtimeMinuteOfDay / 60,
-            bedtimeMinute: expectedBedtimeMinuteOfDay % 60,
-            sleepHours: typicalSleepHours
-        )
-    }
-
-    /// The effective merge gap in seconds. Returns 0 for off, 4.5h for default, or custom value.
-    var effectiveMergeGapSeconds: TimeInterval {
-        switch sessionMergeMode {
-        case .off: 0
-        case .defaultGap: 4.5 * 60 * 60
-        case .custom: customMergeGapHours * 60 * 60
-        }
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case schemaVersion
-        case customTags, birthday, fitnessLevel, biologicalSex, profileFieldsFromHealth
-        case baselineRMSSD, baselineHR, typicalSleepHours, defaultWindowSelectionMethod
-        case vo2MaxOverride, useHealthKitVO2Max, vo2MaxEstimate, maxHR, lactateThresholdHR, bodyWeightKg, userRestingHR, homeAddress
-        case runningFTPWatts, cyclingFTPWatts
-        case enableZwiftBroadcast, enableWebSearch
-        case enablePeriodicCoachUpdates, periodicCoachCadenceSec, enableAutoCoachReport
-        case defaultEmailRecipient, defaultEmailCC
-        case defaultRecoveryEmailRecipient, defaultRecoveryEmailCC
-        case defaultTrainingEmailRecipient, defaultTrainingEmailCC
-        case enableSleepIntegration, enableHRVSleepAugmentation, penalizeMissingSleep
-        case enableTrainingLoadIntegration
-        case trainingBreakStartDate, trainingBreakEndDate, trainingBreakReason
-        case comebackModeStartDate
-        case peakingDetectionEnabled
-        case intentionalOverreachActive
-        case intentionalOverreachEndDate
-        case dailyReportEnabled
-        case dailyReportDelivery
-        case dailyReportFixedTime, dailyReportFixedMinuteOfDay
-        case dailyReportFormat
-        case hrvAnomalyAlertsEnabled
-        case batteryLowAlertsEnabled
-        case syncFailureAlertsEnabled
-        case coachAlertsEnabled
-        case enableMileMarkerNotifications
-        case mileMarkerInterval
-        case enableTurnByTurnAlerts
-        case enableTurnMarkerUpdates
-        case preferredSTTProvider
-        case preserveClipboardForPaste
-        case avatarImageData
-        case temperatureUnit
-        case trainingGoal
-        case watchDisplayOnlyMode
-        case smartProviderRoutingEnabled
-        case routingMode
-        case hasCompletedOnboarding, trialStartDate, iCloudSyncEnabled
-        case heatTrackingEnabled, hrrFromPeak
-        case hasAcknowledgedScoreArchitectureChange
-        case hasRunScoreHistoryRecompute
-        case hasFixedTempAsymmetry
-        case expectedBedtime, expectedBedtimeMinuteOfDay
-        case sessionMergeMode, customMergeGapHours, sleepSplitGapMinutes
-        case appearanceTheme, colorTheme
-        case enableHealthKitExport, exportSDNN, exportHeartRate, exportRestingHeartRate, exportSleepData
-        case defaultCaptureMode
-        case forceAIEnglish, hideFitnessTab
-        // Performance / battery toggles.
-        case enableAIAssistant, enableVoiceMode, enableWatchConnectivity, keepScreenOnDuringRecording
-    }
-
-    /// Computed age from birthday, today, in the current calendar.
-    var age: Int? {
-        guard let birthday else { return nil }
-        return MaxHeartRate.age(from: birthday, to: Date(), calendar: Calendar.current)
-    }
-
-    /// Minutes after midnight of `date`'s hour and minute in the current
-    /// calendar: how a time picker's `Date` is stored as a clock time.
-    static func minuteOfDay(_ date: Date) -> Int {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
-    }
-
-    /// A `Date` whose hour and minute in the current calendar are
-    /// `minuteOfDay`, for the pickers and the readers that take a `Date`.
-    static func wallClockDate(minuteOfDay: Int) -> Date {
-        let parts = DateComponents(hour: minuteOfDay / 60, minute: minuteOfDay % 60)
-        return Calendar.current.date(from: parts) ?? Date()
-    }
-
-    enum BiologicalSex: String, Codable, CaseIterable, Identifiable {
-        case male = "Male"
-        case female = "Female"
-        case other = "Other/Prefer not to say"
-
-        var id: String {
-            rawValue
-        }
-
-        /// The raw values are storage keys and stay English; this is what
-        /// the pickers show.
-        var displayName: String {
-            switch self {
-            case .male: String(localized: "Male", bundle: LanguageManager.appBundle)
-            case .female: String(localized: "Female", bundle: LanguageManager.appBundle)
-            case .other: String(localized: "Other or prefer not to say", bundle: LanguageManager.appBundle)
-            }
-        }
-    }
-
     init() {
         customTags = []
         typicalSleepHours = 8.0 // Default 8 hours, user should customize
@@ -932,69 +580,5 @@ struct UserSettings: Codable, Equatable {
     /// All available tags (system + custom)
     var allTags: [ReadingTag] {
         ReadingTag.systemTags + customTags
-    }
-
-    /// Population baseline RMSSD by age (approximate values)
-    var populationBaselineRMSSD: Double {
-        guard let age else { return 35.0 }
-
-        let baselineByAge = switch age {
-        case ..<20: 55.0
-        case 20 ..< 30: 45.0
-        case 30 ..< 40: 38.0
-        case 40 ..< 50: 32.0
-        case 50 ..< 60: 27.0
-        case 60 ..< 70: 22.0
-        default: 18.0
-        }
-
-        let multiplier = fitnessLevel?.rmssdBaselineMultiplier ?? 1.0
-        return baselineByAge * multiplier
-    }
-}
-
-/// A profile field the "Fill from Apple Health" action can set.
-enum HealthProfileField: String, Codable, CaseIterable {
-    case birthday, biologicalSex, bodyWeight
-}
-
-extension UserSettings {
-    /// Whether anything new may be written to Apple Health now: the export
-    /// switch. Workouts, with their distance, energy and route, have no switch
-    /// of their own, so this alone gates them. Removing what Emuqu already
-    /// wrote is not a new write and is not gated.
-    var exportsToAppleHealth: Bool { enableHealthKitExport }
-
-    /// Whether one kind of reading (`\.exportSDNN`, `\.exportHeartRate`,
-    /// `\.exportRestingHeartRate`, `\.exportSleepData`) may be written now:
-    /// the export switch and that reading's own switch.
-    func exportsReading(_ reading: KeyPath<UserSettings, Bool>) -> Bool {
-        exportsToAppleHealth && self[keyPath: reading]
-    }
-
-    /// These settings without the profile values filled from Apple Health, for
-    /// the iCloud backup. The markers stay.
-    func withoutHealthFilledProfile() -> UserSettings {
-        var copy = self
-        let filled = profileFieldsFromHealth
-        if filled.contains(.birthday) { copy.birthday = nil }
-        if filled.contains(.biologicalSex) { copy.biologicalSex = nil }
-        if filled.contains(.bodyWeight) { copy.bodyWeightKg = nil }
-        copy.profileFieldsFromHealth = filled
-        return copy
-    }
-
-    /// Settings restored from the iCloud backup, with this device's own values
-    /// for the fields the backup left out because they came from Apple Health.
-    /// A field keeps its marker only when this device's value came from Apple
-    /// Health too.
-    func keepingHealthFilledProfile(of local: UserSettings) -> UserSettings {
-        var copy = self
-        let filled = profileFieldsFromHealth
-        if filled.contains(.birthday) { copy.birthday = local.birthday }
-        if filled.contains(.biologicalSex) { copy.biologicalSex = local.biologicalSex }
-        if filled.contains(.bodyWeight) { copy.bodyWeightKg = local.bodyWeightKg }
-        copy.profileFieldsFromHealth = filled.intersection(local.profileFieldsFromHealth)
-        return copy
     }
 }

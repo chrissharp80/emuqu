@@ -119,7 +119,7 @@ External systems, and where each is owned in code:
 | Anthropic / OpenAI / Gemini / Grok / DeepSeek | BYO-key cloud LLMs | `Assistant/Providers/*Provider.swift` |
 | StoreKit 2 | Monthly subscription (first month free) or lifetime one-time purchase; a 30-day $0 trial an earlier build started runs to its end; paywall on | `Emuqu/Sources/Services/StoreKitManager.swift`, `Emuqu/Sources/Services/EntitlementAnchor.swift` |
 | MET Norway / OpenStreetMap / Apple Geocoder | Workout weather, trails, road names | `Emuqu/Sources/Services/WeatherService.swift`, `TrailDiscoveryService.swift`, `RoadGeocodingService.swift` |
-| Tavily (optional) | Opt-in web search for the AI | `Emuqu/Sources/Services/WebSearchService.swift` |
+| Tavily, or Anthropic with the Claude key (optional) | Opt-in web search for the AI, every cloud model; Tavily when its key is saved, else Anthropic's search with the Claude key once Claude is set up; queries screened for figures and sex | `Emuqu/Sources/Services/WebSearchService.swift`, `Emuqu/Sources/Services/ClaudeWebSearchRelay.swift`, `Emuqu/Sources/Services/WebSearchQueryScreen.swift`, `Emuqu/Sources/Services/SpelledNumberWords.swift` |
 
 For the full user-facing feature list see [`FEATURES.md`](FEATURES.md) and
 [`USERS_MANUAL.md`](USERS_MANUAL.md).
@@ -132,8 +132,9 @@ Emuqu is a **single iOS app target** (`Emuqu`) plus a **watchOS companion**
 (`EmuquWatch Watch App`), two test targets (`EmuquTests`, `EmuquUITests`), and a set of
 docs/scripts. There is no backend server and nothing goes to the developer. The
 only network destinations are: the cloud AI providers the user consented to
-(own key); Tavily (opt-in web search, own key); Anthropic's server-side web
-search when enabled with Claude; MET Norway (workout weather with location
+(own key); Tavily (opt-in web search, own key, for every cloud model), or
+Anthropic's search with the Claude key when no Tavily key is saved;
+MET Norway (workout weather with location
 rounded to ~1 km); Overpass/OpenStreetMap (trails and nearby
 roads); Apple's geocoder and Apple Maps (`MKLocalSearch`, `MKDirections`, and
 the workout PDF's `MKMapSnapshotter`); OpenTopoData (route
@@ -352,7 +353,7 @@ drift — treat them as scale indicators, not invariants. Directories are under
 The signal-processing and scoring engine. Mostly pure transforms.
 
 - `HRVAnalysisPipeline.swift` — top-level orchestrator: raw RR → `AnalysisResult`.
-- `RecoveryScoreCalculator.swift` (+`+Composite`, `+Tiers`, `+Training`, `+Parts`; readiness in `ReadinessScoring`, vitals in `VitalsScoring`, tier composition in `ScoreDetailBuilder`) — composite 0-100 recovery score (HRV 60 / Sleep 25 / Vitals 15).
+- `RecoveryScoreCalculator.swift` (+`+Composite`, `+Tiers`, `+Training`, `+InputTypes`; readiness in `ReadinessScoring`, vitals in `VitalsScoring`, tier composition in `ScoreDetailBuilder`) — composite 0-100 recovery score (HRV 60 / Sleep 25 / Vitals 15).
 - Signal metrics: `TimeDomainAnalysis`, `FrequencyDomainAnalysis`, `NonlinearAnalysis`, `DFAAnalysis`, `LiveDFAAnalyzer` (rolling α1 during workouts).
 - `WindowSelector.swift` (+`+Evaluation`, `+Filters`) — picks the best recovery window (score = RMSSD × stability), not raw peak RMSSD.
 - Workout analytics: `WorkoutAnalyzer.swift`, `WorkoutAnalysisSnapshotBuilder.swift`, `WorkoutLiveTrends.swift`, `WorkoutAlpha1Reanalyzer`, `BarometricAltitudeProcessor`, `TopoElevationService`.
@@ -378,11 +379,11 @@ The largest, most stateful layer. Owns hardware and the recording state machine.
   streaming, recovery and device recording call the morning pipeline; the
   morning pipeline calls none of them. None holds the collector. Each file is
   named for the type it extends (`MorningSessionPipeline+Processing.swift`).
-- `PolarManager.swift` (+`+Streaming`, `+Recording`, `+Observers`) — Polar BLE.
+- `PolarManager.swift` (+`+Streaming`, `+Recording`, `+Observers`) — Polar BLE. `PolarSDKFactory` builds the SDK handle with its Core Bluetooth restore identifier; `StrapRestoration` decides, at launch, whether a background relaunch for the strap continues an overnight recording iOS ended (`NightContinuation` does it, through the paused-night rebuild and resume).
 - `HealthKitManager.swift` composes Apple Health by job: `HealthKitAccess` (the store, settings and bounded queries), `HealthObservation` (observer queries and data versions), `HealthKitAuthorization`, `HealthKitBackfill`, and the query types `HeartRateHealthQueries`, `SleepHealthQueries`, `VitalsHealthQueries`, `TrainingHealthQueries`, `ProfileHealthQueries` and `HealthWriteAndObserve` (exports, sleep trends and the observers, which write and observe, a different job with different failure modes). `HealthKitService` is the `HealthKitServiceProtocol` the analysis services take.
 - Apple Health write-back: `HealthExportIdentity` stamps every sample and workout the app exports with the session's sync identifier and a rising sync version, so a re-export replaces the earlier copy rather than adding one; `HealthKitWorkoutExport` (the workout, with its samples and route) and `HealthWriteAndObserve.swift` (`HealthSampleReplacer`, `removeExports` for a session deleted forever, and `HealthSampleWatch`, the anchored observer that hands the app other sources' new samples). A workout saved while the phone was locked, when its earlier exports could not be read, is noted in `PendingWorkoutReplacements` and its earlier copies are deleted on the next return to the app.
 - `WorkoutRecorder.swift` (+`+Lifecycle`, `+Ticker`, `+Start`, `+Stop`, `+Metrics`) — live workout; with `WorkoutLocationManager`, `WorkoutMotion`, `WorkoutPedometer`, `WorkoutHR`. `WorkoutAIContextBuilder` owns everything the assistant is told about a workout in progress (context snapshot, route topology, climbs ahead, live weather, interval progress, threshold breaches, split paces, grade) — the recorder's largest piece that is not the recording pipeline.
-- Extra devices: `Concept2Manager` (PM5 rower), `FootPodManager` (Stryd RSC + FTMS bike), `ZwiftPeripheralBroadcaster`.
+- Extra devices: `Concept2Manager` (PM5 rower), `FootPodManager` (Stryd RSC + FTMS bike), `ZwiftPeripheralBroadcaster`; `BLEReconnectBackoff` (the waits between their mid-workout reconnects). `StrapSensorActions` (`PolarManager.sensorActions`) holds what the strap screens ask of the link — find, pair, forget, drop, stop a transfer — so no view orders link calls itself.
 - Recording support: `BackgroundAudioManager` (per-cue audio session for spoken workout cues), `BreathingAudioManager`, `IntervalController`, `SleepMergingPipeline` (`SleepData` itself is in `Models/`), `TrainingLoad`/`TrainingMetrics`, `RecoveryVitals`, `SessionState`, `RecordingPhase`.
 - **Pure logic kept out of the big three.** Each of these is a namespace or
   value type with its own test suite, so it can be reached and tested without
@@ -392,7 +393,7 @@ The largest, most stateful layer. Owns hardware and the recording state machine.
   |---|---|---|
   | `METLookup` | Ainsworth / Concept2 MET tables by sport and pace | Feeds active energy written to Apple Health; the tables had no test |
   | `WorkoutTickState` | `TrackBackupWatermark`, `AutoPauseDetector` | Compare-then-assign across three cursors, and two counters plus their thresholds, that only ever moved together |
-  | `WorkoutStartCue` | Haptic + chime + TTS start confirmation, pre-warmed | Self-contained mechanism with a pre-warm contract stated in a comment halfway down a lifecycle extension |
+  | `WorkoutStartCue` | Haptic + chime + spoken start confirmation, and the compact-voice cache the spoken cues share | Self-contained mechanism; the speech is `StartCueSpeaker`'s (an actor on its own serial queue, so the voice lookup and `speak` block neither the main actor nor a Swift concurrency thread) and the haptic `HapticCuePlayer`'s |
   | `SleepRefreshPolicy` | May sleep be refreshed; is it an improvement; what to update | Scoring-window and onset logic that needs direct tests |
   | `HRSleepEstimator` | Sleep boundaries inferred from heart rate alone | One onset clamp shared by every HR-based detector |
 
@@ -400,26 +401,28 @@ The largest, most stateful layer. Owns hardware and the recording state machine.
 
 Near-self-contained; see [`FLO_ARCHITECTURE.md`](FLO_ARCHITECTURE.md). Layout:
 
-- **root:** `VoiceConversationController.swift` (+`+Audio`) — app-wide voice chat; `VoiceEchoHeuristics` — the tokeniser barge-in counts new words with, the token-overlap rules that drop the app's own speech heard back while echo cancellation is not running (`VoiceConversationController.echoCancelled`), and `mustReachGuard`, which sends a message that gets the crisis, symptom or injury reply to the guard when it interrupts a spoken reply, so it is answered; `SpeechPlaybackSink` / `SpeechPlaybackLedger` — every spoken line played through the voice engine (so voice processing can cancel it), with a playback generation that `cancel()` moves on; `WorkoutVoiceCoach`, `WorkoutTriggerEngine`, `WorkoutMileMarkerEngine`, `TurnAlertEngine`, `TurnMarkerEngine` — mid-workout spoken coaching; `CoachCueSpeech` — the coach lines the voice controller speaks, each claiming the workout-cue audio session before it is spoken, and the scripted line an AI-worded interjection falls back to; `MedicalQueryGuard`, `CoachVoiceGuard`, `MetricsVerifier` — safety guards; `TTSTextNormalizer`, `SpokenTextChunker`, `PhoneticOverrides` — speech prep.
-- **`Providers/`:** `AIProvider.swift` (protocol + ToolSpec + stream event) + `AppleFoundationProvider` (on-device) and its `AppleFoundationToolAdapter`/`AppleToolDispatcher`, `AnthropicProvider`, `OpenAIProvider`, `GeminiProvider`, `GrokProvider`, `DeepSeekProvider`, `OpenAICompatibleStreamer`, `ProviderStream`, `ProviderRegistry`.
-- **`Facts/`:** `AppFactResolver.swift` (the factory) and one `*Facts.swift` file per group of namespaces (`SleepFacts`, `WorkoutFacts`, `LiveNavigationFacts`, …), which read services only through `FactServices`; `FactCatalog`, `FactKey`, `FactValue`, `CompactToolRouter`, `SmartProviderRouter`, `TierProviderMapper`, `CapabilityClassifier`, `SentenceEmbedder`, `DeterministicIntent`, `AppleContextCompactor`, `LLMCacheTelemetry`.
-- **`Chat/`:** `ConversationStore`, `AssistantInbox`, `SpeechInputManager`, `WhisperKitSTTBridge`/`STTProvider`, `UserFactsStore`, `AssistantEmailBridge`, `AssistantCitationResolver`, `PrefabQuestions`, `AnalysisSummaryCache`, `AssistantContextSource`.
-- **`Context/`:** `AssistantContext`, `ContextBuilder`, `AppKnowledgeBase`, `LiveWorkoutBroker`.
-- **`ViewModel/`:** `AssistantViewModel.swift` and its `+*` extensions (`+Tools`, `+Routing`, …).
+- **root:** `VoiceConversationController.swift` (+`+Audio`) — app-wide voice chat; `VoiceEchoHeuristics` — the tokeniser barge-in counts new words with, the token-overlap rules that drop the app's own speech heard back while echo cancellation is not running (`VoiceConversationController.echoCancelled`), and `mustReachGuard`, which sends a message that gets the crisis, symptom or injury reply to the guard when it interrupts a spoken reply, so it is answered; `SpeechPlaybackSink` / `SpeechPlaybackLedger` — every spoken line played through the voice engine (so voice processing can cancel it), with a playback generation that `cancel()` moves on; `WorkoutVoiceCoach`, `WorkoutTriggerEngine`, `WorkoutMileMarkerEngine`, `TurnAlertEngine`, `TurnMarkerEngine` — mid-workout spoken coaching; `CoachCueSpeech` — the coach lines the voice controller speaks, each claiming the workout-cue audio session before it is spoken, and the scripted line an AI-worded interjection falls back to; `MedicalQueryGuard`, `CoachVoiceGuard`, `MetricsVerifier` — safety guards; `TTSTextNormalizer`, `SpokenTextChunker`, `PhoneticOverrides` — speech prep; `CoachPrompt` — an AI-worded coach line's prompt, worded per provider; `WorkoutAIContext+Sharing` — the live fact sheet without the Apple Watch heart rate and the pedometer's cadence, distance and paces for a provider not given Apple Health; `ReplyNumberGrounding` (+`Sources`) — the check that every number a reply states is in the turn's data, by kind (`GroundingKind`, `GroundingSources`).
+- **`Providers/`:** `AIProvider.swift` (protocol + ToolSpec + stream event) + `AppleFoundationProvider` (on-device) and its `AppleFoundationToolAdapter`/`AppleToolSchema` (each tool's parameters as a guided-generation schema)/`AppleToolDispatcher`, `AppleFactExtraction` (memory suggestions by guided generation), `AnthropicProvider`, `OpenAIProvider`, `GeminiProvider`, `GrokProvider`, `DeepSeekProvider`, `OpenAICompatibleStreamer`, `ProviderStream`, `ProviderRegistry`.
+- **`Facts/`:** `AppFactResolver.swift` (the factory) and one `*Facts.swift` file per group of namespaces (`SleepFacts`, `WorkoutFacts`, `LiveNavigationFacts`, …), which read services only through `FactServices`, built for one provider's `HealthDataSharing`; `FactArchive` (the archive as that provider may see it; `HealthKitSourceLedger`, one per archive), `FactTrainingMetrics`, `AppleHealthWithheld` (the `notSharedWithProvider` answer and the registry's key gate); `AssistantTimeout` (every wait's length, named); `FactCatalog`, `FactKey`, `FactValue`, `CompactToolRouter`, `SmartProviderRouter`, `TierProviderMapper`, `CapabilityClassifier`, `SentenceEmbedder`, `DeterministicIntent`, `AppleContextCompactor`, `LLMCacheTelemetry`.
+- **`Chat/`:** `ConversationStore`, `AssistantInbox`, `SpeechInputManager`, `WhisperKitSTTBridge`/`STTProvider`, `UserFactsStore`, `AssistantEmailBridge`, `AssistantCitationResolver`, `PrefabQuestions`, `AnalysisSummaryCache`, `AssistantContextSource`, `ConversationSummary` (a rolling summary with its mark; `ConversationSummaries`, one per sharing).
+- **`Context/`:** `AssistantContext` (+`Changes`: today against the session before and the baseline, computed by the app), `ContextBuilder`, `AppKnowledgeBase`, `ScoreWeightsText` (the score's weights as the prompts and reference write them, from `ScoringWeights`), `LiveWorkoutBroker`, `LiveWorkoutFeed` (the live workout as one provider may see it), `HealthDataSharing` (what a provider may be given, from `ProviderID.dataUse`).
+- **`ViewModel/`:** `AssistantViewModel.swift` and its `+*` extensions (`+Sending`, `+HistoryWindow`, `+Memory`, …); `AssistantTurnRouter*.swift` and `AssistantToolRunner*.swift`, the turn's routing and tool loop; `TurnFactRegistries` — the registry each round's provider resolves its tool calls through.
 - **`Views/`:** `AssistantChatView`, `ChatBubble`, `ModelPicker`, `ProviderConsentSheet`, `AIAssistantSettingsPage`, `DisclaimerSheet`, `CitationQuickView`, `TypingIndicator`, `PrefabQuestionChips`.
 - **`Keys/`:** `APIKeyStore.swift` — Keychain-backed provider key store.
 
 ### 5.4 `Services/` — cross-cutting app services (~55 files)
 
-- IAP + platform: `StoreKitManager` (monthly subscription and lifetime one-time purchase) + `EntitlementAnchor` (durable trial/beta anchor), `WatchConnectivityBridge` (Watch↔phone; `+Transport` holds the queued-transfer and send-timeout rules), `DataPurgeService` ("Delete all my data"; `+Defaults` holds the preferences sweep) + `PurgeGate` (the process-wide lock it holds: archive writes are refused and uploads skipped while it runs).
+- Launch: `EmuquAppDelegate` + `LaunchRegistration` — what the system can wake the app for, registered before any scene (§7.1).
+- IAP + platform: `StoreKitManager` (monthly subscription and lifetime one-time purchase) + `EntitlementAnchor` (durable trial/beta anchor), `WatchConnectivityBridge` (Watch↔phone; `+Transport` holds the queued-transfer and send-timeout rules), `WatchWorkoutControl` (answers every Watch request: start, stop, pause, resume, acknowledge, voice chat), `WatchWorkoutLaunch` (opens the Watch app for a workout the iPhone starts), `DataPurgeService` ("Delete all my data"; `+Defaults` holds the preferences sweep) + `PurgeGate` (the process-wide lock it holds: archive writes are refused and uploads skipped while it runs).
 - Recovery/morning pipeline: `ReanalysisService` (its write-back is `RescoreWrite`: a rescore lands only while the stored copy's inputs still match the copy it read), `MorningProcessingService`, `MorningNotificationScheduler`, `SessionRecoveryService`, `SessionAcceptanceService`, `WorkoutRecoveryService`, `PowerStatePolicy`.
 - Location/road/nav stack: `AmbientLocationService`, `RoadGeocodingService`, `RoadGraphService`, `RoadAwarenessEngine`, `DirectionsService`, `ActiveRouteSession`, `LocationFinder`, `TrailDiscoveryService`, `SurroundingsPOIService`, `JourneyIntelligenceService`, `BreadcrumbRecorder`/`BreadcrumbStore`, `AudioSessionCoordinator`.
+- Screen: `ScreenWakeController` — the one owner of the idle timer and of a brightness override. Each flow that keeps the screen on (a strap download, Get Me Back) takes a hold and gives it back; auto-lock comes back only when the last hold is released.
 - Data/localization: `LanguageManager` (localization singleton), `NarrativeLanguage` (bundle and locale for runtime-assembled text), `WeatherService`, `WebSearchService`.
 
 ### 5.5 `Storage/` — persistence, encryption, sync (~49 files)
 
-- `SessionArchive.swift` (+`+StoreAPI`, `+Migrations`, `+Repair`, `+Parts`; merge logic in `SessionMerger`, migrations in `ArchiveMigrations`) — the on-disk session archive (JSON in the App Group, SHA-256 integrity, in-memory index).
-- iCloud: `CloudKitSyncManager`, `CloudKitLiveBackupManager`, `CloudKitSyncState`, `Reconciliation`; `CloudSessionPayload` (`CloudSessionPayload.swift`) — the upload shape, with Apple Health data left out; `CloudAccountIdentity` + `CloudAccountGuard` (`CloudAccountIdentity.swift`) — the Apple ID sync was turned on for, checked before anything is read from or written to iCloud; `CloudAccountChangeHandler` — what `.CKAccountChanged` does to sync.
+- `SessionArchive.swift` (+`+StoreAPI`, `+Write`, `+Retrieve`, `+FoldedRecordings`, `+OrphanFiles`, `+Repair` and the rest of its `+` files; `ArchiveIndexState` holds the index; merge logic in `SessionMerger`, migrations in `ArchiveMigrations`) — the on-disk session archive (JSON in the App Group, SHA-256 integrity, in-memory index).
+- iCloud: `CloudKitSyncManager`, `CloudKitLiveBackupManager`, `CloudKitSyncState`, `Reconciliation`; `CloudSessionPayload` (`CloudSessionPayload.swift`) — the upload shape, with Apple Health data, the motion sensor's readings, and the zone times, max heart rate and energy that rest on a Health-filled profile left out; `HealthDataShaping` (`HealthDataShaping.swift`) — the same readings left out, plus the saved routes made from an Apple Watch route, and the zone times, max heart rate and energy worked out again without a Health-filled profile, for a provider that may train on what it receives; `CloudAccountIdentity` + `CloudAccountGuard` (`CloudAccountIdentity.swift`) — the Apple ID sync was turned on for, checked before anything is read from or written to iCloud; `CloudAccountChangeHandler` — what `.CKAccountChanged` does to sync.
 - Support: `EncryptionManager`, `DataCompression` (ZLIB), `RawRRBackup`, `WorkoutTrackBackup`, caches (`SleepDataCache`, `UIStateCache`, `RespiratoryBaselineCache`, `WristTemperatureBaselineCache`), `SessionStorageDiagnostic`.
 
 ### 5.5a `Export/` and `Import/` — reports, export files, data import
@@ -430,7 +433,7 @@ Near-self-contained; see [`FLO_ARCHITECTURE.md`](FLO_ARCHITECTURE.md). Layout:
 ### 5.6 `Models/` — domain types & settings (~32 files)
 
 `HRVSession` (the central record), `SettingsManager`/`UserSettings` (persisted
-settings singleton — drives launch gating), `RRModels`, `WorkoutMetadata` /
+settings singleton — drives launch gating), `HRVAnalysisResult` / `RRPoint` / `RRSeries`, `WorkoutMetadata` /
 `WorkoutAnalysisSnapshot` / `WorkoutThreshold`, `Route` / `SavedRoute`,
 `IntervalPlan`, `ScoreVerdict`, `MorningFeelingTag`, `DashboardSessionPolicy`,
 `UnitsPreference`, `EmailContact`. (See §6.)
@@ -500,15 +503,15 @@ themselves hold the full field lists; this is the orientation.
 
 | Type | File | What it is |
 |---|---|---|
-| **`HRVSession`** | `Emuqu/Sources/Models/SessionMetadata.swift` (`HRVSession`) | **The central record.** One recording (overnight or quick) or workout. Holds `analysisResult`, `sleepSnapshot`, `vitalsSnapshot`, `rrSeries`, tags, notes, `recoveryScore` (0–10 stored), `sessionType`, `linkedSessionIds`. |
+| **`HRVSession`** | `Emuqu/Sources/Models/HRVSession.swift` (`HRVSession`) | **The central record.** One recording (overnight or quick) or workout. Holds `analysisResult`, `sleepSnapshot`, `vitalsSnapshot`, `rrSeries`, tags, notes, `recoveryScore` (0–10 stored), `sessionType`, `linkedSessionIds`. |
 | **`SessionArchiveEntry`** | `Emuqu/Sources/Models/SessionArchiveEntry.swift` (`SessionArchiveEntry`) | Lightweight **in-memory index** row — metadata only (no `rrSeries`) so trends/lists/AI can scan the whole archive cheaply. Carries score, means, tags, sleep-stage minutes, `sleepEnd`, `fileHash`, `filePath`. |
-| **`HRVAnalysisResult`** | `Emuqu/Sources/Models/RRModels.swift` | The computed HRV payload (time/frequency/nonlinear metrics, window info, artifact %). The doc's "AnalysisResult". |
-| **`ANSMetrics`** | `Emuqu/Sources/Models/RRModels.swift` (`ANSMetrics`) | Autonomic metrics incl. the HRV-only `readinessScore` (1-10). |
-| **`RRPoint` / RR models** | `Emuqu/Sources/Models/RRModels.swift` | Raw RR-interval primitives (`t_ms`, `rr`, wall-clock). |
+| **`HRVAnalysisResult`** | `Emuqu/Sources/Models/HRVAnalysisResult.swift` | The computed HRV payload (time/frequency/nonlinear metrics, window info, artifact %). The doc's "AnalysisResult". |
+| **`ANSMetrics`** | `Emuqu/Sources/Models/ANSMetrics.swift` (`ANSMetrics`) | Autonomic metrics incl. the HRV-only `readinessScore` (1-10). |
+| **`RRPoint` / RR models** | `Emuqu/Sources/Models/RRPoint.swift`, `RRSeries.swift` | Raw RR-interval primitives (`t_ms`, `rr`, wall-clock). |
 | **`SleepData`** | `Emuqu/Sources/Models/SleepData.swift` (`SleepData`) | Sleep snapshot — stages, boundaries, efficiency, latency. |
 | **`RecoveryVitals`** | `Emuqu/Sources/Models/RecoveryVitals.swift` | Vitals snapshot — resting HR, respiratory rate, wrist temp, SpO2. |
-| **`UserSettings`** / **`SettingsManager`** | `Emuqu/Sources/Models/UserSettings+Model.swift`, `Emuqu/Sources/Models/SettingsManager.swift` | User profile + prefs (value type); `SettingsManager.shared` is the live `@Observable` store. Drives launch gating. |
-| **`WorkoutMetadata` / `Sport`** | `Emuqu/Sources/Models/WorkoutMetadata.swift`, `Emuqu/Sources/Models/Sport.swift` | Workout type + samples (HR, power, cadence, GPS, elevation). |
+| **`UserSettings`** / **`SettingsManager`** | `Emuqu/Sources/Models/UserSettings+Model.swift` (stored properties) and its `UserSettings+*.swift` parts, `Emuqu/Sources/Models/SettingsManager.swift` | User profile + prefs (value type); `SettingsManager.shared` is the live `@Observable` store. Drives launch gating. |
+| **`WorkoutMetadata` / `Sport`** | `Emuqu/Sources/Models/WorkoutMetadata.swift` (+`+TrainingLoad`, `+PauseClock`), `Emuqu/Sources/Models/Sport.swift` | Workout type + samples (HR, power, cadence, GPS, elevation). |
 | **`WorkoutAnalysisSnapshot`** | `Emuqu/Sources/Models/WorkoutAnalysisSnapshot.swift` | Persisted workout analysis (built by `Emuqu/Sources/Analysis/WorkoutAnalysisSnapshotBuilder.swift`). |
 | **`WorkoutThreshold`** | `Emuqu/Sources/Models/WorkoutThreshold.swift` | User-declared physiological constraint for the live coach (HR/power/pace/α1/cadence + debounce/cooldown). |
 | **`IntervalPlan` / `IntervalStep`** | `Emuqu/Sources/Models/IntervalPlan.swift` | Structured interval workout. |
@@ -537,18 +540,28 @@ The verbs. Each flow lists the sequence with file + symbol anchors.
    `watchBridge`, `emailBridge`. Every one but `collector` is taken from the
    composition root, `AppDependencies.current`; each is built through
    `launchStep`, which logs and signposts its construction.
-2. **Singleton inits stay lightweight**; heavy hardware/network setup is deferred
+2. **Before any scene**, `application(_:didFinishLaunchingWithOptions:)`
+   (`EmuquAppDelegate`, `@UIApplicationDelegateAdaptor` on `EmuquApp`) runs
+   `LaunchRegistration` over the live container: the Watch handlers
+   (`WatchWorkoutControl`) then the WCSession activation, the StoreKit
+   transaction listener, the Health observers, and the strap restoration
+   (`StrapRestoration`). These are what the system can wake the app for, and a
+   background launch may never show the root view; each step is cheap,
+   idempotent and logged (`[App][bg-launch] <step> registered in N ms`).
+3. **Singleton inits stay lightweight**; heavy hardware/network setup is deferred
    to `boot()` methods fired after first paint via `runDeferredBoot()`
-   (`Emuqu/Sources/Services/AppLaunchTasks.swift`). There is no launch-hang timeout:
+   (`Emuqu/Sources/Services/AppLaunchTasks.swift`). Only the cheap registrations
+   above run before it. There is no launch-hang timeout:
    `MainTabView` renders from the first frame.
-3. `MainTabView` always renders; **launch gating** is a `LaunchModal` enum
+4. `MainTabView` always renders; **launch gating** is a `LaunchModal` enum
    (`EmuquApp.swift`) presented over it via `.fullScreenCover(item:)`. Order
    in `loadDataAndContinue()` (`Emuqu/Sources/Services/AppLaunchTasks.swift`): disclaimer not accepted →
    `HealthDisclaimerView`; onboarding not done → `OnboardingView`; no
    entitlement and no active trial → `PaywallView`; in-trial → `TrialReminderView`;
    score-architecture change unacknowledged → `ScoreArchitectureChangeSheet`;
-   else check for an interrupted session.
-4. Each tab is its own `NavigationStack`; tapping a tab resets its path
+   else check for an interrupted session (which first waits for a night the
+   strap restoration is continuing).
+5. Each tab is its own `NavigationStack`; tapping a tab resets its path
    (`MainTabView.resetPath(from:to:)`).
 
 ### 7.2 Overnight recording → recovery score → dashboard
@@ -556,7 +569,7 @@ The verbs. Each flow lists the sequence with file + symbol anchors.
 The spine of the product.
 
 1. **Start** — `RRCollector.startOvernightStreaming(sessionType:useDeviceInternalBackup:)`
-   (`Emuqu/Sources/Collection/OvernightStreamingCoordinator+Streaming.swift`). Begins BLE streaming;
+   (`Emuqu/Sources/Collection/OvernightStreamingCoordinator.swift`). Begins BLE streaming;
    on an **H10** it also arms device-internal recording as a backup (Verity Sense
    never uses internal recording). A streaming timer does time-based incremental
    raw-RR backup (~60 s) and force-backs-up on reconnect.
@@ -567,7 +580,7 @@ The spine of the product.
    [`ARCHITECTURE.md` → Strap Link and Reconnection](ARCHITECTURE.md#strap-link-and-reconnection).
 3. **Stop** — the Record tab's stop action calls `RRCollector.stopOvernightStreaming()`,
    which forwards to `OvernightStreamingCoordinator.stopOvernightStreaming()`
-   (`OvernightStreamingCoordinator+Streaming.swift`): ends device-recording arming, stops
+   (`OvernightStreamingCoordinator+NightStop.swift`): ends device-recording arming, stops
    the streaming infrastructure, backs up the streamed beats, then downloads the H10
    internal recording (reconnecting a dropped strap within a bounded window, polling
    HealthKit sleep in parallel), merges and scores the night; a too-short stream takes
@@ -614,11 +627,16 @@ The spine of the product.
 
 ### 7.3 Workout recording → summary
 
-1. **Start** — `WorkoutRecorder` (`Emuqu/Sources/Collection/WorkoutRecorder.swift`, MainActor
+1. **Start** — the preflight screen builds what a start of the picked sport
+   would otherwise build on the tap (`WorkoutRecorder.prepareStart`: the GPS
+   stack for a GPS sport, the Zwift peripheral manager when broadcasting).
+   `WorkoutRecorder` (`Emuqu/Sources/Collection/WorkoutRecorder.swift`, MainActor
    orchestrator) auto-reconnects the last strap + Stryd/FTMS/PM5 in parallel,
    starts GPS (`WorkoutLocationManager`) and the barometric altitude buffer for a
-   GPS sport (an indoor workout never builds that stack: `startedLocation`), and
-   drives a per-tick ticker.
+   GPS sport inline (an indoor workout never builds that stack:
+   `startedLocation`), opens the Watch app (`WatchWorkoutLaunch`), and drives a
+   per-tick ticker. The one start-latency number is tap → recording screen
+   (`WorkoutStartLatencyTracker`).
 2. **Live** — `LiveDFAAnalyzer` computes rolling α1 every 20 s (Kubios-style
    artifact filter first); `LiveWorkoutBroker` publishes a thread-safe snapshot
    to the AI/voice coach; `WorkoutTriggerEngine` + `WorkoutVoiceCoach` speak
@@ -661,7 +679,7 @@ Full version: [`FLO_ARCHITECTURE.md` §3](FLO_ARCHITECTURE.md).
    (`DeterministicIntent+Live.swift`) are tried first, answered from the live
    snapshot.
 3. **Route** — `dispatch()` calls `resolveProviderForThisTurn()`
-   (`AssistantTurnRouter+Routing.swift`, pure core in `TurnRouter`). The
+   (`AssistantTurnRouter+ProviderResolution.swift`, pure core in `TurnRouter`). The
    `RoutingMode` acts only while Apple Intelligence is the selected model; with
    any other model selected, every turn goes to that model. With Apple selected:
    Manual keeps every turn on Apple; a voice turn goes to the first consented
@@ -673,11 +691,11 @@ Full version: [`FLO_ARCHITECTURE.md` §3](FLO_ARCHITECTURE.md).
    asks for a web search, the one tool Apple can't run, the turn goes to the
    first consented cloud. A
    50-turn/day cap on cloud Deep turns downgrades to Auto.
-4. **Tool-use loop** — `runToolUseLoop` (`AssistantToolRunner+Tools.swift`):
+4. **Tool-use loop** — `runToolUseLoop` (`AssistantToolRunner.swift`):
    the provider streams; `.textDelta` appends, `.toolUse` accumulates; each tool
    call is resolved **locally** by `CompactToolRouter.resolveTool` over the Fact
    Catalog (no network); results go back as a continuation. Hard cap
-   **`maxToolCallsPerTurn = 8`** (`AssistantToolRunner+Tools.swift`), then one closing pass.
+   **`maxToolCallsPerTurn = 8`** (`AssistantToolRunner.swift`), then one closing pass.
    Once a tool that changes data has run, a failed round is shown rather than
    handed to another model (`PickedModelFailure`). Tools that delete, or that
    write a value the user did not state in their latest message (a memory fact,
@@ -690,7 +708,7 @@ Full version: [`FLO_ARCHITECTURE.md` §3](FLO_ARCHITECTURE.md).
    (`StreamTextBuffer.heldText`).
 5. **Apple path** — Apple's `LanguageModelSession(tools:)` is wired through
    `AppleFoundationToolAdapter` → `AppleToolDispatcher`; transcript is
-   verbatim-compacted at 70 % of the 4 K window (`AppleContextCompactor`); a
+   verbatim-compacted at 70 % of the model's window (`AppleContextCompactor`: the size the model reports, 4 K on iOS 26); a
    `SessionCache` reuses the warm session only when the exchange before the new
    question is the one it answered (`AppleExchange`), rotating after 20 turns or when
    its running token estimate says the next turn would not fit; replies are
@@ -705,12 +723,12 @@ Full version: [`FLO_ARCHITECTURE.md` §3](FLO_ARCHITECTURE.md).
 
 ### 7.5 Storage & iCloud sync
 
-1. **Write** — `SessionArchive.archive(_:)` (`Emuqu/Sources/Storage/SessionArchive.swift`) encodes the
+1. **Write** — `SessionArchive.archive(_:)` (`Emuqu/Sources/Storage/SessionArchive+Write.swift`) encodes the
    session to JSON in the App Group container, stores its SHA-256, updates the
    locked in-memory index, and persists the index.
 2. **Sync up** — only when iCloud sync is on (off by default).
    `CloudKitSyncManager.uploadSession()`
-   (`Emuqu/Sources/Storage/CloudKitSyncManager.swift`) strips everything read
+   (`Emuqu/Sources/Storage/CloudKitSyncManager+DirectUpload.swift`) strips everything read
    from Apple Health (`CloudSessionPayload.uploadable`: sleep and vitals
    snapshots, sleep window, VO2max, Watch/HealthKit HRR samples, workout heart
    rate filled from Health), then ZLIB-compresses and encrypts the JSON into a
@@ -741,7 +759,7 @@ Full version: [`FLO_ARCHITECTURE.md` §3](FLO_ARCHITECTURE.md).
    with (`CloudAccountIdentity.mayDeleteRemoteData`). That account survives
    the local wipe, so a rerun after a failed remote delete is held to it.
 6. **Deferred migrations** — `runDeferredMigrations()`
-   (`Emuqu/Sources/Storage/ArchiveMigrations+Steps.swift`) runs the idempotent one-time
+   (`Emuqu/Sources/Storage/ArchiveMigrations*.swift`) runs the idempotent one-time
    migrations on a background thread at launch.
 
 ---
@@ -783,7 +801,7 @@ doc. Use this to decide *where to read next*.
 - **Owns:** sleep-boundary resolution, HRV-based stage classification,
   sleep science scoring.
 - **Code:** `Analysis/SleepScienceAnalyzer`, `SleepResolver`; `Models/SleepData`,
-  `Collection/SleepMergingPipeline`; `Collection/SleepHealthQueries+Queries` (`estimateSleepFromHealthKitHR`) and `Collection/HRSleepEstimator` (`estimateSleepFromHR`).
+  `Collection/SleepMergingPipeline`; `Collection/SleepHealthQueries+HeartRateEstimate` (`estimateSleepFromHealthKitHR`) and `Collection/HRSleepEstimator` (`estimateSleepFromHR`).
 - **Deep doc:** [`ARCHITECTURE.md` → Sleep Pipeline](ARCHITECTURE.md#sleep-pipeline).
 
 ### 8.4 The AI assistant (Flo)
@@ -922,7 +940,7 @@ mocked by `MockHealthKitService`. There are no other protocol seams (see
 it as a type is the "interfaces with one implementation" the refactor spec
 forbids.
 Elsewhere: concrete types reached through **`AppDependencies`**
-(`Emuqu/Sources/Utilities/AppDependencies.swift`), the composition root. It is the one place that names the singletons (`Type.shared` is
+(`Emuqu/Sources/Utilities/AppDependencies.swift` and its service-group files, `UtilityServices.swift`, `AnalysisServices.swift`, `AssistantServices.swift`, `CollectionServices.swift`, `LocationServices.swift`, `ProviderServices.swift`, `AppServices.swift`, `StorageServices.swift`), the composition root. It is the one place that names the singletons (`Type.shared` is
 read there and nowhere else — `scripts/check_no_shared_outside_root.sh`), grouped
 by layer (`app`, `analysis`, `assistant`, `collection`, `location`,
 `providers`, `services`, `storage`). Every accessor resolves lazily, so no
@@ -1015,7 +1033,11 @@ while it runs, and the app neither activates audio nor speaks at launch. Apple
 Health wakes the app in the background only for new sleep samples (background
 delivery is on for sleep and off for the vitals types); `HealthSampleWatch`
 reads what was added since an anchor kept across launches, so samples that
-arrived while the app was not running are read on the next launch. The Watch
+arrived while the app was not running are read on the next launch, and tells
+HealthKit the delivery is done only once it has been applied. The observers,
+the Watch handlers, the StoreKit listener and the strap restoration are
+registered before any scene (§7.1). iOS can relaunch the app for the strap; a
+night it ended then continues on its own (`StrapRestoration`). The Watch
 app takes back a workout session still running after it was relaunched
 (`WatchAppDelegate`). See
 [`ARCHITECTURE.md` → Background Execution](ARCHITECTURE.md#background-execution).
@@ -1058,6 +1080,52 @@ consent sheet) receives:
   pace, distance, cadence, power, GPS coordinates and address, weather, today's
   readiness and training load), and the heart-rate recovery line after a
   workout carries its HRR numbers.
+
+DeepSeek and Gemini (`ProviderDataUse.mayTrainModels`: DeepSeek's policy
+trains on input, and the app cannot tell a paid Gemini key from a free one)
+get none of that read from Apple Health or the iPhone's motion sensor: every
+input is shaped for the provider's `HealthDataSharing` where it is read
+(`FactArchive`, `FactServices`, `LiveWorkoutFeed`,
+`AssistantContextSource.currentContext(sharing:)`), so their live state,
+tool results, summary, corrections and coach lines carry no sleep, vitals,
+Apple Watch heart rate, HealthKit VO2max, Apple Health workouts, steps,
+cadence or profile value filled from Apple Health, no distance or pace
+the iPhone pedometer measured, saved (`WorkoutDistanceSource`,
+`WorkoutMetadata.distanceMayBeFromPedometer`, and per row
+`WorkoutMetadata.pedometerOffsets`, kept in the crash backup too; a
+workout saved before its rows were marked, of a sport the pedometer
+counts, has every row's distance and pace and its stored pace at Stop
+left out, `WorkoutMetadata.pedometerRows`) or live while a workout
+records (`LiveDistanceSources`, carried on the live snapshot, its rows and
+the coach's fact sheet), no route an Apple Watch workout supplied to a
+crash recovery (`WorkoutMetadata.routeFromAppleHealth`), nor a saved route
+made from one or saved before where it came from was kept
+(`SavedRoute.mayBeFromAppleHealth`: left out of the route tools, which
+answer that such a route is not shared rather than that none has its name,
+and of the live route, climbs, turn-by-turn steps and the destination's
+name in a directions question when a workout follows it,
+`Route.fromAppleHealth`), no max heart rate, zones or
+threshold worked out from an age Apple Health filled in, live
+(`LiveHeartRateProfile`) or stored (a saved workout's zone times and max
+heart rate are binned again at the max from the settings without it, and
+its active energy worked out again at their weight,
+`HealthDataShaping.withProfileFigures`; a workout saved without recording
+whether they rested on Apple Health has them left out), no name of a
+saved route that may be Apple Health's kept on a saved workout
+(`WorkoutMetadata.recognizedRouteNameMayBeFromAppleHealth`), no heart-rate drift, slope,
+aerobic decoupling or minutes until fade worked out from Apple Watch or
+pedometer rows (live, worked out again from the rows they may see,
+`LiveHeartRateTrends`; stored, left out, `HealthDataShaping`), no coach
+cue or threshold breach count built from a reading Apple Health or the
+motion sensor supplied when it fired (`LiveReading`,
+`LiveCoachCue.sharedWithoutAppleHealth`), no sport averages, race
+predictions or past passes from Apple Health workouts, Apple Watch routes
+or pedometer rows (`LiveHistoryFigures`), and no reply, memory fact, note or
+summary another provider wrote with them (`TurnSensitivity.appleHealth`; a
+memory add that pushes one out says only how many were replaced;
+DeepSeek and Gemini keep a summary of their own, `ConversationSummaries`). They keep
+what Emuqu measured (strap beats, HRV, GPS) and computed (scores, load,
+readiness), the line `CloudSessionPayload` draws for iCloud.
 
 Every other network destination is listed in §2.
 
@@ -1226,7 +1294,7 @@ depth 2. Both are ratchets: CI fails if the count rises, and the number in the
 file is lowered every time a file is finished. Read the current values from the
 files, not from this page.
 
-The `init(from decoder:)` Codable decoders in `SessionMetadata` and
+The `init(from decoder:)` Codable decoders in `HRVSession` and
 `WorkoutMetadata` are over the limit and stay that way. Each carries a
 `// spec:long-function` waiver, so it counts against
 `.ci/spec_justified_long_budget.txt` instead. They are tables, one line per
@@ -1248,11 +1316,11 @@ zero on both counters:
 | File | Shape it demonstrates |
 | --- | --- |
 | `BiometricsSettingsPage` | a `Form` of `Section`s, one property per section |
-| `RecordView` + `RecordView+Sections.swift` | the same, spilled to a sibling file when the type body passed 500 lines |
+| `RecordView` + `RecordView+Acceptance.swift`, `+LiveRecording`, `+QuickResults` | the same, with each section in a sibling file named for what it shows once the type body passed 500 lines |
 | `WorkoutPreflightView` | disclosure groups, and a chip row split down to `sportChip(_:)` |
 | `TrainingDetailView` | `withPageChrome(_:)` for a long modifier chain, and a struct init pair replacing two closure-typed locals |
 | `FitnessPostSummaryView+Feeling` | a 101-line tile builder turned into `append…(&tiles)` steps |
-| `FitnessRecordingView+Tiles` | `GeometryReader` layers, and a hold-to-confirm button split into track / fill / label |
+| `FitnessRecordingView+Physiology`, `+StopButton` | `GeometryReader` layers, and a hold-to-confirm button split into track / fill / label |
 | `HistoryView` | a `List` of grouped sections, plus swipe/context actions lifted into `withEntryActions(_:entry:)` |
 | `GetMeBackView` | `withAlerts(_:)` / `withLifecycle(_:)` peeling three alerts and three lifecycle hooks off one body |
 | `LoadTrajectoryView` | `some ChartContent` helpers — the mark builders are not `some View` |
@@ -1261,7 +1329,7 @@ zero on both counters:
 | `MorningResultsViewModel` | statistics: averages, baselines and the 7-day trend each computed by their own function |
 | `WorkoutDetailFacts` | the fact catalogue: one property per entry, `description:` hoisted to a `static let`, the resolve closure lifted to a method |
 | `LiveCoachingFacts` | a 173-line `location.situation` resolver split into fix / address / POI / journey record builders |
-| `AnalysisSummaryGenerator+Steps` | pure logic: a 236-line `[String]` builder turned into `append…(&steps, gates:)` steps over one `PushGates` value |
+| `AnalysisSummaryGenerator+ActionableSteps` | pure logic: a 236-line `[String]` builder turned into `append…(&steps, gates:)` steps over one `PushGates` value |
 | `TroubleshootingPage+DiagnosticActions` | a `Group` of `Section`s where every `Button { } label: { }` became `Button { action() } label: { … }` |
 | `MorningResultsView` | the widest one: `withSheets` / `withDialogs` / `withLifecycle` peel 3 sheets, 3 dialogs and 4 lifecycle hooks off a 325-line body |
 
@@ -1279,15 +1347,15 @@ Recipe:
 3. Lift the input row (`HStack { Text; TextField }`) out of `xFields`.
 4. For nesting, lift the innermost container — `Toggle { VStack { … } }`
    becomes `Toggle { xLabel }`.
-5. If the type body then passes 500 lines, move the sections to a sibling
-   `+Sections.swift` (see `RecordView+Sections.swift`).
+5. If the type body then passes 500 lines, move the sections to sibling
+   files named for what each shows (see `RecordView+Acceptance.swift`).
 
 Traps:
 
 - **A block that reads a closure parameter or an outer `let` cannot become a
   parameterless property.** `cannot find 'x' in scope`. Make it a function
   taking the value.
-- **`private` does not reach across files.** Moving sections to `+Sections.swift`
+- **`private` does not reach across files.** Moving sections to sibling files
   means widening the members they use — *and the nested types*, because a
   `private struct` also forces every property using it to stay private.
 - **Two `@ViewBuilder` on one declaration is a compile error** that only surfaces
@@ -1521,7 +1589,8 @@ migrate a type to `@Observable`, lower the matching budget in the same change.
 ### Tests
 
 - **`EmuquTests/`** (~278 files): deep unit coverage of analysis/scoring/sleep/
-  AI-routing/collector-state/persistence/sync. Shared `EmuquTests/Helpers/TestHelpers.swift`
+  AI-routing/collector-state/persistence/sync. Shared helpers in
+  `EmuquTests/Helpers/` (`TestTiming`, `TestOwned`, `HostDefaults`, `TestDataGenerators`)
   + `Mocks/` (MockHealthKitService). Includes `WatchMessageDecodingTests`,
   which covers the phone → Watch `WCSession` contract via
   `WatchMessageDecoding` — the watch target's decode logic, extracted from

@@ -71,7 +71,19 @@ struct CloudKitSyncState {
     private var uploadedRemovedBeforeLoad: Set<UUID> = []
     private var pendingRemovedBeforeLoad: Set<UUID> = []
 
+    /// True while `sync_state.json` could not be read: its bytes are kept at
+    /// `unreadableSyncStateURL`, which also carries this across launches.
+    /// Which sessions iCloud holds is then unknown, so no archived session is
+    /// pushed as missing until a full iCloud listing rebuilds the uploaded set
+    /// (`rebuildUploadedSet`), and a session kept on this device is treated as
+    /// possibly in iCloud.
+    private(set) var uploadedSetUnknown = false
+
     private let syncStateURL: URL
+
+    private var unreadableSyncStateURL: URL {
+        syncStateURL.deletingLastPathComponent().appendingPathComponent("sync_state.unreadable.json")
+    }
     private var pendingQueueURL: URL {
         syncStateURL.deletingLastPathComponent().appendingPathComponent("pending_uploads.json")
     }
@@ -118,15 +130,52 @@ struct CloudKitSyncState {
     }
 
     private mutating func loadSyncState() {
+        uploadedSetUnknown = FileManager.default.fileExists(atPath: unreadableSyncStateURL.path)
         guard FileManager.default.fileExists(atPath: syncStateURL.path) else { return }
         do {
-            let data = try Data(contentsOf: syncStateURL)
-            let uuidStrings = try JSONDecoder().decode([String].self, from: data)
+            let uuidStrings = try JSONDecoder().decode([String].self, from: Data(contentsOf: syncStateURL))
             uploadedSessionIds.formUnion(Set(uuidStrings.compactMap { UUID(uuidString: $0) }).subtracting(uploadedRemovedBeforeLoad))
             debugLog("[CloudKit] Loaded sync state: \(uploadedSessionIds.count) uploaded sessions")
         } catch {
-            debugLog("[CloudKit] Failed to load sync state: \(error)")
+            keepUnreadableSyncState(error)
         }
+    }
+
+    /// Moves the unreadable file aside, read error or not: a move needs no
+    /// access to its contents, so it works while the phone is locked, and no
+    /// save can then write a near-empty set over it. When a kept file is
+    /// already there, that older one stays and this one is removed; the
+    /// rebuild reads neither.
+    private mutating func keepUnreadableSyncState(_ error: any Error) {
+        debugLog("[CloudKit] Sync state unreadable (\(error)) — kept aside; archived sessions wait for a full iCloud listing before any upload", level: .error)
+        uploadedSetUnknown = true
+        let (url, asideURL) = (syncStateURL, unreadableSyncStateURL)
+        attempt("CloudKit.keepUnreadableSyncState") {
+            if FileManager.default.fileExists(atPath: asideURL.path) {
+                try FileManager.default.removeItem(at: url)
+            } else {
+                try FileManager.default.moveItem(at: url, to: asideURL)
+            }
+        }
+    }
+
+    /// After a whole iCloud listing: every archived session the listing
+    /// holds counts as uploaded, except one queued to upload again (an edit
+    /// iCloud holds an older copy of), which stays out of the set as every
+    /// pending session does, so the push still sends it. The archived
+    /// sessions the listing lacks are left to the push. The kept file goes
+    /// once the set is saved (`dropUnreadableSyncState`).
+    mutating func rebuildUploadedSet(inCloud remoteIds: Set<UUID>, archived: Set<UUID>) {
+        uploadedSessionIds.formUnion(archived.intersection(remoteIds).subtracting(pendingUploadIds))
+        uploadedSetUnknown = false
+    }
+
+    /// Removes the kept unreadable file once the rebuilt set is on disk.
+    func dropUnreadableSyncState() {
+        guard !uploadedSetUnknown, !hasUnsavedBookkeeping,
+              FileManager.default.fileExists(atPath: unreadableSyncStateURL.path) else { return }
+        let asideURL = unreadableSyncStateURL
+        attempt("CloudKit.dropUnreadableSyncState") { try FileManager.default.removeItem(at: asideURL) }
     }
 
     private mutating func loadPendingQueue() {
@@ -137,7 +186,7 @@ struct CloudKitSyncState {
             pendingUploadIds.formUnion(Set(uuidStrings.compactMap { UUID(uuidString: $0) }).subtracting(pendingRemovedBeforeLoad))
             debugLog("[CloudKit] Loaded pending queue: \(pendingUploadIds.count) sessions awaiting retry")
         } catch {
-            debugLog("[CloudKit] Failed to load pending queue: \(error)")
+            debugLog("[CloudKit] Failed to load pending queue: \(error)", level: .error)
         }
     }
 
@@ -151,7 +200,7 @@ struct CloudKitSyncState {
                 debugLog("[CloudKit] Loaded quarantine: \(quarantinedSessionIds.count) corrupt session(s) held back from sync")
             }
         } catch {
-            debugLog("[CloudKit] Failed to load quarantine queue: \(error)")
+            debugLog("[CloudKit] Failed to load quarantine queue: \(error)", level: .error)
         }
     }
 
@@ -297,7 +346,7 @@ struct CloudKitSyncState {
             let uuidStrings = try JSONDecoder().decode([String].self, from: Data(contentsOf: url))
             return Set(uuidStrings.compactMap(UUID.init(uuidString:)))
         } catch {
-            debugLog("[CloudKit] Failed to load \(label): \(error)")
+            debugLog("[CloudKit] Failed to load \(label): \(error)", level: .error)
             return []
         }
     }
@@ -310,7 +359,7 @@ struct CloudKitSyncState {
         do {
             return keyedByUUID(try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url)))
         } catch {
-            debugLog("[CloudKit] Failed to load record versions: \(error)")
+            debugLog("[CloudKit] Failed to load record versions: \(error)", level: .error)
             return [:]
         }
     }
@@ -346,7 +395,7 @@ struct CloudKitSyncState {
             return keyedByUUID(try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url)))
                 .mapValues(QuarantineReason.init(stored:))
         } catch {
-            debugLog("[CloudKit] Failed to load quarantine reasons: \(error)")
+            debugLog("[CloudKit] Failed to load quarantine reasons: \(error)", level: .error)
             return [:]
         }
     }
@@ -478,6 +527,7 @@ struct CloudKitSyncState {
     /// (it deletes the custom zones, then calls back into this reset).
     mutating func resetAll() {
         isLoaded = true
+        uploadedSetUnknown = false
         uploadedSessionIds.removeAll()
         pendingUploadIds.removeAll()
         quarantinedSessionIds.removeAll()
@@ -490,7 +540,7 @@ struct CloudKitSyncState {
         UserDefaults.standard.removeObject(forKey: UserDefaultsKeys.cloudKitChangeToken)
         // On the write queue, behind any save still queued: one landing after
         // the removal would write the bookkeeping back.
-        let urls = [syncStateURL, pendingQueueURL, quarantineQueueURL, quarantineReasonsURL, localOnlyURL, recordVersionsURL]
+        let urls = [syncStateURL, unreadableSyncStateURL, pendingQueueURL, quarantineQueueURL, quarantineReasonsURL, localOnlyURL, recordVersionsURL]
         Self.writeQueue.sync { Self.removeFiles(urls) }
     }
 

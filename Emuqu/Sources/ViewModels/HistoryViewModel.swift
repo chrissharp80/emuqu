@@ -354,27 +354,17 @@ final class HistoryViewModel {
         return component
     }
 
-    /// Richest entry wins: most normalized segments, then highest recovery
-    /// score, then most links, then the later end — a stable total order so
-    /// the same duplicate wins on every recompute.
-    nonisolated private static func overnightWinner(
+    /// The entry a night recorded more than once is folded into, by the
+    /// Dashboard's rule (`DashboardSessionPolicy.nightRepresentative`: the
+    /// longest span, then the later end, then the later start). Only
+    /// scoreless placeholders are folded, so the scored entries are the
+    /// candidates whenever there is one. Never the higher score: History and
+    /// the Dashboard name the same recording for a night.
+    nonisolated static func overnightWinner(
         _ component: [SessionArchiveEntry], entryById: [UUID: SessionArchiveEntry]
     ) -> SessionArchiveEntry? {
-        component.max { lhs, rhs in
-            let lhsSegments = normalizedSegmentCountStatic(for: lhs, entryById: entryById)
-            let rhsSegments = normalizedSegmentCountStatic(for: rhs, entryById: entryById)
-            if lhsSegments != rhsSegments { return lhsSegments < rhsSegments }
-            let lhsScore = lhs.recoveryScore ?? 0
-            let rhsScore = rhs.recoveryScore ?? 0
-            if lhsScore != rhsScore { return lhsScore < rhsScore }
-            let lhsLinked = lhs.linkedSessionIds?.count ?? 0
-            let rhsLinked = rhs.linkedSessionIds?.count ?? 0
-            if lhsLinked != rhsLinked { return lhsLinked < rhsLinked }
-            let lhsEnd = lhs.endDate ?? lhs.date
-            let rhsEnd = rhs.endDate ?? rhs.date
-            if lhsEnd != rhsEnd { return lhsEnd < rhsEnd }
-            return lhs.date < rhs.date
-        }
+        let scored = component.filter { $0.recoveryScore != nil }
+        return DashboardSessionPolicy.nightRepresentative(of: scored.isEmpty ? component : scored)
     }
 
     nonisolated private static func areLikelyDuplicateOvernightEntriesStatic(

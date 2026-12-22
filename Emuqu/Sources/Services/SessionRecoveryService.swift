@@ -173,7 +173,7 @@ final class SessionRecoveryService {
             return []
         }
         await pullCloudBackupsToLocal(excludingLive: liveIds)
-        let orphans = unarchivedBackups(excluding: liveIds())
+        let orphans = await unarchivedBackups(excluding: liveIds())
         let counts = beatCounts(of: orphans)
         // Backups too short to analyze, counted after a fuller file of them
         // is adopted, are not listed, as recovering one cannot succeed. They
@@ -187,11 +187,14 @@ final class SessionRecoveryService {
         return lost
     }
 
-    /// Backups with no archived or deleted session, other than the live ones.
-    private func unarchivedBackups(excluding live: Set<UUID>) -> [RawRRBackup.BackupEntry] {
+    /// Backups with no archived or deleted session, other than the live
+    /// ones. Every backup is decoded (one that does not decode is not
+    /// recoverable), off the main actor.
+    private func unarchivedBackups(excluding live: Set<UUID>) async -> [RawRRBackup.BackupEntry] {
+        let backups = await rawBackup.allBackupsOffMainActor()
         let archivedIds = Set(archive.store.entries.map(\.sessionId)).union(archive.foldedRecordingIds)
         let deletedIds = archive.store.deletedIds
-        return rawBackup.allBackups().filter {
+        return backups.filter {
             !archivedIds.contains($0.id) && !deletedIds.contains($0.id) && !live.contains($0.id)
         }
     }
@@ -265,17 +268,17 @@ final class SessionRecoveryService {
             debugLog("[SessionRecoveryService] iCloud backups could not be read: \(error.localizedDescription) — tried again at the next scan", level: .warning)
             return false
         }
-        seed(cloudBackups, excluding: liveIds())
+        await seed(cloudBackups, excluding: liveIds())
         return true
     }
 
     /// Saves each pulled backup that holds beats no copy here has, and
     /// retires the cloud copy of each whose beats a copy here covers
     /// (`cloudBackupDisposition`).
-    private func seed(_ cloudBackups: [LiveBackupSummary], excluding live: Set<UUID>) {
+    private func seed(_ cloudBackups: [LiveBackupSummary], excluding live: Set<UUID>) async {
         let pulled = cloudBackups.filter { !live.contains($0.sessionId) }
         guard !pulled.isEmpty else { return }
-        let holdings = cloudBackupHoldings(for: pulled.map(\.sessionId))
+        let holdings = await cloudBackupHoldings(for: pulled.map(\.sessionId))
         for backup in pulled {
             switch Self.cloudBackupDisposition(of: backup.sessionId, beats: backup.beatCount, holdings: holdings) {
             case .retire: retireCloudBackup(backup.sessionId)
@@ -286,11 +289,13 @@ final class SessionRecoveryService {
     }
 
     /// What this device holds of the sessions `ids` name. A recording folded
-    /// into a night the user deleted counts as removed with that night.
-    private func cloudBackupHoldings(for ids: [UUID]) -> CloudBackupHoldings {
+    /// into a night the user deleted counts as removed with that night. The
+    /// local backups are decoded (one that does not decode covers nothing),
+    /// off the main actor.
+    private func cloudBackupHoldings(for ids: [UUID]) async -> CloudBackupHoldings {
+        let local = await rawBackup.allBackupsOffMainActor().map { ($0.id, $0.beatCount) }
         let deleted = archive.store.deletedIds.union(ForgottenSessions.ids)
         let removed = Set(ids.filter { deleted.contains($0) || deleted.contains(archive.archivedId(of: $0)) })
-        let local = rawBackup.allBackups().map { ($0.id, $0.beatCount) }
         return CloudBackupHoldings(
             removed: removed,
             archivedNightBeats: archivedNightBeats(of: ids.filter { !removed.contains($0) }),
@@ -379,25 +384,42 @@ final class SessionRecoveryService {
         }
     }
 
-    /// Check for sessions that were intentionally deleted but still have backups.
-    func checkForDeletedSessions() -> [(id: UUID, date: Date, beatCount: Int)] {
-        let deletedIds = archive.store.deletedIds
-        let allBackups = rawBackup.allBackups()
+    /// One deleted session the Trash lists.
+    struct DeletedSessionRow: Sendable, Equatable, Identifiable {
+        let id: UUID
+        let date: Date
+        let beatCount: Int
+    }
 
-        var deleted: [(id: UUID, date: Date, beatCount: Int)] = []
-        for backup in allBackups where deletedIds.contains(backup.id) {
-            deleted.append((id: backup.id, date: backup.captureDate, beatCount: backup.beatCount))
-        }
-        return deleted + keptWithoutBackup(deletedIds: deletedIds, listed: Set(deleted.map(\.id)))
+    /// Sessions marked deleted that still have a backup or a Trash file, read
+    /// off the main actor: each backup's date and beat count from the backup
+    /// index (no backup file is opened); only a Trash file no backup covers
+    /// is decoded. Nil when the awaiting task was cancelled.
+    func deletedSessions() async -> [DeletedSessionRow]? {
+        let (archive, rawBackup) = (archive, rawBackup)
+        let work = Task.detached(priority: .userInitiated) { Self.deletedSessionRows(archive: archive, rawBackup: rawBackup) }
+        let rows = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        return Task.isCancelled ? nil : rows
+    }
+
+    nonisolated static func deletedSessionRows(archive: SessionArchive, rawBackup: RawRRBackup) -> [DeletedSessionRow]? {
+        let deletedIds = archive.store.deletedIds
+        let indexed = rawBackup.indexedBackups(for: deletedIds).map { DeletedSessionRow(id: $0.id, date: $0.captureDate, beatCount: $0.beatCount) }
+        guard let trashed = keptWithoutBackup(archive: archive, deletedIds: deletedIds, listed: Set(indexed.map(\.id))) else { return nil }
+        return indexed + trashed
     }
 
     /// Deleted sessions the trash holds a file for but no raw backup covers,
     /// such as imported workouts, which never had one and so never appeared
-    /// in the trash at all.
-    private func keptWithoutBackup(deletedIds: Set<UUID>, listed: Set<UUID>) -> [(id: UUID, date: Date, beatCount: Int)] {
-        archive.store.trashedIds.intersection(deletedIds).subtracting(listed).compactMap { id in
-            archive.store.trashedSession(id).map { (id: id, date: $0.startDate, beatCount: $0.rrSeries?.points.count ?? 0) }
+    /// in the trash at all. Nil when cancelled.
+    nonisolated private static func keptWithoutBackup(archive: SessionArchive, deletedIds: Set<UUID>, listed: Set<UUID>) -> [DeletedSessionRow]? {
+        var rows: [DeletedSessionRow] = []
+        for id in archive.store.trashedIds.intersection(deletedIds).subtracting(listed) {
+            if Task.isCancelled { return nil }
+            guard let session = archive.store.trashedSession(id) else { continue }
+            rows.append(DeletedSessionRow(id: id, date: session.startDate, beatCount: session.rrSeries?.points.count ?? 0))
         }
+        return rows
     }
 
     /// Unmark a session as deleted so it can be recovered.

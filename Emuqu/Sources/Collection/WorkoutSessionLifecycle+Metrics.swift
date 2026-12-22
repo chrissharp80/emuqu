@@ -4,8 +4,8 @@ import HealthKit
 
 // Normalized power and METs estimation (per-tick derived values) and the
 // post-workout Coach Report. Recording-state persistence lives in
-// `WorkoutSessionLifecycle+Start.swift`, the workout-start alert in `WorkoutStartCue`,
-// and finalize in `WorkoutFinalizer+Finalize.swift`.
+// `WorkoutSessionLifecycle+RecordingStatePersistence.swift`, the workout-start alert in `WorkoutStartCue`,
+// and finalize in `WorkoutFinalizer.swift`.
 
 extension WorkoutSessionLifecycle {
     // MARK: - Normalized power
@@ -120,27 +120,27 @@ extension WorkoutSessionLifecycle {
             "session_started_at": iso.string(from: snap.sessionStartAt),
             "snapshot_at": iso.string(from: snap.snapshotAt),
             "elapsed_sec": String(snap.elapsedSeconds),
-            "distance_meters": String(format: "%.1f", snap.distanceMeters),
+            HealthDataShaping.distanceContextKey: String(format: "%.1f", snap.distanceMeters),
             "elevation_gain_meters": String(format: "%.1f", snap.elevationGainMeters),
-            "user_max_hr": String(snap.userMaxHR),
+            HealthDataShaping.maxHeartRateContextKey: String(snap.userMaxHR),
             "peak_hr": String(snap.peakHR),
             "alpha1_band": snap.alpha1Band,
             "alpha1_status": snap.alpha1Status,
             "units_preference": snap.unitsPreference,
             "strap_connected": String(snap.strapConnected),
             "beat_count": String(snap.beatCount),
-            "step_count": String(snap.stepCount),
+            HealthDataShaping.stepCountContextKey: String(snap.stepCount),
             "gps_fix_count": String(snap.gpsFixCount)
         ]
     }
 
-    /// These 25 optional fields as 25 `if let` lines would count as
-    /// cyclomatic complexity 25 for SwiftLint. There is no logic here,
+    /// These 26 optional fields as 26 `if let` lines would count as
+    /// cyclomatic complexity 26 for SwiftLint. There is no logic here,
     /// only a field table, and SPLITTING a serializer like this makes it
     /// worse (branch count is field count, so the halves just inherit it).
     ///
     /// Expressing it as a table removes every branch instead of moving
-    /// them, keeps all 25 fields readable in one column-aligned block, and
+    /// them, keeps all 26 fields readable in one column-aligned block, and
     /// makes adding a field a one-row edit that cannot forget the nil
     /// check. Output is byte-identical: same keys, same format specs, same
     /// omit-when-nil behaviour.
@@ -149,17 +149,17 @@ extension WorkoutSessionLifecycle {
     ) -> [(String, String?)] {
         func num(_ value: Double?, _ spec: String) -> String? { value.map { String(format: spec, $0) } }
         return [
-            ("hr", snap.heartRate.map { String($0) }), ("cadence_spm", num(snap.cadenceStepsPerMin, "%.1f")),
+            ("hr", snap.heartRate.map { String($0) }), (HealthDataShaping.cadenceContextKey, num(snap.cadenceStepsPerMin, "%.1f")),
             ("alpha1", num(snap.alpha1, "%.3f")), ("alpha1_fit_r2", num(snap.alpha1FitQualityR2, "%.3f")),
-            ("current_pace_sec_per_km", num(snap.currentPaceSecPerKm, "%.1f")),
-            ("current_speed_m_per_s", num(snap.currentSpeedMS, "%.2f")), ("power_watts", snap.powerWatts.map { String($0) }),
-            ("current_mets", num(snap.currentMETs, "%.2f")), ("latitude", num(snap.currentLatitude, "%.6f")),
+            (HealthDataShaping.paceContextKey, num(snap.currentPaceSecPerKm, "%.1f")), (HealthDataShaping.paceFromPedometerContextKey, snap.distanceSources.map { String($0.paceFromPedometer) }),
+            (HealthDataShaping.speedContextKey, num(snap.currentSpeedMS, "%.2f")), ("power_watts", snap.powerWatts.map { String($0) }),
+            (HealthDataShaping.metsContextKey, num(snap.currentMETs, "%.2f")), ("latitude", num(snap.currentLatitude, "%.6f")),
             ("longitude", num(snap.currentLongitude, "%.6f")), ("altitude_meters", num(snap.currentAltitudeMeters, "%.1f")),
             ("heading_degrees", num(snap.currentHeadingDegrees, "%.1f")), ("grade_percent", num(snap.currentGradePercent, "%.1f")),
             ("gps_accuracy_meters", num(snap.gpsAccuracyMeters, "%.1f")), ("target_zone", snap.targetZone.map { String($0) }),
-            ("hr_drift_percent", num(snap.liveHRDriftPercent, "%.2f")),
-            ("aerobic_decoupling_percent", num(snap.aerobicDecouplingPercent, "%.2f")),
-            ("grade_adjusted_pace_sec_per_km", num(snap.gradeAdjustedPaceSecPerKm, "%.1f")),
+            (HealthDataShaping.heartRateDriftContextKey, num(snap.liveHRDriftPercent, "%.2f")),
+            (HealthDataShaping.aerobicDecouplingContextKey, num(snap.aerobicDecouplingPercent, "%.2f")),
+            (HealthDataShaping.gradeAdjustedPaceContextKey, num(snap.gradeAdjustedPaceSecPerKm, "%.1f")),
             ("today_recovery_score", num(snap.todayRecoveryScore, "%.1f")),
             ("today_training_readiness", num(snap.todayTrainingReadiness, "%.1f")),
             ("today_atl", num(snap.todayATL, "%.2f")), ("today_ctl", num(snap.todayCTL, "%.2f")),

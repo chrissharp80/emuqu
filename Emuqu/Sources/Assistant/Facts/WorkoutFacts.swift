@@ -17,13 +17,13 @@ import os
 struct WorkoutNamespace: FactNamespaceResolver {
     let namespace = "workout"
     let services: FactServices
-    let archive: SessionArchive
+    let archive: FactArchive
 
     /// The FTPs a workout's load is scored with.
-    var loadAnchors: TrainingLoadPrecedence.FTPAnchors { .current(services.settingsManager.settingsSnapshot) }
+    var loadAnchors: TrainingLoadPrecedence.FTPAnchors { .current(services.settings) }
 
     func workoutEntries() -> [SessionArchiveEntry] {
-        archive.store.entries
+        archive.entries
             .filter { $0.sessionType == .workout }
             .sorted { $0.date > $1.date }
     }
@@ -452,7 +452,7 @@ struct WorkoutNamespace: FactNamespaceResolver {
 
     /// The workout's readings shown from the reference Settings has now.
     private func shownHRR(_ meta: WorkoutMetadata?) -> [HRRSample]? {
-        meta?.hrrReadings(shownFrom: services.settingsManager.settingsSnapshot.hrrBaseline)
+        meta?.hrrReadings(shownFrom: services.settings.hrrBaseline)
     }
 
     private static func oneMinuteDrop(_ samples: [HRRSample]?) -> FactValue {

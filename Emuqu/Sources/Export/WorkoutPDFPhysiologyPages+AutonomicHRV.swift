@@ -1,0 +1,239 @@
+// The autonomic/HRV page: DFA alpha1 stats, the LT1 estimate and the
+// heart rate recovery block.
+
+import CoreGraphics
+import CoreLocation
+import Foundation
+import MapKit
+import PDFKit
+import UIKit
+
+extension WorkoutPDFPhysiologyPages {
+    func drawAutonomicHRVPage(ctx: UIGraphicsPDFRendererContext) {
+        PDFReadingDirection.beginPage(ctx)
+        var y = report.config.margin
+        let contentW = report.config.pageSize.width - 2 * report.config.margin
+        drawPageTitle(String(localized: "AUTONOMIC / HRV ANALYSIS", bundle: LanguageManager.appBundle), at: &y)
+        drawAlpha1Explainer(at: &y, contentW: contentW)
+        // Each block continues on a new page rather than run into the footer.
+        ensureRoom(130, y: &y, ctx: ctx)
+        drawAlpha1StatsTable(at: &y, contentW: contentW)
+        ensureRoom(90, y: &y, ctx: ctx)
+        drawAlpha1LT1Estimate(at: &y, contentW: contentW)
+        ensureRoom(170, y: &y, ctx: ctx)
+        drawHRRBlock(at: &y, contentW: contentW)
+        renderer.drawFooter()
+    }
+
+    /// What DFA α1 is, plus the chart itself.
+    func drawAlpha1Explainer(at y: inout CGFloat, contentW: CGFloat) {
+        // Explainer
+        let explainer = String(localized: "Non-linear heart-rate variability analysis via Detrended Fluctuation Analysis (DFA α1). In incremental lab tests α1 crosses ≈ 0.75 near the first ventilatory threshold (LT1/VT1), with individual error of roughly ±10 bpm, so the threshold here is an estimate. The link between ≈ 0.50 and the second threshold is weaker. Reference: Rogers B., Berk S., Gronwald T., Sports 2022 (PMC8875480); Gronwald T. & Rogers B., Sports 2021 (PMC7845545).", bundle: LanguageManager.appBundle)
+        y = renderer.drawWrappedText(
+            explainer,
+            at: CGPoint(x: report.config.margin, y: y),
+            width: contentW,
+            font: UIFont.systemFont(ofSize: 9, weight: .regular),
+            color: report.config.textSecondary,
+            lineHeight: 12
+        )
+        y += 6
+
+        // α1 chart
+        let chartRect = CGRect(x: report.config.margin, y: y, width: contentW, height: 220)
+        renderer.drawAlpha1Chart(in: chartRect)
+        y += 220 + 10
+    }
+
+    func drawAlpha1StatsTable(at y: inout CGFloat, contentW: CGFloat) {
+        let bundle = LanguageManager.appBundle
+        renderer.drawSectionHeading(String(localized: "α1 STATISTICS", bundle: bundle), at: &y)
+        let stats = renderer.alpha1Stats()
+        renderer.drawTwoColumnRows(alpha1StatRows(stats, bundle: bundle), startY: &y, contentW: contentW)
+        y += 4
+        drawAlpha1PlainEnglishStatus(stats, at: &y)
+        y += 6
+    }
+
+    func alpha1StatRows(_ stats: WorkoutPDFRenderer.Alpha1Stats, bundle: Bundle) -> [(String, String)] {
+        let rows: [(String, String)] = [
+            (String(localized: "Mean α1", bundle: bundle), stats.avgAlpha1.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+            (String(localized: "Max α1", bundle: bundle), stats.maxAlpha1.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+            (String(localized: "Min α1", bundle: bundle), stats.minAlpha1.map { String(format: "%.2f", locale: LanguageManager.appLocale, $0) } ?? "—"),
+            (String(localized: "Time below AT1 with an α1 reading (α1 ≥ 0.75)", bundle: bundle), String(localized: "\(stats.secondsBelowAT1 / 60) min", bundle: bundle)),
+            (String(localized: "Time AT1–AT2 (0.50 ≤ α1 < 0.75)", bundle: bundle), String(localized: "\(stats.secondsBetween / 60) min", bundle: bundle)),
+            (String(localized: "Time above AT2 (α1 < 0.50)", bundle: bundle), String(localized: "\(stats.secondsAboveAT2 / 60) min", bundle: bundle))
+        ]
+        return rows
+    }
+
+    func drawAlpha1PlainEnglishStatus(_ stats: WorkoutPDFRenderer.Alpha1Stats, at y: inout CGFloat) {
+        let bundle = LanguageManager.appBundle
+        // Plain-English α1 status — adds the lay-friendly bridge so the
+        // reader doesn't need to know what "below AT1" means in clinical
+        // terms. Named by the effort, as page 1's verdict is.
+        switch stats.effort {
+        case .easy?:
+            renderer.drawStatusArrow(String(localized: "Predominantly aerobic — pure base-building work", bundle: bundle), kind: .good, at: &y)
+        case .threshold?:
+            renderer.drawStatusArrow(String(localized: "Threshold band — productive lactate-clearance stimulus", bundle: bundle), kind: .good, at: &y)
+        case .hard?:
+            renderer.drawStatusArrow(String(localized: "Above anaerobic threshold — high-cost session, needs full recovery", bundle: bundle), kind: .caution, at: &y)
+        case nil:
+            break
+        }
+    }
+
+    /// The HR at the first downward α1 = 0.75 crossing — an aerobic-threshold
+    /// estimate the report.session measured rather than one the user configured.
+    func drawAlpha1LT1Estimate(at y: inout CGFloat, contentW: CGFloat) {
+        let bundle = LanguageManager.appBundle
+        guard let crossing = renderer.firstDownwardAT1Crossing(), let hr = crossing.hr else { return }
+        renderer.drawSectionHeading(String(localized: "α1-ESTIMATED LT1 (AEROBIC THRESHOLD)", bundle: bundle), at: &y)
+        renderer.drawText("\(hr) bpm",
+                 at: CGPoint(x: report.config.margin, y: y),
+                 font: UIFont.systemFont(ofSize: 26, weight: .heavy),
+                 color: report.config.sage)
+        y += 32
+        drawAlpha1LT1Detail(crossing: crossing, at: &y, contentW: contentW)
+        y += 10
+    }
+
+    func drawAlpha1LT1Detail(crossing: (offsetSec: Int, hr: Int?), at y: inout CGFloat, contentW: CGFloat) {
+        let bundle = LanguageManager.appBundle
+        let mm = crossing.offsetSec / 60, ss = crossing.offsetSec % 60
+        // LT1 sits below the lactate threshold that LTHR describes, so the two
+        // are reported side by side and never compared as if one should
+        // replace the other.
+        y = renderer.drawWrappedText(
+            String(localized: "HR at first downward α1 = 0.75 crossing, observed at \(mm):\(String(format: "%02d", ss)). This estimates the aerobic threshold (LT1), which sits below lactate threshold, so it is not a substitute for the configured LTHR (\(report.userLTHR) bpm).", bundle: bundle),
+            at: CGPoint(x: report.config.margin, y: y),
+            width: contentW,
+            font: report.config.bodyFont,
+            color: report.config.textSecondary,
+            lineHeight: 13
+        )
+    }
+
+    /// No heading at all for a session with no HRR record, or with readings
+    /// none of which fell in the 1- or 2-minute windows.
+    func drawHRRBlock(at y: inout CGFloat, contentW: CGFloat) {
+        let bundle = LanguageManager.appBundle
+        guard let hrr = report.hrrReadings else { return }
+        let rows = hrrRows(hrr, bundle: bundle)
+        guard hrr.isEmpty || !rows.isEmpty else { return }
+        renderer.drawSectionHeading(String(localized: "HEART-RATE RECOVERY (HRR)", bundle: bundle), at: &y)
+        guard !hrr.isEmpty else { return drawHRRUnavailable(at: &y, contentW: contentW) }
+        renderer.drawTwoColumnRows(rows, startY: &y, contentW: contentW)
+        y += 4
+        drawHRRClassification(hrr, at: &y, contentW: contentW)
+    }
+
+    /// The strap stopped before the recovery window closed.
+    func drawHRRUnavailable(at y: inout CGFloat, contentW: CGFloat) {
+        let bundle = LanguageManager.appBundle
+        y = renderer.drawWrappedText(
+            String(localized: "No HR signal captured during the 60–120 s post-stop window. Tier-1 (strap) and Tier-2 (Watch HR) both failed; no clinical value available for this session.", bundle: bundle),
+            at: CGPoint(x: report.config.margin, y: y),
+            width: contentW,
+            font: report.config.bodyFont,
+            color: report.config.textSecondary,
+            lineHeight: 13
+        )
+    }
+
+    func hrrRows(_ hrr: [HRRSample], bundle: Bundle) -> [(String, String)] {
+        var hrrRows: [(String, String)] = []
+        // Apple's computed one-minute value carries only the drop; the stop
+        // and +60 s rates stored with it are derived, so they are not shown.
+        if let one = hrr.bestAtOneMinute, one.provenance == .healthKitComputed {
+            let drop = one.measuredFrom == .peak
+                ? String(localized: "\(one.shownDrop) bpm from peak", bundle: bundle) : "\(one.drop) bpm"
+            hrrRows.append((String(localized: "1-min HR drop", bundle: bundle), drop))
+        } else if let one = hrr.bestAtOneMinute, one.measuredFrom == .peak {
+            hrrRows.append((String(localized: "1-min HR drop", bundle: bundle), String(localized: "\(one.shownDrop) bpm (from \(one.referenceHR) bpm peak)", bundle: bundle)))
+            hrrRows.append((String(localized: "1-min absolute HR", bundle: bundle), String(localized: "\(one.hr) bpm, source: \(renderer.provenanceLabel(one.provenance))", bundle: bundle)))
+        } else if let one = hrr.bestAtOneMinute {
+            hrrRows.append((String(localized: "1-min HR drop", bundle: bundle), String(localized: "\(one.drop) bpm (from \(one.peakHR) bpm at stop)", bundle: bundle)))
+            hrrRows.append((String(localized: "1-min absolute HR", bundle: bundle), String(localized: "\(one.hr) bpm, source: \(renderer.provenanceLabel(one.provenance))", bundle: bundle)))
+        }
+        if let two = hrr.bestAtTwoMinutes {
+            hrrRows.append((String(localized: "2-min HR drop", bundle: bundle), "\(two.shownDrop) bpm"))
+            hrrRows.append((String(localized: "2-min absolute HR", bundle: bundle), String(localized: "\(two.hr) bpm, source: \(renderer.provenanceLabel(two.provenance))", bundle: bundle)))
+        }
+        return hrrRows
+    }
+
+    /// The 1-minute drop read against the conventional benchmarks. A zero or
+    /// negative drop is a failed capture, not a slow recovery, and is not
+    /// classified (as on the "What this means" page). A drop measured from
+    /// the workout's peak is not classified either: the benchmarks were set
+    /// on the heart rate at Stop (register `hrr-from-session-peak`).
+    func drawHRRClassification(_ hrr: [HRRSample], at y: inout CGFloat, contentW: CGFloat) {
+        let bundle = LanguageManager.appBundle
+        if hrr.measuredFrom == .peak { return drawHRRFromPeakNote(at: &y, contentW: contentW) }
+        guard let one = hrr.gradedAtOneMinute, one.drop > 0 else { return }
+        let clinical = one.drop >= 18 ? String(localized: "18 bpm or more: above the figure often quoted for trained endurance athletes.", bundle: bundle)
+            : one.drop >= 12 ? String(localized: "12–17 bpm: at or above the 12 bpm convention from clinical exercise testing (Cole 1999).", bundle: bundle)
+            : one.drop >= 8 ? String(localized: "8–11 bpm: below the 12 bpm convention. One session says little; compare across sessions.", bundle: bundle)
+            : String(localized: "Under 8 bpm: well below the 12 bpm convention. One session says little; if it stays this low across sessions, mention it to your doctor.", bundle: bundle)
+        y = renderer.drawWrappedText(
+            clinical,
+            at: CGPoint(x: report.config.margin, y: y),
+            width: contentW,
+            font: report.config.bodyFont,
+            color: report.config.textSecondary,
+            lineHeight: 13
+        )
+        y += 4
+        drawHRRProvenance(at: &y, contentW: contentW)
+        drawHRRVerdictArrow(one, at: &y)
+    }
+
+    /// Why a drop measured from the peak carries no classification.
+    func drawHRRFromPeakNote(at y: inout CGFloat, contentW: CGFloat) {
+        y = renderer.drawWrappedText(
+            String(localized: "Measured from the workout's peak heart rate, as set in Settings. The 12 bpm convention (Cole 1999) is measured from the heart rate when exercise stops, so it is not applied here.", bundle: LanguageManager.appBundle),
+            at: CGPoint(x: report.config.margin, y: y),
+            width: contentW,
+            font: report.config.bodyFont,
+            color: report.config.textSecondary,
+            lineHeight: 13
+        )
+        y += 4
+    }
+
+    /// Where the 12 bpm line comes from — and what it was measured for.
+    ///
+    /// Of every threshold in this app, HRR is the one with the strongest
+    /// evidence behind it: Cole et al. (NEJM 1999, n=2428). The report names
+    /// the source and its context, and leaves out the study's mortality
+    /// figure, which describes a clinical population and would read as a
+    /// verdict on the user. Cole measured recovery after symptom-limited
+    /// maximal testing; this report applies the same cut-off to a self-paced
+    /// training session. The threshold transfers by convention, not by
+    /// evidence, and the text says so.
+    func drawHRRProvenance(at y: inout CGFloat, contentW: CGFloat) {
+        let bundle = LanguageManager.appBundle
+        y = renderer.drawWrappedText(
+            String(localized: "The 12 bpm cut-off comes from Cole et al. (NEJM 1999), a study of 2,428 adults after maximal clinical exercise testing, not self-paced training. It is applied here by convention.", bundle: bundle),
+            at: CGPoint(x: report.config.margin, y: y),
+            width: contentW,
+            font: report.config.captionFont,
+            color: report.config.textTertiary,
+            lineHeight: 11
+        )
+        y += 4
+    }
+
+    /// The one-line plain-English reading underneath the classification.
+    func drawHRRVerdictArrow(_ one: HRRSample, at y: inout CGFloat) {
+        let bundle = LanguageManager.appBundle
+        let kind: WorkoutPDFRenderer.Verdict = one.drop >= 18 ? .good : one.drop >= 12 ? .good : one.drop >= 8 ? .neutral : .caution
+        let line = one.drop >= 18 ? String(localized: "Fast heart-rate recovery for this session", bundle: bundle)
+            : one.drop >= 12 ? String(localized: "At or above the 12 bpm convention", bundle: bundle)
+            : one.drop >= 8 ? String(localized: "Below the 12 bpm convention — sleep, hydration and fatigue can all slow it", bundle: bundle)
+            : String(localized: "Well below the convention — compare across sessions", bundle: bundle)
+        renderer.drawStatusArrow(line, kind: kind, at: &y)
+    }
+}

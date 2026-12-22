@@ -78,21 +78,28 @@ final class ArchiveIntegrityTests: XCTestCase {
     )
     var testSessionIds: [UUID] = []
     var sessionCounter = 0
+    /// The host's sync bookkeeping and confirmed tombstones in standard
+    /// defaults, which the trash service's own sync manager reads and the
+    /// tombstone test writes; put back in `tearDown`.
+    private var hostSyncDefaults: HostDefaults?
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
+        try await super.setUp()
         testSessionIds = []
         sessionCounter = 0
+        let confirmedTombstonesKey = await MainActor.run { CloudDeletionCoordinator.confirmedTombstonesKey }
+        hostSyncDefaults = HostDefaults.setAside(HostDefaults.cloudSyncBookkeeping + [confirmedTombstonesKey])
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         // Clean up test sessions
         for id in testSessionIds {
             _ = try? archive.delete(id)
         }
         testSessionIds = []
         try? FileManager.default.removeItem(at: archiveDirectory)
-        super.tearDown()
+        hostSyncDefaults?.restore()
+        try await super.tearDown()
     }
 
     // MARK: - Basic Archive Operations
@@ -712,15 +719,8 @@ extension ArchiveIntegrityTests {
     @MainActor
     func testATombstoneIsNotForgottenBeforeICloudConfirmsIt() throws {
         let (service, _) = trashService()
-        let sync = CloudKitSyncManager.shared
-        let wasZoneCreated = sync.zoneCreated
         let key = CloudDeletionCoordinator.confirmedTombstonesKey
-        let confirmed = UserDefaults.standard.dictionary(forKey: key)
-        sync.zoneCreated = true
-        defer {
-            sync.zoneCreated = wasZoneCreated
-            UserDefaults.standard.set(confirmed, forKey: key)
-        }
+        service.cloudSyncManager.zoneCreated = true
         let session = createTestSession()
         _ = try archive.archive(session)
         try archive.delete(session.id)
@@ -816,11 +816,7 @@ extension ArchiveIntegrityTests {
         let syncDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ArchiveIntegritySync-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: syncDirectory, withIntermediateDirectories: true)
-        let host = HostDefaults.setAside(HostDefaults.cloudSyncBookkeeping)
-        defer {
-            host.restore()
-            attempt("test.removeSyncDirectory") { try FileManager.default.removeItem(at: syncDirectory) }
-        }
+        defer { attempt("test.removeSyncDirectory") { try FileManager.default.removeItem(at: syncDirectory) } }
         let manager = CloudKitSyncManager.isolated(archive: archive, directory: syncDirectory)
         let session = createTestSession()
         testSessionIds.append(session.id)
@@ -928,11 +924,16 @@ extension ArchiveIntegrityTests {
     // MARK: Helpers
 
     /// A recovery service over this test's archive, with the trail history,
-    /// the raw backups and the workout track backups in this test's folder.
-    /// The deleted-forever list is put back afterwards.
+    /// the raw backups, the workout track backups and a sync manager of its
+    /// own (`CloudKitSyncManager.isolated`) in this test's folder. The
+    /// deleted-forever list is put back afterwards.
     @MainActor
     func trashService() -> (SessionRecoveryService, BreadcrumbStore) {
         let trails = BreadcrumbStore(fileURL: archiveDirectory.appendingPathComponent("Breadcrumbs/active.json"))
+        let syncDirectory = archiveDirectory.appendingPathComponent("Sync", isDirectory: true)
+        attempt("test.createSyncDirectory") {
+            try FileManager.default.createDirectory(at: syncDirectory, withIntermediateDirectories: true)
+        }
         let forgotten = UserDefaults.standard.stringArray(forKey: ForgottenSessions.defaultsKey)
         addTeardownBlock {
             UserDefaults.standard.set(forgotten, forKey: ForgottenSessions.defaultsKey)
@@ -941,7 +942,8 @@ extension ArchiveIntegrityTests {
             archive: archive,
             rawBackup: RawRRBackup(directory: archiveDirectory.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true)),
             artifactDetector: ArtifactDetector(),
-            windowSelector: WindowSelector(), cloudSyncManager: .shared,
+            windowSelector: WindowSelector(),
+            cloudSyncManager: .isolated(archive: archive, directory: syncDirectory),
             baselineTracker: BaselineTracker(baselineFile: archiveDirectory.appendingPathComponent("HRVBaseline.json")),
             settingsManager: .shared, breadcrumbStore: trails,
             workoutTrackBackup: WorkoutTrackBackup(directory: archiveDirectory.appendingPathComponent("WorkoutBackup", isDirectory: true))

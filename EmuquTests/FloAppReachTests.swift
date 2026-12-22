@@ -22,7 +22,7 @@ final class FloAppReachTests: XCTestCase {
         dependencies.overrides.settingsManager = SettingsManager(settingsURL: directory.appendingPathComponent("user_settings.json"))
         dependencies.overrides.liveWorkoutBroker = LiveWorkoutBroker()
         let viewModel = AssistantViewModel(
-            services: ChatServices(.current),
+            services: ChatServices(dependencies),
             store: ConversationStore(fileURL: directory.appendingPathComponent("conversation.json")),
             factsStore: UserFactsStore(fileURL: directory.appendingPathComponent("user_facts.json"))
         )

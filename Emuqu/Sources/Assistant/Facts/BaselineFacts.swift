@@ -22,7 +22,7 @@ import os
 struct BaselineNamespace: FactNamespaceResolver {
     let namespace = "baseline"
     let services: FactServices
-    let archive: SessionArchive
+    let archive: FactArchive
 
     struct Sample {
         let date: Date
@@ -48,8 +48,8 @@ struct BaselineNamespace: FactNamespaceResolver {
     /// RMSSD baseline matches the app's `BaselineTracker` (which does too).
     /// Each resolver reads this once and derives everything else from it.
     private func samples() -> [Sample] {
-        let schedule = services.settingsManager.settingsSnapshot.sleepSchedule
-        let usable = archive.store.entries.filter { $0.sessionType == .overnight && $0.isReliableForHRVAggregates }
+        let schedule = services.settings.sleepSchedule
+        let usable = archive.entries.filter { $0.sessionType == .overnight && $0.isReliableForHRVAggregates }
         return Self.onePerNight(usable, schedule: schedule)
             .sorted { $0.date < $1.date }
             .compactMap { sample(for: $0) }
@@ -122,7 +122,7 @@ struct BaselineNamespace: FactNamespaceResolver {
     /// `BaselineTracker` holds one point per night
     /// (`SleepSchedule.groupedByNight`), so two recordings of one night count once.
     private func usableNightCount() -> Int {
-        let schedule = services.settingsManager.settingsSnapshot.sleepSchedule
+        let schedule = services.settings.sleepSchedule
         return schedule.groupedByNight(samples()) { $0.date }.count
     }
 
@@ -136,7 +136,7 @@ struct BaselineNamespace: FactNamespaceResolver {
     }
 
     private func baselineAvailability() -> Availability {
-        let entries = archive.store.entries.filter { $0.sessionType == .overnight }
+        let entries = archive.entries.filter { $0.sessionType == .overnight }
         guard !entries.isEmpty,
               let earliest = entries.map(\.date).min(),
               let latest = entries.map(\.date).max()

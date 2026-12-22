@@ -53,7 +53,7 @@ For sessions Emuqu recorded itself (read from `SessionArchive` via
 `WorkoutSummary.fromAppArchive`, `HealthDataTypes.swift`), the load comes
 from `TrainingLoadPrecedence.stored` (`TrainingLoadPrecedence.swift`), an
 accuracy-ordered ladder in the same order as
-`WorkoutMetadata.preferredTrainingLoad` (`WorkoutMetadata.swift`), which the
+`WorkoutMetadata.preferredTrainingLoad` (`WorkoutMetadata+TrainingLoad.swift`), which the
 per-workout rows show. `stored` reads only stored fields and FTP values
 handed to it, so it runs off the main actor. First non-nil positive value
 wins:
@@ -63,7 +63,7 @@ wins:
 | 1 | `power` | `TSS = IF² × durationHours × 100`, `IF = NP/FTP` | Coggan. `durationHours` is **moving** time (paused stretches excluded, as NP is): `storedPowerTSS` re-derives the finalize value from the frozen IF and the samples' moving time. A session stored with NP but no power TSS (it finalized before any FTP was known) gets one at read time from its NP and today's FTP for the sport (`TrainingLoadPrecedence.readTimePowerTSS`; the user's FTP, else the running auto-estimate), so historical sessions count as power TSS in ATL/CTL once an FTP is set or auto-estimated. |
 | 2 | `routeHistory` | Route-history extrapolation | `extrapolatedTRIMP`, only when `routeEstimateReplacesHRLoad`: the estimate rests on prior runs of the saved route and the recorded TRIMP is under half of it — a strap dropout, so every HR-derived figure below is a fraction of the real effort. |
 | 3 | `hr` | HR-based TSS (HRSS: session TRIMP / TRIMP of one hour at LTHR × 100) | `hrTSS`. Needs HR plus HRmax and HRrest; LTHR is optional and falls back to 0.88 × HRmax (`WorkoutAnalyzer.computeHrTSS`). |
-| 4 | `mets` | `metHours / 12 × 100`, `metHours = Σ METs·dt` | `computedMETLoad` (`WorkoutMetadata.swift`). Per-sample pace+grade integration, or a single distance/duration/sport bucket when samples are sparse. 12 METs = threshold anchor. |
+| 4 | `mets` | `metHours / 12 × 100`, `metHours = Σ METs·dt` | `metLoad`, stored when the rows are saved, else `computedMETLoad` (`WorkoutMetadata+TrainingLoad.swift`). Per-sample pace+grade integration, or a single distance/duration/sport bucket when samples are sparse. 12 METs = threshold anchor. Stored so the load reads the same where a pedometer row's METs are left out (another device, DeepSeek/Gemini); workouts saved before it was stored get it once from their rows on the device that holds them (`WorkoutMETLoadBackfill`). |
 | 5 | `banister` | HR-only Banister TRIMP | `luciaTRIMP`, used when no hrTSS was stored (HRmax or HRrest unknown at finalize, or a legacy session). The analyzer falls back to Edwards 5-zone TRIMP when resting and max HR aren't both known (`WorkoutAnalyzer.swift`). |
 | 6 | `routeHistory` | Route-history extrapolation | `extrapolatedTRIMP`, when nothing above exists |
 
@@ -119,7 +119,7 @@ an hour at threshold gives at the default anchors (resting 60, max 180, LTHR
 |---|---|---|
 | `Readiness.ctlThreshold` | 2.1 TSS/day | the "meaningful fitness base" boundary below which the ACWR advice is not given, 3.2 on the TRIMP scale ÷ 1.52 |
 | `Readiness.capacityRatioCTLFloor` | 100/7 ≈ 14.3 TSS/day | the smallest CTL the readiness capacity ratio divides by: one hour at threshold a week. The pull of training since the morning reading is continuous and non-increasing in CTL for a given load; at the floor a same-day workout costs about 0.39 points per TSS |
-| `Training.strainThreshold` | 1600 (unchanged) | Foster's moderate band is 2500 session-RPE units (RPE × min; Foster 1998) for monotony of about 1.5–2.5; at 420 AU per 100 TSS (an hour at threshold, RPE 7) that is near 600, but this app caps monotony at 10, so 600 would warn on a week of seven 20-TSS walks (strain 1400). 1600 is the threshold the strap's TSS loads are checked against |
+| `Training.strainThreshold` | 1600 (unchanged) | This app's, in TSS-scale strain. Foster (1998, abstract read) reported that illnesses followed individually identifiable thresholds, mostly of strain, and sets no fixed threshold. Monotony is capped at 10 here, so a week of seven 20-TSS walks reaches strain 1400; 1600 sits above it, so a light, unvaried week does not warn (`FosterMonotonyWarningTests`) |
 | `interpretCTL` bands (Deep Dive PDF) | 20 / 40 / 70 / 100 | TrainingPeaks / Coggan PMC ranges for CTL in TSS/day |
 
 Ratios (ACWR bands, capacity-ratio breakpoints, Foster monotony) do not depend
@@ -182,7 +182,7 @@ for the live value and `TrainingMetricsCache.buildDailySeries`
    the EWMA (a missing key would silently skip the day and hold CTL high).
 2. Workout set = app `SessionArchive` workouts **+** the HealthKit workouts
    that don't overlap one (`mergeArchiveAuthoritative`,
-   `TrainingHealthQueries+Queries.swift`): a HealthKit workout overlapping an
+   `TrainingHealthQueries+WorkoutMerge.swift`): a HealthKit workout overlapping an
    archive workout by ≥60% of the shorter one is dropped, because the archive
    copy is the same session with strap precision. The rest are deduplicated
    (`deduplicateWorkouts`): every workout starting before another ends is
@@ -193,7 +193,7 @@ for the live value and `TrainingMetricsCache.buildDailySeries`
    calories 1); a copy nested in a longer one (a recording started an hour
    into an imported GPX hike) gives way to the longer, which covers all of
    the training.
-3. HealthKit workouts under 1 minute are dropped as ghosts (`summary(for:)`, `TrainingHealthQueries+Queries.swift`).
+3. HealthKit workouts under 1 minute are dropped as ghosts (`summary(for:)`, `TrainingHealthQueries.swift`).
 4. `daily[startOfDay(workout.date)] += workout.effectiveLoad(restingHR, maxHR)`.
    Workouts before the window's first day or after its last are skipped.
 5. Each day is clamped at `TrainingConstants.TRIMP.maxDailyLoad` (1200), a
@@ -282,8 +282,9 @@ calendar days' load (rest days 0, capped at 10), strain = the week's load ×
 monotony. The warning ("unusually similar day-to-day") is
 `FosterMonotonyWarning.isRaised`, one rule for both Load & Trajectory and the
 Training Load screen: monotony > `monotonyThreshold` (2.0) **and** strain >
-`strainThreshold` (1600, TSS-scale strain; see the thresholds table above for
-why Foster's 2500 session-RPE band does not convert directly), both in `RecoveryScoreConstants.swift` `RecoveryScoreConstants.Training`.
+`strainThreshold` (1600, TSS-scale strain), both this app's values (register
+`foster-monotony-warning`: Foster 1998 reported individual thresholds and sets
+no fixed one; see the thresholds table above), in `RecoveryScoreConstants.swift` `RecoveryScoreConstants.Training`.
 
 ---
 

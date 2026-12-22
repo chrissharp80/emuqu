@@ -10,7 +10,7 @@ import UIKit
 // workout report's drawing.
 //
 // Members are internal rather than private because Swift's `private` does
-// not reach across files; same convention as PDFReportGenerator+Sections.
+// not reach across files; same convention as PDFReportGenerator's section files.
 
 extension WorkoutPDFRenderer {
     /// The route snapshot and every track point projected into its image
@@ -355,5 +355,39 @@ extension WorkoutPDFRenderer {
         options.scale = 1.0
         options.mapType = .standard
         return options
+    }
+}
+
+extension WorkoutPDFRenderer {
+    /// Cap per-chart point count on the printed page. 250 points is more
+    /// than the human eye can resolve on a Letter-size chart width, and
+    /// keeps the path-build fast with no visible quality difference. 250 × 5 charts = 1 250 total
+    /// line segments, well within CoreGraphics's sub-frame budget.
+    static let maxPDFPoints = 250
+
+    /// Bucket-average a long (x, y) series down to at most `target`
+    /// points. Preserves the shape of the curve — each output bucket
+    /// is the time-midpoint + mean-value of the source samples that
+    /// landed in it. A 3 700-point α1 series on a 63-min walk comes out
+    /// to `maxPDFPoints` (250) points here, drawing far faster and visually
+    /// identical on a PDF page.
+    static func downsample(_ points: [(Double, Double)], target: Int) -> [(Double, Double)] {
+        guard points.count > target, target > 4 else { return points }
+        let bucketSize = Double(points.count) / Double(target)
+        var out: [(Double, Double)] = []
+        out.reserveCapacity(target)
+        for i in 0 ..< target {
+            let start = Int(Double(i) * bucketSize)
+            let end = min(points.count, Int(Double(i + 1) * bucketSize))
+            guard end > start else { continue }
+            var sumX = 0.0, sumY = 0.0
+            for j in start ..< end {
+                sumX += points[j].0
+                sumY += points[j].1
+            }
+            let n = Double(end - start)
+            out.append((sumX / n, sumY / n))
+        }
+        return out
     }
 }

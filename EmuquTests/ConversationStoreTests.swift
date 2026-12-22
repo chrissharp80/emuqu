@@ -230,12 +230,12 @@ final class ConversationStoreTests: XCTestCase {
     func testSummaryIsSealedAtRestAndRoundTrips() throws {
         let defaults = try makeDefaults()
         let store = makeStore()
-        store.saveSummary("Runner with a sore left knee, taking ibuprofen.")
+        store.saveSummaries(ConversationSummaries([.allData: ConversationSummary(text: "Runner with a sore left knee, taking ibuprofen.", sensitivity: nil)]))
         waitUntil("the summary to be written", through: store) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
 
         let raw = try Data(contentsOf: summaryFileURL)
         XCTAssertNil(raw.range(of: Data("ibuprofen".utf8)), "The summary must not be readable on disk")
-        XCTAssertEqual(makeStore().loadSummary(migratingFrom: defaults, key: "summary"), "Runner with a sore left knee, taking ibuprofen.")
+        XCTAssertEqual(makeStore().loadSummaries(migratingFrom: defaults, key: "summary")[.allData]?.text, "Runner with a sore left knee, taking ibuprofen.")
     }
 
     /// A summary an older build left in defaults moves into the sealed file
@@ -244,11 +244,11 @@ final class ConversationStoreTests: XCTestCase {
         let defaults = try makeDefaults()
         defaults.set("Training for a marathon.", forKey: "summary")
 
-        XCTAssertEqual(makeStore().loadSummary(migratingFrom: defaults, key: "summary"), "Training for a marathon.")
+        XCTAssertEqual(makeStore().loadSummaries(migratingFrom: defaults, key: "summary")[.allData]?.text, "Training for a marathon.")
 
         XCTAssertNil(defaults.string(forKey: "summary"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: summaryFileURL.path))
-        XCTAssertEqual(makeStore().loadSummary(migratingFrom: defaults, key: "summary"), "Training for a marathon.")
+        XCTAssertEqual(makeStore().loadSummaries(migratingFrom: defaults, key: "summary")[.allData]?.text, "Training for a marathon.")
     }
 
     /// A plain summary still in defaults beside a sealed file (its move
@@ -257,11 +257,11 @@ final class ConversationStoreTests: XCTestCase {
     func testAPlainSummaryBesideTheSealedFileIsRemoved() throws {
         let defaults = try makeDefaults()
         let store = makeStore()
-        store.saveSummary("Sealed summary.")
+        store.saveSummaries(ConversationSummaries([.allData: ConversationSummary(text: "Sealed summary.", sensitivity: nil)]))
         waitUntil("the summary to be written", through: store) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
         defaults.set("Plain summary, taking ibuprofen.", forKey: "summary")
 
-        XCTAssertEqual(makeStore().loadSummary(migratingFrom: defaults, key: "summary"), "Sealed summary.")
+        XCTAssertEqual(makeStore().loadSummaries(migratingFrom: defaults, key: "summary")[.allData]?.text, "Sealed summary.")
 
         XCTAssertNil(defaults.string(forKey: "summary"), "the plain copy stayed in defaults")
     }
@@ -273,13 +273,13 @@ final class ConversationStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: summaryFileURL, withIntermediateDirectories: true)
         let store = makeStore()
 
-        XCTAssertNil(store.loadSummary(migratingFrom: defaults, key: "summary"))
+        XCTAssertTrue(store.loadSummaries(migratingFrom: defaults, key: "summary").isEmpty)
         XCTAssertTrue(store.summaryNeedsReload)
 
         try FileManager.default.removeItem(at: summaryFileURL)
-        store.saveSummary("Later summary.")
+        store.saveSummaries(ConversationSummaries([.allData: ConversationSummary(text: "Later summary.", sensitivity: nil)]))
         waitUntil("the summary to be written", through: store) { !store.summaryNeedsReload }
-        XCTAssertEqual(store.loadSummary(migratingFrom: defaults, key: "summary"), "Later summary.")
+        XCTAssertEqual(store.loadSummaries(migratingFrom: defaults, key: "summary")[.allData]?.text, "Later summary.")
         XCTAssertFalse(store.summaryNeedsReload)
     }
 
@@ -294,18 +294,18 @@ final class ConversationStoreTests: XCTestCase {
             store: makeStore(),
             factsStore: UserFactsStore(fileURL: tempDir.appendingPathComponent("user_facts.json"))
         )
-        XCTAssertNil(viewModel.priorSummary)
+        XCTAssertTrue(viewModel.priorSummaries.isEmpty)
 
         try FileManager.default.removeItem(at: summaryFileURL)
         let writer = makeStore()
-        writer.saveSummary("Runner with a sore left knee.")
+        writer.saveSummaries(ConversationSummaries([.allData: ConversationSummary(text: "Runner with a sore left knee.", sensitivity: nil)]))
         waitUntil("the summary to be written", through: writer) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
         NotificationCenter.default.post(name: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil)
-        for _ in 0 ..< Int(TestTiming.s(300)) where viewModel.priorSummary == nil {
+        for _ in 0 ..< Int(TestTiming.s(300)) where viewModel.priorSummaries.isEmpty {
             try await Task.sleep(for: .milliseconds(10))
         }
 
-        XCTAssertEqual(viewModel.priorSummary, "Runner with a sore left knee.")
+        XCTAssertEqual(viewModel.priorSummaries[.allData]?.text, "Runner with a sore left knee.")
     }
 
     /// Clear erases the summary with the history, and the chat only reads as
@@ -313,15 +313,46 @@ final class ConversationStoreTests: XCTestCase {
     func testClearErasesTheSummary() throws {
         let defaults = try makeDefaults()
         let store = makeStore()
-        store.saveSummary("Summary text.")
+        store.saveSummaries(ConversationSummaries([.allData: ConversationSummary(text: "Summary text.", sensitivity: nil)]))
         waitUntil("the summary to be written", through: store) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
         XCTAssertFalse(store.isEmptyOnDisk(), "A stored summary still holds the conversation")
 
         XCTAssertTrue(store.clear())
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: summaryFileURL.path))
-        XCTAssertNil(store.loadSummary(migratingFrom: defaults, key: "summary"))
+        XCTAssertTrue(store.loadSummaries(migratingFrom: defaults, key: "summary").isEmpty)
         XCTAssertTrue(store.isEmptyOnDisk())
+    }
+
+    /// A summary file written before summaries were kept per sharing holds
+    /// one summary: it reads as the whole-data summary, and, when its mark
+    /// allows every provider, as the summary for a provider not given Apple
+    /// Health too. One written unmarked reads as `.appleHealth`.
+    func testASingleSummaryFileReadsAsTheSummaryForEachSharingItsMarkAllows() throws {
+        let defaults = try makeDefaults()
+        XCTAssertTrue(AssistantStoreFile.write(Data(#"{"text":"Knee is sore.","marked":true}"#.utf8), to: summaryFileURL, caller: "test"))
+        let open = makeStore().loadSummaries(migratingFrom: defaults, key: "summary")
+        XCTAssertEqual(open[.allData]?.text, "Knee is sore.")
+        XCTAssertEqual(open[.withoutAppleHealth]?.text, "Knee is sore.")
+
+        XCTAssertTrue(AssistantStoreFile.write(Data(#"{"text":"Slept 5 h."}"#.utf8), to: summaryFileURL, caller: "test"))
+        let marked = makeStore().loadSummaries(migratingFrom: defaults, key: "summary")
+        XCTAssertEqual(marked[.allData]?.sensitivity, .appleHealth)
+        XCTAssertNil(marked[.withoutAppleHealth])
+    }
+
+    /// Each sharing's summary is stored and read back by itself.
+    func testBothSummariesRoundTrip() throws {
+        let defaults = try makeDefaults()
+        let store = makeStore()
+        store.saveSummaries(ConversationSummaries([
+            .allData: ConversationSummary(text: "Slept 5 h.", sensitivity: .appleHealth),
+            .withoutAppleHealth: ConversationSummary(text: "Knee is sore.", sensitivity: nil)
+        ]))
+        waitUntil("the summary to be written", through: store) { FileManager.default.fileExists(atPath: summaryFileURL.path) }
+        let read = makeStore().loadSummaries(migratingFrom: defaults, key: "summary")
+        XCTAssertEqual(read[.allData], ConversationSummary(text: "Slept 5 h.", sensitivity: .appleHealth))
+        XCTAssertEqual(read[.withoutAppleHealth], ConversationSummary(text: "Knee is sore.", sensitivity: nil))
     }
 
     /// A plain history written by a build that did not seal it still loads,

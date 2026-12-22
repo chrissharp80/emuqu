@@ -136,6 +136,7 @@ final class StoredRecordReachTests: XCTestCase {
         session.state = .complete
         var meta = WorkoutMetadata(sport: .run)
         meta.distanceMeters = 8000
+        meta.distanceSource = .gps
         meta.extrapolationRouteName = estimateRoute
         meta.samples = [WorkoutSample(offsetSec: 0, heartRate: 120), WorkoutSample(offsetSec: 1, heartRate: 122)]
         meta.healthKitHROffsets = [1]
@@ -310,10 +311,13 @@ final class StoredRecordReachTests: XCTestCase {
     }
 
     /// Every stored workout field reaches the model but the per-second
-    /// samples, the HealthKit offsets and the GPS track. A field added to
-    /// `WorkoutMetadata` fails here until it is allowed or left out.
+    /// samples, the HealthKit and pedometer offsets, the GPS track, the
+    /// sensor trace and the effort tags. A field added to `WorkoutMetadata` fails here until it is
+    /// allowed or left out.
     func testEveryStoredWorkoutFieldIsAllowedOrLeftOut() {
-        let leftOut: Set<String> = ["samples", "healthKitHROffsets", "gpsPolyline", "gpsFixTimes", "gpsSegmentStarts", "sensorTrace", "effortTags"]
+        let leftOut: Set<String> = [
+            "samples", "healthKitHROffsets", "pedometerOffsets", "gpsPolyline", "gpsFixTimes", "gpsSegmentStarts", "sensorTrace", "effortTags"
+        ]
         // Read back from `sport` on decode, never written under its own key.
         let transient: Set<String> = ["unrecognizedSportRawValue"]
         let fields = Set(Mirror(reflecting: WorkoutMetadata(sport: .row)).children.compactMap(\.label)).subtracting(transient)
@@ -321,6 +325,14 @@ final class StoredRecordReachTests: XCTestCase {
             XCTAssertEqual(StoredSessionTree.isStoredPathAllowed("workoutMetadata.\(field)"), !leftOut.contains(field), field)
         }
         XCTAssertTrue(fields.isSuperset(of: ["strokeCount", "averageSplitSecPer500m", "dragFactor"]), "the premise: rowing fields are stored")
+    }
+
+    /// The model is told which sensor measured a workout's distance, so it
+    /// can say whether the GPS, a foot pod or the pedometer did.
+    func testTheStoredRecordNamesWhatMeasuredTheDistance() throws {
+        let tree = fields(StoredSessionTree.storedRecordTree(of: workout()))
+        let metadata = fields(try XCTUnwrap(tree["workoutMetadata"]))
+        XCTAssertEqual(text(metadata["distanceSource"]), WorkoutDistanceSource.gps.rawValue)
     }
 
     /// A field the allow-list does not name is left out, the strap's own

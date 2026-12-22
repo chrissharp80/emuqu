@@ -37,13 +37,17 @@ final class SessionDataMigrations {
     /// the same baseline tracker and archive signal as the rest of the app.
     let reanalysisService: ReanalysisService
 
+    /// Where the migrations' done flags and pass counts are kept.
+    let defaults: UserDefaults
+
     init(
         archive: SessionArchive,
         healthKit: any HealthKitServiceProtocol,
         sleepQueries: SleepHealthQueries,
         settingsManager: SettingsManager,
         baselineTracker: BaselineTracker,
-        reanalysisService: ReanalysisService
+        reanalysisService: ReanalysisService,
+        defaults: UserDefaults = .standard
     ) {
         self.archive = archive
         self.healthKit = healthKit
@@ -51,6 +55,7 @@ final class SessionDataMigrations {
         self.settingsManager = settingsManager
         self.baselineTracker = baselineTracker
         self.reanalysisService = reanalysisService
+        self.defaults = defaults
     }
 
     /// One archived session in full, read off the main actor, for the

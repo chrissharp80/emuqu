@@ -26,7 +26,7 @@ struct AppStatusNamespace: FactNamespaceResolver {
 
     @MainActor
     private func syncStatus() -> FactValue {
-        guard services.settingsManager.settings.iCloudSyncEnabled else { return .record(["enabled": .boolean(false)]) }
+        guard services.settings.iCloudSyncEnabled else { return .record(["enabled": .boolean(false)]) }
         let sync = services.cloudKitSyncManager
         var record: [String: FactValue] = [
             "enabled": .boolean(true), "up_to_date": .boolean(sync.isUpToDate), "uploads_waiting": .integer(sync.uploadsWaitingCount),

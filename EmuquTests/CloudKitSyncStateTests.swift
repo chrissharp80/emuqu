@@ -41,6 +41,75 @@ final class CloudKitSyncStateTests: XCTestCase {
         XCTAssertTrue(loaded.uploadedSessionIds.contains(id2))
     }
 
+    // MARK: - Unreadable sync state
+
+    private var unreadableURL: URL { tempDir.appendingPathComponent("sync_state.unreadable.json") }
+
+    private func plantUnreadableSyncState() throws {
+        try Data("not json".utf8).write(to: tempDir.appendingPathComponent("sync_state.json"))
+    }
+
+    func testAnUnreadableSyncStateIsKeptAsideAndNotWrittenOver() throws {
+        try plantUnreadableSyncState()
+        var state = makeSyncState()
+        state.loadAll()
+        XCTAssertTrue(state.uploadedSetUnknown)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("sync_state.json").path))
+        state.uploadedSessionIds = [UUID()]
+        state.saveSyncState()
+        XCTAssertEqual(try Data(contentsOf: unreadableURL), Data("not json".utf8))
+    }
+
+    func testTheUnknownSetSurvivesARelaunch() throws {
+        try plantUnreadableSyncState()
+        var first = makeSyncState()
+        first.loadAll()
+        first.saveSyncState()
+        var relaunched = makeSyncState()
+        relaunched.loadAll()
+        XCTAssertTrue(relaunched.uploadedSetUnknown)
+    }
+
+    func testRebuildCountsOnlyArchivedSessionsICloudHolds() throws {
+        try plantUnreadableSyncState()
+        let (a, b, c) = (UUID(), UUID(), UUID())
+        var state = makeSyncState()
+        state.loadAll()
+        state.rebuildUploadedSet(inCloud: [a, c], archived: [a, b])
+        XCTAssertEqual(state.uploadedSessionIds, [a])
+        XCTAssertFalse(state.uploadedSetUnknown)
+    }
+
+    /// A session queued to upload again (an edit iCloud holds an older copy
+    /// of) is not marked uploaded by the rebuild, so the push still sends it.
+    func testRebuildLeavesASessionQueuedToUploadAgainPending() throws {
+        try plantUnreadableSyncState()
+        let (edited, other) = (UUID(), UUID())
+        var state = makeSyncState()
+        state.loadAll()
+        state.markRemoved(edited)
+        state.rebuildUploadedSet(inCloud: [edited, other], archived: [edited, other])
+        XCTAssertEqual(state.uploadedSessionIds, [other])
+        XCTAssertTrue(state.pendingUploadIds.contains(edited))
+    }
+
+    func testTheKeptFileGoesOnceTheRebuiltSetIsSaved() throws {
+        try plantUnreadableSyncState()
+        let id = UUID()
+        var state = makeSyncState()
+        state.loadAll()
+        state.dropUnreadableSyncState()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unreadableURL.path), "kept while the set is unknown")
+        state.rebuildUploadedSet(inCloud: [id], archived: [id])
+        state.saveSyncState()
+        state.dropUnreadableSyncState()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: unreadableURL.path))
+        var relaunched = makeSyncState()
+        relaunched.loadAll()
+        XCTAssertFalse(relaunched.uploadedSetUnknown)
+        XCTAssertEqual(relaunched.uploadedSessionIds, [id])
+    }
+
     // MARK: - Pending Queue Round-Trip
 
     func testSaveAndLoadPendingQueue() {

@@ -19,8 +19,13 @@ import Foundation
 @Observable
 @MainActor
 final class WorkoutMotion {
-    /// Cumulative GPS distance in meters (max of foot-pod, GPS, pedometer).
+    /// Cumulative distance in meters: the erg's on a rower, else the largest
+    /// of the foot-pod, GPS and pedometer distances
+    /// (`WorkoutDistanceSource.leading`).
     var distanceMeters: Double = 0
+
+    /// The sensor `distanceMeters` came from; nil before any distance.
+    @ObservationIgnored var distanceSource: WorkoutDistanceSource?
 
     /// Cumulative elevation gain in meters, from the barometer (GPS altitude
     /// only on a device without one).
@@ -45,6 +50,7 @@ final class WorkoutMotion {
     /// Reset all motion metrics back to zero/nil state.
     func reset() {
         distanceMeters = 0
+        distanceSource = nil
         elevationGainMeters = 0
         liveTrack = []
         stepCount = 0

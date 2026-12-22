@@ -167,10 +167,11 @@ final class VoiceConversationController: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Config hooks — set by the consumer
 
-    /// Provides a current factual context snapshot to prepend to the system
-    /// prompt. Called each time the user finishes a turn. Return nil to skip
+    /// Provides a current factual context snapshot to send with a coach
+    /// interjection, as a provider with the given sharing may be given it
+    /// (`WorkoutAIContext.limited(to:heartRate:distance:profile:)`). Return nil to skip
     /// context injection.
-    var contextSnapshotProvider: (() -> String?)?
+    var contextSnapshotProvider: ((HealthDataSharing) -> String?)?
 
     /// STT provider selected at session start. Captured
     /// at the start of the listening session so toggling the
@@ -553,7 +554,7 @@ struct VoiceTriggerQueue {
         /// A PROMPT for the model, whose reply is spoken (an interval call,
         /// the post-workout summary), and the scripted line said instead
         /// when the reply fails or is empty (`CoachCueSpeech.fallback`).
-        case aiPrompt(String, fallback: String?)
+        case aiPrompt(CoachPrompt, fallback: String?)
     }
 
     private struct Entry {

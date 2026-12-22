@@ -26,11 +26,27 @@ import Foundation
 struct RoutesLibraryNamespace: FactNamespaceResolver {
     let namespace = "routes"
     let services: FactServices
-    let archive: SessionArchive
+    let archive: FactArchive
 
+    /// The saved routes this provider may see: under `.withoutAppleHealth`
+    /// none read, or perhaps read, from Apple Health (`FactServices.savedRoutes`).
     private func currentRoutes() -> [SavedRoute] {
-        services.savedRouteStore.routes
+        services.savedRoutes
     }
+
+    /// The answer for a saved route called `name` this provider is not given
+    /// (`FactServices.withholdsSavedRoute`): it exists, and the user can
+    /// manage it in the app.
+    static func routeWithheld(_ name: String) -> FactValue {
+        .missing(reason: .notSharedWithProvider, detail: "the user has a saved route called '\(name)', but it was, or may have been, \(withheldRouteDetail)")
+    }
+
+    /// Where a saved route not given to this provider was, or may have been,
+    /// read from, and what is left to do.
+    private static let withheldRouteDetail = """
+        read from an Apple Watch workout in Apple Health. \(AppleHealthWithheld.appleRule) Nothing was read or \
+        changed. The user can manage it in the app's route library
+        """
 
     /// The answer while the saved-route library cannot be read: its list
     /// would read as empty and a change would not be saved. Nil when readable.
@@ -116,15 +132,19 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
             route to the user — IDs are UUIDs and not user-facing.
             """,
             valueType: "List"
-        ) {
-            if let unreadable = self.libraryUnreadable() { return unreadable }
-            let routes = self.currentRoutes()
-                .sorted { $0.createdAt > $1.createdAt }
-            if routes.isEmpty {
-                return .missing(reason: .notRecorded, detail: "user has no saved routes")
-            }
-            return .list(routes.map(self.renderRouteSummary))
+        ) { self.resolveRoutesLibraryList() }
+    }
+
+    /// The routes this provider may see, newest first; when it may see none
+    /// of a library that holds some, that they are not shared.
+    private func resolveRoutesLibraryList() -> FactValue {
+        if let unreadable = libraryUnreadable() { return unreadable }
+        let routes = currentRoutes().sorted { $0.createdAt > $1.createdAt }
+        guard routes.isEmpty else { return .list(routes.map(renderRouteSummary)) }
+        guard services.savedRouteStore.routes.isEmpty else {
+            return .missing(reason: .notSharedWithProvider, detail: "the user has saved routes, but each was, or may have been, \(Self.withheldRouteDetail)")
         }
+        return .missing(reason: .notRecorded, detail: "user has no saved routes")
     }
 
     // ── Actions (mutations) ───────────────────────────────────
@@ -219,7 +239,7 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         }
         return Self.saveWorkoutRoute(
             found.route, workout: (found.entry.sessionId, found.entry.date),
-            store: services.savedRouteStore, context: .live(services)
+            store: services.savedRouteStore, sharing: services.sharing, context: .live(services)
         )
     }
 
@@ -242,17 +262,16 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
     /// routes, which rename and engage refuse as ambiguous). The name can
     /// come from what the model read, and `routes.library.list` reads it
     /// back into later prompts. The request is bound to the workout and the
-    /// name, since the route's own id is new on every call.
+    /// name, since the route's own id is new on every call. A copy already
+    /// held that `sharing` may not be given is not named (`savedRoutes`).
     @MainActor
     static func saveWorkoutRoute(
-        _ route: SavedRoute, workout: (id: UUID, date: Date), store: SavedRouteStore, context: AssistantMemoryNamespace.DestructiveActionContext
+        _ route: SavedRoute, workout: (id: UUID, date: Date), store: SavedRouteStore, sharing: HealthDataSharing,
+        context: AssistantMemoryNamespace.DestructiveActionContext
     ) -> FactValue {
         let workoutDate = ISO8601DateFormatter().string(from: workout.date)
         if let existing = store.routes.first(where: { $0.encodedPolyline == route.encodedPolyline }) {
-            return .record([
-                "status": .string("already_saved"), "changed": .boolean(false), "id": .string(existing.id.uuidString),
-                "name": .string(existing.name), "from_workout_date": .string(workoutDate)
-            ])
+            return alreadySaved(existing, workoutDate: workoutDate, sharing: sharing)
         }
         if let problem = routeNameProblem(route.name) { return problem }
         let day = workout.date.formatted(date: .abbreviated, time: .omitted)
@@ -263,6 +282,21 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         store.add(route)
         guard store.routes.contains(where: { $0.id == route.id }) else { return routeNotSaved }
         return .record(savedRouteRecord(route, workoutDate: workoutDate))
+    }
+
+    /// The answer for a workout whose route the library already holds as
+    /// `existing`: its name and id, unless `sharing` may not be given it.
+    private static func alreadySaved(_ existing: SavedRoute, workoutDate: String, sharing: HealthDataSharing) -> FactValue {
+        guard !HealthDataShaping.savedRoutes([existing], sharing: sharing).isEmpty else {
+            return .record([
+                "status": .string("already_saved"), "changed": .boolean(false), "from_workout_date": .string(workoutDate),
+                "name": .missing(reason: .notSharedWithProvider, detail: "this workout's route is already in the library, but that copy was, or may have been, \(withheldRouteDetail)")
+            ])
+        }
+        return .record([
+            "status": .string("already_saved"), "changed": .boolean(false), "id": .string(existing.id.uuidString),
+            "name": .string(existing.name), "from_workout_date": .string(workoutDate)
+        ])
     }
 
     /// A confirmed save the library refused (`SavedRouteStore.add`).
@@ -313,7 +347,7 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         // Need a current location fix to infer direction
         // and to engage the session.
         guard let userLoc = services.ambientLocationService.cachedLocation(maxAgeSec: 60) else {
-            return .missing(reason: .notRecorded, detail: "couldn't get a current location fix to engage the route — open the app foreground or start a workout to warm up the GPS pipeline")
+            return .missing(reason: .notRecorded, detail: "couldn't find the user's location to start the route from — opening the app or starting a workout lets the phone find it")
         }
         return await engageSavedRoute(matches[0], from: userLoc)
     }
@@ -323,10 +357,10 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         from userLoc: CLLocation
     ) async -> FactValue {
         if let unusable = Self.unusableRoute(saved) { return unusable }
-        let engaged = services.activeRouteSession.snapshot()?.destinationLabel
+        let engaged = services.activeRouteSession.snapshot()
         let follow = String(localized: "Follow your saved route “\(saved.name)” from here?", bundle: LanguageManager.appBundle)
-        let question = WorkoutLiveCoachingNamespace.replacingEngaged(engaged, then: follow)
-        let target = WorkoutLiveCoachingNamespace.engagedTarget(saved.id.uuidString, replacing: engaged)
+        let question = WorkoutLiveCoachingNamespace.replacing(engaged, services: services, then: follow)
+        let target = WorkoutLiveCoachingNamespace.engagedTarget(saved.id.uuidString, replacing: engaged?.destinationLabel)
         let context = AssistantMemoryNamespace.DestructiveActionContext.live(services)
         if let ask = context.gate(action: "routes.library.engage", target: target, question: question) { return ask }
         guard let result = await buildSyntheticRoute(saved, from: userLoc) else {
@@ -335,7 +369,7 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
                 detail: "still building '\(saved.name)' — OSM tile prefetch in progress. Ask again in a few seconds; the cache will be warm."
             )
         }
-        engage(result)
+        engage(result, fromAppleHealth: saved.mayBeFromAppleHealth)
         return .record(engagedRouteRecord(result))
     }
 
@@ -350,19 +384,24 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
         )
     }
 
-    @MainActor private func engage(_ result: SavedRouteStepBuilder.BuildResult) {
+    /// `fromAppleHealth` when the saved route was, or may have been, read
+    /// from Apple Health, so a provider not given it is not told its steps
+    /// or its name.
+    @MainActor private func engage(_ result: SavedRouteStepBuilder.BuildResult, fromAppleHealth: Bool) {
         // Already on the MainActor (awaitable resolver body).
         services.activeRouteSession.engageSyntheticRoute(
             steps: result.steps,
             totalDistance: result.totalDistanceMeters,
             totalDuration: result.totalDurationSeconds,
             destinationLabel: result.routeName,
-            destinationCoord: result.destinationCoordinate
+            destinationCoord: result.destinationCoordinate,
+            fromAppleHealth: fromAppleHealth
         )
     }
 
     private func ambiguousRoute(name: String, matches: Int) -> FactValue {
         guard matches > 1 else {
+            if services.withholdsSavedRoute(named: name) { return Self.routeWithheld(name) }
             return .missing(reason: .notRecorded, detail: "no saved route named '\(name)' — call routes.library.list to see available names")
         }
         return .missing(
@@ -377,22 +416,21 @@ struct RoutesLibraryNamespace: FactNamespaceResolver {
     // THREAD, and iOS App Watchdog kills the app (and the
     // workout in progress) at ~10 s of unresponsive main.
     //
-    // Capped at 3 s. If OSM tile fetches
-    // can't complete in time we fall back gracefully:
+    // Capped at `AssistantTimeout.onDeviceRead`. If OSM tile
+    // fetches can't complete in time we fall back gracefully:
     // the build keeps running so the tile cache fills,
     // then we ask the user to try again. Subsequent calls
     // hit the warm cache and complete instantly.
     //
     // The cap is a suspending timeout race, not a
-    // semaphore bridge, and FactResolveTimeout
-    // deliberately does NOT cancel the loser, so the
-    // timed-out build still warms the cache exactly as
-    // documented above. Main suspends instead of parking.
+    // semaphore bridge, and it keeps the timed-out build
+    // running (`.keepRunning`), so it still warms the cache
+    // as described above. Main suspends instead of parking.
     @MainActor private func buildSyntheticRoute(
         _ saved: SavedRoute,
         from userLoc: CLLocation
     ) async -> SavedRouteStepBuilder.BuildResult? {
-        await FactResolveTimeout.withTimeout(seconds: 3) {
+        await FactResolveTimeout.withTimeout(.onDeviceRead, onDeadline: .keepRunning) {
             await SavedRouteStepBuilder.build(
                 savedRoute: saved,
                 currentLocation: userLoc.coordinate,

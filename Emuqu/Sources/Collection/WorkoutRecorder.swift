@@ -198,7 +198,7 @@ final class WorkoutRecorder {
         self.watchBridge = bridge
         let coach = WorkoutVoiceCoach(
             settingsProvider: { settingsManager.settings }, activeRoute: services.activeRouteSession,
-            ambientLocation: services.ambientLocationService, watchBridge: bridge
+            ambientLocation: services.ambientLocationService, haptics: services.hapticCuePlayer, watchBridge: bridge
         )
         self.voiceCoach = coach
         self.conversation = conversation
@@ -209,4 +209,18 @@ final class WorkoutRecorder {
 
     // Expose the location manager so SwiftUI can observe distance/track.
     var locationManager: WorkoutLocationManager { location }
+
+    /// Builds what a start of `sport` would otherwise build on the Start tap:
+    /// the GPS stack for a GPS sport, and the Zwift peripheral manager when
+    /// this device broadcasts. Called from the preflight screen as the sport
+    /// changes, and before a Watch-started workout.
+    func prepareStart(for sport: Sport) {
+        if sport.usesGPS { sensors.prepareLocation() }
+        guard BroadcasterDisclosure.allowsBroadcast(settingEnabled: settingsProvider().enableZwiftBroadcast) else { return }
+        services.zwiftPeripheralBroadcaster.prepare()
+    }
+}
+
+extension WorkoutRecorder {
+    typealias HRArbitration = WorkoutTicker.HRArbitration
 }

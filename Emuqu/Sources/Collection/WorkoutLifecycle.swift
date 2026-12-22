@@ -128,14 +128,12 @@ final class WorkoutLifecycle {
 }
 
 /// The start-up steps `start()` hands to their own main-actor tasks
-/// (`WorkoutSessionLifecycle.launchDeferredStartWork`). Each scheduled step
+/// (`WorkoutSessionLifecycle.startSensorsAndTail`). Each scheduled step
 /// is inserted before its task is created and removed when the task ends,
 /// whether it ran or returned early because the workout already stopped.
 struct StartWorkLedger: Equatable, Sendable {
     /// A start-up step that runs in a task of its own.
     enum StartStep: Hashable, Sendable {
-        /// `sensors.location.startTracking` for a GPS sport.
-        case location
         /// The Concept2 rower's reconnect.
         case secondarySensors
         /// Diagnostics sampler, Watch workout session, interval plan, ticker.

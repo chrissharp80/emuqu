@@ -210,7 +210,8 @@ final class RRCollectorSaveResultTests: XCTestCase {
             archive: archive, healthKit: collector.healthKit, scoring: collector.scoring,
             archiveSignal: collector.archiveSignal, cloudSync: collector.cloudSyncManager,
             trainingMetricsCache: { AppDependencies.current.analysis.trainingMetricsCache },
-            invalidateZones: { _ in }
+            invalidateZones: { _ in },
+            adoptRewrite: { [weak collector = collector] rewrite in collector?.takeArchivedCopy(rewrite) }
         ))
     }
 

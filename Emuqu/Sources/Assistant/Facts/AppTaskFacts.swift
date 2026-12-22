@@ -83,7 +83,8 @@ struct AppTaskNamespace: FactNamespaceResolver {
             return .missing(reason: .invalidParameter, detail: "delete_route needs `name`")
         }
         let store = services.savedRouteStore
-        let matches = store.routes.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        let matches = services.savedRoutes.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        if matches.isEmpty, services.withholdsSavedRoute(named: name) { return RoutesLibraryNamespace.routeWithheld(name) }
         guard matches.count == 1, let route = matches.first else {
             return .missing(reason: .invalidParameter, detail: matches.isEmpty ? "no saved route is called \(name)" : "\(matches.count) saved routes are called \(name); rename one first")
         }

@@ -202,10 +202,13 @@ final class BreadcrumbRecorder: NSObject {
     }
 
     /// Turn the location manager on for background trail recording. Heading is
-    /// optional — simulators and some iPads have no magnetometer.
+    /// optional — simulators and some iPads have no magnetometer. With
+    /// While-Using access iOS shows its own indicator while the app uses
+    /// location in the background; `showsBackgroundLocationIndicator`
+    /// "affects only apps that received Always authorization" (Apple), which
+    /// this app never asks for, so it is not set.
     private func startStreaming() {
         manager.allowsBackgroundLocationUpdates = true
-        manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
         if CLLocationManager.headingAvailable() {
             manager.startUpdatingHeading()

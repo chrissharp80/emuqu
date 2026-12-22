@@ -61,13 +61,13 @@ extension SessionDataMigrations {
             case .leftAsStored: break
             }
         }
-        let finished = Self.endMigrationPass(key: Self.trainingRecalibrationKey, complete: tally.unanswered == 0)
+        let finished = Self.endMigrationPass(key: Self.trainingRecalibrationKey, complete: tally.unanswered == 0, defaults: defaults)
         debugLog("[TrainingRecalibration] \(finished ? "Complete" : "Pass done, runs again"). Touched \(tally.touched) of \(tally.candidates) candidate sessions (\(tally.unanswered) unanswered).")
     }
 
     /// Whether the recalibration has run to completion (or given up retrying).
     var trainingRecalibrationFinished: Bool {
-        UserDefaults.standard.bool(forKey: Self.trainingRecalibrationKey)
+        defaults.bool(forKey: Self.trainingRecalibrationKey)
     }
 
     /// What one night's recalibration did.

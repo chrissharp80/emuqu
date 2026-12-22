@@ -18,8 +18,7 @@ import XCTest
 @MainActor
 final class StrapConnectHeartRateTests: XCTestCase {
     private func connecting(_ radio: FakeStrapRadio) -> (PolarManager, StrapDiscoveryCoordinator) {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
+        let manager = PolarManager(radio: radio)
         manager.discoveryResults.preLinkAttemptSec = 0.1
         let discovery = StrapDiscoveryCoordinator(
             link: manager.link, found: manager.discoveryResults, pairings: manager.pairings,
@@ -246,6 +245,27 @@ final class StrapConnectHeartRateTests: XCTestCase {
         discovery.cancelConnection()
     }
 
+    /// A link that comes up at once because the app's own Heart Rate Service
+    /// connection already held the strap is the app's, not another app's.
+    func testALinkTheAppsHeartRateConnectionHeldIsNotBlamedOnAnotherApp() async throws {
+        let deviceId = "CONNECT23"
+        let radio = FakeStrapRadio()
+        radio.holdHeartRateLink(true)
+        let (manager, discovery) = connecting(radio)
+        discovery.connect(deviceId: deviceId)
+        XCTAssertNotNil(manager.linkRuntime.connectRequestedAt, "the user's connect was not recorded")
+        XCTAssertTrue(manager.linkRuntime.heartRateLinkHeldAtRequest, "the app's own connection was not asked")
+        await keepingPairings {
+            manager.linkEvents.apply(.connected(deviceId: deviceId, name: "Polar H10 \(deviceId)"))
+        }
+        let linkedAt = try XCTUnwrap(manager.linkRuntime.linkedAt)
+
+        manager.linkEvents.evaluateFeedHealth(now: linkedAt.addingTimeInterval(30))
+        XCTAssertFalse(manager.setupSlowedByAnotherApp)
+        manager.linkRuntime.cancelLinkTasks()
+        discovery.cancelConnection()
+    }
+
     /// A connect right after the app's own link ended may land on that link
     /// before iOS takes it down; it is not blamed on another app.
     func testAReconnectRightAfterTheAppsOwnLinkIsNotJudged() async throws {
@@ -375,9 +395,8 @@ final class StrapConnectHeartRateTests: XCTestCase {
         let deviceId = "CONNECT9"
         StrapPairingStore.savePeripheralId(UUID(), for: deviceId)
         defer { StrapPairingStore.removePeripheralId(for: deviceId) }
-        let manager = PolarManager()
-        manager.radio.radioForTesting = FakeStrapRadio()
-        manager.setConnectedDeviceForTesting(id: deviceId, type: .h10)
+        let manager = PolarManager(radio: FakeStrapRadio())
+        manager.connectForTest(id: deviceId, type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.pairings.knownDevices = [PolarManager.KnownDevice(id: deviceId, name: "Polar H10 \(deviceId)", deviceType: .h10)]
 
@@ -390,8 +409,7 @@ final class StrapConnectHeartRateTests: XCTestCase {
     func testANewLinkEndsTheRepairNotice() async {
         let deviceId = "CONNECT10"
         defer { StrapPairingStore.removePeripheralId(for: deviceId) }
-        let manager = PolarManager()
-        manager.radio.radioForTesting = FakeStrapRadio()
+        let manager = PolarManager(radio: FakeStrapRadio())
         manager.linkState.pairingLostDeviceId = deviceId
         manager.pairings.knownDevices = [PolarManager.KnownDevice(id: deviceId, name: "Polar H10 \(deviceId)", deviceType: .h10)]
         XCTAssertTrue(manager.strapNeedsRepair)

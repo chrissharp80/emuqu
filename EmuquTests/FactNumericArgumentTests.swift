@@ -147,7 +147,7 @@ final class FactNumericArgumentTests: XCTestCase {
         guard let notice = coaching.medicalSafetyNotice(for: .poi(query: "hospital")) else {
             return XCTFail("a hospital destination must carry a safety notice")
         }
-        XCTAssertTrue(notice.contains(GetMeBackView.emergencyNumbersShown(dialling: GetMeBackView.emergencyNumber(currentCountry: nil))))
+        XCTAssertTrue(notice.contains(EmergencyNumberPolicy.emergencyNumbersShown(dialling: EmergencyNumberPolicy.emergencyNumber(currentCountry: nil))))
         XCTAssertTrue(notice.contains("emergency number"))
         XCTAssertNil(coaching.medicalSafetyNotice(for: .poi(query: "parking lot")))
         XCTAssertNil(coaching.medicalSafetyNotice(for: .origin))

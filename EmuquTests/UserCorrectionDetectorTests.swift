@@ -163,35 +163,23 @@ final class UserCorrectionDetectorTests: XCTestCase {
         XCTAssertEqual(signals.assertedValues["ctl"], 62)
     }
 
-    // MARK: - Transcription aliases
+    // MARK: - Other names
 
-    func testFoldsTranscriptionTyposIntoTheCanonicalMetric() {
-        for typo in ["bsb", "tsp", "tbs"] {
-            let signals = UserCorrectionDetector.detect(userMessages: ["\(typo) is -8.8"])
-            XCTAssertEqual(signals.assertedValues["tsb"], -8.8, "failed on \"\(typo)\"")
+    /// "HRV" is the app's RMSSD, and how people say it.
+    func testHRVIsReadAsRMSSD() {
+        XCTAssertEqual(UserCorrectionDetector.detect(userMessages: ["my hrv is 38"]).assertedValues["rmssd"], 38)
+    }
+
+    /// A word that only looks like a metric's name is not one: a teaspoon is
+    /// not a training load.
+    func testATeaspoonIsNotATrainingLoad() {
+        for message in ["take 1 tsp 2 times a day", "tsp is -8.8", "bsb is -8.8", "atrl is 71", "clt is 62", "acrw is 1.2"] {
+            let asserted = UserCorrectionDetector.detect(userMessages: [message]).assertedValues
+            XCTAssertNil(asserted["tsb"], message)
+            XCTAssertNil(asserted["atl"], message)
+            XCTAssertNil(asserted["ctl"], message)
+            XCTAssertNil(asserted["acwr"], message)
         }
-        XCTAssertEqual(
-            UserCorrectionDetector.detect(userMessages: ["atrl is 71"]).assertedValues["atl"],
-            71
-        )
-        XCTAssertEqual(
-            UserCorrectionDetector.detect(userMessages: ["clt is 62"]).assertedValues["ctl"],
-            62
-        )
-        XCTAssertEqual(
-            UserCorrectionDetector.detect(userMessages: ["acrw is 1.2"]).assertedValues["acwr"],
-            1.2
-        )
-    }
-
-    func testCorrectSpellingOutranksATypoInTheSameMessage() {
-        let signals = UserCorrectionDetector.detect(userMessages: ["tsb is -5 and bsb is -8.8"])
-        XCTAssertEqual(signals.assertedValues["tsb"], -5)
-    }
-
-    func testAliasDoesNotCreateItsOwnKey() {
-        let signals = UserCorrectionDetector.detect(userMessages: ["bsb is -8.8"])
-        XCTAssertNil(signals.assertedValues["bsb"])
     }
 
     // MARK: - Dashboard contradiction

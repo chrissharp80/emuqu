@@ -47,11 +47,11 @@ final class AppleContextBudgetTests: XCTestCase {
     /// Tool results get what the window has left after the fixed prefix, the
     /// transcript, the reply's reserve and the estimate margin.
     func testToolOutputBudgetIsWhatTheWindowHasLeft() {
-        let budget = Compactor.toolOutputBudget(fixedTokens: 1500, transcriptTokens: 400, window: Compactor.contextWindow)
-        let expected = Compactor.contextWindow - 1500 - 400 - Compactor.responseReserve - Compactor.estimateMargin
+        let budget = Compactor.toolOutputBudget(fixedTokens: 1500, transcriptTokens: 400, window: Compactor.minimumWindow)
+        let expected = Compactor.minimumWindow - 1500 - 400 - Compactor.responseReserve - Compactor.estimateMargin
         XCTAssertEqual(budget, expected)
         XCTAssertLessThanOrEqual(
-            1500 + 400 + budget + Compactor.responseReserve, Compactor.contextWindow,
+            1500 + 400 + budget + Compactor.responseReserve, Compactor.minimumWindow,
             "Prefix, transcript, tool results and the reply must fit the window together"
         )
     }
@@ -60,7 +60,7 @@ final class AppleContextBudgetTests: XCTestCase {
     /// something readable rather than nothing.
     func testToolOutputBudgetNeverDropsBelowTheFloor() {
         XCTAssertEqual(
-            Compactor.toolOutputBudget(fixedTokens: 4000, transcriptTokens: 900, window: Compactor.contextWindow),
+            Compactor.toolOutputBudget(fixedTokens: 4000, transcriptTokens: 900, window: Compactor.minimumWindow),
             Compactor.minToolOutputTokens
         )
     }
@@ -74,10 +74,10 @@ final class AppleContextBudgetTests: XCTestCase {
                      text: String(repeating: "Recovery was steady and sleep was long. ", count: 8))
         }
         for fixed in [800, 1400, 2000] {
-            let kept = Compactor.compactedPromptInput(messages: turns, systemPromptTokens: fixed, window: Compactor.contextWindow)
+            let kept = Compactor.compactedPromptInput(messages: turns, systemPromptTokens: fixed, window: Compactor.minimumWindow)
             let transcript = Compactor.transcriptTokens(kept)
-            let tools = Compactor.toolOutputBudget(fixedTokens: fixed, transcriptTokens: transcript, window: Compactor.contextWindow)
-            XCTAssertLessThanOrEqual(fixed + transcript + tools + Compactor.responseReserve, Compactor.contextWindow,
+            let tools = Compactor.toolOutputBudget(fixedTokens: fixed, transcriptTokens: transcript, window: Compactor.minimumWindow)
+            XCTAssertLessThanOrEqual(fixed + transcript + tools + Compactor.responseReserve, Compactor.minimumWindow,
                                      "fixed \(fixed)")
         }
     }
@@ -135,7 +135,7 @@ final class AppleContextBudgetTests: XCTestCase {
 
     /// A new session has room for a follow-up: only its prefix is held.
     func testFreshLedgerLeavesTheFollowUpWhatTheWindowHasLeft() {
-        let ledger = Compactor.SessionLedger(prefixTokens: 1500, window: Compactor.contextWindow)
+        let ledger = Compactor.SessionLedger(prefixTokens: 1500, window: Compactor.minimumWindow)
         let budget = ledger.followUpToolBudget(promptTokens: 40, perCallCap: 600)
         // 4096 window − 1500 prefix − 40 prompt − 2 × 8 role markers
         // − 512 reply reserve − 300 estimate margin = 1728.
@@ -148,13 +148,13 @@ final class AppleContextBudgetTests: XCTestCase {
     /// session instead of overflowing. The old budget assumed a fresh session
     /// on every turn and overflowed by the third.
     func testReusedSessionRollsOverBeforeItWouldOverflow() {
-        var ledger = Compactor.SessionLedger(prefixTokens: 1800, window: Compactor.contextWindow)
+        var ledger = Compactor.SessionLedger(prefixTokens: 1800, window: Compactor.minimumWindow)
         let cap = Compactor.Attempt.full.toolOutputCap
         var reusedTurns = 0
         while reusedTurns < 10, let budget = ledger.followUpToolBudget(promptTokens: 40, perCallCap: cap) {
             XCTAssertGreaterThanOrEqual(budget, cap)
             let held = ledger.usedTokens + 40 + 2 * Compactor.entryOverhead
-            XCTAssertLessThanOrEqual(held + budget + Compactor.responseReserve, Compactor.contextWindow,
+            XCTAssertLessThanOrEqual(held + budget + Compactor.responseReserve, Compactor.minimumWindow,
                                      "turn \(reusedTurns + 1)")
             ledger.charge(promptTokens: 40, toolTokens: min(budget, cap + 20), replyTokens: Compactor.responseReserve)
             reusedTurns += 1
@@ -166,11 +166,11 @@ final class AppleContextBudgetTests: XCTestCase {
     /// exchange keeps the session in use.
     func testRolloverDecisionFollowsWhatTheSessionHolds() {
         let cap = Compactor.Attempt.full.toolOutputCap
-        var light = Compactor.SessionLedger(prefixTokens: 1200, window: Compactor.contextWindow)
+        var light = Compactor.SessionLedger(prefixTokens: 1200, window: Compactor.minimumWindow)
         light.charge(promptTokens: 30, toolTokens: 120, replyTokens: 90)
         XCTAssertNotNil(light.followUpToolBudget(promptTokens: 30, perCallCap: cap))
 
-        var heavy = Compactor.SessionLedger(prefixTokens: 1200, window: Compactor.contextWindow)
+        var heavy = Compactor.SessionLedger(prefixTokens: 1200, window: Compactor.minimumWindow)
         heavy.charge(promptTokens: 30, toolTokens: 1100, replyTokens: Compactor.responseReserve)
         XCTAssertNil(heavy.followUpToolBudget(promptTokens: 30, perCallCap: cap))
     }
@@ -205,7 +205,7 @@ final class AppleContextBudgetTests: XCTestCase {
     /// get what the tools, the question, one full tool result, the reply and
     /// the margin leave. A larger window leaves them more.
     func testEveryAttemptFitsTheDevicesWindow() {
-        for window in [Compactor.contextWindow, 8_192] {
+        for window in [Compactor.minimumWindow, 8_192] {
             for attempt in [Compactor.Attempt.full, .trimmed] {
                 let tools = attempt.toolTokenBudget, question = 30
                 let room = Compactor.instructionRoom(for: attempt, toolTokens: tools, questionTokens: question, window: window)
@@ -279,7 +279,7 @@ final class AppleContextBudgetTests: XCTestCase {
         XCTAssertFalse(trimmed.keepsHistory)
         XCTAssertLessThan(
             trimmed.instructionTokenCap + trimmed.toolTokenBudget + Compactor.responseReserve + Compactor.estimateMargin,
-            Compactor.contextWindow,
+            Compactor.minimumWindow,
             "The trimmed attempt's fixed prefix must leave room for a question, a tool result and the reply"
         )
     }

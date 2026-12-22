@@ -219,8 +219,8 @@ check "doc_links/wrong_directory" \
 # Compression is not confidentiality.
 check "cloudkit/plaintext_health" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');p.write_text(p.read_text().replace('return try CloudPayloadCodec.sealForUpload(compressed)','return compressed',1))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');p.write_text(p.read_text().replace('return try CloudPayloadCodec.sealForUpload(compressed)','return compressed',1))"
 
 # A health field under a name no fixed list spells out.
 check "cloudkit/unlisted_health_field" \
@@ -233,53 +233,53 @@ check "cloudkit/unlisted_health_field" \
 # through `setValuesForKeys`, whose keys no line scan reads.
 check "cloudkit/aliased_record_field" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let ck = record; ck[\"meanRMSSD\"] = 42.0 as CKRecordValue\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let ck = record; ck[\"meanRMSSD\"] = 42.0 as CKRecordValue\n'))"
 
 check "cloudkit/encrypted_values_field" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record.encryptedValues[\"meanRMSSD\"] = 42.0 as CKRecordValue\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record.encryptedValues[\"meanRMSSD\"] = 42.0 as CKRecordValue\n'))"
 
 check "cloudkit/set_values_for_keys" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record.setValuesForKeys([\"recoveryScore\": 7.4])\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record.setValuesForKeys([\"recoveryScore\": 7.4])\n'))"
 
 # A file that imports CloudKit but never spells CKRecord, a closure's `$0`,
 # and an optional record (`rec?[...]`) bound from a fetch.
 check "cloudkit/write_in_file_without_ckrecord" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudPullCoordinator.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudPullCoordinator.swift');s=p.read_text();assert 'CKRecord' not in s;p.write_text(s+'\nfunc plantedFill(_ record: AnyObject) { record[\"avgHR\"] = 42.0 }\n')"
+    "Emuqu/Sources/Storage/CloudPullCoordinator+IncomingDeletions.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudPullCoordinator+IncomingDeletions.swift');s=p.read_text();assert 'CKRecord' not in s;p.write_text(s+'\nfunc plantedFill(_ record: AnyObject) { record[\"avgHR\"] = 42.0 }\n')"
 
 check "cloudkit/closure_parameter_field" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        [record].forEach { \$0[\"meanRMSSD\"] = 42.0 as CKRecordValue }\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        [record].forEach { \$0[\"meanRMSSD\"] = 42.0 as CKRecordValue }\n'))"
 
 check "cloudkit/optional_fetched_record_field" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let rec = try? await privateDB.record(for: record.recordID); rec?[\"rmssd\"] = 42.0 as CKRecordValue\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let rec = try? await privateDB.record(for: record.recordID); rec?[\"rmssd\"] = 42.0 as CKRecordValue\n'))"
 
 # The session is sealed without its Apple Health fields stripped: the call
 # dropped, or the stripped copy made and the original encoded.
 check "cloudkit/health_strip_dropped" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='let sanitized = CloudSessionPayload.uploadable(session)';assert s.count(o)==1;p.write_text(s.replace(o,'let sanitized = session'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='let sanitized = CloudSessionPayload.uploadable(session)';assert s.count(o)==1;p.write_text(s.replace(o,'let sanitized = session'))"
 
 check "cloudkit/raw_session_encoded" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='encoder.encode(sanitized)';assert s.count(o)==1;p.write_text(s.replace(o,'encoder.encode(session)'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='encoder.encode(sanitized)';assert s.count(o)==1;p.write_text(s.replace(o,'encoder.encode(session)'))"
 
 # The seal is called and its result dropped, so the asset is the plaintext.
 check "cloudkit/sealed_then_discarded" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        return try CloudPayloadCodec.sealForUpload(compressed)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = try CloudPayloadCodec.sealForUpload(compressed)\n        return compressed\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        return try CloudPayloadCodec.sealForUpload(compressed)\n';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = try CloudPayloadCodec.sealForUpload(compressed)\n        return compressed\n'))"
 
 # Bytes that reach a record without the seal, outside the named writers: an
 # encoded and compressed session as a record field, a session asset built
@@ -287,13 +287,13 @@ check "cloudkit/sealed_then_discarded" \
 # writer by one of its callers.
 check "cloudkit/encoded_payload_field" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"sessionData\"] = try sessionAsset(for: session)\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let encoder = JSONEncoder()\n        record[\"payload\"] = try DataCompression.compress(try encoder.encode(CloudSessionPayload.uploadable(session))) as CKRecordValue\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"sessionData\"] = try sessionAsset(for: session)\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let encoder = JSONEncoder()\n        record[\"payload\"] = try DataCompression.compress(try encoder.encode(CloudSessionPayload.uploadable(session))) as CKRecordValue\n'))"
 
 check "cloudkit/unsealed_session_asset" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='try writeAssetFile(try compressedPayload(for: session), sessionId: session.id)';assert s.count(o)==1;p.write_text(s.replace(o,'try writeAssetFile(try DataCompression.compress(try JSONEncoder().encode(CloudSessionPayload.uploadable(session))), sessionId: session.id)'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='try writeAssetFile(try compressedPayload(for: session), sessionId: session.id)';assert s.count(o)==1;p.write_text(s.replace(o,'try writeAssetFile(try DataCompression.compress(try JSONEncoder().encode(CloudSessionPayload.uploadable(session))), sessionId: session.id)'))"
 
 check "cloudkit/unsealed_settings_caller" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
@@ -416,13 +416,13 @@ check "copy_perimeter/unloadable_concept" \
 
 check "perimeter_sync/concept_not_scrubbed" \
     "./scripts/check_perimeter_sync.sh" \
-    "Emuqu/Sources/Assistant/MedicalTermLexicon.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MedicalTermLexicon.swift');s=p.read_text();o='        regulatoryClearance, injuryRisk, overtraining, riskZoneFraming, pathology,';assert s.count(o)==1;p.write_text(s.replace(o,'        regulatoryClearance, injuryRisk, riskZoneFraming, pathology,'))"
+    "Emuqu/Sources/Assistant/MedicalTermLexicon+GuardGroupings.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MedicalTermLexicon+GuardGroupings.swift');s=p.read_text();o='        regulatoryClearance, injuryRisk, overtraining, riskZoneFraming, pathology,';assert s.count(o)==1;p.write_text(s.replace(o,'        regulatoryClearance, injuryRisk, riskZoneFraming, pathology,'))"
 
 check "perimeter_sync/commented_out_alternative" \
     "./scripts/check_perimeter_sync.sh" \
-    "Emuqu/Sources/Assistant/MedicalTermLexicon.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MedicalTermLexicon.swift');s=p.read_text();o='            \"overtrain(?:s|ed|ing)?\", \"overtraining\",';assert s.count(o)==1;p.write_text(s.replace(o,'            // \"overtrain(?:s|ed|ing)?\", \"overtraining\",'))"
+    "Emuqu/Sources/Assistant/MedicalTermLexicon+ClinicalClaims.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/MedicalTermLexicon+ClinicalClaims.swift');s=p.read_text();o='            \"overtrain(?:s|ed|ing)?\", \"overtraining\",';assert s.count(o)==1;p.write_text(s.replace(o,'            // \"overtrain(?:s|ed|ing)?\", \"overtraining\",'))"
 
 check "science_register/digit_in_name" \
     "./scripts/check_science_register.sh" \
@@ -585,6 +585,12 @@ check "log_redaction/nslog_format_argument" \
     "./scripts/check_log_redaction.sh" \
     "Emuqu/Sources/Utilities/Errors.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedQuery(query: String) { NSLog(\"asked %@\", query) }'+chr(10))"
+
+# A value interpolated into NSLog's format string, whatever the value is.
+check "log_redaction/nslog_interpolated_format" \
+    "./scripts/check_log_redaction.sh" \
+    "Emuqu/Sources/Utilities/Errors.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/Errors.swift');p.write_text(p.read_text()+chr(10)+'func plantedCount(count: Int) { NSLog(\"count \\\\(count)\") }'+chr(10))"
 
 check "log_redaction/print_item" \
     "./scripts/check_log_redaction.sh" \
@@ -811,8 +817,8 @@ check "locale_formatting/unlocalised_decimal" \
 
 check "locale_formatting/watch_decimal" \
     "./scripts/check_locale_formatting.sh" \
-    "EmuquWatch Watch App/WatchSessionManager.swift" \
-    "import pathlib;p=pathlib.Path('EmuquWatch Watch App/WatchSessionManager.swift');s=p.read_text();o='String(format: \"%.2f\", locale: .current, alpha1)';assert s.count(o)==1;p.write_text(s.replace(o,'String(format: \"%.2f\", alpha1)'))"
+    "EmuquWatch Watch App/WatchSessionManager+MetricDisplay.swift" \
+    "import pathlib;p=pathlib.Path('EmuquWatch Watch App/WatchSessionManager+MetricDisplay.swift');s=p.read_text();o='String(format: \"%.2f\", locale: .current, alpha1)';assert s.count(o)==1;p.write_text(s.replace(o,'String(format: \"%.2f\", alpha1)'))"
 
 # A String(localized:) literal whose key is not in the catalogue ships English
 # to every locale, and the two other localization gates both report perfect
@@ -929,8 +935,8 @@ check "unchecked_sendable/qualified_spelling" \
 
 check "logger_self_reference/file_writer_logs_through_logger" \
     "./scripts/check_logger_self_reference.sh" \
-    "Emuqu/Sources/Utilities/DebugLog.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/DebugLog.swift');s=p.read_text();o='NSLog(\"[DebugLog] append failed: '+chr(92)+'(error)\")';assert s.count(o)==1;p.write_text(s.replace(o,'debugLog(\"[DebugLog] append failed: '+chr(92)+'(error)\")'))"
+    "Emuqu/Sources/Utilities/BoundedLogFile.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Utilities/BoundedLogFile.swift');s=p.read_text();o='NSLog(\"[DebugLog] append failed: %@\", error.localizedDescription)';assert s.count(o)==1;p.write_text(s.replace(o,'debugLog(\"[DebugLog] append failed: '+chr(92)+'(error)\")'))"
 
 check "logger_self_reference/logger_resolves_shared" \
     "./scripts/check_logger_self_reference.sh" \
@@ -966,6 +972,36 @@ check "coremotion_handler_isolation/speech_handler_by_name" \
     "./scripts/check_coremotion_handler_isolation.sh" \
     "Emuqu/Sources/Assistant/Chat/SpeechInputManager.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Assistant/Chat/SpeechInputManager.swift');s=p.read_text();o='        task = recognizer.recognitionTask(with: request) {';assert s.count(o)==1;p.write_text(s.replace(o,'        _ = recognizer.recognitionTask(with: request, resultHandler: planted)'+chr(10)+o))"
+
+check "health_read_errors/dropped_error" \
+    "./scripts/check_health_read_errors.sh" \
+    "Emuqu/Sources/Import/HealthWorkoutImporter+Queries.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Import/HealthWorkoutImporter+Queries.swift');s=p.read_text();o='            ) { _, samples, error in\n                Self.noteFailedRead(\"step\", error: error)';assert s.count(o)==1;p.write_text(s.replace(o,'            ) { _, samples, _ in\n                Self.noteFailedRead(\"step\", error: nil)'))"
+
+check "health_read_errors/named_but_unread_error" \
+    "./scripts/check_health_read_errors.sh" \
+    "Emuqu/Sources/Import/HealthWorkoutImporter+Queries.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Import/HealthWorkoutImporter+Queries.swift');s=p.read_text();o='                Self.noteFailedRead(\"step\", error: error)\n                resolve(Self.stepWindows(samples, unlessFailed: error))';assert s.count(o)==1;p.write_text(s.replace(o,'                Self.noteFailedRead(\"step\", error: nil)\n                resolve(Self.stepWindows(samples, unlessFailed: nil))'))"
+
+check "health_read_errors/anchored_query_capture_list" \
+    "./scripts/check_health_read_errors.sh" \
+    "Emuqu/Sources/Collection/HealthWriteAndObserve.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/HealthWriteAndObserve.swift');s=p.read_text();o='{ [weak store] _, added, _, newAnchor, error in';assert s.count(o)==1;p.write_text(s.replace(o,'{ [weak store] _, added, _, newAnchor, _ in'))"
+
+check "health_read_errors/handler_property" \
+    "./scripts/check_health_read_errors.sh" \
+    "Emuqu/Sources/Collection/HealthKitAccess.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/HealthKitAccess.swift');p.write_text(p.read_text()+'\nfunc plantedCollectionQuery(_ query: HKStatisticsCollectionQuery) {\n    query.initialResultsHandler = { _, results, _ in _ = results }\n}\n')"
+
+check "health_read_errors/timeout_defaulted_to_zero" \
+    "./scripts/check_health_read_errors.sh" \
+    "Emuqu/Sources/Collection/VitalsHealthQueries+DailyActivity.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/VitalsHealthQueries+DailyActivity.swift');s=p.read_text();o='        }\n        if sum == nil { debugLog(';assert s.count(o)==1;p.write_text(s.replace(o,'        } ?? 0\n        if sum == nil { debugLog('))"
+
+check "health_read_errors/timeout_defaulted_to_empty_list" \
+    "./scripts/check_health_read_errors.sh" \
+    "Emuqu/Sources/Collection/TrainingHealthQueries+Heat.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/TrainingHealthQueries+Heat.swift');s=p.read_text();o='resolve(Self.heatInputs(from: samples, unlessFailed: error))\n            }\n        }';assert s.count(o)==1;p.write_text(s.replace(o,'resolve(Self.heatInputs(from: samples, unlessFailed: error))\n            }\n        } ?? []'))"
 
 check "main_actor_assumptions/over_budget" \
     "./scripts/check_main_actor_assumptions.sh" \
@@ -1243,13 +1279,13 @@ check "scoring_governance/forced_push_without_version_bump" \
 # score binds to, an age norm, the z clamp and the sleep-duration cap.
 check "scoring_governance/band_table_edit" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift');s=p.read_text();o='(-0.75, 64.0),';assert s.count(o)==1;p.write_text(s.replace(o,'(-0.75, 60.0),'))"
+    "Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift');s=p.read_text();o='(-0.75, 64.0),';assert s.count(o)==1;p.write_text(s.replace(o,'(-0.75, 60.0),'))"
 
 check "scoring_governance/band_table_rebound" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift');s=p.read_text();o='defaultScoringParameters: ScoringParameters = scoringParametersV2';assert s.count(o)==1;p.write_text(s.replace(o,'defaultScoringParameters: ScoringParameters = scoringParametersV1'))"
+    "Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift');s=p.read_text();o='defaultScoringParameters: ScoringParameters = scoringParametersV2';assert s.count(o)==1;p.write_text(s.replace(o,'defaultScoringParameters: ScoringParameters = scoringParametersV1'))"
 
 check "scoring_governance/age_norm_edit" \
     "./scripts/check_scoring_governance.sh" \
@@ -1338,8 +1374,8 @@ check "scoring_governance/fragmentation_weight_edit" \
 
 check "scoring_governance/flipped_operator" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift');s=p.read_text();o='where z <= bands[i + 1].z';assert s.count(o)==1;p.write_text(s.replace(o,'where z < bands[i + 1].z'))"
+    "Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift');s=p.read_text();o='where z <= bands[i + 1].z';assert s.count(o)==1;p.write_text(s.replace(o,'where z < bands[i + 1].z'))"
 
 # Inputs that reach a stored score through an instance value rather than a
 # name the scoring files write move the hash too: the ANS norms and the SNS
@@ -1363,8 +1399,8 @@ check "scoring_governance/hrv_quality_rule_edit" \
 
 check "scoring_governance/window_span_floor_edit" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Analysis/WindowSelector+Scoring.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/WindowSelector+Scoring.swift');s=p.read_text();o='var minWindowSpanMs: Int64 = HRVConstants.MinimumDuration.forReliableWindowMs';assert s.count(o)==1;p.write_text(s.replace(o,'var minWindowSpanMs: Int64 = 0'))"
+    "Emuqu/Sources/Analysis/WindowSelector.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/WindowSelector.swift');s=p.read_text();o='var minWindowSpanMs: Int64 = HRVConstants.MinimumDuration.forReliableWindowMs';assert s.count(o)==1;p.write_text(s.replace(o,'var minWindowSpanMs: Int64 = 0'))"
 
 check "scoring_governance/sleep_epoch_floor_edit" \
     "./scripts/check_scoring_governance.sh" \
@@ -1403,13 +1439,13 @@ check "scoring_governance/morning_load_day_edit" \
 
 check "scoring_governance/vitals_body_after_default_argument_edit" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Collection/VitalsHealthQueries+Queries.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/VitalsHealthQueries+Queries.swift');s=p.read_text();o='restingHeartRate: rhr';assert s.count(o)==1;p.write_text(s.replace(o,'restingHeartRate: nil'))"
+    "Emuqu/Sources/Collection/VitalsHealthQueries.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/VitalsHealthQueries.swift');s=p.read_text();o='restingHeartRate: rhr';assert s.count(o)==1;p.write_text(s.replace(o,'restingHeartRate: nil'))"
 
 check "scoring_governance/nap_episode_gap_edit" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Collection/SleepHealthQueries+Queries.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SleepHealthQueries+Queries.swift');s=p.read_text();o='iv.start.timeIntervalSince(prevEnd) > episodeGapSeconds';assert s.count(o)==1;p.write_text(s.replace(o,'iv.start.timeIntervalSince(prevEnd) >= episodeGapSeconds'))"
+    "Emuqu/Sources/Collection/SleepHealthQueries+Naps.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/SleepHealthQueries+Naps.swift');s=p.read_text();o='iv.start.timeIntervalSince(prevEnd) > episodeGapSeconds';assert s.count(o)==1;p.write_text(s.replace(o,'iv.start.timeIntervalSince(prevEnd) >= episodeGapSeconds'))"
 
 # The hash covers what a stored score reaches, not a list: the baseline's
 # admission rule (an instance method the baseline update calls) and the night
@@ -1417,8 +1453,8 @@ check "scoring_governance/nap_episode_gap_edit" \
 # later score, and each must move the hash.
 check "scoring_governance/baseline_admission_always_true" \
     "./scripts/check_scoring_governance.sh" \
-    "Emuqu/Sources/Analysis/BaselineTracker.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/BaselineTracker.swift');s=p.read_text();a='    private func admitsToBaseline(_ session: HRVSession, result: HRVAnalysisResult) -> Bool {'+chr(10);b='        return !result.isEstimated(.sdnn)'+chr(10)+'    }'+chr(10);assert s.count(a)==1 and s.count(b)==1;i=s.index(a)+len(a);j=s.index(b,i)+len(b);p.write_text(s[:i]+'        true'+chr(10)+'    }'+chr(10)+s[j:])"
+    "Emuqu/Sources/Analysis/BaselineTracker+Admission.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/BaselineTracker+Admission.swift');s=p.read_text();a='    func admitsToBaseline(_ session: HRVSession, result: HRVAnalysisResult) -> Bool {'+chr(10);b='        return !result.isEstimated(.sdnn)'+chr(10)+'    }'+chr(10);assert s.count(a)==1 and s.count(b)==1;i=s.index(a)+len(a);j=s.index(b,i)+len(b);p.write_text(s[:i]+'        true'+chr(10)+'    }'+chr(10)+s[j:])"
 
 check "scoring_governance/night_key_edit" \
     "./scripts/check_scoring_governance.sh" \
@@ -1466,9 +1502,9 @@ check "scoring_governance/scheme_change_hides_constant_change" \
 # current scheme, version unchanged, still fails, because the base's own
 # sources are hashed under the current scheme as well.
 check "scoring_governance/scheme_change_hides_operator_change" \
-    'cs=$(grep -m1 "^CURRENT_SCHEME" scripts/lib/scoring_hash.py | cut -d\" -f2); d="$BACKUP_DIR/operator_clone"; rm -rf "$d"; git clone -q --no-hardlinks . "$d" && cp scripts/check_scoring_governance.sh "$d/scripts/" && cp scripts/lib/scoring_hash.py "$d/scripts/lib/" && (cd "$d" && printf "%s %s decl-literals\n" "$(cut -d" " -f1 .ci/scoring_constants_hash.txt)" "$(python3 scripts/lib/scoring_hash.py decl-literals | cut -d" " -f1)" > .ci/scoring_constants_hash.txt && git -c user.name=gate -c user.email=gate@localhost commit -qam "decl-literals base" --allow-empty) && cp Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift "$d/Emuqu/Sources/Analysis/" && (cd "$d" && printf "%s %s $cs\n" "$(cut -d" " -f1 .ci/scoring_constants_hash.txt)" "$(python3 scripts/lib/scoring_hash.py "$cs" | cut -d" " -f1)" > .ci/scoring_constants_hash.txt && GITHUB_EVENT_NAME= SCORING_BASE_REF=HEAD ./scripts/check_scoring_governance.sh)' \
-    "Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator.swift');s=p.read_text();o='where z <= bands[i + 1].z';assert s.count(o)==1;p.write_text(s.replace(o,'where z < bands[i + 1].z'))"
+    'cs=$(grep -m1 "^CURRENT_SCHEME" scripts/lib/scoring_hash.py | cut -d\" -f2); d="$BACKUP_DIR/operator_clone"; rm -rf "$d"; git clone -q --no-hardlinks . "$d" && cp scripts/check_scoring_governance.sh "$d/scripts/" && cp scripts/lib/scoring_hash.py "$d/scripts/lib/" && (cd "$d" && printf "%s %s decl-literals\n" "$(cut -d" " -f1 .ci/scoring_constants_hash.txt)" "$(python3 scripts/lib/scoring_hash.py decl-literals | cut -d" " -f1)" > .ci/scoring_constants_hash.txt && git -c user.name=gate -c user.email=gate@localhost commit -qam "decl-literals base" --allow-empty) && cp Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift "$d/Emuqu/Sources/Analysis/" && (cd "$d" && printf "%s %s $cs\n" "$(cut -d" " -f1 .ci/scoring_constants_hash.txt)" "$(python3 scripts/lib/scoring_hash.py "$cs" | cut -d" " -f1)" > .ci/scoring_constants_hash.txt && GITHUB_EVENT_NAME= SCORING_BASE_REF=HEAD ./scripts/check_scoring_governance.sh)' \
+    "Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Analysis/RecoveryScoreCalculator+ZScoreMapping.swift');s=p.read_text();o='where z <= bands[i + 1].z';assert s.count(o)==1;p.write_text(s.replace(o,'where z < bands[i + 1].z'))"
 
 # A base the current scheme cannot hash must fail, not skip the comparison:
 # with the base recorded under `decl-flow`, a stored field that only the tree
@@ -1786,18 +1822,18 @@ check "cloudkit/key_from_enum_raw_value" \
 # too, by subscript, by setValue, and through a local assigned above.
 check "cloudkit/health_value_innocuous_key" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record[\"m1\"] = session.rmssd as CKRecordValue\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record[\"m1\"] = session.rmssd as CKRecordValue\n'))"
 
 check "cloudkit/health_value_set_value" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record.setValue(session.meanHR, forKey: \"m2\")\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        record.setValue(session.meanHR, forKey: \"m2\")\n'))"
 
 check "cloudkit/health_value_through_local" \
     "./scripts/check_no_health_data_in_cloudkit.sh" \
-    "Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift" \
-    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+Push.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let m = session.rmssd\n        record.encryptedValues[\"m1\"] = m as CKRecordValue\n'))"
+    "Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Storage/CloudKitSyncManager+RecordPayload.swift');s=p.read_text();o='        record[\"isDeleted\"] = 0 as CKRecordValue\n';assert s.count(o)==1;p.write_text(s.replace(o,o+'        let m = session.rmssd\n        record.encryptedValues[\"m1\"] = m as CKRecordValue\n'))"
 
 # A sensitive value copied into a local with a neutral name before it is
 # logged, by `let` and by `guard let`.

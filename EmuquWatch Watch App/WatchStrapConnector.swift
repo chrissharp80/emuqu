@@ -1,4 +1,3 @@
-import Combine
 @preconcurrency import CoreBluetooth
 import Foundation
 import os
@@ -45,16 +44,17 @@ import WatchConnectivity
 //     foreground or during an active workout (workout-processing
 //     background mode).
 @MainActor
-final class WatchStrapConnector: NSObject, ObservableObject {
+@Observable
+final class WatchStrapConnector: NSObject {
     static let shared = WatchStrapConnector()
 
     /// The session manager that receives direct-strap heart rate. Set once
     /// by `WatchApp.init()`, from the Watch target's composition root
     /// (`WatchDependencies`), before any view exists; the connector does not
     /// reach for a singleton itself.
-    private weak var sessionManager: WatchSessionManager?
+    @ObservationIgnored private weak var sessionManager: WatchSessionManager?
 
-    // MARK: - Published UI state
+    // MARK: - Observed UI state
 
     enum ConnectionState: Equatable {
         case idle
@@ -69,12 +69,12 @@ final class WatchStrapConnector: NSObject, ObservableObject {
         case disconnected(reason: String?)
     }
 
-    @Published private(set) var connectionState: ConnectionState = .waitingForBluetooth
+    private(set) var connectionState: ConnectionState = .waitingForBluetooth
 
     /// Devices seen during the current scan, keyed by peripheral
     /// identifier so duplicate `didDiscover` callbacks (which fire
     /// repeatedly per advertisement) don't add multiple rows.
-    @Published private(set) var discovered: [DiscoveredDevice] = []
+    private(set) var discovered: [DiscoveredDevice] = []
 
     struct DiscoveredDevice: Identifiable, Equatable {
         let id: UUID            // peripheral.identifier
@@ -83,14 +83,14 @@ final class WatchStrapConnector: NSObject, ObservableObject {
     }
 
     /// Most recent HR sample from the connected peripheral.
-    @Published private(set) var liveHeartRate: Int?
+    private(set) var liveHeartRate: Int?
     /// Most recent RR-interval batch from a HR Measurement notification,
     /// in milliseconds. The H10 typically emits 1–2 RR per notification
     /// (each notification represents one measurement window).
-    @Published private(set) var lastRRMillis: [Double] = []
+    private(set) var lastRRMillis: [Double] = []
     /// Battery level from the standard Battery Service (180F / 2A19),
     /// percent 0–100. nil until we've successfully read it once.
-    @Published private(set) var batteryPercent: Int?
+    private(set) var batteryPercent: Int?
 
     // MARK: - Private state
 
@@ -103,8 +103,13 @@ final class WatchStrapConnector: NSObject, ObservableObject {
     /// and creating the manager is what puts the Bluetooth permission prompt
     /// on screen, so `init` creates it only for a strap already paired; the
     /// pairing screen creates it otherwise.
-    private lazy var central = CBCentralManager(delegate: self, queue: nil)
-    private var connectedPeripheral: CBPeripheral?
+    ///
+    /// Built on the main queue, so CoreBluetooth calls the delegate on the
+    /// main thread in the order it delivers its events; the delegate
+    /// conformances below are `@preconcurrency`, which states that and
+    /// checks it at each call.
+    @ObservationIgnored private lazy var central = CBCentralManager(delegate: self, queue: .main)
+    @ObservationIgnored private var connectedPeripheral: CBPeripheral?
 
     // Standard Bluetooth GATT UUIDs.
     // https://www.bluetooth.com/specifications/assigned-numbers/
@@ -135,14 +140,14 @@ final class WatchStrapConnector: NSObject, ObservableObject {
     /// The saved strap's identifier, mirrored from `savedPeripheralKey` so a
     /// view reading `hasSavedStrap` re-renders when a strap is saved or
     /// forgotten. Written only through `rememberStrap` and `forgetSavedStrap`.
-    @Published private var savedStrapIdentifier: String?
+    private var savedStrapIdentifier: String?
 
     /// Whether a saved strap may be reconnected automatically (on launch,
     /// when Bluetooth comes up, after a drop). Off while the iPhone owns the
     /// strap (display-only mode, the default until the phone says otherwise),
     /// so a strap paired in legacy mode is not held from the wrist alongside
     /// the phone. Set by `WatchSessionManager` from each mode push.
-    private(set) var autoReconnectEnabled = false
+    @ObservationIgnored private(set) var autoReconnectEnabled = false
 
     /// Name shown for a sensor that does not advertise one.
     nonisolated static var genericSensorName: String { String(localized: "Heart Rate Sensor") }
@@ -153,16 +158,14 @@ final class WatchStrapConnector: NSObject, ObservableObject {
     /// scanning automatically once state reaches `.poweredOn`. Without
     /// this, the user's tap would be dropped and nothing visible would
     /// happen.
-    private var pendingScanRequest = false
+    @ObservationIgnored private var pendingScanRequest = false
 
     override private init() {
         super.init()
         savedStrapIdentifier = UserDefaults.standard.string(forKey: savedPeripheralKey)
-        // `nil` queue == main. We're @MainActor so the delegate
-        // callbacks line up without an extra hop. A paired strap is
-        // reconnected as soon as the radio comes up, so its manager starts
-        // now; without one, launching the app is no reason to ask for
-        // Bluetooth.
+        // A paired strap is reconnected as soon as the radio comes up, so
+        // its manager starts now; without one, launching the app is no
+        // reason to ask for Bluetooth.
         if savedStrapIdentifier != nil {
             _ = central
         }
@@ -410,24 +413,26 @@ final class WatchStrapConnector: NSObject, ObservableObject {
 
 // MARK: - CBCentralManagerDelegate
 
-extension WatchStrapConnector: CBCentralManagerDelegate {
-    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+/// The central runs on the main queue (`central`), so CoreBluetooth calls
+/// these on the main thread, in the order it delivers them. The
+/// `@preconcurrency` conformance makes them main-actor methods and checks
+/// that at each call; applying them directly keeps that order, which a `Task`
+/// per callback did not.
+extension WatchStrapConnector: @preconcurrency CBCentralManagerDelegate {
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
         let state = central.state
-        Task { @MainActor in
-            // Powered on, the header keeps a live or pending link's state
-            // rather than reading idle over it.
-            self.connectionState = state == .poweredOn ? self.restingState() : self.mapBluetoothState(state)
-            self.log.info("[WatchStrap] central state changed → \(self.stateString(state))")
-            guard state == .poweredOn else { return }
-            self.radioCameUp()
-        }
+        // Powered on, the header keeps a live or pending link's state
+        // rather than reading idle over it.
+        connectionState = state == .poweredOn ? restingState() : mapBluetoothState(state)
+        log.info("[WatchStrap] central state changed → \(self.stateString(state))")
+        guard state == .poweredOn else { return }
+        radioCameUp()
     }
 
     /// Bluetooth is available again: reconnect the saved strap (when
     /// auto-reconnect is on), or run a scan the user asked for before the
     /// radio was ready so their tap is not a no-op. Covers a cold launch and
     /// a Control-Centre Bluetooth toggle.
-    @MainActor
     private func radioCameUp() {
         if autoReconnectEnabled, let known = savedPeripheral() {
             log.info("[WatchStrap] BT poweredOn — auto-reconnecting to \(known.identifier.uuidString)")
@@ -439,7 +444,7 @@ extension WatchStrapConnector: CBCentralManagerDelegate {
         startScanning()
     }
 
-    nonisolated func centralManager(
+    func centralManager(
         _ central: CBCentralManager,
         didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any],
@@ -462,8 +467,7 @@ extension WatchStrapConnector: CBCentralManagerDelegate {
             name: rawName.isEmpty ? Self.genericSensorName : rawName,
             rssi: RSSI.intValue
         )
-        let named = !rawName.isEmpty
-        Task { @MainActor in self.noteDiscovered(device, carriesName: named) }
+        noteDiscovered(device, carriesName: !rawName.isEmpty)
     }
 
     /// A peripheral counts as a heart-rate sensor when its advertisement lists
@@ -485,7 +489,6 @@ extension WatchStrapConnector: CBCentralManagerDelegate {
     ///
     /// A later advert packet without the local name must not overwrite the
     /// "Polar H10 12345678" already shown.
-    @MainActor
     private func noteDiscovered(_ device: DiscoveredDevice, carriesName: Bool) {
         if let idx = discovered.firstIndex(where: { $0.id == device.id }) {
             discovered[idx].rssi = device.rssi
@@ -496,15 +499,12 @@ extension WatchStrapConnector: CBCentralManagerDelegate {
         discovered.sort { $0.rssi > $1.rssi }
     }
 
-    nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        let id = peripheral.identifier
-        let name = peripheral.name ?? Self.genericSensorName
-        Task { @MainActor in self.didConnect(peripheral, id: id, name: name, central: central) }
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        didConnect(peripheral, id: peripheral.identifier, name: peripheral.name ?? Self.genericSensorName, central: central)
     }
 
     /// A connect that completes for a strap no longer wanted (the user picked
     /// another, or forgot it) is dropped rather than adopted.
-    @MainActor
     private func didConnect(_ peripheral: CBPeripheral, id: UUID, name: String, central: CBCentralManager) {
         guard connectedPeripheral?.identifier == id else {
             central.cancelPeripheralConnection(peripheral)
@@ -521,28 +521,24 @@ extension WatchStrapConnector: CBCentralManagerDelegate {
         peripheral.discoverServices([Self.heartRateServiceUUID, Self.batteryServiceUUID])
     }
 
-    nonisolated func centralManager(
+    func centralManager(
         _ central: CBCentralManager,
         didFailToConnect peripheral: CBPeripheral,
         error: Error?
     ) {
         let detail = error?.localizedDescription
-        let id = peripheral.identifier
-        Task { @MainActor in
-            self.log.warning("[WatchStrap] failed to connect: \(detail ?? "no error")")
-            guard self.connectedPeripheral?.identifier == id else { return }
-            self.connectedPeripheral = nil
-            self.connectionState = .disconnected(reason: detail)
-        }
+        log.warning("[WatchStrap] failed to connect: \(detail ?? "no error")")
+        guard connectedPeripheral?.identifier == peripheral.identifier else { return }
+        connectedPeripheral = nil
+        connectionState = .disconnected(reason: detail)
     }
 
-    nonisolated func centralManager(
+    func centralManager(
         _ central: CBCentralManager,
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: Error?
     ) {
-        let detail = error?.localizedDescription
-        Task { @MainActor in self.handleDisconnect(peripheral, central: central, detail: detail) }
+        handleDisconnect(peripheral, central: central, detail: error?.localizedDescription)
     }
 
     /// Auto-reconnect after a drop — the strap may have just stepped out of
@@ -553,7 +549,6 @@ extension WatchStrapConnector: CBCentralManagerDelegate {
     /// its disconnect says nothing about the current link. The dropped
     /// strap's last readings are cleared, so a reconnect — or another strap —
     /// does not show them as its own.
-    @MainActor
     private func handleDisconnect(_ peripheral: CBPeripheral, central: CBCentralManager, detail: String?) {
         log.info("[WatchStrap] disconnected: \(detail ?? "no error")")
         guard connectedPeripheral?.identifier == peripheral.identifier else { return }
@@ -570,12 +565,13 @@ extension WatchStrapConnector: CBCentralManagerDelegate {
 
 // MARK: - CBPeripheralDelegate
 
-extension WatchStrapConnector: CBPeripheralDelegate {
-    nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+/// The peripherals belong to the main-queue central, so these arrive on the
+/// main thread in delivery order too; see the central conformance above.
+extension WatchStrapConnector: @preconcurrency CBPeripheralDelegate {
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         let services = peripheral.services ?? []
         guard error == nil, let hrSvc = services.first(where: { $0.uuid == Self.heartRateServiceUUID }) else {
-            let reason = error?.localizedDescription
-            Task { @MainActor in self.noHeartRateService(peripheral, reason: reason) }
+            noHeartRateService(peripheral, reason: error?.localizedDescription)
             return
         }
         peripheral.discoverCharacteristics([Self.heartRateMeasurementUUID], for: hrSvc)
@@ -589,7 +585,6 @@ extension WatchStrapConnector: CBPeripheralDelegate {
     /// show as a connected strap that never streams. The link is dropped and
     /// the header says why; a device with no Heart Rate Service is also
     /// forgotten, so it is not reconnected on the next launch.
-    @MainActor
     private func noHeartRateService(_ peripheral: CBPeripheral, reason: String?) {
         guard connectedPeripheral?.identifier == peripheral.identifier else { return }
         connectedPeripheral = nil
@@ -598,7 +593,7 @@ extension WatchStrapConnector: CBPeripheralDelegate {
         connectionState = .disconnected(reason: reason ?? String(localized: "No heart rate from strap"))
     }
 
-    nonisolated func peripheral(
+    func peripheral(
         _ peripheral: CBPeripheral,
         didDiscoverCharacteristicsFor service: CBService,
         error: Error?
@@ -608,7 +603,7 @@ extension WatchStrapConnector: CBPeripheralDelegate {
     }
 
     /// Heart rate notifies; battery is read once and then notifies.
-    nonisolated private func subscribe(_ peripheral: CBPeripheral, to char: CBCharacteristic) {
+    private func subscribe(_ peripheral: CBPeripheral, to char: CBCharacteristic) {
         switch char.uuid {
         case Self.heartRateMeasurementUUID:
             peripheral.setNotifyValue(true, for: char)
@@ -620,7 +615,7 @@ extension WatchStrapConnector: CBPeripheralDelegate {
         }
     }
 
-    nonisolated func peripheral(
+    func peripheral(
         _ peripheral: CBPeripheral,
         didUpdateValueFor characteristic: CBCharacteristic,
         error: Error?
@@ -629,16 +624,15 @@ extension WatchStrapConnector: CBPeripheralDelegate {
         let id = peripheral.identifier
         if characteristic.uuid == Self.heartRateMeasurementUUID {
             guard let measurement = WatchMessageDecoding.strapMeasurement(data) else { return }
-            Task { @MainActor in self.publishBeat(measurement, from: id) }
+            publishBeat(measurement, from: id)
         } else if characteristic.uuid == Self.batteryLevelUUID {
             guard let byte = data.first else { return }
-            Task { @MainActor in self.noteBattery(Int(byte), from: id) }
+            noteBattery(Int(byte), from: id)
         }
     }
 
     /// Only the current strap's battery: a value already queued from a strap
     /// just replaced or forgotten is dropped.
-    @MainActor
     private func noteBattery(_ percent: Int, from id: UUID) {
         guard connectedPeripheral?.identifier == id else { return }
         batteryPercent = percent

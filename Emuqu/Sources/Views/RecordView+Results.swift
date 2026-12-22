@@ -219,3 +219,18 @@ extension RecordView {
         rejectSession()
     }
 }
+
+extension RecordView {
+    /// Results Preview for quick readings (tap to see full results)
+    /// Overnight/nap sessions auto-accept and navigate to Dashboard.
+    @ViewBuilder
+    var morningResultsPreviewSection: some View {
+        if sessionState.needsAcceptance,
+           let session = sessionState.currentSession,
+           let result = session.analysisResult,
+           session.sessionType != .overnight,
+           session.sessionType != .nap {
+            morningResultsPreview(session: session, result: result)
+        }
+    }
+}

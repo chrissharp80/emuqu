@@ -162,14 +162,75 @@ final class ConversationStore: @unchecked Sendable {
 
     // MARK: - Summary
 
-    /// The rolling summary of the turns that fell out of the send window
-    /// (`AssistantViewModel.priorSummary`). It restates the conversation —
-    /// the summarizer keeps injuries, illness and medications — so it is
+    /// The rolling summaries of the turns that fell out of the send window
+    /// (`AssistantViewModel.priorSummaries`). They restate the conversation —
+    /// the summarizer keeps injuries, illness and medications — so they are
     /// sealed and protected like the history, beside it.
     private let summaryURL: URL
 
     private struct StoredSummary: Codable {
         let text: String
+        let sensitivity: TurnSensitivity?
+        /// True on every summary this build writes. A summary without it was
+        /// written before summaries were marked, from replies written with
+        /// Apple Health data, so it reads as marked `.appleHealth`.
+        let marked: Bool?
+
+        init(_ summary: ConversationSummary) {
+            text = summary.text
+            sensitivity = summary.sensitivity
+            marked = true
+        }
+
+        var summary: ConversationSummary {
+            let mark = marked == true ? sensitivity : TurnSensitivity.strictest(sensitivity, .appleHealth)
+            return ConversationSummary(text: text, sensitivity: mark)
+        }
+    }
+
+    /// The summary file: one summary per sharing under `summaries`, keyed
+    /// `allData` and `withoutAppleHealth`. A file written before summaries
+    /// were kept per sharing holds one summary in the top-level fields
+    /// (`StoredSummary`); it becomes the whole-data summary, and the summary
+    /// for a provider not given Apple Health too when its mark allows every
+    /// provider.
+    private struct StoredSummaryFile: Codable {
+        var summaries: [String: StoredSummary]?
+        var text: String?
+        var sensitivity: TurnSensitivity?
+        var marked: Bool?
+
+        init(_ summaries: ConversationSummaries) {
+            var stored: [String: StoredSummary] = [:]
+            for sharing in HealthDataSharing.storedCases {
+                stored[sharing.storageKey] = summaries[sharing].map(StoredSummary.init)
+            }
+            self.summaries = stored
+        }
+
+        var stored: ConversationSummaries {
+            if let summaries { return Self.perSharing(summaries) }
+            guard let text else { return ConversationSummaries() }
+            let mark = marked == true ? sensitivity : TurnSensitivity.strictest(sensitivity, .appleHealth)
+            return Self.fromOneSummary(ConversationSummary(text: text, sensitivity: mark))
+        }
+
+        /// The summaries stored under each sharing's key.
+        static func perSharing(_ stored: [String: StoredSummary]) -> ConversationSummaries {
+            var summaries = ConversationSummaries()
+            for sharing in HealthDataSharing.storedCases {
+                summaries[sharing] = stored[sharing.storageKey]?.summary
+            }
+            return summaries
+        }
+
+        /// The summaries one summary of a file written before summaries
+        /// were kept per sharing stands for.
+        static func fromOneSummary(_ summary: ConversationSummary) -> ConversationSummaries {
+            var summaries = ConversationSummaries([.allData: summary])
+            if summary.sensitivity == nil { summaries[.withoutAppleHealth] = summary }
+            return summaries
+        }
     }
 
     private static func summaryFileURL(beside history: URL) -> URL {
@@ -197,46 +258,53 @@ final class ConversationStore: @unchecked Sendable {
     /// `loadSummary` is worth calling again once the phone is unlocked.
     var summaryNeedsReload: Bool { summaryUnreadable.withLock { $0 } }
 
-    /// The stored summary, or nil when there is none or it cannot be read
-    /// now. A summary an older build left in plain text under `key` in
+    /// The stored summaries, empty when there are none or they cannot be
+    /// read now. A summary an older build left in plain text under `key` in
     /// `defaults` is moved into the sealed file when there is no file yet,
     /// and removed from `defaults` as soon as a sealed summary is written:
     /// by this move, or by a later `saveSummary` when this write fails (the
     /// seal key can be unavailable early in a background launch). When the
     /// sealed file is present, whether or not it can be read now, it holds
     /// a later summary than the plain one, so the plain one is removed.
-    func loadSummary(migratingFrom defaults: UserDefaults, key: String) -> String? {
+    /// A plain summary moved from `defaults` predates marks and is the
+    /// whole-data summary, marked `.appleHealth`.
+    func loadSummaries(migratingFrom defaults: UserDefaults, key: String) -> ConversationSummaries {
         let stored = AssistantStoreFile.read(summaryURL, caller: "ConversationStore")
         let unreadable: Bool
         if case .unreadable = stored { unreadable = true } else { unreadable = false }
         summaryUnreadable.withLock { $0 = unreadable }
-        if case .missing = stored {
-            guard let legacy = defaults.string(forKey: key) else { return nil }
-            queue.sync {
-                legacySummary = LegacySummary(defaults: defaults, key: key)
-                _ = writeSummary(legacy)
-            }
-            return legacy
-        }
+        if case .missing = stored { return movedPlainSummary(from: defaults, key: key) }
         defaults.removeObject(forKey: key)
-        guard case let .json(data) = stored else { return nil }
-        return attempt("conversationStore.decodeSummary") { try JSONDecoder().decode(StoredSummary.self, from: data) }?.text
+        guard case let .json(data) = stored else { return ConversationSummaries() }
+        return attempt("conversationStore.decodeSummary") { try JSONDecoder().decode(StoredSummaryFile.self, from: data) }?.stored
+            ?? ConversationSummaries()
     }
 
-    /// Seals and writes the summary on the store's queue, after any write
+    /// The plain summary an older build left under `key`, written sealed.
+    private func movedPlainSummary(from defaults: UserDefaults, key: String) -> ConversationSummaries {
+        guard let text = defaults.string(forKey: key) else { return ConversationSummaries() }
+        let legacy = ConversationSummaries([.allData: ConversationSummary(text: text, sensitivity: .appleHealth)])
+        queue.sync {
+            legacySummary = LegacySummary(defaults: defaults, key: key)
+            _ = writeSummaries(legacy)
+        }
+        return legacy
+    }
+
+    /// Seals and writes the summaries on the store's queue, after any write
     /// already queued. A failed write is logged (`AssistantStoreFile.write`)
-    /// and leaves the previous summary; the next summary is written afresh.
-    func saveSummary(_ text: String) {
+    /// and leaves the previous summaries; the next change is written afresh.
+    func saveSummaries(_ summaries: ConversationSummaries) {
         queue.async { [weak self] in
-            _ = self?.writeSummary(text)
+            _ = self?.writeSummaries(summaries)
         }
     }
 
-    /// Queue-only. Once a summary is sealed on disk, the plain copy an older
-    /// build left (`legacySummary`) is removed from its defaults, and the file
-    /// no longer holds a summary the caller has not read.
-    private func writeSummary(_ text: String) -> Bool {
-        guard let data = attempt("conversationStore.encodeSummary", { try JSONEncoder().encode(StoredSummary(text: text)) }),
+    /// Queue-only. Once the summaries are sealed on disk, the plain copy an
+    /// older build left (`legacySummary`) is removed from its defaults, and
+    /// the file no longer holds a summary the caller has not read.
+    private func writeSummaries(_ summaries: ConversationSummaries) -> Bool {
+        guard let data = attempt("conversationStore.encodeSummary", { try JSONEncoder().encode(StoredSummaryFile(summaries)) }),
               AssistantStoreFile.write(data, to: summaryURL, caller: "ConversationStore") else { return false }
         summaryUnreadable.withLock { $0 = false }
         if let legacy = legacySummary {
@@ -502,6 +570,19 @@ enum AssistantStoreFile {
         } catch {
             debugLog("[\(caller)] could not remove \(url.lastPathComponent): \(error)", level: .error)
             return false
+        }
+    }
+}
+
+private extension HealthDataSharing {
+    /// The sharings a summary is kept for, in the order they are written.
+    static let storedCases: [HealthDataSharing] = [.allData, .withoutAppleHealth]
+
+    /// The key of this sharing's summary in the summary file.
+    var storageKey: String {
+        switch self {
+        case .allData: "allData"
+        case .withoutAppleHealth: "withoutAppleHealth"
         }
     }
 }

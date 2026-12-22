@@ -13,6 +13,9 @@ import UIKit
 /// When disk persistence is enabled, logs are appended to a file in the App
 /// Group container that is kept at or under `maxFileSize` as it is written
 /// (`BoundedLogFile`).
+///
+/// The scrubber that takes health values out of every line is in
+/// DebugLogger+PHIRedaction; the shared export is in DebugLogger+Export.
 @Observable
 @MainActor
 final class DebugLogger {
@@ -35,14 +38,14 @@ final class DebugLogger {
 
     /// Lock-backed mirror of `persistentLoggingEnabled` for the flush path,
     /// which runs on `queue`.
-    @ObservationIgnored private let persistentBox: OSAllocatedUnfairLock<Bool>
+    @ObservationIgnored let persistentBox: OSAllocatedUnfairLock<Bool>
 
     private(set) var entries: [LogEntry] = []
     /// Lock-backed copy of `entries` for `exportLogs`, which runs off the main
     /// actor. With Persistent Logging off nothing reaches disk, so the export
     /// is built from this copy. Every change to `entries` goes through
     /// `mutateRingBuffer`, which applies it to both.
-    @ObservationIgnored private let exportBuffer = OSAllocatedUnfairLock<[LogEntry]>(initialState: [])
+    @ObservationIgnored let exportBuffer = OSAllocatedUnfairLock<[LogEntry]>(initialState: [])
     private(set) var errorCatalog: [LogEntry] = []
 
     nonisolated static let significantLogPosted = Notification.Name("DebugLogger.SignificantLog")
@@ -84,9 +87,9 @@ final class DebugLogger {
     // Disk persistence
     @ObservationIgnored private let pendingLines = OSAllocatedUnfairLock<[String]>(initialState: [])
     /// Entries logged since the last main-actor hop, recorded together.
-    @ObservationIgnored private let pendingEntries = OSAllocatedUnfairLock<[LogEntry]>(initialState: [])
+    @ObservationIgnored let pendingEntries = OSAllocatedUnfairLock<[LogEntry]>(initialState: [])
     @ObservationIgnored private var flushTimer: Timer?
-    private let logFileURL: URL
+    let logFileURL: URL
     /// The file the flushes write, held under `maxFileSize`.
     private let logFile: BoundedLogFile
 
@@ -329,7 +332,7 @@ final class DebugLogger {
 
     /// Flush synchronously — used during termination and export. Must not be
     /// called on `queue` itself, which would deadlock.
-    nonisolated private func flushToDiskSync() {
+    nonisolated func flushToDiskSync() {
         queue.sync { [weak self] in
             self?.flushPendingLines()
         }
@@ -357,195 +360,7 @@ final class DebugLogger {
         logFile.write(data)
     }
 
-    // MARK: - PHI scrub
-
-    /// Replace the health values in a log line by `<redacted>`, keeping the
-    /// names and separators so the line still reads.
-    ///
-    /// Default-deny for named values: every `key=<number>` or
-    /// `key: <number>` is redacted unless the key's last word is on
-    /// `loggableKeyWords`, a short allow-list of counts and identifiers
-    /// (`beatCount=`, `attempt=`, `schemaVersion=`). A key nobody listed
-    /// (`nadir=`, `perceivedReadiness=`, `restingHR=`, `total=` sleep
-    /// minutes) is redacted without anyone having to name it. Prose forms
-    /// with no `=`/`:` ("RMSSD 42ms < baseline 55ms") are caught by metric
-    /// name (`metricValuePattern`), and any number followed by `bpm` by its
-    /// unit. Numbers chained to a redacted one ("42.0→51.3", "[42, 51]")
-    /// go with it, and coordinates last.
-    nonisolated static func scrubPHI(_ line: String) -> String {
-        var out = replacing(line, metricValuePattern, with: "$1<redacted>")
-        out = redactUnlistedKeyValues(in: out)
-        out = replacing(out, heartRateUnitPattern, with: "<redacted>$1")
-        out = redactValueChains(in: out)
-        // Bare lat/lon coordinate pairs (lat=37.123 lon=-122.456 etc.)
-        return replacing(
-            out,
-            #"(?i)(\b(?:lat|lon|latitude|longitude|coord(?:inate)?)\s*[:=]?\s*)[-+]?\d+\.\d+"#,
-            with: "$1<redacted>"
-        )
-    }
-
-    /// Health-metric names. `baseline` and `readiness` are included because
-    /// they name a health value in our logs. `\w*score` covers bare `score=`
-    /// and camel-case names such as `frozenScore=` (recovery-score values).
-    /// The names matter for prose ("nadir 48", "sleep 412 min", "RR 850ms");
-    /// a named `key=value` is redacted by default (`keyValuePattern`).
-    /// `metricPattern` joins them, in this order, into one alternation.
-    nonisolated static let metricNames: [String] = [
-        #"RMSSD"#, #"SDNN"#, #"pNN50"#, #"HRV"#, #"RHR"#, #"resting\s*HR"#, #"heart\s*rate"#, #"HR"#,
-        #"alpha1"#, #"DFA"#, #"SpO2"#, #"respiratory\s*rate"#, #"respiration"#, #"temperature"#,
-        #"wrist\s*temp"#, #"breath"#, #"composite"#, #"recovery\s*score"#, #"readiness"#, #"sleep\s*score"#,
-        #"\w*score"#, #"baseline"#, #"TSB"#, #"ATL"#, #"CTL"#, #"hrTSS"#, #"TRIMP"#, #"RR"#, #"nadir"#,
-        #"sleep"#, #"deep"#, #"REM"#, #"weight"#, #"VO2\s*max"#, #"FTP"#, #"LTHR"#, #"calories"#
-    ]
-
-    nonisolated private static let metricPattern = "(?:" + metricNames.joined(separator: "|") + ")"
-
-    nonisolated private static let unitPattern = #"(?:\s*(?:ms|bpm|BPM|%|°[CF]|min|h|points?))?"#
-
-    /// The separator between the metric name and the number is
-    /// DELIMITER-AGNOSTIC: `:`, `=`, `->`, `→`, `<`, `>`, or plain whitespace
-    /// all count. Matching only `:`/`=` would let the dominant prose
-    /// form ("RMSSD 42ms < baseline 55ms", "RMSSD 42.0→51.3") leak raw HRV
-    /// into the user-exportable debug_log.txt.
-    nonisolated private static let separatorPattern = #"\s*(?:[:=]|->|→|<|>)?\s*"#
-
-    /// A metric name, a separator and a number with an optional unit; the
-    /// number is what `scrubPHI` replaces, group 1 is what it keeps.
-    nonisolated static let metricValuePattern =
-        "(?i)(\\b\(metricPattern)\\b\(separatorPattern))[-+]?\\d+(?:\\.\\d+)?\(unitPattern)"
-
-    /// A number joined to an already-redacted value by an arrow, comparator,
-    /// `to`, `vs`, comma, slash or range dash; `redactValueChains` replaces
-    /// the number.
-    nonisolated static let valueChainPattern =
-        "(?i)(<redacted>\\s*(?:->|→|<|>|to|vs\\.?|,|/|-|–)\\s*)[-+]?\\d+(?:\\.\\d+)?\(unitPattern)"
-
-    /// A named value: group 1 the key, group 2 the number with any unit
-    /// letters glued to it. The key starts with a letter and follows no word
-    /// character or dot; the number may sit after `Optional(` or `[`, and
-    /// must not run on into more of a word, a decimal, or a UUID's next
-    /// group (`12345678-ABCD-`), so an identifier is not cut in half.
-    nonisolated static let keyValuePattern =
-        #"(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)\s*[:=]\s*(?:Optional\()?\[?([-+]?\d+(?:\.\d+)?[A-Za-z%°]*)(?![\w]|\.\d|-[0-9A-Fa-f]{4}-)"#
-
-    /// Any number or range ("60-70") given in beats per minute, whatever
-    /// names it: the numbers go, the unit (group 1) stays.
-    nonisolated static let heartRateUnitPattern = #"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?(\s*(?:bpm|BPM))\b"#
-
-    /// Key words whose numbers are counts, identifiers or timing, not a
-    /// health value, matched against a key's last word, lower-cased
-    /// (`lastKeyWord`). Every other named number is redacted.
-    nonisolated static let loggableKeyWords: Set<String> = [
-        "count", "counts", "n", "attempt", "attempts", "retry", "retries", "tries", "failures",
-        "generation", "gen", "version", "versions", "schema", "code", "status", "build",
-        "bytes", "kb", "mb", "size", "index", "idx", "indices", "page", "pages", "batch", "limit", "cap",
-        "queue", "pending", "tick", "ticks", "depth", "latency", "timeout", "delay",
-        "session", "sessions", "id", "ids", "file", "files", "entry", "entries", "records", "items", "rows",
-        "segments", "chunks", "points", "samples", "beats", "fixes", "buffers", "frames", "channels",
-        "devices", "recordings", "copies", "backups", "uploaded", "deleted", "pushed", "saved", "saves",
-        "removed", "written", "rewritten", "fetched", "received", "dropped", "skipped", "merged",
-        "restored", "reported", "streamed",
-        // Code timing, microphone level and text lengths: what voice and
-        // performance triage reads. A camelCase key is matched on its last
-        // word, so "rate" can't go here: it would let `heartRate=` through.
-        "elapsed", "rms", "chars", "characters", "transcript", "tokens"
-    ]
-
-    /// The last word of a camelCase or snake_case key, lower-cased:
-    /// `beatCount` → `count`, `rr_points` → `points`, `maxHR` → `hr`.
-    nonisolated static func lastKeyWord(_ key: String) -> String {
-        let tail = key.split(separator: "_").last.map(String.init) ?? key
-        let start = tail.indices.last { index in
-            tail[index].isUppercase && (index == tail.startIndex || !tail[tail.index(before: index)].isUppercase)
-        }
-        return String(tail[(start ?? tail.startIndex)...]).lowercased()
-    }
-
-    /// Redacts the number of every named value whose key is not loggable.
-    /// A value in brackets is a list of readings and is redacted whatever
-    /// its key. Matches are replaced from the last back, so the ranges of
-    /// the earlier ones stay valid.
-    nonisolated private static func redactUnlistedKeyValues(in line: String) -> String {
-        guard let regex = compiledPattern(keyValuePattern) else { return line }
-        let text = line as NSString
-        let result = NSMutableString(string: line)
-        let matches = regex.matches(in: line, options: [], range: NSRange(location: 0, length: text.length))
-        for match in matches.reversed() {
-            let key = text.substring(with: match.range(at: 1))
-            let isList = text.substring(with: match.range).contains("[")
-            guard isList || !loggableKeyWords.contains(lastKeyWord(key)) else { continue }
-            result.replaceCharacters(in: match.range(at: 2), with: "<redacted>")
-        }
-        return result as String
-    }
-
-    /// Value chains: a further number joined to an already-redacted value by
-    /// an arrow / comparator (e.g. "RMSSD 42.0→51.3" or "prior 55 → new 61").
-    /// Loop until stable so 3+ link chains are fully covered.
-    nonisolated private static func redactValueChains(in line: String) -> String {
-        var out = line
-        var previous = ""
-        var guardCount = 0
-        while previous != out && guardCount < 8 {
-            previous = out
-            out = replacing(out, valueChainPattern, with: "$1<redacted>")
-            guardCount += 1
-        }
-        return out
-    }
-
-    /// Compiled redaction patterns, cached by source string.
-    ///
-    /// Two problems with compiling on every call:
-    ///
-    ///   1. **Silent failure.** A `try?` returning nil makes `replacing` hand back
-    ///      the text unmodified, so a malformed pattern turns redaction OFF
-    ///      with no signal at all. In a health app whose debug log is
-    ///      user-exportable, that is the worst possible way for this to break —
-    ///      it fails open. `RedactionPatternTests` compiles every pattern
-    ///      this file uses and fails the build if one is malformed, and the
-    ///      miss is logged at runtime instead of swallowed.
-    ///   2. **Cost.** `redactValueChains` loops up to 8 times per line, and
-    ///      every iteration would rebuild an `NSRegularExpression` from the same
-    ///      string. Redaction runs on every log line.
-    nonisolated private static let compiledPatterns =
-        OSAllocatedUnfairLock<[String: NSRegularExpression]>(initialState: [:])
-
-    /// What a compiled pattern is for, named in the log line when it fails
-    /// to compile.
-    enum PatternPurpose: String, Sendable {
-        /// Log redaction: a failure leaves the log un-redacted.
-        case redaction = "REDACTION PATTERN FAILED TO COMPILE — redaction is degraded"
-        /// Rewriting text before it is spoken: a failure leaves it unrewritten.
-        case speechText = "SPEECH TEXT PATTERN FAILED TO COMPILE — spoken text is not rewritten"
-        /// Reading values the user stated: a failure reads none.
-        case userValues = "USER VALUE PATTERN FAILED TO COMPILE — stated values are not read"
-    }
-
-    nonisolated static func compiledPattern(
-        _ pattern: String,
-        options: NSRegularExpression.Options = [],
-        purpose: PatternPurpose = .redaction
-    ) -> NSRegularExpression? {
-        let key = "\(options.rawValue)|\(pattern)"
-        if let cached = compiledPatterns.withLock({ $0[key] }) { return cached }
-        do {
-            let regex = try NSRegularExpression(pattern: pattern, options: options)
-            compiledPatterns.withLock { $0[key] = regex }
-            return regex
-        } catch {
-            // Deliberately not silent: a pattern that fails to compile fails open.
-            NSLog("[DebugLog] %@: %@ (%@)", purpose.rawValue, pattern, error.localizedDescription)
-            return nil
-        }
-    }
-
-    nonisolated private static func replacing(_ text: String, _ pattern: String, with template: String) -> String {
-        guard let regex = compiledPattern(pattern) else { return text }
-        let range = NSRange(text.startIndex..., in: text)
-        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
-    }
+    // MARK: - Load from disk
 
     /// Load existing log entries from disk into memory (called once at init)
     nonisolated private func loadFromDisk() {
@@ -599,7 +414,7 @@ final class DebugLogger {
         return LogEntry(timestamp: date, message: message, category: category, level: .info)
     }
 
-    // MARK: - Export & Clear
+    // MARK: - Clear
 
     /// Everything held, on disk and in memory: the entries, the lines and
     /// entries waiting for the next flush, and the error catalog. Left
@@ -636,162 +451,6 @@ final class DebugLogger {
 
     func clearErrorCatalog() {
         errorCatalog.removeAll()
-    }
-
-    /// Every caller runs off `queue` (a detached export task), so the
-    /// synchronous flush cannot deadlock. Without it the export read the file
-    /// before the timer's next flush and left out up to five seconds of the
-    /// newest lines — the ones describing whatever the user just saw.
-    ///
-    /// With Persistent Logging off nothing is written to disk, so the export
-    /// comes from the in-memory ring buffer instead. A log file that exists
-    /// but cannot be read also exports the in-memory buffer, and its header
-    /// says the file could not be read, so a failed read never passes for a
-    /// log with no entries.
-    nonisolated func exportLogs() -> String {
-        guard persistentBox.withLock({ $0 }) else {
-            return exportMemoryLogs(source: "in-memory buffer, last 7 days (Persistent Logging is off)")
-        }
-        flushToDiskSync()
-        // Read directly from disk for completeness — memory may be a subset
-        let rawContent: String
-        do {
-            rawContent = try Self.readLogFile(at: logFileURL)
-        } catch {
-            NSLog("[DebugLogger] reading the log file for export failed: %@", error.localizedDescription)
-            return exportMemoryLogs(source: Self.unreadableFileSource(error))
-        }
-        let diskContent = Self.scrubbedLines(rawContent)
-        // Count newlines instead of `components(separatedBy:)`
-        // which builds an array of every line (1MB log → 14k+ String
-        // allocations, multi-second hang on main thread). A single pass
-        // count of "\n" chars is O(n) without allocations.
-        let entryCount = diskContent.reduce(0) { $0 + ($1 == "\n" ? 1 : 0) }
-        let source = "log file (trimmed by size, up to 2 MB)"
-        return Self.exportHeader(entryCount: entryCount, source: source) + diskContent
-    }
-
-    /// The log file's text: empty when there is no file yet (nothing has
-    /// been flushed since Persistent Logging was turned on); throws when a
-    /// file is there but cannot be read as UTF-8 text.
-    nonisolated static func readLogFile(at url: URL) throws -> String {
-        guard FileManager.default.fileExists(atPath: url.path) else { return "" }
-        return try String(contentsOf: url, encoding: .utf8)
-    }
-
-    /// The export header's source line when the log file could not be read.
-    nonisolated static func unreadableFileSource(_ error: Error) -> String {
-        "in-memory buffer, last 7 days (the log file could not be read: \(error.localizedDescription))"
-    }
-
-    /// Every line of `content` scrubbed again on the way out: lines an
-    /// earlier build flushed went through its narrower scrubber. Redaction is
-    /// idempotent, so a line already scrubbed comes through unchanged. Off
-    /// the main thread, as every caller is.
-    nonisolated private static func scrubbedLines(_ content: String) -> String {
-        content
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map { scrubPHI(String($0)) }
-            .joined(separator: "\n")
-    }
-
-    /// The in-memory ring buffer (last 7 days, at most `maxMemoryEntries`)
-    /// plus the entries not yet moved into it, scrubbed like the disk path,
-    /// under a header naming `source`.
-    nonisolated private func exportMemoryLogs(source: String) -> String {
-        let buffered = exportBuffer.withLock { $0 }
-        let pending = pendingEntries.withLock { $0 }
-        let lines = (buffered + pending).map { Self.scrubPHI($0.formatted) }
-        let body = lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
-        return Self.exportHeader(entryCount: lines.count, source: source) + body
-    }
-
-    nonisolated private static func exportHeader(entryCount: Int, source: String) -> String {
-        """
-        Emuqu Debug Log
-        Exported: \(Date())
-        Device: \(DeviceInfo.model)
-        iOS: \(DeviceInfo.systemVersion)
-        App Version: \(Bundle.main.appVersion)
-        Build: \(Bundle.main.appBuild)
-        Source: \(source)
-        Entries: \(entryCount)
-        ========================================
-
-        """
-    }
-
-    func exportErrorCatalog() -> String {
-        let header = """
-        Emuqu Error Catalog (Since App Launch)
-        Exported: \(Date())
-        Device: \(DeviceInfo.model)
-        iOS: \(DeviceInfo.systemVersion)
-        Total Errors Recorded: \(errorCatalog.count)
-        ========================================
-
-        """
-        // Scrub PHI before this leaves the device (share sheet). The in-memory
-        // catalog holds raw `.warning`/`.error` lines — several embed health
-        // values (recovery score, HRV sample presence, session UUIDs) — so it
-        // must go through the same redaction as the main log export (the one
-        // the disk-flush path applies).
-        return header + errorCatalog.map { Self.scrubPHI($0.formatted) }.joined(separator: "\n")
-    }
-
-    /// Share the log from a TEMP subdirectory, NEVER from
-    /// Documents. `.noFileProtection` on a Documents file does NOT fix
-    /// the share-sheet stall, because the real trigger is
-    /// the LOCATION, not the protection. Documents is an iCloud-eligible,
-    /// backed-up container, so the share sheet (sharingd) probes every
-    /// file there for a CloudKit share mode and then fails to open it
-    /// across the sandbox, logging:
-    ///   Failed to request default share mode for fileURL:...Documents/...
-    ///   Only support loading options for CKShare and SWY types.
-    ///   NSCocoaErrorDomain Code=256 "The file couldn't be opened."
-    /// sharingd retry-loops ~500 ms per attempt before the sheet finally
-    /// works. The
-    /// temp dir is not iCloud-backed, so none of that probing happens
-    /// and the file opens on the FIRST try. The RR/CSV/all-data exports
-    /// use tmp for the same reason.
-    ///
-    /// NOTE: the LaunchServices lines (`-10814`, "Failed to locate
-    /// container app bundle record", "canmaplsdatabase domain 8") are
-    /// iOS-internal share-sheet noise unrelated to our file and are not
-    /// something app code can suppress; the openability failure above is
-    /// the part that actually blocks the share, and the temp location
-    /// avoids it.
-    ///
-    /// The temporary folder is the export folder (`ExportFile`): the file
-    /// gets complete protection like every export (the share sheet reads it
-    /// while the phone is unlocked), each export replaces the previous one,
-    /// and the next launch removes the last. Nil, logged, when the file
-    /// cannot be written.
-    nonisolated func exportToFile() -> URL? {
-        let fileName = "\(Self.exportFilePrefix)\(Int(Date().timeIntervalSince1970)).txt"
-        guard let data = exportLogs().data(using: .utf8) else { return nil }
-        do {
-            return try ExportFile.write(data, named: fileName, replacingPrefix: Self.exportFilePrefix)
-        } catch {
-            NSLog("[DebugLogger] writing the log export failed: %@", error.localizedDescription)
-            return nil
-        }
-    }
-
-    /// The start of every log export's file name.
-    nonisolated private static let exportFilePrefix = "hrv_debug_log_"
-
-    /// Async export. The sync version runs all work on
-    /// the calling thread (typically main): a 14k-line log is a
-    /// multi-second hang. This version reads the disk file, builds
-    /// the header, and writes the temp file all on a background
-    /// queue and returns the URL on main when done. Drop-in
-    /// replacement for `exportToFile()` in any await-friendly
-    /// caller.
-    nonisolated func exportToFileAsync() async -> URL? {
-        await Task.detached(priority: .userInitiated) {
-            self.exportToFile()
-        }.value
     }
 }
 
@@ -859,136 +518,4 @@ func debugLogExternal(
     line: Int = #line
 ) {
     debugLog("[external · \(cause.rawValue)] \(message())", level: .info, file: file, line: line)
-}
-
-/// The persisted debug log file, kept at or under `bound` bytes while the app
-/// runs, not only at launch. Each write adds its byte count to a running total
-/// (read from the file's attributes when it is not known), so checking the
-/// size costs nothing per flush. A write that takes the file over the bound
-/// cuts it to its newest `trimTarget` bytes at a line boundary; trimming well
-/// below the bound keeps that rewrite rare. Every call runs on the logger's
-/// serial queue.
-///
-/// NSLog on failure, never `attempt`/`debugLog`: this IS the logger, and
-/// routing a write failure back through it would append to the buffer whose
-/// flush just failed. NSLog goes straight to the system log and cannot
-/// re-enter.
-///
-/// Protection class `.completeUntilFirstUserAuthentication` on the new file
-/// and after each trim (the atomic rewrite is a new file), not `.complete`:
-/// the log must stay writable while the device is locked, during an overnight
-/// recording or a screen-locked workout.
-final class BoundedLogFile: Sendable {
-    let url: URL
-    /// The most bytes the file holds once a write returns.
-    let bound: Int
-    /// What a trim keeps: the newest whole lines that fit in this many bytes.
-    let trimTarget: Int
-    /// The file's size as this object last wrote it; nil when not known.
-    private let trackedBytes = OSAllocatedUnfairLock<Int?>(initialState: nil)
-
-    init(url: URL, bound: Int, trimTarget: Int) {
-        self.url = url
-        self.bound = bound
-        self.trimTarget = min(trimTarget, bound)
-    }
-
-    /// Appends `data`, creating the file when there is none, then trims the
-    /// file when the write took it over the bound.
-    func write(_ data: Data) {
-        let existed = FileManager.default.fileExists(atPath: url.path)
-        let known = existed ? trackedBytes.withLock { $0 } : 0
-        guard existed ? append(data) : create(with: data) else {
-            forgetSize()
-            return
-        }
-        let size = known.map { $0 + data.count } ?? Self.fileSize(at: url)
-        trackedBytes.withLock { $0 = size }
-        if let size, size > bound { trim() }
-    }
-
-    /// Trims the file when it is over the bound, whoever wrote it.
-    func trimIfOverBound() {
-        guard let size = Self.fileSize(at: url) else { return }
-        trackedBytes.withLock { $0 = size }
-        if size > bound { trim() }
-    }
-
-    /// Drops the tracked size, after the file was removed or a write failed;
-    /// the next write reads it from the file.
-    func forgetSize() {
-        trackedBytes.withLock { $0 = nil }
-    }
-
-    /// Throwing calls: the legacy `write(_:)` raises an uncatchable exception
-    /// on a full disk.
-    private func append(_ data: Data) -> Bool {
-        let handle: FileHandle
-        do {
-            handle = try FileHandle(forWritingTo: url)
-        } catch {
-            NSLog("[DebugLog] opening the log file failed, batch dropped: %@", error.localizedDescription)
-            return false
-        }
-        do {
-            try handle.seekToEnd()
-            try handle.write(contentsOf: data)
-            try handle.close()
-            return true
-        } catch {
-            NSLog("[DebugLog] append failed: \(error)")
-            do { try handle.close() } catch { NSLog("[DebugLog] close failed: \(error)") }
-            return false
-        }
-    }
-
-    private func create(with data: Data) -> Bool {
-        let fitted = data.count > bound ? Self.newestLines(of: data, atMost: trimTarget) : data
-        return replaceContents(with: fitted)
-    }
-
-    /// Rewrites the file with its newest whole lines that fit in `trimTarget`.
-    private func trim() {
-        let content: Data
-        do {
-            content = try Data(contentsOf: url)
-        } catch {
-            NSLog("[DebugLogger] reading the log file to trim it failed: %@", error.localizedDescription)
-            forgetSize()
-            return
-        }
-        _ = replaceContents(with: Self.newestLines(of: content, atMost: trimTarget))
-    }
-
-    private func replaceContents(with data: Data) -> Bool {
-        do {
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch {
-            NSLog("[DebugLogger] writing the log file failed, it may stay over its size bound: %@", error.localizedDescription)
-            forgetSize()
-            return false
-        }
-        DebugLogger.relaxFileProtection(at: url)
-        trackedBytes.withLock { $0 = data.count }
-        return true
-    }
-
-    /// The newest whole lines of `data` that fit in `limit` bytes. The cut
-    /// lands after a newline, so no partial line is kept.
-    static func newestLines(of data: Data, atMost limit: Int) -> Data {
-        guard data.count > limit else { return data }
-        let tail = data.suffix(max(0, limit))
-        guard let newline = tail.firstIndex(of: UInt8(ascii: "\n")) else { return Data() }
-        return Data(tail[tail.index(after: newline)...])
-    }
-
-    private static func fileSize(at url: URL) -> Int? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        do {
-            return try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int
-        } catch {
-            NSLog("[DebugLogger] reading the log file size failed: %@", error.localizedDescription)
-            return nil
-        }
-    }
 }

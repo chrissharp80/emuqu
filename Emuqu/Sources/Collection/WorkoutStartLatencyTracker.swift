@@ -2,95 +2,48 @@ import Foundation
 
 // MARK: - Workout-start latency tracker
 //
-// Stamps the four points in the start chain that matter so a
-// hang can be localised to a specific span without guessing:
-//
-//   tap              — user pressed Start in WorkoutPreflightView
-//   start.entry      — WorkoutRecorder.start() body began
-//   start.phaseFlip  — lifecycle.phase = .recording
-//   announce.fire    — the announce Task was queued: stamped synchronously
-//                      in start() right after the phase flip, so it stays
-//                      comparable to older logs; how long that Task then
-//                      waited for the main actor is logged separately by
-//                      `queueStartAnnouncement`
+// Stamps the Start tap and logs tap → recording screen on screen: the one
+// start-latency number. The work a start would build on the tap is built on
+// the preflight screen instead (`WorkoutRecorder.prepareStart`), so this
+// gap is what the user waits for.
 //
 // A tap belongs to the next start only: a start that throws clears it
 // (`recordStartAbandoned`), and a tap older than `tapMatchWindowSeconds`
-// when a start begins (a preflight that never reached start, then a Watch
-// start much later) is dropped rather than measured against.
-//
-// A clean run logs three sub-100 ms gaps. A bad run shows one of the gaps
-// in seconds, and the next investigation can target that span.
+// when the recording screen shows (a preflight that never started, then a
+// Watch start much later) is not measured.
 @MainActor
 final class WorkoutStartLatencyTracker {
     static let shared = WorkoutStartLatencyTracker()
     private var tapAt: Date?
-    private var startEntryAt: Date?
-    private var phaseFlipAt: Date?
-    private init() {}
 
-    func recordTap() {
-        tapAt = Date()
-        startEntryAt = nil
-        phaseFlipAt = nil
+    /// Longest tap → screen gap still taken as one start.
+    private static let tapMatchWindowSeconds: TimeInterval = 60
+    /// A gap above this is logged as a warning.
+    private static let slowStartMs = 500
+
+    init() {}
+
+    func recordTap(at now: Date = Date()) {
+        tapAt = now
         debugLog("[StartLatency] tap")
     }
 
-    /// Longest tap → start gap still taken as one start.
-    private static let tapMatchWindowSeconds: TimeInterval = 60
-
-    func recordStartEntry() {
-        guard let tapAt else { return }
-        guard Date().timeIntervalSince(tapAt) <= Self.tapMatchWindowSeconds else {
-            debugLog("[StartLatency] tap is older than \(Int(Self.tapMatchWindowSeconds)) s — not this start's, not measured")
-            clear()
-            return
-        }
-        startEntryAt = Date()
-        let ms = Int(Date().timeIntervalSince(tapAt) * 1000)
-        let level: DebugLogger.LogLevel = ms > 500 ? .warning : .info
-        debugLog("[StartLatency] tap → start.entry: \(ms) ms", level: level)
-    }
-
-    func recordPhaseFlip() {
-        guard let startEntryAt else { return }
-        phaseFlipAt = Date()
-        let entryMs = Int(Date().timeIntervalSince(startEntryAt) * 1000)
-        let totalMs = tapAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? -1
-        let level: DebugLogger.LogLevel = entryMs > 500 ? .warning : .info
-        debugLog("[StartLatency] entry → phase.recording: \(entryMs) ms (tap → phase: \(totalMs) ms)", level: level)
-    }
-
-    func recordAnnounceFire() {
-        guard let phaseFlipAt = self.phaseFlipAt else { return }
-        let phaseMs = Int(Date().timeIntervalSince(phaseFlipAt) * 1000)
-        let totalMs = self.tapAt.map { Int(Date().timeIntervalSince($0) * 1000) } ?? -1
-        let level: DebugLogger.LogLevel = phaseMs > 500 ? .warning : .info
-        debugLog("[StartLatency] phase.recording → announce.fire: \(phaseMs) ms (tap → voice: \(totalMs) ms)", level: level)
-    }
-
-    /// Stamps when `start()` finishes its synchronous body. Instrumentation
-    /// that stops at `announce.fire` leaves gaps to be inferred
-    /// from per-step log spacing. This gives a single explicit number for
-    /// "tap → start() returned" — anything over a few hundred ms is too slow,
-    /// and the per-step logs after this line tell us where the time went.
-    func recordStartReturned() {
-        guard let tapAt else { return }
-        let totalMs = Int(Date().timeIntervalSince(tapAt) * 1000)
-        let level: DebugLogger.LogLevel = totalMs > 500 ? .warning : .info
-        debugLog("[StartLatency] tap → start() returned: \(totalMs) ms", level: level)
-        clear()
-    }
-
-    /// `start()` threw: the tap and stamps are this failed start's, so a
-    /// later start (a Watch start records no tap) is not measured from them.
+    /// `start()` threw: this tap is not measured against a later start (a
+    /// Watch start records no tap).
     func recordStartAbandoned() {
-        clear()
+        tapAt = nil
     }
 
-    private func clear() {
-        tapAt = nil
-        startEntryAt = nil
-        phaseFlipAt = nil
+    /// The recording screen appeared. Logs tap → screen once per tap, and
+    /// returns the gap in milliseconds; nil when no tap in the window
+    /// preceded it.
+    @discardableResult
+    func recordRecordingScreenShown(at now: Date = Date()) -> Int? {
+        guard let tapAt else { return nil }
+        self.tapAt = nil
+        guard now.timeIntervalSince(tapAt) <= Self.tapMatchWindowSeconds else { return nil }
+        let ms = Int(now.timeIntervalSince(tapAt) * 1000)
+        debugLog("[StartLatency] tap → recording screen: \(ms) ms", level: ms > Self.slowStartMs ? .warning : .info)
+        return ms
     }
 }

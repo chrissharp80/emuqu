@@ -302,7 +302,7 @@ enum VitalsScoring {
             factors: refreshed,
             penalties: breakdown.penalties,
             spo2PenaltyApplied: breakdown.spo2PenaltyApplied,
-            scoringVersion: breakdown.scoringVersion
+            scoringVersion: breakdown.scoringVersion, scoredWith: breakdown.scoredWith
         )
         // The composite is frozen: record how far the refresh moved the factors,
         // so the advice does not read it as baselines that improved since.

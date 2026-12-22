@@ -1,6 +1,5 @@
 import AudioToolbox
 import Foundation
-import UIKit
 
 // MARK: - Streaming Mode (Quick Readings)
 
@@ -128,23 +127,11 @@ extension QuickReadingSession {
         }
     }
 
-    /// Play completion sound and haptic feedback
+    /// The reading is done: the confirmation haptic (the system vibration
+    /// when the app is in the background) and the completion sound.
     func playCompletionAlert() {
-        // Haptic feedback - works in silent mode
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.success)
-
-        // Also trigger a heavier impact for more noticeable vibration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            let impact = UIImpactFeedbackGenerator(style: .heavy)
-            impact.impactOccurred()
-        }
-
-        // Play system sound (respects silent mode for sound, but we mainly want vibration)
+        haptics.play(.readingComplete)
         AudioServicesPlaySystemSound(Self.kCompletionSoundID)
-
-        // Also play alert sound that works even in silent mode
-        AudioServicesPlayAlertSound(kSystemSoundID_Vibrate)
     }
 
     /// Stop streaming session and analyze.

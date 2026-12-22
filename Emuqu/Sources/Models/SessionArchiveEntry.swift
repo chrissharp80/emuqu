@@ -79,6 +79,13 @@ struct SessionArchiveEntry: Codable, Sendable {
     /// remote copy is newer than this device's without opening the file.
     let modifiedAt: Date?
 
+    /// Whether Apple Health supplied the whole session
+    /// (`CloudSessionPayload.isHealthKitSourced`), stamped where the entry is
+    /// built from its session (`make(from:)`). Nil for an entry written before
+    /// it was stamped or rebuilt without its session; a reader that must
+    /// know reads the session once (`FactArchive`).
+    let healthKitSourced: Bool?
+
     /// The date History lists the session under (`SessionDay`).
     var displayDate: Date { SessionDay.date(of: self) }
 
@@ -118,7 +125,8 @@ struct SessionArchiveEntry: Codable, Sendable {
         awakeMinutes: Int? = nil,
         nocturnalDipPercent: Double? = nil,
         hrvDataQuality: HRVDataQuality? = nil,
-        modifiedAt: Date? = nil
+        modifiedAt: Date? = nil,
+        healthKitSourced: Bool? = nil
     ) {
         self.sessionId = sessionId
         self.date = date
@@ -143,6 +151,7 @@ struct SessionArchiveEntry: Codable, Sendable {
         self.sleepSegmentCount = sleepSegmentCount
         self.hrvDataQuality = hrvDataQuality
         self.modifiedAt = modifiedAt
+        self.healthKitSourced = healthKitSourced
     }
 
     // spec:long-function A Codable decoder cannot be decomposed in Swift:
@@ -183,6 +192,7 @@ struct SessionArchiveEntry: Codable, Sendable {
         nocturnalDipPercent = try container.decodeIfPresent(Double.self, forKey: .nocturnalDipPercent)
         hrvDataQuality = try container.decodeKnownIfPresent(HRVDataQuality.self, forKey: .hrvDataQuality, unknown: .insufficient)
         modifiedAt = try container.decodeIfPresent(Date.self, forKey: .modifiedAt)
+        healthKitSourced = try container.decodeIfPresent(Bool.self, forKey: .healthKitSourced)
     }
 
     /// The entry's schema version (0 when absent in legacy data), or one
@@ -212,6 +222,7 @@ struct SessionArchiveEntry: Codable, Sendable {
         try container.encodeIfPresent(endDate, forKey: .endDate)
         try container.encode(fileHash, forKey: .fileHash)
         try container.encode(filePath, forKey: .filePath)
+        try container.encodeIfPresent(healthKitSourced, forKey: .healthKitSourced)
     }
 
     /// The summary metrics History rows and charts read without
@@ -251,5 +262,6 @@ struct SessionArchiveEntry: Codable, Sendable {
         case nocturnalDipPercent
         case hrvDataQuality
         case modifiedAt
+        case healthKitSourced
     }
 }

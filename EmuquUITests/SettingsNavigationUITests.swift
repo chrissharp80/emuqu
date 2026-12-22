@@ -378,11 +378,11 @@ final class SettingsNavigationUITests: XCTestCase {
         assertTab(tab, is: .present)
     }
 
-    /// Settings → Advanced Data Controls → AI Assistant removes the Flo tab
+    /// Settings → Performance & Battery → AI Assistant removes the Flo tab
     /// when switched off and restores it when switched back on.
     func testAIAssistantToggleRemovesAndRestoresCoachTab() {
         let tab = (UITestID.tabCoach, UITestID.tabCoachTitle)
-        let page = (UITestID.settingsAdvancedDataControls, "Advanced Data Controls")
+        let page = (UITestID.settingsPerformance, "Performance")
         flipSwitch(labeled: "AI Assistant", onPage: page.0, pageLabel: page.1)
         assertTab(tab, is: .absent)
         flipSwitch(labeled: "AI Assistant", onPage: page.0, pageLabel: page.1)
@@ -405,14 +405,23 @@ final class SettingsNavigationUITests: XCTestCase {
         popToSettingsRoot()
     }
 
-    /// The switch whose label begins with `label`, swiping the page up until
-    /// it is in the accessibility tree (a `List` leaves rows below the fold
-    /// out of it).
+    /// The switch whose label begins with `label`, swiped to until it can be
+    /// tapped. Being in the accessibility tree is not enough: a `List` keeps
+    /// rows near the fold in the tree while they sit under the tab bar or
+    /// past the screen edge. A switch above the middle of the screen is
+    /// swiped down to, any other up to.
     private func scrolledToSwitch(labeled label: String) -> XCUIElement {
         let toggle = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
         let maxSwipes = 8
-        for _ in 0 ..< maxSwipes where !toggle.waitForExistence(timeout: UITestTiming.s(1)) {
-            app.swipeUp()
+        for _ in 0 ..< maxSwipes {
+            _ = toggle.waitForExistence(timeout: UITestTiming.s(1))
+            if UITestFind.isSafelyHittable(toggle, in: app) { break }
+            // One snapshot, so a row that leaves the tree mid-read is "not above".
+            if let frame = try? toggle.snapshot().frame, frame.minY < app.frame.midY {
+                app.swipeDown()
+            } else {
+                app.swipeUp()
+            }
         }
         return toggle
     }

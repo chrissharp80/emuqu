@@ -408,11 +408,12 @@ final class WorkoutReportSmokeTests: XCTestCase {
             )
         }
         let moving = inputs(3_000)
+        let profile = CloudSessionPayload.ProfileFromAppleHealth(maxHeartRate: false, bodyWeight: false)
         var stored = session
-        XCTAssertTrue(FitnessPostSummaryView.store(WorkoutAnalysisSnapshotBuilder.build(moving), in: &stored, ifBuiltFrom: moving))
+        XCTAssertTrue(FitnessPostSummaryView.store(WorkoutAnalysisSnapshotBuilder.build(moving), in: &stored, ifBuiltFrom: moving, profile: profile))
         let wallClock = inputs(3_600)
         var other = session
-        XCTAssertFalse(FitnessPostSummaryView.store(WorkoutAnalysisSnapshotBuilder.build(wallClock), in: &other, ifBuiltFrom: wallClock))
+        XCTAssertFalse(FitnessPostSummaryView.store(WorkoutAnalysisSnapshotBuilder.build(wallClock), in: &other, ifBuiltFrom: wallClock, profile: profile))
     }
 
     // MARK: - The Reports screen's renders

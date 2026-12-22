@@ -48,10 +48,10 @@ enum AppKnowledgeBase {
     ## Recovery Score (\(ScoringVersion.current))
     - **0–100 composite**. Tier verdict: 90+ Excellent · 75–89 Good · 60–74 Fair · 45–59 Pay Attention · 30–44 Low · <30 Very low.
     - **Three factors** (D2 detail screen explains each):
-      - **HRV — 60% weight** (the core signal). Strap-derived ln(RMSSD) vs the user's own baseline (up to 60 nights; from the 4th night, scored against the 3 or more nights before it, cautious through the first week).
-      - **Sleep — 25% weight** (the lever the user can move tonight). Duration + efficiency + stages.
-      - **Vitals — 15% weight** (slow-moving context). Resp rate, wrist temp, resting HR vs baselines.
-    - **Without vitals** the weights are HRV 70% / Sleep 30%, or HRV 85% / Sleep 15% on a night with HRV \
+      - **HRV — \(ScoreWeightsText.percent(ScoringWeights.Tier3.hrv)) weight** (the core signal). Strap-derived ln(RMSSD) vs the user's own baseline (up to 60 nights; from the 4th night, scored against the 3 or more nights before it, cautious through the first week).
+      - **Sleep — \(ScoreWeightsText.percent(ScoringWeights.Tier3.sleep)) weight** (the lever the user can move tonight). Duration + efficiency + stages.
+      - **Vitals — \(ScoreWeightsText.percent(ScoringWeights.Tier3.vitals)) weight** (slow-moving context). Resp rate, wrist temp, resting HR vs baselines.
+    - **Without vitals** the weights are \(ScoreWeightsText.withoutVitals), or \(ScoreWeightsText.withoutVitalsDampened) on a night with HRV \
       more than 1 SD below baseline and a sleep score under 50 (so the poor sleep is not counted twice on \
       top of the HRV drop). Without sleep the score is HRV only.
     - **When the score appears** (one rule, counted in nights in the baseline): nights 1–3 the morning \
@@ -70,7 +70,7 @@ enum AppKnowledgeBase {
       part is set at the baseline. Never grade that reading against the baseline or advise from it; \
       say it was not used and why.
     - **SpO₂ penalty**: a flat -10 applied to the composite when the average SpO₂ over the 24 hours before the reading ends is below 95%. \
-      Separate from the 15% Vitals factor.
+      Separate from the \(ScoreWeightsText.percent(ScoringWeights.Tier3.vitals)) Vitals factor.
     - **Sleep HR — strap-derived nocturnal mean.** Score uses the analysis-window mean HR \
       from the strap (matches `BaselineTracker.meanHRBaseline`). NOT Apple's daytime RHR \
       sample. The two differ by ~10–15 bpm; mixing them invalidates deviation reads.
@@ -78,7 +78,7 @@ enum AppKnowledgeBase {
     ## Modes
     - **Comeback mode** (Settings → Modes) — when active, for a 21-day window from \
       the activation date, a Tier 3 (HRV + Sleep + Vitals) score's weights shift to \
-      HRV 80% / Sleep 20% / Vitals 0%. Vitals are silenced because illness can leave \
+      \(ScoreWeightsText.comeback). Vitals are silenced because illness can leave \
       them noisy for weeks. A Tier 2 score (no vitals) keeps its usual weights, and \
       the SpO₂ penalty still applies in Comeback mode. Coaching \
       should reference the day-in-window when relevant ("you're 5 days into your comeback").
@@ -172,12 +172,13 @@ enum AppKnowledgeBase {
       There tap "Email Report" (Apple Mail attaches the PDF; another mail app gets the summary and the PDF opens in the share sheet), "Preview" or "Copy as text".
     - **Browse old reports**:
       Same paper-plane menu → "Browse all reports" — or More → Settings → Reports → "View all reports".
-    - **Set up the Tavily web-search key (1000 free searches / month)**:
-      More → Settings → Flo → "Web Search" section → enable the toggle, then tap "Get a Tavily API key" if needed and paste it into the field. Searches are restricted to authority domains (PubMed, manufacturer docs, training science) — supplement-spam sites are excluded.
+    - **Set up web search**:
+      More → Settings → Flo → "Web Search" section. With Claude set up (its key added and its data-sharing notice accepted) and no Tavily key,
+      searches use the Claude key: the search query alone goes to Anthropic, which runs the search and bills it to the user's Anthropic account. Otherwise tap "Get a Tavily API key"
+      (1000 free searches / month) and paste the key into the field; with a Tavily key saved, every AI provider searches through Tavily.
+      Then turn on "Allow web search". Searches are restricted to authority domains (PubMed, manufacturer docs, training science) — supplement-spam sites are excluded.
     - **Switch the speech recognizer to WhisperKit** (open-source, better in noise, ~100 MB on-device model on first use):
       More → Settings → Flo → "Speech recognizer" → pick "WhisperKit (open-source)". Switch takes effect at the next voice session start. Apple is the fallback if WhisperKit fails to load.
-    - **Keep clipboard contents from auto-clearing** (on by default, so ideas don't get lost when an alert preempts you):
-      More → Settings → Flo → "Clipboard" → toggle "Keep copied content until I paste it".
     - **Set the home address for "lead me home" routing**:
       More → Settings → Biometrics → Home Address.
     - **Set default email recipients for reports**:
@@ -228,10 +229,10 @@ enum AppKnowledgeBase {
     static let referenceCompact: String = """
     # Emuqu — quick reference
     Tabs (v2): Dashboard, Record, Fitness, Flo, More (Trends/Settings/Help live here; past sessions open from the Dashboard).
-    Recovery Score (\(ScoringVersion.current)): 0–100 composite. HRV 60% · Sleep 25% · Vitals 15%. \
+    Recovery Score (\(ScoringVersion.current)): 0–100 composite. \(ScoreWeightsText.allInputs). \
     SpO₂<95% adds a flat -10 penalty. Sleep HR is the strap's nocturnal analysis-window mean, \
     NOT Apple's daytime RHR — never compare them apples-to-apples mixed.
-    Modes: Comeback (active = a score with vitals shifts to HRV 80% / Sleep 20% / Vitals 0% for 21 days). \
+    Modes: Comeback (active = a score with vitals shifts to \(ScoreWeightsText.comeback) for 21 days). \
     Peaking + Intentional Overreach are UI flags only at this build — chips on dashboard, no score effect.
     Sports: walk/run/trailRun/hike/bike/indoorBike/treadmill/row/airBike/crossFit (GPS uses first five; row reads distance, stroke rate and watts from a Concept2 PM5 or FTMS rower; air bike and CrossFit are strap-HR only).
     HR zones = %-of-user-max-HR (Settings → Biometrics → Max HR; default 208 − 0.7 × age).

@@ -42,11 +42,10 @@ final class WorkoutSaveStrapWaitTests: XCTestCase {
         let radio = FakeStrapRadio()
         radio.setRecording(ongoing: true, entryId: StrapExerciseDecoder.exerciseId(at: start))
         if silent { radio.hang("requestRecordingStatus") }
-        let manager = PolarManager()
+        let manager = PolarManager(radio: radio)
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(defaults: isolatedDefaults())
         manager.deviceRecording.verityLedger = VerityRecordingLedger(defaults: isolatedDefaults())
-        manager.radio.radioForTesting = radio
-        manager.setConnectedDeviceForTesting(id: "H10-SAVE", type: .h10)
+        manager.connectForTest(id: "H10-SAVE", type: .h10)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.settleWithoutSummary()
         manager.deviceRecording.recordingState = .recording
@@ -60,11 +59,13 @@ final class WorkoutSaveStrapWaitTests: XCTestCase {
         let collector = RRCollector(
             polarManager: manager, healthKit: HealthKitManager.forTests(),
             archive: SessionArchive(directory: directory.appendingPathComponent("archive", isDirectory: true)),
+            rawBackup: TestCollectorStores.rawBackup(in: directory),
+            baselineTracker: TestCollectorStores.baselineTracker(in: directory),
             settingsManager: AppDependencies.current.app.settingsManager,
             services: CollectorServices(.current)
         )
         collectors.append(collector)
-        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        let recorder = WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
         var session = HRVSession(sessionType: .workout)
         session.workoutMetadata = WorkoutMetadata(sport: .run)
         recorder.lifecycle.activeHRSource = .strap

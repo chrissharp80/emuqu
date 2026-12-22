@@ -275,7 +275,7 @@ extension AssistantMemoryNamespace {
     // are skipped (`UserSettings.firstAddress`), and the composer still
     // fills when only the legacy generic address is set.
     private func emailDefaults(for category: String) -> (to: String, cc: String) {
-        let settings = services.settingsManager.settingsSnapshot
+        let settings = services.settings
         let isRecovery = category == "recovery"
         let to = isRecovery ? settings.resolvedDefaultEmailRecipient : settings.resolvedTrainingEmailRecipient
         let cc = isRecovery ? settings.resolvedDefaultEmailCC : settings.resolvedTrainingEmailCC

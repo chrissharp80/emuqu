@@ -12,9 +12,9 @@ import Foundation
 /// the scoring context (settings, baseline tracker, training load) and the
 /// archive signal it shares with the collector, the training-metrics cache,
 /// and a `ReanalysisService` whose callbacks reach only those. Nothing here
-/// reaches the collector. A rescored night the review card may hold is
-/// announced with `.reanalysisRewroteArchivedSession`, which the collector
-/// observes; the window, scoring and archive writes are the service's.
+/// reaches the collector. A rescored night the review card may hold is handed
+/// to `adoptRewrite`, which the composition root points at the collector's
+/// review card; the window, scoring and archive writes are the service's.
 @MainActor
 final class SessionReanalysisCoordinator {
     /// The reanalysis engine: window selection, scoring and the archive
@@ -33,9 +33,16 @@ final class SessionReanalysisCoordinator {
     let archiveSignal: ArchiveSignal
     /// Fills saved nights' vitals snapshots with late Health vitals.
     let vitalsBackfill: VitalsBackfillCoordinator
+    /// Apple Health's body-mass history, read when a workout pulled from
+    /// iCloud gets its energy worked out again (`WorkoutProfileFiguresRestore`).
+    let bodyMass: VO2HealthReader
     /// Resolved when a reanalysis first warms it, not at launch: building the
     /// cache reads and decrypts its snapshot from disk.
     private let trainingMetricsCache: @MainActor () -> TrainingMetricsCache
+    /// Carries a rewritten session onto the review card
+    /// (`SessionReanalysisParts.adoptRewrite`), synchronously, so the card
+    /// holds it before the archive signal is bumped.
+    let adoptRewrite: @MainActor (ArchivedSessionRewrite) -> Void
 
     /// Tokens for the block observers `startListening` registers, removed in
     /// `deinit`; block observers are not released with their owner.
@@ -58,6 +65,13 @@ final class SessionReanalysisCoordinator {
     var isAutoRefreshingSleep = false
     var autoRefreshSleepPending = false
 
+    /// Pulled workouts whose profile figures are still to be worked out
+    /// (`restoreFiguresOfPulledWorkouts`).
+    let pulledFigures: PulledWorkoutFiguresQueue
+    /// True while a pass over `pulledFigures` runs, so two triggers don't
+    /// restore the same workouts at once.
+    var isRestoringPulledFigures = false
+
     init(
         service: ReanalysisService,
         archive: SessionArchive,
@@ -66,7 +80,10 @@ final class SessionReanalysisCoordinator {
         sleepQueries: SleepHealthQueries,
         scoring: SessionScoringContext,
         archiveSignal: ArchiveSignal,
-        trainingMetricsCache: @escaping @MainActor () -> TrainingMetricsCache
+        bodyMass: VO2HealthReader,
+        pulledFigures: PulledWorkoutFiguresQueue,
+        trainingMetricsCache: @escaping @MainActor () -> TrainingMetricsCache,
+        adoptRewrite: @escaping @MainActor (ArchivedSessionRewrite) -> Void
     ) {
         self.service = service
         self.archive = archive
@@ -75,7 +92,10 @@ final class SessionReanalysisCoordinator {
         self.sleepQueries = sleepQueries
         self.scoring = scoring
         self.archiveSignal = archiveSignal
+        self.bodyMass = bodyMass
+        self.pulledFigures = pulledFigures
         self.trainingMetricsCache = trainingMetricsCache
+        self.adoptRewrite = adoptRewrite
         vitalsBackfill = VitalsBackfillCoordinator(
             archive: archive, healthKit: healthKit, healthObservation: healthObservation,
             isAwaitingReview: service.isAwaitingReview
@@ -257,15 +277,7 @@ final class SessionReanalysisCoordinator {
 
 // MARK: - Rewritten-session announcement
 
-extension Notification.Name {
-    /// Posted on the main actor by `SessionReanalysisCoordinator` after it
-    /// rewrote a saved session; the object is an `ArchivedSessionRewrite`.
-    /// `RRCollector.installArchivedCopyListener` carries it onto the review
-    /// card when the card holds that night.
-    static let reanalysisRewroteArchivedSession = Notification.Name("SessionReanalysis.rewroteArchivedSession")
-}
-
-/// A saved session as reanalysis wrote it.
+/// A saved session as reanalysis wrote it, handed to `adoptRewrite`.
 struct ArchivedSessionRewrite: Sendable {
     let session: HRVSession
     /// True for a rescore, which reaches the review card only while a night

@@ -214,19 +214,17 @@ extension WorkoutSessionLifecycle {
     /// the App Group. For a saved workout that is checked first, off the main
     /// actor (`WorkoutTrackBackup.discard(_:ifCoveredBy:trackReplaced:)`): a
     /// backup with a row the archive lacks is the only copy of that row and
-    /// stays. One the user left unsaved goes as it is.
+    /// stays. One the user left unsaved goes as it is. The raw backup's mark
+    /// and either discard are queued on the ticker's backup writer behind
+    /// every append the ticks queued for the workout, so no append lands
+    /// after them and recreates the files or an unarchived row.
     ///
     /// The persisted state is one key shared with RRCollector's overnight and
     /// quick recordings, so it is cleared only when it is this workout's; the
     /// check and clear run on `recordingStateQueue` after the start's save.
     private func retireRedundantBackups(for session: HRVSession, archived: Bool) {
-        core.rawBackup.markAsArchived(session.id)
-        let trackBackup = services.workoutTrackBackup
-        if archived {
-            Task.detached(priority: .utility) { trackBackup.discard(session.id, ifCoveredBy: session) }
-        } else {
-            trackBackup.discard(session.id)
-        }
+        ticker.backupWriter.enqueue(.markRawArchived(session.id))
+        ticker.backupWriter.enqueue(.discardTrack(sessionId: session.id, coveredBy: archived ? session : nil))
         let sessionId = session.id
         Self.recordingStateQueue.async {
             guard PersistedRecordingState.load()?.sessionId == sessionId else { return }

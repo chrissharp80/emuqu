@@ -1,15 +1,19 @@
 import Foundation
 
 /// Every number a reply states about the user's data must come from the data
-/// the model was given this turn: the live-state block, the conversation, and
-/// each tool result. A number is grounded when it matches one of those values
-/// at the precision the reply shows, converted only into the unit written
-/// after it ("3.96 mi" may be metres in miles, "60 ms" is only milliseconds),
-/// or when it is the difference or percent change of two numbers the same
-/// reply grounded. Averages, totals and trends are not recomputed here: the
-/// app computes them (`analyze_data`), so they arrive as tool values. Each
-/// loosening widens what a coincidental match lets through, so the rules stay
-/// this narrow (Proof-Carrying Numbers, arXiv 2509.06902, Lemma 5.4).
+/// the model was given this turn (`GroundingSources`): each tool result, the
+/// data the app wrote for it (the live-state block, the prompt's data
+/// section) and the user's own messages, never Flo's earlier replies. A
+/// number is grounded when a value of its kind (`GroundingKind`: a number
+/// stated in ms comes only from a value in ms, or one whose unit nothing
+/// says) matches it at the precision the reply shows, converted only into
+/// the unit written after it ("3.96 mi" may be metres in miles, "60 ms" is
+/// only milliseconds), or when it is the difference or percent change of
+/// two numbers of one unit the same sentence grounded. Averages, totals and
+/// trends are not recomputed here: the app computes them (`analyze_data`, the
+/// data's change lines), so they arrive as values. Each loosening widens what
+/// a coincidental match lets through, so the rules stay this narrow
+/// (Proof-Carrying Numbers, arXiv 2509.06902, Lemma 5.4).
 ///
 /// Dates, clock times, years and small counts are not checked: they are not
 /// the measurements a wrong answer invents.
@@ -24,15 +28,23 @@ enum ReplyNumberGrounding {
         let alternates: [Double]
         /// The unit word written after the number, lowercased; empty when none.
         var unit: String = ""
+        /// What the span itself says it is when its unit word cannot: a
+        /// "4h12m" duration, a "9:07 /mi" pace, an "81/100" score.
+        var spanKind: GroundingKind?
+
+        /// What the number measures, by its span or its unit; nil for a bare number.
+        var groundingKind: GroundingKind? { spanKind ?? GroundingKind.ofStatedUnit(unit) }
     }
 
-    /// The stated numbers no source accounts for.
-    static func ungrounded(in reply: String, sources: [String]) -> [StatedNumber] {
-        let values = groundingSourceValues(sources)
-        let stated = statedNumbersAboutTheUser(in: reply)
-        let grounded = stated.filter { isGrounded($0, by: values) }
-        return stated.filter { number in
-            !grounded.contains(number) && !isDerived(number, from: grounded)
+    /// The stated numbers no source accounts for, read sentence by sentence:
+    /// a difference or percent change counts only between two numbers the
+    /// same sentence grounds (`isDerived`).
+    static func ungrounded(in reply: String, sources: GroundingSources) -> [StatedNumber] {
+        let values = sources.values
+        return replySentences(DigitFolding.folded(reply)).flatMap { sentence -> [StatedNumber] in
+            let stated = numbersAboutTheUser(inSentence: sentence)
+            let grounded = stated.filter { isGrounded($0, by: values) }
+            return stated.filter { !grounded.contains($0) && !isDerived($0, from: grounded) }
         }
     }
 
@@ -51,10 +63,13 @@ enum ReplyNumberGrounding {
     /// clause by clause, so "Your RMSSD averaged 62 ms this week, so I
     /// recommend an easy day" still states 62.
     static func statedNumbersAboutTheUser(in reply: String) -> [StatedNumber] {
-        replySentences(DigitFolding.folded(reply)).flatMap { sentence -> [StatedNumber] in
-            guard hasAGeneralNormMarker(sentence) || adviceStart(in: sentence) != nil else { return statedNumbers(in: sentence) }
-            return replyClauses(sentence).flatMap(numbersAboutTheUser(inClause:))
-        }
+        replySentences(DigitFolding.folded(reply)).flatMap(numbersAboutTheUser(inSentence:))
+    }
+
+    /// One sentence's numbers about the user (`statedNumbersAboutTheUser`).
+    private static func numbersAboutTheUser(inSentence sentence: String) -> [StatedNumber] {
+        guard hasAGeneralNormMarker(sentence) || adviceStart(in: sentence) != nil else { return statedNumbers(in: sentence) }
+        return replyClauses(sentence).flatMap(numbersAboutTheUser(inClause:))
     }
 
     /// One clause's numbers about the user. A clause on the user's own data
@@ -135,52 +150,26 @@ enum ReplyNumberGrounding {
         return clauses
     }
 
-    // MARK: - Sources
-
-    /// Every number in the sources, each pace written in them ("9:07 /mi"
-    /// as 547 seconds), and how many items each JSON list in them holds, so
-    /// "26 nights" grounds on a list of 26 nights. Sums and means of a list
-    /// are not added: the app computes those.
-    static func groundingSourceValues(_ sources: [String]) -> [Double] {
-        var values: [Double] = []
-        for source in sources {
-            values += numbersInText(source) + groundingChangeSizes(in: source) + statedNumbers(inPacesOf: source) + groundingListCounts(inJSON: source)
-        }
-        return values
-    }
-
-    /// The size of each drop a tool returned: a `"change":-46` is said as
-    /// "46 minutes earlier", a `"percent_change":-4.5` as "4.5% lower". Only
-    /// the fields that hold a change: "-17.2" of anything else is not 17.2.
-    private static func groundingChangeSizes(in source: String) -> [Double] {
-        source.matches(of: #/"(?:change|difference|percent_change|slope_per_day|slope_per_week)"\s*:\s*-(\d+(?:\.\d+)?)/#).compactMap { Double($0.output.1) }
-    }
-
-    static func groundingListCounts(inJSON text: String) -> [Double] {
-        guard let first = text.first(where: { !$0.isWhitespace }), first == "{" || first == "[", let data = text.data(using: .utf8),
-              let object = attempt("ReplyNumberGrounding.listCounts", { try JSONSerialization.jsonObject(with: data) }) else { return [] }
-        return groundingListCounts(of: object)
-    }
-
-    private static func groundingListCounts(of object: Any) -> [Double] {
-        switch object {
-        case let list as [Any]: [Double(list.count)] + list.flatMap(groundingListCounts(of:))
-        case let record as [String: Any]: record.values.flatMap(groundingListCounts(of:))
-        default: []
-        }
-    }
+    // MARK: - Numbers in source text
 
     /// A value in a source, not a piece of a clock time or a date: "12:44"
     /// and an ISO date give no numbers, `"rmssd_ms":32.04` gives 32.04.
     private static let plainNumber = #"(?<![\d.])(?<!\d:)(?<!\d-)-?\d+(?:\.\d+)?(?![\d]|\.\d|:\d|-\d)"#
 
-    static func numbersInText(_ text: String) -> [Double] {
+    /// Each value in `text` (digits in any script read as ASCII), with the
+    /// text right after it, where its unit is written.
+    static func plainNumbers(in text: String) -> [(value: Double, after: String)] {
         let text = DigitFolding.folded(text)
         guard let regex = DebugLogger.compiledPattern(plainNumber) else { return [] }
         let range = NSRange(text.startIndex..., in: text)
         return regex.matches(in: text, range: range).compactMap { match in
-            Range(match.range, in: text).flatMap { Double(text[$0]) }
+            guard let span = Range(match.range, in: text), let value = Double(text[span]) else { return nil }
+            return (value, String(text[span.upperBound...].prefix(14)))
         }
+    }
+
+    static func numbersInText(_ text: String) -> [Double] {
+        plainNumbers(in: text).map(\.value)
     }
 
     // MARK: - Matching
@@ -202,9 +191,14 @@ enum ReplyNumberGrounding {
         }
     }
 
-    static func isGrounded(_ number: StatedNumber, by values: [Double]) -> Bool {
+    /// Whether a source value of the number's kind (`GroundingKind.mayGround`),
+    /// converted into the unit the reply wrote, rounds to it.
+    static func isGrounded(_ number: StatedNumber, by values: [GroundingValue]) -> Bool {
         let candidates = [number.value] + number.alternates
-        return values.contains { source in candidates.contains { convertsTo($0, from: source, unit: number.unit, within: number.halfStep) } }
+        return values.contains { source in
+            GroundingKind.mayGround(stated: number.groundingKind, from: source.kind)
+                && candidates.contains { convertsTo($0, from: source.value, unit: number.unit, within: number.halfStep) }
+        }
     }
 
     /// Whether `source`, converted into `unit`, rounds to `stated`. A
@@ -215,16 +209,26 @@ enum ReplyNumberGrounding {
         return conversions.contains { abs($0 - stated) <= halfStep + 1e-9 }
     }
 
-    /// The difference or percent change of two grounded numbers, signed
-    /// either way ("8 bpm", "-23%") or as a size ("23% lower").
+    /// The difference or percent change of two grounded numbers written in
+    /// one unit ("48 ms against 41 ms, 7 ms more, 17% higher"), signed either
+    /// way ("-23%") or as a size ("23% lower"). A difference is stated in
+    /// their kind or with no unit; a percent change as a percent.
     static func isDerived(_ number: StatedNumber, from grounded: [StatedNumber]) -> Bool {
-        let values = grounded.map(\.value)
-        let pairs = values.flatMap { a in values.filter { $0 != a }.map { (a, $0) } }
-        let derived = pairs.flatMap { a, b in
-            let change = b == 0 ? Double.nan : (a - b) / abs(b) * 100
-            return [a - b, change, abs(change)]
-        }
-        return derived.contains { abs($0 - number.value) <= number.halfStep + 1e-9 }
+        let pairs = grounded.flatMap { a in grounded.filter { $0 != a && $0.unit == a.unit && $0.groundingKind == a.groundingKind }.map { (a, $0) } }
+        return pairs.contains { a, b in derives(number, from: a, b) }
+    }
+
+    /// Whether `number` is `a - b`, or `a`'s percent change from `b`.
+    private static func derives(_ number: StatedNumber, from a: StatedNumber, _ b: StatedNumber) -> Bool {
+        let difference = a.value - b.value
+        let percent = b.value == 0 ? Double.nan : difference / abs(b.value) * 100
+        let isDifference = (number.groundingKind == nil || number.groundingKind == a.groundingKind) && matchesSize(difference, number)
+        return isDifference || (number.groundingKind == .percent && matchesSize(percent, number))
+    }
+
+    /// Whether `value`'s size rounds to the size of `number` as written.
+    private static func matchesSize(_ value: Double, _ number: StatedNumber) -> Bool {
+        abs(abs(value) - abs(number.value)) <= number.halfStep + 1e-9
     }
 
     /// Sentences with their trailing punctuation and space, so joining them

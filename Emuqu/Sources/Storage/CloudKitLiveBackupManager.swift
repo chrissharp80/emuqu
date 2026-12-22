@@ -22,8 +22,9 @@ final class CloudKitLiveBackupManager {
     private var lastUpload: Date?
     private let uploadInterval: TimeInterval = 300 // 5 minutes
 
-    /// Sticky per-launch flag. Set when CloudKit rejects the live-backup
-    /// save because the RawBackup record type isn't in production schema.
+    /// Sticky per-launch flag. Set when the server refuses the live-backup
+    /// save (`CloudSchemaFault.refusedSave`), as it does while the RawBackup
+    /// record type is missing from the production schema.
     /// Without this, the per-minute RR collector ticker fires a doomed
     /// CloudKit upload every minute, forever.
     private var schemaUnavailable = false
@@ -236,9 +237,11 @@ final class CloudKitLiveBackupManager {
         guard !(error is CloudUploadStopped) else {
             return debugLog("[CloudKit] Live backup not sent: sync was switched off or the account changed while it was prepared")
         }
-        guard !CloudKitSyncManager.isPermanentSchemaError(error) else {
+        // CloudKit calls a refused save nonrecoverable, a RawBackup record
+        // type missing from the production schema among the causes.
+        guard CloudSchemaFault.of(error, during: .save) != .refusedSave else {
             schemaUnavailable = true
-            debugLog("[CloudKit] Live backup paused for this launch — RawBackup record type not in production schema", level: .error)
+            debugLog("[CloudKit] Live backup paused for this launch: the server refused the save", level: .error)
             return
         }
         switch failureEpisode.entry(for: error) {

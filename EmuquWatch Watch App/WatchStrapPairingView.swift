@@ -15,7 +15,7 @@ import WatchKit
 // face. No fancy graphics — every row is a tap target sized for a
 // fingertip.
 struct WatchStrapPairingView: View {
-    @EnvironmentObject private var connector: WatchStrapConnector
+    @Environment(WatchStrapConnector.self) private var connector
 
     /// The scan on appear is fire-and-forget: the connector leaves an existing
     /// connection as it is, and reconnects a saved strap instead of scanning

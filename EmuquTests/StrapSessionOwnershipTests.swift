@@ -27,9 +27,8 @@ final class StrapSessionOwnershipTests: XCTestCase {
     }
 
     private func makeCollector(_ radio: FakeStrapRadio = FakeStrapRadio(), type: PolarDeviceType = .h10) -> RRCollector {
-        let manager = PolarManager()
-        manager.radio.radioForTesting = radio
-        manager.setConnectedDeviceForTesting(id: deviceId, type: type)
+        let manager = PolarManager(radio: radio)
+        manager.connectForTest(id: deviceId, type: type)
         manager.linkState.readiness.linkEstablished()
         manager.linkState.readiness.settleWithoutSummary()
         manager.deviceRecording.downloadLedger = StrapDownloadLedger(
@@ -42,7 +41,7 @@ final class StrapSessionOwnershipTests: XCTestCase {
     }
 
     private func makeRecorder(_ collector: RRCollector) -> WorkoutRecorder {
-        WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
     }
 
     /// The stream as a session holds it: live since `start`, its newest beat
@@ -51,7 +50,7 @@ final class StrapSessionOwnershipTests: XCTestCase {
     private func buffer(_ collector: RRCollector, since start: Date) -> StrapStreamSession {
         let stream = collector.polarManager.stream
         let sinceStartMs = Int64(Date().timeIntervalSince(start) * 1000)
-        stream.prepareStreamingStateForTesting(startTime: start, existingPoints: (0 ..< 10).map {
+        stream.beginForTest(startTime: start, existingPoints: (0 ..< 10).map {
             RRPoint(t_ms: Int64($0) * 1000, rr_ms: 1000, wallClockMs: sinceStartMs - Int64(10 - $0) * 100)
         })
         return stream
@@ -203,7 +202,7 @@ final class StrapSessionOwnershipTests: XCTestCase {
         stream.endStreaming()
         collector.quickReading.disconnectVeritySenseAfterQuickSession()
         XCTAssertNil(collector.polarManager.linkState.connectedDeviceId)
-        collector.polarManager.setConnectedDeviceForTesting(id: deviceId, type: .veritySense)
+        collector.polarManager.connectForTest(id: deviceId, type: .veritySense)
         collector.overnightStreaming.disconnectVeritySenseAfterNight(isVeritySense: true)
         XCTAssertNil(collector.polarManager.linkState.connectedDeviceId)
     }

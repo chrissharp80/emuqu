@@ -28,7 +28,7 @@ extension WorkoutNamespace {
 
     /// A workout UUID; an overnight's or a reading's id is the wrong tool.
     private func pickByID(_ uuid: UUID) -> WorkoutPick {
-        guard let entry = archive.store.entries.first(where: { $0.sessionId == uuid }) else {
+        guard let entry = archive.entries.first(where: { $0.sessionId == uuid }) else {
             return .notPicked(.missing(reason: .notRecorded, detail: "no workout with id \(uuid.uuidString)"))
         }
         guard entry.sessionType == .workout else {

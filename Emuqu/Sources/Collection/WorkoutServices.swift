@@ -23,6 +23,8 @@ struct WorkoutServices: Sendable {
     var concept2Manager: Concept2Manager { container.collection.concept2Manager }
     @MainActor
     var footPodManager: FootPodManager { container.collection.footPodManager }
+    @MainActor
+    var hapticCuePlayer: HapticCuePlayer { container.services.hapticCuePlayer }
     var liveWorkoutBroker: LiveWorkoutBroker { container.assistant.liveWorkoutBroker }
     @MainActor
     var roadGeocodingService: RoadGeocodingService { container.location.roadGeocodingService }
@@ -30,12 +32,18 @@ struct WorkoutServices: Sendable {
     @MainActor
     var savedRouteStore: SavedRouteStore { container.location.savedRouteStore }
     var sessionArchive: SessionArchive { container.storage.sessionArchive }
+    var startCueSpeaker: StartCueSpeaker { container.collection.startCueSpeaker }
     var settingsManager: SettingsManager { container.app.settingsManager }
     var systemDiagnosticsManager: SystemDiagnosticsManager { container.app.systemDiagnosticsManager }
     @MainActor
     var trainingMetricsCache: TrainingMetricsCache { container.analysis.trainingMetricsCache }
     @MainActor
     var watchConnectivityBridge: WatchConnectivityBridge { container.services.watchConnectivityBridge }
+    /// Opens the Watch app for a workout the iPhone starts.
+    @MainActor
+    var watchWorkoutLaunch: WatchWorkoutLaunch {
+        .live(store: container.collection.healthKitManager.access.store, bridge: container.services.watchConnectivityBridge)
+    }
     @MainActor
     var weatherService: WeatherService { container.location.weatherService }
     @MainActor

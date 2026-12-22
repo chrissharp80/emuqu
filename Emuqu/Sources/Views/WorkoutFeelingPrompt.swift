@@ -35,7 +35,7 @@ struct WorkoutFeelingPrompt: View {
     @State private var noteText: String = ""
     /// The 3-5 rating waiting out its auto-commit second; nil when nothing
     /// is waiting.
-    @State private var autoCommitValue: Int?
+    @State private var autoCommitValue: FeelingAutoCommit.Pick?
     @FocusState private var noteFocused: Bool
 
     /// Labels come from `WorkoutFeelingDisplay.localizedLabel(for:)`.
@@ -188,7 +188,7 @@ struct WorkoutFeelingPrompt: View {
     }
 
     /// User tapped an emoji. Feelings 3-5 auto-commit 1 s after the pick
-    /// (`feelingAutoCommit`; another face restarts it); 1-2 stop any waiting
+    /// (`feelingAutoCommit`; another tap restarts it); 1-2 stop any waiting
     /// commit, reveal the note field and wait for explicit Save so the user
     /// can choose whether to annotate.
     private func tapFeeling(_ value: Int) {
@@ -198,7 +198,7 @@ struct WorkoutFeelingPrompt: View {
                 noteText = ""
             }
         }
-        autoCommitValue = value >= 3 ? value : nil
+        autoCommitValue = value >= 3 ? FeelingAutoCommit.Pick(value: value) : nil
     }
 
     private func commitExplicit() {
@@ -210,11 +210,18 @@ struct WorkoutFeelingPrompt: View {
 }
 
 /// The feeling prompts' auto-commit for a 3-5 rating: one second after
-/// `value` is set, it is cleared and passed to `commit`. Setting another value
-/// restarts the second; setting nil, or the view leaving the screen, cancels
-/// it, so nothing is saved for a prompt that is no longer shown.
+/// `value` is set, it is cleared and its rating passed to `commit`. Each tap
+/// is a new `Pick`, so another tap, on the same face too, restarts the
+/// second; setting nil, or the view leaving the screen, cancels it, so
+/// nothing is saved for a prompt that is no longer shown.
 struct FeelingAutoCommit: ViewModifier {
-    @Binding var value: Int?
+    /// One tap's rating; two taps on the same face are two picks.
+    struct Pick: Equatable {
+        let value: Int
+        let tap = UUID()
+    }
+
+    @Binding var value: Pick?
     let commit: (Int) -> Void
 
     func body(content: Content) -> some View {
@@ -222,7 +229,7 @@ struct FeelingAutoCommit: ViewModifier {
     }
 
     private func commitAfterDelay() async {
-        guard let pending = value else { return }
+        guard let pending = value?.value else { return }
         do {
             try await Task.sleep(for: .seconds(1))
         } catch {
@@ -236,7 +243,7 @@ struct FeelingAutoCommit: ViewModifier {
 
 extension View {
     /// See `FeelingAutoCommit`.
-    func feelingAutoCommit(_ value: Binding<Int?>, commit: @escaping (Int) -> Void) -> some View {
+    func feelingAutoCommit(_ value: Binding<FeelingAutoCommit.Pick?>, commit: @escaping (Int) -> Void) -> some View {
         modifier(FeelingAutoCommit(value: value, commit: commit))
     }
 }

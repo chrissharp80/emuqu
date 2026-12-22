@@ -50,6 +50,9 @@ enum WorkoutBackupCoverage {
     ///   (rows after it are past the end the workout was cut to).
     /// - wrist HR: every backed-up wrist-HR row the archive holds is marked,
     ///   so its Apple Health heart rate stays out of the iCloud upload.
+    /// - pedometer rows: every backed-up pedometer row the archive holds is
+    ///   marked, unless the archive marks none of its rows (it then reads
+    ///   every row as the pedometer's, `WorkoutMetadata.pedometerRows`).
     /// - track: as many fixes as the backup took up to the workout's end,
     ///   unless the track was replaced on purpose (`trackReplaced`, an Apple
     ///   Watch route recovered in its place).
@@ -67,6 +70,7 @@ enum WorkoutBackupCoverage {
         if backup.healthKitHROffsets.contains(where: { archivedOffsets.contains($0) && !marked.contains($0) }) {
             missing.append("wrist HR")
         }
+        if leavesPedometerRowsUnmarked(backup, metadata: metadata, archivedOffsets: archivedOffsets) { missing.append("pedometer rows") }
         if !trackReplaced, fixCount(of: backup, through: archived.endDate) > archivedFixCount(archived) {
             missing.append("track")
         }
@@ -74,6 +78,15 @@ enum WorkoutBackupCoverage {
             missing.append("sensor trace")
         }
         return missing
+    }
+
+    /// Whether the archive marks its rows (`pedometerOffsets`) and leaves
+    /// one it holds unmarked that the backup marks as the pedometer's.
+    private static func leavesPedometerRowsUnmarked(
+        _ backup: WorkoutTrackBackup.Recovered, metadata: WorkoutMetadata?, archivedOffsets: Set<Int>
+    ) -> Bool {
+        guard let marked = metadata?.pedometerOffsets.map({ Set($0) }) else { return false }
+        return (backup.pedometerOffsets ?? []).contains { archivedOffsets.contains($0) && !marked.contains($0) }
     }
 
     /// Whether the backup holds more sensor-trace fixes or barometer readings

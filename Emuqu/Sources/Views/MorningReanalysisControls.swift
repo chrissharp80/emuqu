@@ -42,3 +42,30 @@ struct MorningReanalysisControls {
     /// Set when a re-analysis returned no session; the view alerts.
     @Binding var reanalysisDeclined: Bool
 }
+
+// Re-running analysis on an existing session. The summary generation and
+// narrative translation in `MorningResultsView+Actions.swift` describe a
+// session as it already stands.
+extension MorningReanalysisControls {
+    func performReanalysis() {
+        guard let onReanalyze else { return }
+        vm.isReanalyzing = true
+        Task {
+            let updatedSession = await onReanalyze(vm.displaySession, vm.selectedMethod)
+            await MainActor.run { applyReanalyzedSession(updatedSession) }
+        }
+    }
+
+    /// A nil result means the reanalysis declined (no RR data, in-flight
+    /// duplicate); the displayed session stays as it was and
+    /// `reanalysisDeclined` tells the user so.
+    @MainActor
+    func applyReanalyzedSession(_ updatedSession: HRVSession?) {
+        if let updatedSession {
+            vm.reanalyzedSession = updatedSession
+        } else {
+            reanalysisDeclined = true
+        }
+        vm.isReanalyzing = false
+    }
+}

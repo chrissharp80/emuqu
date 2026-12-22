@@ -21,8 +21,9 @@ import XCTest
 /// alone. The check still builds and draws each whole screen.
 @MainActor
 final class TabScreenSnapshotTests: XCTestCase {
-    /// Fresh-install settings for every render (restored afterwards), so
-    /// the pictures do not depend on the host's settings.
+    /// Settings of the test's own on fresh-install defaults for every test
+    /// (`useDefaultSettings`), so the pictures do not depend on the host's
+    /// settings and the host's are never written.
     override func setUp() async throws {
         try await super.setUp()
         useDefaultSettings()
@@ -34,7 +35,7 @@ final class TabScreenSnapshotTests: XCTestCase {
     private func hosted(_ view: some View) -> some View {
         NavigationStack { view }
             .environment(SnapshotFixtures.collector())
-            .environment(SettingsManager.shared)
+            .environment(AppDependencies.current.app.settingsManager)
             .environment(LanguageManager.shared)
             .environment(SnapshotFixtures.syncManager())
             .environment(VoiceConversationController.shared)
@@ -62,7 +63,7 @@ final class TabScreenSnapshotTests: XCTestCase {
     }
 
     func testImportDataRenders() {
-        assertRenders(of: hosted(ImportDataView()), named: "screen-import-data")
+        assertRenders(of: hosted(ImportDataView(services: ImportServices(collector: SnapshotFixtures.collector()))), named: "screen-import-data")
     }
 
     func testFitnessTabRenders() {

@@ -76,6 +76,15 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         /// in flight.
         var lookupDelay: TimeInterval = 0
         var heartRateReleases = 0
+        /// Whether the app's own Heart Rate Service connection holds the
+        /// strap; it never does unless a test says so.
+        var holdsHeartRateLink = false
+        /// A scan runs until it is cancelled, as the SDK's does while no
+        /// strap answers, instead of ending at once.
+        var searchStaysOpen = false
+        /// The offline entries are listed from this listing on (1: always).
+        var entriesListedFrom = 1
+        var listingsServed = 0
     }
 
     /// Runs as each exercise fetch is served, so a test can act mid-transfer.
@@ -105,6 +114,17 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
     /// `delay`; nil finds nothing.
     func advertise(peripheralId: UUID?, after delay: TimeInterval = 0) {
         withState { $0.namedPeripheral = peripheralId; $0.lookupDelay = delay }
+    }
+
+    /// The app's own Heart Rate Service connection holds the strap
+    /// (`heartRateLinkHolds`), or no longer does.
+    func holdHeartRateLink(_ holds: Bool) {
+        withState { $0.holdsHeartRateLink = holds }
+    }
+
+    /// Scans run until cancelled (`searchStaysOpen`).
+    func keepSearchOpen() {
+        withState { $0.searchStaysOpen = true }
     }
 
     func setRecording(ongoing: Bool, entryId: String = "") {
@@ -152,6 +172,12 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
     /// The sub-file at `path` reads back empty, and the SDK skips it.
     func serveEmpty(path: String) {
         withState { _ = $0.emptySubFiles.insert(path) }
+    }
+
+    /// The offline entries are listed only from the `listing`-th listing on,
+    /// as a sensor still writing a recording it was just told to stop.
+    func listEntries(fromListing listing: Int) {
+        withState { $0.entriesListedFrom = listing }
     }
 
     func setOfflineRecordingOngoing(_ ongoing: Bool, feature: PolarDeviceDataType = .ppi) {
@@ -218,7 +244,10 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
     func disconnectFromDevice(_ identifier: String) throws { record(.disconnect(identifier)) }
 
     func searchForDevice() -> AsyncThrowingStream<PolarDeviceInfo, Error> {
-        AsyncThrowingStream { $0.finish() }
+        let staysOpen = withState { $0.searchStaysOpen }
+        return AsyncThrowingStream { continuation in
+            if !staysOpen { continuation.finish() }
+        }
     }
 
     func startHrStreaming(_: String, peripheralId: UUID?) -> AsyncThrowingStream<[StrapHRSample], Error> {
@@ -246,6 +275,10 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
 
     func releaseHeartRate() {
         withState { $0.heartRateReleases += 1 }
+    }
+
+    func heartRateLinkHolds(_: UUID?) -> Bool {
+        withState { $0.holdsHeartRateLink }
     }
 
     func startPpiStreaming(_: String) -> AsyncThrowingStream<PolarPpiData, Error> {
@@ -352,7 +385,10 @@ final class FakeStrapRadio: StrapRadio, @unchecked Sendable {
         if let error = refusalIfDue("listOfflineRecordings") {
             return AsyncThrowingStream { $0.finish(throwing: error) }
         }
-        let rows = withState { $0.offlineEntries }
+        let rows = withState { state -> [OfflineRow] in
+            state.listingsServed += 1
+            return state.listingsServed >= state.entriesListedFrom ? state.offlineEntries : []
+        }
         return AsyncThrowingStream { continuation in
             for row in rows {
                 continuation.yield(PolarOfflineRecordingEntry(

@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import os
 
 /// The persistence mechanics behind the archive: writing a session to disk,
 /// reading one back, maintaining the index, and the deleted-session tombstones
@@ -16,6 +18,13 @@ import Foundation
 /// the lock, the key, the merge settings and the in-memory index), not the
 /// archive, so it depends on that small set and nothing else, and the archive
 /// is not reachable from here.
+///
+/// Lookups on the in-memory index live here; writing a session is in
+/// `+Write`, reading one in `+Read`, the split-night ranges in
+/// `+SplitNightSegments`, deleting and the deletion times in `+Deletion`.
+/// The underscored members and `entryById` expect the caller to hold
+/// `state.archiveLock`; the other entry points (`exists`, `delete`, …) and
+/// `archiveBatch` (`+Batch`) take it themselves.
 struct ArchiveStore {
     let state: ArchiveIndexState
 
@@ -54,5 +63,82 @@ struct ArchiveStore {
     /// Only the top-level `schemaVersion` of a session file.
     private struct StatedSchemaVersion: Decodable {
         let schemaVersion: Int?
+    }
+}
+
+// MARK: - Index lookups
+
+extension ArchiveStore {
+    /// O(1) lookup of an archive entry by session ID. Caller must hold state.archiveLock.
+    func entryById(_ id: UUID) -> SessionArchiveEntry? {
+        if let lookup = state.sessionIdLookup {
+            return lookup[id]
+        }
+        let built = Dictionary(state.index.map { ($0.sessionId, $0) }, uniquingKeysWith: { _, last in last })
+        state.sessionIdLookup = built
+        return built[id]
+    }
+
+    /// Get all archive entries (cached sort, invalidated on every `state.saveIndex()`)
+    var entries: [SessionArchiveEntry] {
+        state.archiveLock.lock()
+        defer { state.archiveLock.unlock() }
+        if let cached = state.sortedEntriesCache {
+            return cached
+        }
+        let sorted = state.index.sorted { $0.date > $1.date }
+        state.sortedEntriesCache = sorted
+        return sorted
+    }
+
+    /// Get entries filtered by tags
+    /// - Parameters:
+    ///   - includeTags: Only include entries with at least one of these tags (empty = include all)
+    ///   - excludeTags: Exclude entries with any of these tags
+    func entries(includingTags includeTags: [ReadingTag], excludingTags excludeTags: [ReadingTag] = []) -> [SessionArchiveEntry] {
+        let includeIds = Set(includeTags.map(\.id))
+        let excludeIds = Set(excludeTags.map(\.id))
+
+        return entries.filter { entry in
+            // Check exclusion first
+            let entryTagIds = Set(entry.tags.map(\.id))
+            if !excludeIds.isEmpty, !excludeIds.isDisjoint(with: entryTagIds) {
+                return false
+            }
+
+            // Check inclusion
+            if includeIds.isEmpty {
+                return true
+            }
+            return !includeIds.isDisjoint(with: entryTagIds)
+        }
+    }
+
+    /// Get entries for a specific date range
+    func entries(from startDate: Date, to endDate: Date) -> [SessionArchiveEntry] {
+        entries.filter { $0.date >= startDate && $0.date <= endDate }
+    }
+
+    /// Whether the archive holds the session: its index lists it, or, while
+    /// `index.json` is unread, its file is on disk ("not listed" then does not
+    /// mean "not here": a recovery would rebuild over it).
+    func exists(_ id: UUID) -> Bool {
+        state.archiveLock.lock()
+        defer { state.archiveLock.unlock() }
+        if state.index.contains(where: { $0.sessionId == id }) { return true }
+        guard state.indexReadFailed || state.indexDecodeFailed else { return false }
+        let file = state.archiveDirectory.appendingPathComponent("\(id.uuidString).json")
+        return state.fileManager.fileExists(atPath: file.path)
+    }
+
+    /// Check if a session exists near a given date (within tolerance window)
+    /// Used to determine if H10 data has already been archived
+    func hasSessionNear(date: Date, toleranceMinutes: Int = 30) -> Bool {
+        state.archiveLock.lock()
+        defer { state.archiveLock.unlock() }
+        let tolerance = TimeInterval(toleranceMinutes * 60)
+        let windowStart = date.addingTimeInterval(-tolerance)
+        let windowEnd = date.addingTimeInterval(tolerance)
+        return state.index.contains { $0.date >= windowStart && $0.date <= windowEnd }
     }
 }

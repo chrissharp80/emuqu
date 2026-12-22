@@ -200,7 +200,7 @@ struct RecoveryScoreDetailView: View {
                 typicalSleepHours: settingsManager.settings.typicalSleepHours
             ),
             trainingContext: session.trainingSnapshot,
-            config: RecoveryScoreCalculator.ScoringConfiguration(from: settingsManager.settings),
+            config: RecoveryScoreCalculator.ScoringConfiguration(for: session, settings: settingsManager.settings),
             useBaselineHRV: session.scoresHRVAtBaseline,
             perceivedReadiness: session.perceivedReadiness,
             ansBalance: ansBalance,
@@ -451,7 +451,7 @@ struct RecoveryScoreDetailView: View {
     /// Recompute the cached overnight chart series (`rmssdChartSeries` /
     /// `hrChartSeries`) from the current inputs. This is
     /// the off-render-path home for `buildRMSSDSeries` / `buildHRSeries`
-    /// (RecoveryScoreCharts+Overnight.swift). Inputs are snapshotted on
+    /// (RecoveryScoreCharts+ChartSeries.swift). Inputs are snapshotted on
     /// the MainActor, the walk runs on a detached task, and the results
     /// land back in @State — the main thread never blocks on a
     /// full-night beat stream.

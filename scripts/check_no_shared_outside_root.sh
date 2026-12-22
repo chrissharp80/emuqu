@@ -28,10 +28,18 @@ source "$(dirname "$0")/lib/preflight.sh"
 
 ROOT_FILES=(
     "Emuqu/Sources/Utilities/AppDependencies.swift"
+    "Emuqu/Sources/Utilities/AnalysisServices.swift"
+    "Emuqu/Sources/Utilities/AppServices.swift"
+    "Emuqu/Sources/Utilities/AssistantServices.swift"
+    "Emuqu/Sources/Utilities/CollectionServices.swift"
+    "Emuqu/Sources/Utilities/LocationServices.swift"
+    "Emuqu/Sources/Utilities/ProviderServices.swift"
+    "Emuqu/Sources/Utilities/StorageServices.swift"
+    "Emuqu/Sources/Utilities/UtilityServices.swift"
     "Emuqu/Sources/Utilities/SharedInstances.swift"
     "EmuquWatch Watch App/WatchDependencies.swift"
 )
-SYSTEM='UIApplication|URLSession|NotificationCenter|UNUserNotificationCenter|WCSession|HKHealthStore|UIDevice|AVAudioSession|UIScreen|CLLocationManager|UIPasteboard|ProcessInfo|FileManager|UIAccessibility|SKPaymentQueue|MPMusicPlayerController|MXMetricManager|AVAudioApplication|AppTransaction|WidgetCenter|UIAccessibility'
+SYSTEM='UIApplication|URLSession|URLCache|NotificationCenter|UNUserNotificationCenter|WCSession|HKHealthStore|UIDevice|AVAudioSession|UIScreen|CLLocationManager|UIPasteboard|ProcessInfo|FileManager|UIAccessibility|SKPaymentQueue|MPMusicPlayerController|MXMetricManager|AVAudioApplication|AppTransaction|WidgetCenter|UIAccessibility'
 
 # Fail closed: the scan must not depend on process substitution (/dev/fd),
 # which some sandboxes lack; a failed substitution would read as "clean".

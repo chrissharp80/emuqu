@@ -14,7 +14,7 @@ import Foundation
 /// and `session_type` beside the stored fields.
 struct StoredRecordNamespace: FactNamespaceResolver {
     let namespace = "stored"
-    let archive: SessionArchive
+    let archive: FactArchive
     /// The moment periods are read back from, read on each resolve.
     let now: @Sendable () -> Date
 
@@ -78,7 +78,7 @@ struct StoredRecordNamespace: FactNamespaceResolver {
 
     /// Metadata-only: whether the archive holds any session, and their span.
     private func storedAvailability() -> Availability {
-        let dates = archive.store.entries.map(\.date)
+        let dates = archive.entries.map(\.date)
         guard let earliest = dates.min(), let latest = dates.max() else { return .unavailable }
         return Availability(hasData: true, validRange: earliest ... latest, lastUpdated: latest)
     }
@@ -114,14 +114,14 @@ struct StoredRecordNamespace: FactNamespaceResolver {
 
     /// Every archived session, or only those of `kind`.
     private func storedEntries(kind: SessionType?) -> [SessionArchiveEntry] {
-        archive.store.entries.filter { entry in kind == nil || entry.sessionType == kind }
+        archive.entries.filter { entry in kind == nil || entry.sessionType == kind }
     }
 
     private func storedRecord(id idString: String) -> FactValue {
         guard let uuid = UUID(uuidString: idString.trimmingCharacters(in: .whitespaces)) else {
             return .missing(reason: .invalidParameter, detail: "expected a session UUID, got '\(idString)'")
         }
-        guard let entry = archive.store.entries.first(where: { $0.sessionId == uuid }) else {
+        guard let entry = archive.entries.first(where: { $0.sessionId == uuid }) else {
             return .missing(reason: .notRecorded, detail: "no stored session with id \(idString)")
         }
         return storedRecord(for: entry)

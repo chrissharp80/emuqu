@@ -3,7 +3,9 @@ import Foundation
 /// What the night and workout rows need from the user's settings, read once
 /// before a query runs.
 struct DataQuerySettings: Sendable {
-    let age: Int?
+    /// The user's age on a recording's night, as its row is written for the
+    /// provider asking (`FactArchive.ageOnNight`).
+    let ageOnNight: @Sendable (HRVSession) -> Int?
     let typicalSleepHours: Double
     let ftp: TrainingLoadPrecedence.FTPAnchors
 }
@@ -63,7 +65,7 @@ extension DataQueryTable {
     private static func nightRow(_ session: HRVSession, settings: DataQuerySettings) -> [DataQueryCell] {
         let records = [
             HRVNamespace.hrvRecord(for: session),
-            SleepNamespace.sleepRecord(for: session, userAge: settings.age, typicalSleepHours: settings.typicalSleepHours),
+            SleepNamespace.sleepRecord(for: session, userAge: settings.ageOnNight(session), typicalSleepHours: settings.typicalSleepHours),
             VitalsNamespace.vitalsRecord(for: session),
             RecoveryNamespace.scoreRecord(for: session)
         ]

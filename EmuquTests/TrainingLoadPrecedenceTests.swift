@@ -9,9 +9,9 @@ import XCTest
 /// entire content of the function, and losing a tier is silent: treadmill
 /// walks under-count until TSB sits at ~−2 instead of ~−13.
 final class TrainingLoadPrecedenceTests: XCTestCase {
-    /// `computedMETLoad` is derived, not stored, so the METs tier is supplied
-    /// as a sample stream carrying a METs column — the same shape a real
-    /// treadmill walk produces.
+    /// The METs tier is supplied as a sample stream carrying a METs column —
+    /// the same shape a real treadmill walk produces — with no stored
+    /// `metLoad`, so it is worked out from the rows.
     private func metadata(
         powerTSS: Double? = nil,
         hrTSS: Double? = nil,
@@ -72,6 +72,62 @@ final class TrainingLoadPrecedenceTests: XCTestCase {
             mets: 6, luciaTRIMP: 900, extrapolatedTRIMP: 900
         )))
         XCTAssertEqual(result.source, .mets)
+    }
+
+    /// The METs load stored with the rows is the one read, so a copy whose
+    /// pedometer rows lost their METs (another device, a training provider)
+    /// reads the same load as the device that recorded it.
+    func testTheStoredMETLoadIsReadWhenTheRowsLostTheirMETs() throws {
+        var meta = metadata(mets: 6)
+        let recorded = try XCTUnwrap(meta.computedMETLoad)
+        meta.storeMETLoad()
+        XCTAssertEqual(meta.metLoad, recorded)
+        meta.samples = meta.samples?.map { $0.withoutDistanceAndPace() }
+        XCTAssertNil(meta.computedMETLoad, "the premise: the rows no longer give the load")
+        XCTAssertEqual(try XCTUnwrap(picked(meta)).value, recorded)
+        XCTAssertEqual(try XCTUnwrap(picked(meta)).source, .mets)
+    }
+
+    /// A copy holds the readings when no row may be the pedometer's or a row
+    /// that may be still carries them; one pulled without them does not.
+    func testACopyWithoutThePedometerRowsReadingsIsNotFilled() {
+        var meta = metadata(mets: 6)
+        meta.pedometerOffsets = []
+        XCTAssertTrue(meta.holdsMETLoadReadings)
+        meta.pedometerOffsets = [0, 30]
+        XCTAssertTrue(meta.holdsMETLoadReadings)
+        meta.samples = meta.samples?.map { $0.withoutDistanceAndPace() }
+        XCTAssertFalse(meta.holdsMETLoadReadings)
+    }
+
+    /// The one-shot fill stores the load the rows give on a saved workout
+    /// that has none, and leaves a copy without the pedometer rows' readings
+    /// and one already filled alone.
+    @MainActor
+    func testTheBackfillStoresTheRowsLoadOnceOnACopyThatHoldsThem() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("METLoadBackfill-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let archive = SessionArchive(directory: directory)
+        func saved(_ meta: WorkoutMetadata) throws -> UUID {
+            var session = HRVSession(startDate: Date(timeIntervalSince1970: 1_790_000_000), sessionType: .workout)
+            session.endDate = session.startDate.addingTimeInterval(1_800)
+            session.workoutMetadata = meta
+            _ = try archive.archive(session)
+            return session.id
+        }
+        var held = metadata(mets: 6)
+        held.pedometerOffsets = []
+        var pulled = metadata(mets: 6)
+        pulled.pedometerOffsets = [0]
+        pulled.samples = pulled.samples?.map { $0.withoutDistanceAndPace() }
+        let (heldId, pulledId) = (try saved(held), try saved(pulled))
+
+        XCTAssertEqual(WorkoutMETLoadBackfill.fill(heldId, in: archive), .filled)
+        XCTAssertEqual(archive.retrieveOrLog(heldId)?.workoutMetadata?.metLoad, held.computedMETLoad)
+        XCTAssertEqual(WorkoutMETLoadBackfill.fill(heldId, in: archive), .unchanged, "filled once")
+        XCTAssertEqual(WorkoutMETLoadBackfill.fill(pulledId, in: archive), .unchanged)
+        XCTAssertNil(archive.retrieveOrLog(pulledId)?.workoutMetadata?.metLoad)
     }
 
     func testBanisterWinsOverRouteHistory() throws {

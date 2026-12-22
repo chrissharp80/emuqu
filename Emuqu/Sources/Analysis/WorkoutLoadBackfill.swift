@@ -179,7 +179,8 @@ enum WorkoutLoadBackfill {
             priorRuns: scan.priorRuns, savedRouteStore: savedRouteStore
         ) else { return }
         let extrapolation = Extrapolation(
-            trimp: estimate.estimatedTRIMP, confidence: estimate.confidence, routeName: estimate.routeName
+            trimp: estimate.estimatedTRIMP, confidence: estimate.confidence, routeName: estimate.routeName,
+            routeMayBeFromAppleHealth: estimate.routeMayBeFromAppleHealth
         )
         scan.record(await persist(extrapolation, entry: entry, archive: archive))
     }
@@ -206,11 +207,12 @@ enum WorkoutLoadBackfill {
         case failedForGood
     }
 
-    /// The three fields the backfill writes.
+    /// The fields the backfill writes.
     private struct Extrapolation: Sendable {
         let trimp: Double
         let confidence: Double
         let routeName: String
+        let routeMayBeFromAppleHealth: Bool
     }
 
     /// Reads and decodes one session off the main actor. No backfill is
@@ -240,7 +242,7 @@ enum WorkoutLoadBackfill {
     }
 
     /// Writes the estimate off the main actor. The session is read again
-    /// right before the write and only the three extrapolation fields are
+    /// right before the write and only the extrapolation fields are
     /// changed, so an edit or a CloudKit pull that landed on it while the
     /// route match ran is kept rather than overwritten with the copy read at
     /// the start. A read or write failure is logged and reported rather than
@@ -281,6 +283,7 @@ enum WorkoutLoadBackfill {
             meta.extrapolatedTRIMP = extrapolation.trimp
             meta.extrapolationConfidence = extrapolation.confidence
             meta.extrapolationRouteName = extrapolation.routeName
+            meta.extrapolationRouteFromAppleHealth = extrapolation.routeMayBeFromAppleHealth
             stored.workoutMetadata = meta
             written = stored
             return true

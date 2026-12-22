@@ -26,7 +26,8 @@ extension WorkoutTriggerEngine {
                     return String(localized: "Climb ahead.", bundle: LanguageManager.appBundle)
                 }
                 return ClimbHeartRateForecast.warning(forecast, imperial: ctx.userUnits.resolved == .imperial)
-            }
+            },
+            reads: { _ in [.pastWorkouts, .heartRate, .heartRateProfile, .pace] }
         )
     }
 

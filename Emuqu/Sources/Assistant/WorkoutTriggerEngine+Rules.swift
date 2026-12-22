@@ -4,8 +4,10 @@ import Foundation
 //
 // The rules themselves.
 // One `xRule()` factory per rule, each pairing a `condition` predicate with a
-// `message` builder; rules that need per-workout memory own a small state
-// class and a `resetWorkoutState` hook the engine calls at workout start.
+// `message` builder and naming the live readings both read whose source can
+// be Apple Health or the motion sensor (`reads`, `LiveReading`); rules that
+// need per-workout memory own a small state class and a `resetWorkoutState`
+// hook the engine calls at workout start.
 //
 // A condition may track per-reading streak state, keyed on the reading it
 // came from (α1 recompute, workout second), so evaluating the same snapshot
@@ -63,7 +65,8 @@ extension WorkoutTriggerEngine {
             tier: .silent,
             cooldown: 20 * 60,
             condition: alpha1BelowAeTCondition,
-            message: alpha1BelowAeTMessage
+            message: alpha1BelowAeTMessage,
+            reads: { _ in [] }
         )
     }
 
@@ -101,6 +104,7 @@ extension WorkoutTriggerEngine {
                 cooldown: 15 * 60,
                 condition: { alpha1AboveVT2Condition($0, state: state) },
                 message: { alpha1AboveVT2Message($0, state: state) },
+                reads: { _ in [] },
                 resetWorkoutState: { alpha1AboveVT2ResetWorkoutState(state: state) }
             )
         }()
@@ -171,7 +175,8 @@ extension WorkoutTriggerEngine {
             tier: .silent,
             cooldown: 20 * 60,
             condition: hrDriftHighCondition,
-            message: hrDriftHighMessage
+            message: hrDriftHighMessage,
+            reads: { _ in [.heartRate, .heartRateHistory] }
         )
     }
 
@@ -235,6 +240,7 @@ extension WorkoutTriggerEngine {
                 cooldown: 10 * 60,
                 condition: { hrSpikeNoPaceCondition($0, state: state) },
                 message: { hrSpikeNoPaceMessage($0, state: state) },
+                reads: { _ in [.heartRate, .heartRateProfile, .pace, .paceHistory] },
                 resetWorkoutState: { hrSpikeNoPaceResetWorkoutState(state: state) }
             )
         }()
@@ -324,7 +330,8 @@ extension WorkoutTriggerEngine {
             tier: .silent,
             cooldown: 2 * 60 + 30,
             condition: zoneDriftedHighCondition,
-            message: zoneDriftedHighMessage
+            message: zoneDriftedHighMessage,
+            reads: { _ in [.heartRate, .heartRateProfile] }
         )
     }
 
@@ -373,7 +380,8 @@ extension WorkoutTriggerEngine {
                 let target = ctx.targetZone ?? 0
                 let hr = ctx.heartRate ?? 0
                 return String(localized: "HR at \(hr) — easier than Zone \(target). Pick it up if that's still the goal, or settle in if you've shifted to recovery pace.", bundle: LanguageManager.appBundle)
-            }
+            },
+            reads: { _ in [.heartRate, .heartRateProfile] }
         )
     }
 
@@ -391,7 +399,8 @@ extension WorkoutTriggerEngine {
             tier: .silent,
             cooldown: 8 * 60,
             condition: routeClimbAheadCondition,
-            message: routeClimbAheadMessage
+            message: routeClimbAheadMessage,
+            reads: { _ in [.routeAhead] }
         )
     }
 
@@ -470,6 +479,7 @@ extension WorkoutTriggerEngine {
                     ? String(localized: "Strap just went quiet — switching to your Watch's heart rate.", bundle: LanguageManager.appBundle)
                     : String(localized: "Strap just went quiet — check its fit and battery.", bundle: LanguageManager.appBundle)
             },
+            reads: { ctx in ctx.wristHeartRateLive ? [.watchHeartRate] : [] },
             resetWorkoutState: { state.reset() }
         )
     }
@@ -523,6 +533,7 @@ extension WorkoutTriggerEngine {
             cooldown: 30,
             condition: { ctx in !dueThresholds(ctx, state: state).isEmpty },
             message: { ctx in userThresholdBreachMessage(ctx, state: state) },
+            reads: { ctx in dueThresholds(ctx, state: state).first?.metric.readings ?? Set(LiveReading.allCases) },
             didFire: { ctx in startThresholdCooldown(ctx, state: state) },
             resetWorkoutState: { state.lastSpokenAt.removeAll() }
         )
@@ -593,7 +604,8 @@ extension WorkoutTriggerEngine {
             message: { ctx in
                 let d = String(format: "%.0f", locale: .current, abs(ctx.cadenceDriftSpm ?? 0))
                 return String(localized: "Cadence is down about \(d) steps per minute from where you started — stride's getting heavy. Maybe shorten and quicken if that's bothering you.", bundle: LanguageManager.appBundle)
-            }
+            },
+            reads: { _ in [.cadenceHistory] }
         )
     }
 
@@ -641,7 +653,8 @@ extension WorkoutTriggerEngine {
                     "sentence acknowledging the drift, naming what it usually means " +
                     "(fueling / heat / fatigue), and offering an optional pace easeoff. " +
                     "Don't overstate — this is a signal, not an alarm."
-            }
+            },
+            reads: { _ in [.heartRateHistory, .paceHistory] }
         )
     }
 
@@ -668,6 +681,7 @@ extension WorkoutTriggerEngine {
                     "If readiness is genuinely middling (no clear signal), say so " +
                     "rather than picking a side."
                 },
+                reads: { _ in [] },
                 didFire: { _ in state.fired = true },
                 resetWorkoutState: { state.fired = false }
             )
@@ -709,20 +723,22 @@ extension WorkoutTriggerEngine {
                 tier: .silent,
                 cooldown: 0, // gating via state.fired
                 condition: { racePaceModeDetectedCondition($0, state: state) },
-                message: { _ in
-                    "The user has been holding their predicted 5K race pace for the " +
-                    "last two minutes. Speak ONE short sentence acknowledging that " +
-                    "they're on race pace, citing the predictedRaceTime5KSec from " +
-                    "the context (in the user's units), and offering to call out " +
-                    "splits + projected finish at each kilometer. End with an " +
-                    "optional check — if they meant to be at easy pace, this is a " +
-                    "warning, not a celebration."
-                },
+                message: { _ in racePaceModeDetectedMessage },
+                reads: { _ in [.pace, .pastWorkouts] },
                 didFire: { _ in state.fired = true },
                 resetWorkoutState: { racePaceModeDetectedResetWorkoutState(state: state) }
             )
         }()
     }
+
+    private static let racePaceModeDetectedMessage =
+        "The user has been holding their predicted 5K race pace for the " +
+        "last two minutes. Speak ONE short sentence acknowledging that " +
+        "they're on race pace, citing the predictedRaceTime5KSec from " +
+        "the context (in the user's units), and offering to call out " +
+        "splits + projected finish at each kilometer. End with an " +
+        "optional check — if they meant to be at easy pace, this is a " +
+        "warning, not a celebration."
 
     /// Closure-captured per-workout state for `racePaceModeDetectedRule`.
     private final class RacePaceState {
@@ -785,6 +801,7 @@ extension WorkoutTriggerEngine {
             cooldown: 0, // gated via state + cadence setting
             condition: { coachPeriodicUpdateCondition($0, state: state, settings: settings()) },
             message: coachPeriodicUpdateMessage,
+            reads: { _ in [.heartRateHistory, .paceHistory, .cadenceHistory] },
             didFire: { ctx in state.lastFiredElapsedSec = ctx.elapsedSeconds },
             resetWorkoutState: { state.lastFiredElapsedSec = nil }
         )
@@ -846,6 +863,7 @@ extension WorkoutTriggerEngine {
                 cooldown: 0,
                 condition: { trainingRecentLoadAboveUsualRangeCondition($0, state: state) },
                 message: trainingRecentLoadAboveUsualRangeMessage,
+                reads: { _ in [] },
                 didFire: { _ in state.fired = true },
                 resetWorkoutState: { state.fired = false }
             )

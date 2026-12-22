@@ -2,7 +2,7 @@
 import XCTest
 
 /// Lost Sessions and launch recovery of an interrupted workout
-/// (`SessionRecoveryCoordinator`, SessionRecoveryCoordinator+Backup.swift).
+/// (`SessionRecoveryCoordinator`, SessionRecoveryCoordinator+StrandedBackups.swift).
 ///
 /// Lost Sessions lists raw backups no archived session holds and lets the
 /// user delete them. The one thing that keeps a recording in progress out of
@@ -198,9 +198,40 @@ final class LostSessionRecoveryTests: XCTestCase {
         XCTAssertEqual(marked, [orphan])
         let lost = await collector.recovery.checkForLostSessions()
         XCTAssertTrue(lost.isEmpty)
-        let deleted = collector.recovery.recoveryService.checkForDeletedSessions()
+        let listed = await collector.recovery.recoveryService.deletedSessions()
+        let deleted = try XCTUnwrap(listed)
         XCTAssertEqual(deleted.map(\.id), [orphan])
         XCTAssertEqual(deleted.first?.beatCount, 300)
+    }
+
+    /// The Trash lists a deleted session from its backup's index row, without
+    /// opening the file: one whose file no longer decodes is still listed,
+    /// so it can be deleted for good.
+    func testTheTrashListsADeletedBackupFromItsIndexRow() async throws {
+        let orphan = UUID()
+        try backup(orphan)
+        _ = collector.recovery.recoveryService.deleteLostSessions([orphan])
+        let backupDirectory = directory.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true)
+        for name in try FileManager.default.contentsOfDirectory(atPath: backupDirectory.path) where name.contains(orphan.uuidString) {
+            try Data("not a backup".utf8).write(to: backupDirectory.appendingPathComponent(name))
+        }
+
+        let listed = await collector.recovery.recoveryService.deletedSessions()
+        let deleted = try XCTUnwrap(listed)
+
+        XCTAssertEqual(deleted.map(\.id), [orphan])
+        XCTAssertEqual(deleted.first?.beatCount, 300)
+    }
+
+    /// A Trash read whose awaiting task is cancelled ends without a list,
+    /// so the screen keeps the one it shows.
+    func testACancelledTrashReadReturnsNothing() async throws {
+        try archive.store.markAsDeleted(UUID())
+        let service = collector.recovery.recoveryService
+        let read = Task { await service.deletedSessions() }
+        read.cancel()
+        let rows = await read.value
+        XCTAssertNil(rows)
     }
 
     /// Lost Sessions reads its list once. A night a sync or a recovery

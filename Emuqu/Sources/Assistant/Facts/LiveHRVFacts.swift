@@ -186,7 +186,7 @@ struct HRVLiveNamespace: FactNamespaceResolver {
 
 struct TagsNamespace: FactNamespaceResolver {
     let namespace = "tags"
-    let archive: SessionArchive
+    let archive: FactArchive
     /// The moment periods are read back from, read on each resolve.
     let now: @Sendable () -> Date
 
@@ -201,7 +201,7 @@ struct TagsNamespace: FactNamespaceResolver {
 
     /// Index entries whose tag list contains the named tag, newest first.
     private func sessionsWithTag(_ tagName: String) -> [SessionArchiveEntry] {
-        archive.store.entries
+        archive.entries
             .filter { entry in entry.tags.contains { Self.nameMatches(tagName, tag: $0) } }
             .sorted { $0.date > $1.date }
     }
@@ -213,9 +213,9 @@ struct TagsNamespace: FactNamespaceResolver {
     }
 
     private func tagsAvailability() -> Availability {
-        let hasAny = !archive.store.entries.isEmpty
+        let hasAny = !archive.entries.isEmpty
         guard hasAny else { return .unavailable }
-        let dates = archive.store.entries.map(\.date)
+        let dates = archive.entries.map(\.date)
         guard let earliest = dates.min(), let latest = dates.max() else {
             return .alwaysAvailable
         }
@@ -232,12 +232,12 @@ struct TagsNamespace: FactNamespaceResolver {
     private func sessionsOn(_ iso: String) -> [SessionArchiveEntry]? {
         guard let target = FactLocalDay.formatter().date(from: iso) else { return nil }
         let cal = Calendar.current
-        return archive.store.entries.filter { cal.isDate(Self.anchor(of: $0), inSameDayAs: target) }
+        return archive.entries.filter { cal.isDate(Self.anchor(of: $0), inSameDayAs: target) }
     }
 
     /// Tagged sessions filed in the interval (midpoint rule), newest first.
     private func taggedSessions(in interval: DateInterval) -> [SessionArchiveEntry] {
-        archive.store.entries
+        archive.entries
             .filter { !$0.tags.isEmpty && interval.containsBeforeEnd(Self.anchor(of: $0)) }
             .sorted { $0.date > $1.date }
     }
@@ -452,7 +452,7 @@ struct TagsNamespace: FactNamespaceResolver {
     private func taggedScores(matching param: String) -> ([Double], [Double]) {
         var tagged: [Double] = []
         var untagged: [Double] = []
-        for s in self.archive.store.entries where s.sessionType == .overnight && s.isReliableForHRVAggregates {
+        for s in self.archive.entries where s.sessionType == .overnight && s.isReliableForHRVAggregates {
             guard let score = s.recoveryScore else { continue }
             let has = s.tags.contains { Self.nameMatches(param, tag: $0) }
             if has { tagged.append(score) } else { untagged.append(score) }
@@ -474,7 +474,7 @@ struct TagsNamespace: FactNamespaceResolver {
 
 struct HRRNamespace: FactNamespaceResolver {
     let namespace = "hrr"
-    let archive: SessionArchive
+    let archive: FactArchive
     /// The settings, read on each resolve for the reference the drops are
     /// measured from.
     let settings: @Sendable () -> UserSettings
@@ -491,7 +491,7 @@ struct HRRNamespace: FactNamespaceResolver {
     /// when `period` is not one `PeriodParser` reads.
     private func sessionsWithHRR(_ period: String) -> [HRVSession]? {
         guard let interval = PeriodParser.interval(for: period, now: now()) else { return nil }
-        return archive.store.entries
+        return archive.entries
             .filter { $0.sessionType == .workout && interval.containsBeforeEnd($0.date) }
             .sorted { $0.date > $1.date }
             .compactMap { archive.retrieveLightweightOrLog($0.sessionId) }

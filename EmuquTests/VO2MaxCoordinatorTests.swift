@@ -59,9 +59,42 @@ final class VO2MaxCoordinatorTests: XCTestCase {
         settings.medications = [VO2MedicationPeriod(start: Date(timeIntervalSince1970: 1_000), stop: nil)]
         settings.anchors = [VO2Anchor(id: "a", date: Date(timeIntervalSince1970: 2_000), kind: .rampTest(watts: 250), altitudeMeters: nil)]
         settings.highestRefusedReading = 183
-        settings.typedWeights = [VO2DatedValue(date: .distantPast, value: 80)]
+        settings.typedWeights = [
+            VO2SettingsWeight(date: .distantPast, value: 80, filledFromAppleHealth: false),
+            VO2SettingsWeight(date: Date(timeIntervalSince1970: 3_000), value: 78, filledFromAppleHealth: true)
+        ]
         let decoded = try JSONDecoder().decode(VO2MaxEstimateSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertEqual(decoded, settings)
+    }
+
+    /// Each Settings weight is dated with whether Settings filled it from
+    /// Apple Health; one dated before that was recorded reads as maybe Apple
+    /// Health's.
+    func testSettingsWeightsAreDatedWithWhereTheyCameFrom() throws {
+        var estimate = VO2MaxEstimateSettings()
+        VO2MaxCoordinator.dateTypedWeight(80, filledFromAppleHealth: true, in: &estimate, now: Date(timeIntervalSince1970: 1_000))
+        VO2MaxCoordinator.dateTypedWeight(78, filledFromAppleHealth: false, in: &estimate, now: Date(timeIntervalSince1970: 2_000))
+        XCTAssertEqual(estimate.typedWeights.map(\.filledFromAppleHealth), [true, false])
+        XCTAssertEqual(estimate.typedWeights.first?.date, .distantPast)
+        let older = try JSONDecoder().decode(
+            VO2MaxEstimateSettings.self, from: Data(#"{"typedWeights":[{"date":0,"value":80}]}"#.utf8)
+        )
+        XCTAssertEqual(older.typedWeights.map(\.mayBeFromAppleHealth), [true])
+    }
+
+    /// A weight saved before its source was kept is marked Apple Health's
+    /// when a reading there matches it, typed when none does, and left
+    /// unmarked while Apple Health holds no reading at all.
+    func testWeightsSavedWithoutTheirSourceAreMarkedAgainstAppleHealth() {
+        let weights = [
+            VO2SettingsWeight(date: .distantPast, value: 81.6, filledFromAppleHealth: nil),
+            VO2SettingsWeight(date: Date(timeIntervalSince1970: 1_000), value: 79, filledFromAppleHealth: nil),
+            VO2SettingsWeight(date: Date(timeIntervalSince1970: 2_000), value: 78, filledFromAppleHealth: true)
+        ]
+        let readings = [VO2DatedValue(date: Date(timeIntervalSince1970: 500), value: 81.62)]
+        let marked = VO2MaxCoordinator.markingSource(of: weights, against: readings)
+        XCTAssertEqual(marked.map(\.filledFromAppleHealth), [true, false, true])
+        XCTAssertEqual(VO2MaxCoordinator.markingSource(of: weights, against: []), weights)
     }
 
     func testStoreRoundTripsAndKeepsTheLogWhenTheEstimateIsDeleted() throws {

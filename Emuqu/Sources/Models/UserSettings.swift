@@ -244,3 +244,42 @@ enum SessionMergeMode: String, Codable, CaseIterable, Identifiable {
         }
     }
 }
+
+/// The window Comeback mode covers once switched on.
+enum ComebackMode {
+    /// Days the Comeback weighting lasts from the day it was switched on.
+    static let durationDays = 21
+
+    /// Whether Comeback mode switched on at `start` covers `date`: from the
+    /// start's day through the `durationDays`th day, by calendar day. False
+    /// with no start (never switched on, or switched off).
+    static func isActive(startedOn start: Date?, on date: Date, calendar: Calendar) -> Bool {
+        guard let start else { return false }
+        let day = calendar.startOfDay(for: date)
+        let startDay = calendar.startOfDay(for: start)
+        guard let daysSince = calendar.dateComponents([.day], from: startDay, to: day).day else { return false }
+        return daysSince >= 0 && daysSince < durationDays
+    }
+}
+
+extension UserSettings {
+    enum BiologicalSex: String, Codable, CaseIterable, Identifiable {
+        case male = "Male"
+        case female = "Female"
+        case other = "Other/Prefer not to say"
+
+        var id: String {
+            rawValue
+        }
+
+        /// The raw values are storage keys and stay English; this is what
+        /// the pickers show.
+        var displayName: String {
+            switch self {
+            case .male: String(localized: "Male", bundle: LanguageManager.appBundle)
+            case .female: String(localized: "Female", bundle: LanguageManager.appBundle)
+            case .other: String(localized: "Other or prefer not to say", bundle: LanguageManager.appBundle)
+            }
+        }
+    }
+}

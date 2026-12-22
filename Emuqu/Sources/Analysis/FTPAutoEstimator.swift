@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Auto-estimate the user's running-power FTP from
 /// archived Stryd workouts when they haven't (and won't) set one
@@ -45,8 +46,12 @@ import Foundation
 /// under-predict threshold and inflate every workout's TSS — that's the
 /// known limitation, and why a manually-set FTP always wins.
 enum FTPAutoEstimator {
+    /// The estimate and its workout, sealed with the app's key (`StoredEstimate`).
+    private static let sealedEstimateKey = "FlowRecovery.ftpAutoEstimate.sealed"
+    /// Plain values an earlier build wrote; read until a sealed record replaces them.
     private static let cachedFTPKey = "FlowRecovery.ftpAutoEstimate.runningFTP"
     private static let cachedAsOfKey = "FlowRecovery.ftpAutoEstimate.computedAt"
+    /// Plain value an earlier build wrote; read until a sealed record replaces it.
     private static let cachedSourceSessionKey = "FlowRecovery.ftpAutoEstimate.sourceSessionId"
     /// A key nothing writes or reads (it holds the 20-minute mean power, not
     /// normalized power); removed on every scan.
@@ -71,12 +76,16 @@ enum FTPAutoEstimator {
         let sessionId: UUID
     }
 
+    /// The estimate and the workout it came from. Sealed with the app's key
+    /// before it goes into UserDefaults, as the other health caches are.
+    struct StoredEstimate: Codable, Equatable, Sendable {
+        let runningFTP: Int
+        let sourceSessionId: UUID
+    }
+
     /// Latest cached estimate. nil when the scan hasn't run yet
     /// or found no qualifying sessions.
-    static var cachedRunningFTP: Int? {
-        let value = UserDefaults.standard.integer(forKey: cachedFTPKey)
-        return value > 0 ? value : nil
-    }
+    static var cachedRunningFTP: Int? { appEstimate()?.runningFTP }
 
     /// Last scan time, stamped whether or not it found a qualifying
     /// session. Used to throttle re-scans — FTP changes slowly so weekly
@@ -87,18 +96,89 @@ enum FTPAutoEstimator {
 
     /// The session the current estimate came from; `needsRecompute` checks
     /// it is still in the archive.
-    static var sourceSessionId: UUID? {
-        guard let s = UserDefaults.standard.string(forKey: cachedSourceSessionKey) else { return nil }
-        return UUID(uuidString: s)
+    static var sourceSessionId: UUID? { appEstimate()?.sourceSessionId }
+
+    /// The app's estimate as last stored, cleared or opened: outer nil until
+    /// one of those happens this run. Training-load anchors read the estimate
+    /// often, and each sealed read opens it with the keychain key; a copy
+    /// once read also stays readable while the keychain is locked.
+    private static let appCopy = OSAllocatedUnfairLock<StoredEstimate??>(initialState: nil)
+
+    /// The app's estimate (`UserDefaults.standard`, the app's seal): the copy
+    /// in memory, else the stored one, kept once it opens.
+    private static func appEstimate() -> StoredEstimate? {
+        if let known = appCopy.withLock({ $0 }) { return known }
+        let read = storedEstimate()
+        if read != nil { appCopy.withLock { $0 = .some(read) } }
+        return read
     }
 
-    /// Scan the archive and recompute, off the main actor, without waiting.
-    /// Skipped unless `force` or `needsRecompute`. Safe to call on every
-    /// launch. A caller that reads the FTP next should await
-    /// `recomputeIfNeededAndWait` instead.
+    /// Keeps the in-memory copy in step with a write to the app's defaults.
+    private static func noteAppEstimate(_ estimate: StoredEstimate?, in defaults: UserDefaults) {
+        guard defaults === UserDefaults.standard else { return }
+        appCopy.withLock { $0 = .some(estimate) }
+    }
+
+    /// The sealed record; else the plain values an earlier build wrote, read
+    /// as they are until a sealed copy replaces them. Nil, logged, when a
+    /// sealed record cannot be opened.
+    static func storedEstimate(seal: JSONFileSeal = .app, defaults: UserDefaults = .standard) -> StoredEstimate? {
+        guard let data = defaults.data(forKey: sealedEstimateKey) else { return legacyEstimate(defaults) }
+        return attempt("ftpAutoEstimate.load") { try seal.openJSON(StoredEstimate.self, from: data, with: JSONDecoder()) }
+    }
+
+    private static func legacyEstimate(_ defaults: UserDefaults) -> StoredEstimate? {
+        let ftp = defaults.integer(forKey: cachedFTPKey)
+        guard ftp > 0, let id = defaults.string(forKey: cachedSourceSessionKey).flatMap(UUID.init(uuidString:)) else { return nil }
+        return StoredEstimate(runningFTP: ftp, sourceSessionId: id)
+    }
+
+    /// Seals and stores `estimate`, then removes the plain values. A seal
+    /// that fails stores nothing and removes nothing, so the last estimate,
+    /// sealed or plain, stays.
+    @discardableResult
+    static func store(_ estimate: StoredEstimate, seal: JSONFileSeal = .app, defaults: UserDefaults = .standard) -> Bool {
+        do {
+            defaults.set(try seal.sealJSON(estimate, with: JSONEncoder()), forKey: sealedEstimateKey)
+        } catch {
+            debugLog("[FTPAutoEstimator] estimate not stored (it could not be sealed): \(error.localizedDescription)", level: .warning)
+            return false
+        }
+        clearLegacyValues(defaults)
+        noteAppEstimate(estimate, in: defaults)
+        return true
+    }
+
+    /// Seals an estimate an earlier build stored in the clear. Nothing
+    /// happens while the key cannot be read; the next call tries again.
+    static func sealLegacyEstimateIfNeeded(seal: JSONFileSeal = .app, defaults: UserDefaults = .standard) {
+        guard defaults.data(forKey: sealedEstimateKey) == nil, let legacy = legacyEstimate(defaults) else { return }
+        store(legacy, seal: seal, defaults: defaults)
+    }
+
+    /// Removes every copy of the estimate.
+    static func clearEstimate(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: sealedEstimateKey)
+        clearLegacyValues(defaults)
+        noteAppEstimate(nil, in: defaults)
+    }
+
+    private static func clearLegacyValues(_ defaults: UserDefaults) {
+        for key in [cachedFTPKey, cachedSourceSessionKey] { defaults.removeObject(forKey: key) }
+    }
+
+    /// Seal an earlier build's plain estimate, then scan the archive and
+    /// recompute, off the main actor (the seal and the check open the sealed
+    /// record with the keychain key), without waiting. The scan is skipped
+    /// unless `force` or `needsRecompute`. Safe to call on every launch. A
+    /// caller that reads the FTP next should await `recomputeIfNeededAndWait`
+    /// instead.
     static func recomputeIfNeeded(archive: SessionArchive, force: Bool = false, now: Date = Date()) {
-        guard force || needsRecompute(archive: archive, now: now) else { return }
-        Task.detached(priority: .utility) { recompute(archive: archive, now: now) }
+        Task.detached(priority: .utility) {
+            sealLegacyEstimateIfNeeded()
+            guard force || needsRecompute(archive: archive, now: now) else { return }
+            recompute(archive: archive, now: now)
+        }
     }
 
     /// `recomputeIfNeeded`, returning only once the scan has stored its
@@ -156,9 +236,7 @@ enum FTPAutoEstimator {
             debugLog("[FTPAutoEstimator] Some workouts could not be read — estimate kept, scan not stamped, retried next launch.", level: .warning)
             return
         }
-        let defaults = UserDefaults.standard
-        defaults.set(ftp(for: effort), forKey: cachedFTPKey)
-        defaults.set(effort.sessionId.uuidString, forKey: cachedSourceSessionKey)
+        store(StoredEstimate(runningFTP: ftp(for: effort), sourceSessionId: effort.sessionId))
         debugLog("[FTPAutoEstimator] Some workouts could not be read — a better effort was found, FTP raised to \(ftp(for: effort)) W; scan not stamped, retried next launch.", level: .warning)
     }
 
@@ -278,14 +356,11 @@ enum FTPAutoEstimator {
         defaults.set(scanned.map(\.uuidString), forKey: scannedWorkoutsKey)
         defaults.removeObject(forKey: legacySourcePowerKey)
         guard let effort else {
-            for key in [cachedFTPKey, cachedSourceSessionKey] {
-                defaults.removeObject(forKey: key)
-            }
+            clearEstimate(defaults: defaults)
             debugLog("[FTPAutoEstimator] No running-family workout in the last \(lookbackDays) days has a 20-min power window — estimate cleared.")
             return
         }
-        defaults.set(ftp(for: effort), forKey: cachedFTPKey)
-        defaults.set(effort.sessionId.uuidString, forKey: cachedSourceSessionKey)
+        store(StoredEstimate(runningFTP: ftp(for: effort), sourceSessionId: effort.sessionId), defaults: defaults)
         debugLog("[FTPAutoEstimator] Auto-estimated running FTP = \(ftp(for: effort)) W (best 20-min mean \(Int(effort.meanPowerWatts.rounded())) W)")
     }
 }

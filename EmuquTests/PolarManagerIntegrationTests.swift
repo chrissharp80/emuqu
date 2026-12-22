@@ -21,15 +21,15 @@ final class PolarManagerIntegrationTests: XCTestCase {
 
     /// Test streaming with BLE hiccups (gap then more data)
     func testStreamingWithBLEHiccups() {
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         let batch1 = createMockHRData(count: 10, startHR: 65)
-        manager.stream.ingestHeartRateForTesting(batch1, elapsedMs: 1000)
+        manager.stream.ingestHeartRate(batch1, elapsedMs: 1000)
 
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 10)
 
         let batch2 = createMockHRData(count: 10, startHR: 66)
-        manager.stream.ingestHeartRateForTesting(batch2, elapsedMs: 1300)
+        manager.stream.ingestHeartRate(batch2, elapsedMs: 1300)
 
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 20)
 
@@ -41,15 +41,15 @@ final class PolarManagerIntegrationTests: XCTestCase {
 
     /// Test streaming gap detection via wall clock
     func testStreamingGapDetection() {
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         let batch1 = createMockHRData(count: 5, startHR: 65)
-        manager.stream.ingestHeartRateForTesting(batch1, elapsedMs: 2000)
+        manager.stream.ingestHeartRate(batch1, elapsedMs: 2000)
 
         let firstWallClock = manager.stream.streamedRRPoints.last?.wallClockMs ?? 0
 
         let batch2 = createMockHRData(count: 5, startHR: 65)
-        manager.stream.ingestHeartRateForTesting(batch2, elapsedMs: 2500)
+        manager.stream.ingestHeartRate(batch2, elapsedMs: 2500)
 
         let secondWallClock = manager.stream.streamedRRPoints.last?.wallClockMs ?? 0
 
@@ -62,11 +62,11 @@ final class PolarManagerIntegrationTests: XCTestCase {
 
     /// Test streaming wall clock drift over many batches
     func testStreamingWallClockDrift() throws {
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         for index in 0 ..< 30 {
             let batch = createMockHRData(count: 1, startHR: 65)
-            manager.stream.ingestHeartRateForTesting(batch, elapsedMs: Int64(1000 + (index * 1000)))
+            manager.stream.ingestHeartRate(batch, elapsedMs: Int64(1000 + (index * 1000)))
         }
 
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 30)
@@ -84,7 +84,7 @@ final class PolarManagerIntegrationTests: XCTestCase {
 
     /// Test multiple samples with mixed RR availability
     func testMultipleSamplesWithMixedAvailability() {
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         let mixedBatch: [StrapHRSample] = [
             StrapHRSample(hr: Int(65), rrsMs: [920, 930], rrAvailable: true),
@@ -105,10 +105,10 @@ final class PolarManagerIntegrationTests: XCTestCase {
 
     /// Test high frequency data burst
     func testHighFrequencyDataBurst() {
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         let largeBatch = createMockHRData(count: 50, startHR: 65)
-        manager.stream.ingestHeartRateForTesting(largeBatch, elapsedMs: 10000)
+        manager.stream.ingestHeartRate(largeBatch, elapsedMs: 10000)
 
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 50)
 
@@ -126,10 +126,10 @@ final class PolarManagerIntegrationTests: XCTestCase {
 
     /// Test streaming data is preserved during interruption
     func testStreamingInterruption() {
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         let batch1 = createMockHRData(count: 10, startHR: 65)
-        manager.stream.ingestHeartRateForTesting(batch1, elapsedMs: 5000)
+        manager.stream.ingestHeartRate(batch1, elapsedMs: 5000)
 
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 10)
 
@@ -144,7 +144,7 @@ final class PolarManagerIntegrationTests: XCTestCase {
             let wallClockMs: Int64 = Int64(index * 1000)
             return RRPoint(t_ms: elapsedMs, rr_ms: 920, wallClockMs: wallClockMs)
         }
-        manager.stream.prepareStreamingStateForTesting(
+        manager.stream.beginForTest(
             startTime: Date(),
             cumulativeMs: 10000,
             existingPoints: existingPoints
@@ -156,7 +156,7 @@ final class PolarManagerIntegrationTests: XCTestCase {
         }
 
         let resumeBatch = createMockHRData(count: 5, startHR: 65)
-        manager.stream.ingestHeartRateForTesting(resumeBatch, elapsedMs: 12000)
+        manager.stream.ingestHeartRate(resumeBatch, elapsedMs: 12000)
 
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 15)
         XCTAssertEqual(manager.stream.streamedRRPoints[10].t_ms, 10000)
@@ -164,30 +164,30 @@ final class PolarManagerIntegrationTests: XCTestCase {
 
     /// Test empty batch followed by valid data
     func testEmptyStreamRecovery() {
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         let emptyBatch: [StrapHRSample] = [
             StrapHRSample(hr: Int(65), rrsMs: [], rrAvailable: false),
             StrapHRSample(hr: Int(66), rrsMs: [], rrAvailable: false)
         ]
 
-        manager.stream.ingestHeartRateForTesting(emptyBatch, elapsedMs: 20000)
+        manager.stream.ingestHeartRate(emptyBatch, elapsedMs: 20000)
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 0, "Empty batch should add no points")
 
         let validBatch = createMockHRData(count: 5, startHR: 67)
-        manager.stream.ingestHeartRateForTesting(validBatch, elapsedMs: 20500)
+        manager.stream.ingestHeartRate(validBatch, elapsedMs: 20500)
 
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 5, "Should recover and collect valid data")
     }
 
     /// Test maximum stream duration tracking
     func testMaxStreamDuration() {
-        manager.stream.prepareStreamingStateForTesting(startTime: Date())
+        manager.stream.beginForTest(startTime: Date())
 
         let fixedSample = [StrapHRSample(hr: Int(65), rrsMs: [920], rrAvailable: true)]
 
         for index in 0 ..< 100 {
-            manager.stream.ingestHeartRateForTesting(
+            manager.stream.ingestHeartRate(
                 fixedSample,
                 elapsedMs: Int64(30000 + (index * 920))
             )
@@ -195,7 +195,7 @@ final class PolarManagerIntegrationTests: XCTestCase {
 
         XCTAssertEqual(manager.stream.streamedRRPoints.count, 100)
 
-        let totalMs = manager.stream.streamingCumulativeMsForTesting
+        let totalMs = manager.stream.streamingCumulativeMs
         XCTAssertEqual(totalMs, 92000)
     }
 

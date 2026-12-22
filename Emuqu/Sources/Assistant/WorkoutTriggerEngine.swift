@@ -52,6 +52,11 @@ final class WorkoutTriggerEngine {
         let urgency: Urgency
         let message: String
         let firedAt: Date
+        /// True when every reading the rule built this event from
+        /// (`Rule.reads`) was one Emuqu measured itself when it fired, so a
+        /// provider that may train on its input may be shown it
+        /// (`LiveWorkoutFeed`). False otherwise.
+        var sharedWithoutAppleHealth = false
     }
 
     // MARK: Rule
@@ -66,6 +71,12 @@ final class WorkoutTriggerEngine {
         /// Returns the phrase to emit. Must only reference fields actually
         /// present in ctx; must end with an optional-phrasing tail.
         let message: (WorkoutAIContext) -> String
+        /// The live readings the condition and the message read whose source
+        /// can be Apple Health or the motion sensor (`LiveReading`), as of
+        /// `ctx`; read once when the rule fires, before `didFire`. An event
+        /// built from any of them while it came from there is never shown to
+        /// a provider that may train on its input.
+        let reads: (WorkoutAIContext) -> Set<LiveReading>
         /// Runs once each time the rule fires, after `message`. A rule's
         /// once-per-workout flag or own cooldown is spent here, never in
         /// `condition` or `message`, so evaluating a rule doesn't consume it.
@@ -86,6 +97,7 @@ final class WorkoutTriggerEngine {
             cooldown: TimeInterval,
             condition: @escaping (WorkoutAIContext) -> Bool,
             message: @escaping (WorkoutAIContext) -> String,
+            reads: @escaping (WorkoutAIContext) -> Set<LiveReading>,
             didFire: @escaping (WorkoutAIContext) -> Void = { _ in },
             resetWorkoutState: @escaping () -> Void = {}
         ) {
@@ -95,6 +107,7 @@ final class WorkoutTriggerEngine {
             self.cooldown = cooldown
             self.condition = condition
             self.message = message
+            self.reads = reads
             self.didFire = didFire
             self.resetWorkoutState = resetWorkoutState
         }
@@ -132,10 +145,22 @@ final class WorkoutTriggerEngine {
     /// `canAlert` is false while the coach is muted or its alerts are off.
     /// A `.spoken` or `.haptic` rule then doesn't fire, keeping its cooldown
     /// and per-rule state for when its alert can be heard or felt.
-    func evaluate(context: WorkoutAIContext, now: Date = Date(), canAlert: Bool = true) -> [Event] {
+    ///
+    /// `withheld` is the set of readings a provider that may train on its
+    /// input is not given now (`LiveReadingSources.withheld`), read at most
+    /// once and only when a rule fires; every reading by default, so an
+    /// event is shown to such a provider only when its caller says so.
+    func evaluate(
+        context: WorkoutAIContext, now: Date = Date(), canAlert: Bool = true,
+        withheld: () -> Set<LiveReading> = { Set(LiveReading.allCases) }
+    ) -> [Event] {
         var fired: [Event] = []
+        var withheldNow: Set<LiveReading>?
         for rule in rules where shouldFire(rule, context: context, now: now, canAlert: canAlert) {
-            let event = Event(ruleID: rule.id, tier: rule.tier, urgency: rule.urgency, message: rule.message(context), firedAt: now)
+            var event = Event(ruleID: rule.id, tier: rule.tier, urgency: rule.urgency, message: rule.message(context), firedAt: now)
+            let unshared = withheldNow ?? withheld()
+            withheldNow = unshared
+            event.sharedWithoutAppleHealth = rule.reads(context).isDisjoint(with: unshared)
             rule.didFire(context)
             fired.append(event)
             record(event)

@@ -13,6 +13,8 @@ final class WorkoutStrapOwnershipTests: XCTestCase {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
                 archive: SessionArchive(directory: directory),
+                rawBackup: TestCollectorStores.rawBackup(in: directory),
+                baselineTracker: TestCollectorStores.baselineTracker(in: directory),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )
@@ -31,7 +33,7 @@ final class WorkoutStrapOwnershipTests: XCTestCase {
     }
 
     private func makeRecorder() -> WorkoutRecorder {
-        WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: WorkoutServices(.current))
+        WorkoutRecorder(core: collector.recordingCore, conversation: VoiceConversationController.shared, services: TestCollectorStores.workoutServices(in: directory))
     }
 
     private func beats(_ count: Int) -> [RRPoint] {

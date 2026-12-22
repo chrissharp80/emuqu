@@ -27,8 +27,18 @@ import XCTest
 /// Adding a fourth format later means adding its fixture here. That is the
 /// point: this suite fails when a format is dropped, which is the failure mode
 /// round-trip tests are blind to.
+///
+/// The cloud key lives in a store of the test's own
+/// (`KeyStore.inMemory()`), never the host's iCloud Keychain.
 final class CloudCodecCompatibilityTests: XCTestCase {
     private let payload = Data("session payload: rr=[850,862,858] rmssd=41.2".utf8)
+    private let keys = CloudPayloadCodec.KeyStore.inMemory()
+
+    /// `CloudPayloadCodec.decode`, over this test's cloud keys and the
+    /// device archive key the `FR` writer used.
+    private func decode(_ raw: Data) throws -> Data {
+        try CloudPayloadCodec.decode(raw, archiveKey: .shared, in: keys)
+    }
 
     // MARK: - Fixtures from the real writers
 
@@ -44,13 +54,13 @@ final class CloudCodecCompatibilityTests: XCTestCase {
 
     /// The current writer.
     private func emqcFixture() throws -> Data {
-        try CloudPayloadCodec.encode(payload)
+        try CloudPayloadCodec.encode(payload, in: keys)
     }
 
     // MARK: - Each format decodes
 
     func testCurrentFormatDecodes() throws {
-        XCTAssertEqual(try CloudPayloadCodec.decode(try emqcFixture()), payload)
+        XCTAssertEqual(try decode(try emqcFixture()), payload)
     }
 
     /// The previous encrypted format. Failing here means records written by the
@@ -58,12 +68,12 @@ final class CloudCodecCompatibilityTests: XCTestCase {
     func testPreviousEncryptedFormatDecodes() throws {
         let fixture = try frFixture()
         XCTAssertEqual(fixture.prefix(2), Data([0x46, 0x52]), "Fixture is not FR-framed")
-        XCTAssertEqual(try CloudPayloadCodec.decode(fixture), payload,
+        XCTAssertEqual(try decode(fixture), payload,
                        "An FR record written by the previous build did not decode")
     }
 
     func testPreEncryptionFormatPassesThrough() throws {
-        XCTAssertEqual(try CloudPayloadCodec.decode(plainFixture), plainFixture)
+        XCTAssertEqual(try decode(plainFixture), plainFixture)
     }
 
     // MARK: - The formats stay distinguishable
@@ -85,13 +95,13 @@ final class CloudCodecCompatibilityTests: XCTestCase {
     func testATamperedCurrentPayloadIsAnErrorNotALegacyGuess() throws {
         var encoded = try emqcFixture()
         encoded[encoded.index(before: encoded.endIndex)] ^= 0xFF
-        XCTAssertThrowsError(try CloudPayloadCodec.decode(encoded))
+        XCTAssertThrowsError(try decode(encoded))
     }
 
     func testATamperedPreviousPayloadIsAnErrorNotALegacyGuess() throws {
         var fixture = try frFixture()
         fixture[fixture.index(before: fixture.endIndex)] ^= 0xFF
-        XCTAssertThrowsError(try CloudPayloadCodec.decode(fixture),
+        XCTAssertThrowsError(try decode(fixture),
                              "A damaged FR payload must not be treated as compressed data")
     }
 }

@@ -63,6 +63,10 @@ extension WorkoutTrackBackup {
         let sport: Sport
         let startDate: Date
         let createdAt: Date
+        /// True when the backup marks the rows the pedometer measured
+        /// (`_workout_pedometer.jsonl`); nil for a backup written before it
+        /// did, whose rows are read as unmarked.
+        var marksPedometerRows: Bool?
     }
 
     /// Hydrated payload returned to a recovery caller. Track is
@@ -75,6 +79,9 @@ extension WorkoutTrackBackup {
         let samples: [WorkoutSample]
         /// Offsets of the rows whose heart rate came from Apple Health.
         let healthKitHROffsets: [Int]
+        /// Offsets of the rows whose distance or pace the pedometer measured;
+        /// nil when the backup does not mark them (`Header.marksPedometerRows`).
+        var pedometerOffsets: [Int]?
         let barometricSamples: [PersistedBaro]
         /// The pauses and resumes, in the order they happened
         /// (`PauseTimeline.Event`).

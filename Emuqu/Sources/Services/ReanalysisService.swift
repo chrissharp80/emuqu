@@ -814,12 +814,13 @@ final class ReanalysisService {
 extension ReanalysisService {
     /// What a re-score of `session` reads from the main actor besides the
     /// session: the nights before it (`scoringBaseline`), the user's typical
-    /// sleep and the current scoring config.
+    /// sleep and the scoring config, with the age and Comeback status frozen
+    /// on the night's breakdown when it has them.
     func rescoreContext(for session: HRVSession) -> RescoreContext {
         RescoreContext(
             baselineStats: scoringBaseline(for: session),
             typicalSleepHours: settingsProvider().typicalSleepHours,
-            scoringConfig: scoringConfigProvider()
+            scoringConfig: scoringConfigProvider().frozen(session.scoreBreakdown?.scoredWith)
         )
     }
 

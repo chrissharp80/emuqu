@@ -51,24 +51,37 @@ final class AssistantContextSource: Sendable {
     /// The `BaselineTracker` is fetched on MainActor for the same reason (it
     /// hangs off the MainActor `RRCollector`); the tracker itself is
     /// lock-protected and safe to read from the build queue.
-    func currentContext() async -> AssistantContext {
+    ///
+    /// The context is for a provider with `sharing`, and is built from inputs
+    /// shaped for it (`HealthDataShaping`, `LiveWorkoutFeed`): every derived
+    /// line (the analysis summary, causes and findings, trends, the rendered
+    /// live state) is computed without what that provider may not be given.
+    /// Apple on-device and a provider that does not train on its input get
+    /// `.allData`.
+    func currentContext(sharing: HealthDataSharing) async -> AssistantContext {
         let (liveLoadSnapshot, liveMetrics, tracker) = await MainActor.run {
             (
                 TrainingLoadRegistry.live(from: self.services.trainingMetricsCache),
-                self.services.trainingMetricsCache.current,
+                HealthDataShaping.trainingMetrics(self.services.trainingMetricsCache.current, sharing: sharing),
                 self.services.collectorBox.collector?.baselineTracker
             )
         }
         return await withCheckedContinuation { continuation in
             queue.async {
-                var context = self.build(liveLoadSnapshot: liveLoadSnapshot, liveMetrics: liveMetrics, baselineTracker: tracker)
-                let broker = self.services.liveWorkoutBroker
-                context.liveWorkout = broker.currentSnapshot()
-                context.liveWorkoutSamples = context.liveWorkout == nil ? nil : broker.currentSamples()
+                var context = self.build(sharing: sharing, liveLoadSnapshot: liveLoadSnapshot, liveMetrics: liveMetrics, baselineTracker: tracker)
+                let feed = self.services.liveWorkoutFeed(sharing: sharing)
+                context.liveWorkout = feed.snapshot()
+                context.liveWorkoutSamples = context.liveWorkout == nil ? nil : feed.samples()
                 context.liveHRVSession = self.services.liveHRVBroker.currentSnapshot()
                 continuation.resume(returning: context)
             }
         }
+    }
+
+    /// Builds the whole-data context so the summary cache is warm before the
+    /// first send; nothing is returned or sent.
+    func warmContext() async {
+        _ = await currentContext(sharing: .allData)
     }
 
     // MARK: - Build
@@ -84,12 +97,13 @@ final class AssistantContextSource: Sendable {
     /// The live load is marked with the "today" night, so Flo's score advice
     /// holds back "go hard" when the Dashboard says "let it absorb".
     private func build(
+        sharing: HealthDataSharing,
         liveLoadSnapshot: TrainingLoadRegistry.TrainingLoad?,
         liveMetrics: TrainingMetrics?,
         baselineTracker: BaselineTracker?
     ) -> AssistantContext {
-        let settings = services.settingsManager.settingsSnapshot
-        let (recentSessions, unreadable) = recentLightweightSessions()
+        let settings = HealthDataShaping.settings(services.settingsManager.settingsSnapshot, sharing: sharing)
+        let (recentSessions, unreadable) = recentLightweightSessions(sharing: sharing)
         let (latestSession, yesterdaySession) = Self.anchorSessions(in: recentSessions, calendar: .current)
         var liveLoadSnapshot = liveLoadSnapshot
         if let latestSession, latestSession.sessionType == .overnight { liveLoadSnapshot?.mark(latestSession, metrics: liveMetrics) }
@@ -97,7 +111,7 @@ final class AssistantContextSource: Sendable {
             session.flatMap { baselineTracker?.recoveryBaselineStats(excludingNightOf: $0, sleepSchedule: settings.sleepSchedule) }
         }
         return noting(unreadable, in: ContextBuilder.build(
-            services: services, latestSession: latestSession, yesterdaySession: yesterdaySession, recentSessions: recentSessions,
+            services: services, sharing: sharing, latestSession: latestSession, yesterdaySession: yesterdaySession, recentSessions: recentSessions,
             sleepInput: AnalysisSleepInput(from: latestSession?.sleepSnapshot),
             sleepTrend: .recentNights(before: latestSession, in: recentSessions),
             trainingContext: latestSession?.trainingSnapshot,
@@ -116,12 +130,14 @@ final class AssistantContextSource: Sendable {
         return context
     }
 
-    /// Lightweight sessions (no rrSeries blob) for the last ~30 days,
-    /// newest first, and how many of them could not be read.
-    private func recentLightweightSessions() -> (sessions: [HRVSession], unreadable: Int) {
-        let archive = services.sessionArchive
+    /// Lightweight sessions (no rrSeries blob) for the last ~30 days, as a
+    /// provider with `sharing` may see them (`FactArchive`), newest first,
+    /// and how many of them could not be read.
+    private func recentLightweightSessions(sharing: HealthDataSharing) -> (sessions: [HRVSession], unreadable: Int) {
+        let settingsManager = services.settingsManager
+        let archive = FactArchive(services.sessionArchive, sharing: sharing) { settingsManager.settingsSnapshot }
         let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date.distantPast
-        let entries = archive.store.entries
+        let entries = archive.entries
             .filter { $0.date >= cutoff }
             .sorted { $0.date > $1.date }
         let sessions = entries.compactMap { archive.retrieveLightweightOrLog($0.sessionId, caller: "AssistantContextSource.build") }

@@ -116,7 +116,7 @@
         /// with handlers a count never calls.
         @available(iOS 26.4, *)
         static func modelToolTokens(_ specs: [ToolSpec]) async throws -> Int {
-            let tools = specs.map { AppleToolCatalog.wrap($0, handler: uncalledToolHandler) }
+            let tools = specs.compactMap { AppleToolCatalog.wrap($0, handler: uncalledToolHandler) }
             return try await SystemLanguageModel.default.tokenCount(for: tools)
         }
 

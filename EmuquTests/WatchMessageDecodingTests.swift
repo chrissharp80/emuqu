@@ -1,4 +1,5 @@
 @testable import Emuqu
+import HealthKit
 import XCTest
 
 /// Covers the phone → Watch message contract.
@@ -193,6 +194,17 @@ final class WatchMessageDecodingTests: XCTestCase {
             WatchMessageDecoding.recordingTransition(wasRecording: true, update: update),
             .none
         )
+    }
+
+    /// A not-recording context queued before the iPhone opened the Watch app
+    /// for its workout is delivered first on activation; it must not stop
+    /// the session the iPhone just asked for.
+    func testANotRecordingReportFromBeforeThePhoneLaunchIsIgnored() {
+        let launchedAt = 1_800_000_000.0
+        XCTAssertTrue(WatchMessageDecoding.predatesPhoneLaunch(sentAt: launchedAt - 5, launchedAt: launchedAt))
+        XCTAssertFalse(WatchMessageDecoding.predatesPhoneLaunch(sentAt: launchedAt + 5, launchedAt: launchedAt))
+        XCTAssertFalse(WatchMessageDecoding.predatesPhoneLaunch(sentAt: nil, launchedAt: launchedAt))
+        XCTAssertFalse(WatchMessageDecoding.predatesPhoneLaunch(sentAt: launchedAt - 5, launchedAt: nil))
     }
 
     // MARK: - justCompleted banner
@@ -606,6 +618,31 @@ final class WatchMessageDecodingTests: XCTestCase {
         // and still well short of an hour of a sensor left on.
         XCTAssertGreaterThanOrEqual(limit, 10 * 60)
         XCTAssertLessThanOrEqual(limit, 60 * 60)
+    }
+
+    // MARK: - Workout configuration
+
+    func testEverySportMapsToItsWorkoutActivityAndLocation() {
+        let expected: [String: (HKWorkoutActivityType, HKWorkoutSessionLocationType)] = [
+            "run": (.running, .outdoor), "trail_run": (.running, .outdoor),
+            "treadmill": (.running, .indoor), "walk": (.walking, .outdoor),
+            "hike": (.hiking, .outdoor), "bike": (.cycling, .outdoor),
+            "indoor_bike": (.cycling, .indoor), "air_bike": (.cycling, .indoor),
+            "row": (.rowing, .indoor), "crossfit": (.crossTraining, .indoor)
+        ]
+        for (sport, pair) in expected {
+            let configuration = WatchMessageDecoding.workoutConfiguration(forSport: sport)
+            XCTAssertEqual(configuration.activityType, pair.0, sport)
+            XCTAssertEqual(configuration.locationType, pair.1, sport)
+        }
+    }
+
+    func testAnUnknownOrMissingSportIsAnOtherWorkoutOfUnknownLocation() {
+        for sport in [nil, "nope"] {
+            let configuration = WatchMessageDecoding.workoutConfiguration(forSport: sport)
+            XCTAssertEqual(configuration.activityType, .other)
+            XCTAssertEqual(configuration.locationType, .unknown)
+        }
     }
 
     private func liveState(alpha1: Double?) -> WatchConnectivityBridge.LiveState {

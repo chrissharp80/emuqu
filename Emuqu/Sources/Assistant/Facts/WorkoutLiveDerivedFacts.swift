@@ -83,6 +83,7 @@ extension WorkoutLiveNamespace {
             valueType: "Double"
         ) {
             guard let s = self.snapshot else { return self.missing() }
+            if s.withheldPedometerReadings?.rowsIncludePedometer == true { return AppleHealthWithheld.answer("The split paces") }
             return s.reverseSplitDeltaSecPerKm.map { .double($0) } ?? self.missing("not enough samples yet")
         }
     }
@@ -108,6 +109,7 @@ extension WorkoutLiveNamespace {
             valueType: "Double"
         ) {
             guard let s = self.snapshot else { return self.missing() }
+            if s.withheldPedometerReadings?.paceFromPedometer == true { return AppleHealthWithheld.answer("The live pace") }
             return s.gradeAdjustedPaceSecPerKm.map { .double($0) } ?? self.missing("missing current pace or grade")
         }
     }
@@ -185,8 +187,8 @@ extension WorkoutLiveNamespace {
     /// a mid-workout call never decodes the whole archive. Called off the
     /// main actor. Uses the lightweight retrieval path (skips rrSeries; still
     /// loads workoutMetadata with recognizedRouteName + samples).
-    nonisolated private static func routeHistorySessions(named routeName: String, in archive: SessionArchive) -> [HRVSession] {
-        let recent = archive.store.entries
+    nonisolated private static func routeHistorySessions(named routeName: String, in archive: FactArchive) -> [HRVSession] {
+        let recent = archive.entries
             .filter { $0.sessionType == .workout }
             .sorted { $0.date > $1.date }
             .prefix(Self.routeHistoryScanLimit)
@@ -346,7 +348,7 @@ extension WorkoutLiveNamespace {
         guard self.snapshot != nil else {
             return .missing(reason: .notRecorded, detail: "no workout active")
         }
-        let samples = services.liveWorkoutBroker.currentSamples()
+        let samples = services.liveWorkoutFeed.samples()
         guard !samples.isEmpty else {
             return .missing(reason: .notRecorded, detail: "no samples captured yet")
         }

@@ -18,9 +18,9 @@ final class CauseDetectorTests: XCTestCase {
 
     private func createContext(
         rmssd: Double = 40.0,
-        stressIndex: Double = 150.0,
-        lfHfRatio: Double = 1.5,
-        dfaAlpha1: Double = 0.9,
+        stressIndex: Double? = 150.0,
+        lfHfRatio: Double? = 1.5,
+        dfaAlpha1: Double? = 0.9,
         pnn50: Double? = 15.0,
         isGoodReading: Bool = false,
         isExcellentReading: Bool = false,
@@ -448,6 +448,29 @@ final class CauseDetectorTests: XCTestCase {
             XCTAssertFalse(text.contains("blood sugar"), detected.explanation)
             XCTAssertFalse(text.contains("glucose"), detected.explanation)
         }
+    }
+
+    /// A reading with no LF/HF measured is no evidence the ratio was low:
+    /// the rule needs a measured ratio under 2.0, so it stays quiet.
+    func testDehydrationNeedsAMeasuredLFHF() {
+        let context = createContext(rmssd: 25.0, stressIndex: 210.0, lfHfRatio: nil)
+        let causes = MetricBasedCauseDetector().detectCauses(in: context)
+        XCTAssertFalse(causes.contains { $0.cause == "Dehydration or Fasting" }, "Got \(causes.map(\.cause))")
+    }
+
+    func testDehydrationStillFiresWithAMeasuredLowLFHF() {
+        let context = createContext(rmssd: 25.0, stressIndex: 210.0, lfHfRatio: 1.2)
+        let causes = MetricBasedCauseDetector().detectCauses(in: context)
+        XCTAssertTrue(causes.contains { $0.cause == "Dehydration or Fasting" }, "Got \(causes.map(\.cause))")
+    }
+
+    /// No stress index measured: none of the illness or stress rules that
+    /// read it fires, however low the RMSSD.
+    func testAMissingStressIndexFiresNoStressRule() {
+        let context = createContext(rmssd: 15.0, stressIndex: nil, lfHfRatio: 4.0)
+        let causes = MetricBasedCauseDetector().detectCauses(in: context)
+        let stressCauses = ["Very Low HRV with High Stress Index", "Low HRV with Elevated Stress Index", "Unidentified Stress", "Dehydration or Fasting"]
+        XCTAssertFalse(causes.contains { stressCauses.contains($0.cause) }, "Got \(causes.map(\.cause))")
     }
 
     // MARK: - Integration Tests

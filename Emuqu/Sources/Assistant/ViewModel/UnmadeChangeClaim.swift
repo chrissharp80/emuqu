@@ -38,10 +38,12 @@ enum UnmadeChangeClaim {
         return question.map { AffirmationReply.isExplicitYes(latest.text, question: $0) } ?? false
     }
 
-    /// Whether a tool's result says it did what it was asked: not refused,
-    /// and not waiting for the user's yes.
-    static func didChange(tool: String, resultJSON: String) -> Bool {
-        AssistantToolRunner.mutatingToolNames.contains(tool) && !resultJSON.contains("confirmation_required") && !resultJSON.contains("\"missingReason\"")
+    /// Whether a tool call changed what it was asked to: its action declares
+    /// a write for the call's operation (`FactResolverRegistry.write`), and
+    /// its result is neither a refusal nor a wait for the user's yes.
+    static func didChange(write: ActionWrite?, resultJSON: String) -> Bool {
+        guard write?.changesSomething ?? false else { return false }
+        return !resultJSON.contains("confirmation_required") && !resultJSON.contains("\"missingReason\"")
     }
 
     static let unmadeChangeReask = ChatTurn(role: .user, text: """

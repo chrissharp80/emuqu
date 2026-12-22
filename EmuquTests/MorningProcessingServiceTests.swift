@@ -24,7 +24,8 @@ final class MorningProcessingServiceTests: XCTestCase {
     private var windowSelector = WindowSelector()
     private var artifactDetector = ArtifactDetector()
     private var verification = Verification()
-    private var baselineTracker = BaselineTracker()
+    /// The baseline the pass reads, in the test's folder, never the app's.
+    private lazy var baselineTracker = BaselineTracker(baselineFile: archiveDirectory.appendingPathComponent("HRVBaseline.json"))
     /// Step 1 of the pass writes the beats to the raw-RR backup store: one
     /// in the test's folder, removed with it.
     private lazy var rawBackup = RawRRBackup(

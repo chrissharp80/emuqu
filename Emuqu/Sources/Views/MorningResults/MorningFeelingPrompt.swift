@@ -26,9 +26,9 @@ struct MorningFeelingPrompt: View {
 
     @State private var selected: Int?
     @State private var selectedTags: Set<MorningFeelingTag> = []
-    /// Pending commit, cancellable if the user taps another emoji before
-    /// the delay elapses. Used only for feelings ≥ 3 (no tagging path).
-    @State private var pendingCommit: DispatchWorkItem?
+    /// The 3-5 feeling waiting to auto-commit (`feelingAutoCommit`), nil
+    /// when none is. Feelings 1-2 take tags and wait for Done.
+    @State private var autoCommitValue: FeelingAutoCommit.Pick?
 
     /// Computed, not `static let`: the labels must follow an in-app language
     /// switch, and a stored static keeps the language it first resolved in.
@@ -56,13 +56,14 @@ struct MorningFeelingPrompt: View {
         .padding()
         .background(AppTheme.cardBackground)
         .cornerRadius(16)
+        // Swiping the sheet away inside the auto-commit second dismisses the
+        // prompt, which cancels the commit: the tap is not saved behind the
+        // user's back.
+        .feelingAutoCommit($autoCommitValue) { onSelect($0, []) }
         .onAppear {
             if let existing { selected = existing }
             if !existingTags.isEmpty { selectedTags = Set(existingTags) }
         }
-        // Swiping the sheet away inside the auto-commit second dismisses the
-        // prompt; the tap must not then be saved behind the user's back.
-        .onDisappear { pendingCommit?.cancel() }
     }
 
     private var promptTitle: some View {
@@ -104,7 +105,7 @@ struct MorningFeelingPrompt: View {
 
     private var skipFeelingButton: some View {
         Button {
-            pendingCommit?.cancel()
+            autoCommitValue = nil
             onSkip()
         } label: {
             Text(existing == nil ? String(localized: "Skip", bundle: LanguageManager.appBundle) : String(localized: "Cancel", bundle: LanguageManager.appBundle))
@@ -235,9 +236,9 @@ struct MorningFeelingPrompt: View {
 
     // MARK: - Commit flow
 
-    /// User tapped an emoji. For feelings 3–5, auto-commit after 1s
-    /// (cancellable if they re-tap a different one). For 1–2, reveal the
-    /// tag section and wait for explicit Done.
+    /// User tapped an emoji. Feelings 3–5 auto-commit 1 s after the pick
+    /// (`feelingAutoCommit`; another tap restarts it); 1–2 stop any waiting
+    /// commit, reveal the tag section and wait for explicit Done.
     private func tapFeeling(_ value: Int) {
         withAnimation(.easeOut(duration: 0.15)) {
             selected = value
@@ -246,21 +247,11 @@ struct MorningFeelingPrompt: View {
                 selectedTags = []
             }
         }
-        pendingCommit?.cancel()
-
-        if value >= 3 {
-            // Fast path: auto-commit after 1s, cancellable on re-tap.
-            let work = DispatchWorkItem {
-                onSelect(value, [])
-            }
-            pendingCommit = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
-        }
-        // For 1–2, no auto-commit — user must tap Done.
+        autoCommitValue = value >= 3 ? FeelingAutoCommit.Pick(value: value) : nil
     }
 
     private func commitExplicit() {
-        pendingCommit?.cancel()
+        autoCommitValue = nil
         guard let value = selected else { return }
         let tags = value <= 2 ? Array(selectedTags) : []
         onSelect(value, tags)

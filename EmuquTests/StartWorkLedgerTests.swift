@@ -15,20 +15,28 @@ final class StartWorkLedgerTests: XCTestCase {
         ownedCollector {
             RRCollector(
                 polarManager: PolarManager(), healthKit: HealthKitManager.forTests(),
-                archive: SessionArchive(directory: directory),
+                archive: SessionArchive(directory: directory.appendingPathComponent("Archive", isDirectory: true)),
+                rawBackup: RawRRBackup(directory: directory.appendingPathComponent(AppConfig.backupDirectoryName, isDirectory: true)),
+                baselineTracker: BaselineTracker(baselineFile: directory.appendingPathComponent("HRVBaseline.json")),
                 settingsManager: AppDependencies.current.app.settingsManager,
                 services: CollectorServices(.current)
             )
         }
     }
+    /// The host's recording state, put back in `tearDown`: `start()` saves a
+    /// workout record over it off the main thread.
+    private var hostRecordingState: HostDefaults?
 
     override func setUp() async throws {
         try await super.setUp()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        hostRecordingState = HostDefaults.setAside(HostDefaults.recordingState)
     }
 
     override func tearDown() async throws {
         defer { ownedCollector.release() }
+        WorkoutSessionLifecycle.recordingStateQueue.sync {}
+        hostRecordingState?.restore()
         try FileManager.default.removeItem(at: directory)
         try await super.tearDown()
     }
@@ -54,6 +62,24 @@ final class StartWorkLedgerTests: XCTestCase {
         await fulfillment(of: [liveExpectation(recorder.lifecycle)], timeout: TestTiming.s(10))
         XCTAssertNotNil(recorder.ticker.tickTimer)
         await recorder.stopAndWaitForHRR()
+    }
+
+    /// The preflight screen builds the stack ahead of the tap, once.
+    /// Building a `CLLocationManager` asks for nothing; only a start does.
+    func testPreparingAGPSStartBuildsTheLocationStackOnce() throws {
+        let recorder = makeRecorder()
+        XCTAssertNil(recorder.sensors.startedLocation)
+        recorder.prepareStart(for: .run)
+        let built = try XCTUnwrap(recorder.sensors.startedLocation)
+        recorder.prepareStart(for: .run)
+        XCTAssertTrue(recorder.sensors.startedLocation === built)
+    }
+
+    /// An indoor sport builds no GPS stack.
+    func testPreparingAnIndoorStartBuildsNoLocationStack() {
+        let recorder = makeRecorder()
+        recorder.prepareStart(for: .indoorBike)
+        XCTAssertNil(recorder.sensors.startedLocation)
     }
 
     /// Fulfilled when `startWork` turns live, observed through

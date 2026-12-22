@@ -410,7 +410,7 @@ struct AssistantChatView: View {
     /// stay warm for the actual send.
     private func prewarmAssistantContext() {
         Task.detached(priority: .userInitiated) {
-            _ = await dependencies.assistant.assistantContextSource.currentContext()
+            await dependencies.assistant.assistantContextSource.warmContext()
         }
     }
 

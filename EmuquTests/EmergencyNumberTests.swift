@@ -4,20 +4,20 @@ import XCTest
 
 /// The number Get Me Back's SOS button dials for each country and where the
 /// user is, and what it shows. Each expected number is the one the official source cited on
-/// `GetMeBackView.emergencyNumber(region:)` gives for rescue and an ambulance.
+/// `EmergencyNumberPolicy.emergencyNumber(region:)` gives for rescue and an ambulance.
 @MainActor
 final class EmergencyNumberTests: XCTestCase {
     func testNorthAmericaAndPhilippinesDial911() {
         for region in ["US", "CA", "MX", "AS", "GU", "PR", "VI", "PH"] {
-            XCTAssertEqual(GetMeBackView.emergencyNumber(region: region), "911", region)
+            XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(region: region), "911", region)
         }
     }
 
     /// Brazil's fire brigade (193) handles missing people, rescue in hostile
     /// terrain and injuries; 112 there reaches the military police.
     func testBrazilDialsFireBrigadeRescue() {
-        XCTAssertEqual(GetMeBackView.emergencyNumber(region: "BR"), "193")
-        XCTAssertEqual(GetMeBackView.emergencyNumbersShown(dialling: "193"), "193 / 112")
+        XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(region: "BR"), "193")
+        XCTAssertEqual(EmergencyNumberPolicy.emergencyNumbersShown(dialling: "193"), "193 / 112")
     }
 
     func testRegionalNumbers() {
@@ -26,16 +26,16 @@ final class EmergencyNumberTests: XCTestCase {
             "JP": "119", "KR": "119", "TW": "119", "CN": "120"
         ]
         for (region, number) in expected {
-            XCTAssertEqual(GetMeBackView.emergencyNumber(region: region), number, region)
+            XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(region: region), number, region)
         }
     }
 
     func testEverywhereElseDials112Alone() {
         for region in ["PL", "DE", "FR", "SE", "IN", "RU", "ZA"] {
-            XCTAssertEqual(GetMeBackView.emergencyNumber(region: region), "112", region)
+            XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(region: region), "112", region)
         }
-        XCTAssertEqual(GetMeBackView.emergencyNumber(region: nil), "112")
-        XCTAssertEqual(GetMeBackView.emergencyNumbersShown(dialling: "112"), "112")
+        XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(region: nil), "112")
+        XCTAssertEqual(EmergencyNumberPolicy.emergencyNumbersShown(dialling: "112"), "112")
     }
 
     // MARK: - Where the user is, not the Region setting
@@ -44,10 +44,10 @@ final class EmergencyNumberTests: XCTestCase {
     /// German Region in Japan dials Japan's 119: the country the user is in
     /// decides.
     func testCurrentCountryDecidesOverTheRegionSetting() {
-        XCTAssertEqual(GetMeBackView.emergencyNumber(currentCountry: "PT", region: "BR"), "112")
-        XCTAssertEqual(GetMeBackView.emergencyNumber(currentCountry: "JP", region: "DE"), "119")
-        XCTAssertEqual(GetMeBackView.emergencyNumber(currentCountry: "BR", region: "BR"), "193")
-        XCTAssertEqual(GetMeBackView.emergencyNumber(currentCountry: "US", region: "GB"), "911")
+        XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(currentCountry: "PT", region: "BR"), "112")
+        XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(currentCountry: "JP", region: "DE"), "119")
+        XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(currentCountry: "BR", region: "BR"), "193")
+        XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(currentCountry: "US", region: "GB"), "911")
     }
 
     /// With no idea where the user is, a national number such as 193, 119 or
@@ -55,10 +55,10 @@ final class EmergencyNumberTests: XCTestCase {
     /// routes to local emergency services, are dialled.
     func testUnknownLocationDialsANumberEveryPhoneRoutes() {
         for region in ["BR", "JP", "KR", "TW", "CN", "AU", "NZ", "GB", "IE", "HK", "DE", nil] {
-            XCTAssertEqual(GetMeBackView.emergencyNumber(currentCountry: nil, region: region), "112", region ?? "nil")
+            XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(currentCountry: nil, region: region), "112", region ?? "nil")
         }
         for region in ["US", "CA", "PH"] {
-            XCTAssertEqual(GetMeBackView.emergencyNumber(currentCountry: nil, region: region), "911", region)
+            XCTAssertEqual(EmergencyNumberPolicy.emergencyNumber(currentCountry: nil, region: region), "911", region)
         }
     }
 
@@ -71,26 +71,26 @@ final class EmergencyNumberTests: XCTestCase {
         )
         let near = CLLocation(latitude: 38.73, longitude: -9.14)
         let far = CLLocation(latitude: 39.72, longitude: -9.14)
-        XCTAssertEqual(GetMeBackView.countryCode(of: context, at: near), "PT")
-        XCTAssertNil(GetMeBackView.countryCode(of: context, at: far))
-        XCTAssertNil(GetMeBackView.countryCode(of: context, at: nil))
-        XCTAssertNil(GetMeBackView.countryCode(of: nil, at: near))
+        XCTAssertEqual(EmergencyNumberPolicy.countryCode(of: context, at: near), "PT")
+        XCTAssertNil(EmergencyNumberPolicy.countryCode(of: context, at: far))
+        XCTAssertNil(EmergencyNumberPolicy.countryCode(of: context, at: nil))
+        XCTAssertNil(EmergencyNumberPolicy.countryCode(of: nil, at: near))
     }
 
     /// An iPad or Mac has no phone and no Emergency SOS gesture: both alerts
     /// tell the user to call from a phone, and neither mentions the side
     /// button. An iPhone keeps the side-button fallback.
     func testDeviceThatCannotCallIsToldToCallFromAPhone() {
-        let phoneOnly = GetMeBackView.callFromAPhoneMessage(dialling: "193")
+        let phoneOnly = EmergencyNumberPolicy.callFromAPhoneMessage(dialling: "193")
         let messages = [
-            GetMeBackView.sosConfirmMessage(dialling: "193", canPlaceCalls: false),
-            GetMeBackView.dialFailedMessage(dialling: "193", canPlaceCalls: false)
+            EmergencyNumberPolicy.sosConfirmMessage(dialling: "193", canPlaceCalls: false),
+            EmergencyNumberPolicy.dialFailedMessage(dialling: "193", canPlaceCalls: false)
         ]
         for message in messages {
             XCTAssertEqual(message, phoneOnly)
             XCTAssertTrue(message.contains("193 / 112"))
         }
-        XCTAssertNotEqual(GetMeBackView.sosConfirmMessage(dialling: "193", canPlaceCalls: true), phoneOnly)
-        XCTAssertNotEqual(GetMeBackView.dialFailedMessage(dialling: "193", canPlaceCalls: true), phoneOnly)
+        XCTAssertNotEqual(EmergencyNumberPolicy.sosConfirmMessage(dialling: "193", canPlaceCalls: true), phoneOnly)
+        XCTAssertNotEqual(EmergencyNumberPolicy.dialFailedMessage(dialling: "193", canPlaceCalls: true), phoneOnly)
     }
 }

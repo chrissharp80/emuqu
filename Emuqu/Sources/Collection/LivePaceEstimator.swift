@@ -104,6 +104,19 @@ struct LivePaceEstimator: Equatable {
         return 1000 / speedMS
     }
 
+    /// Whether the current speed was measured from the iPhone pedometer's
+    /// distance: its own window, or the distance the screen shows while
+    /// `leadingDistance` (`WorkoutDistanceSource.leading`) is the pedometer's
+    /// or not known.
+    func measuredByPedometer(leadingDistance: WorkoutDistanceSource?) -> Bool {
+        guard let source else { return false }
+        switch source {
+        case .pedometer: return true
+        case .distance: return leadingDistance == .pedometer || leadingDistance == nil
+        case .footPod, .gpsDoppler, .gpsDistance: return false
+        }
+    }
+
     /// Whether the pedometer measures this sport's distance.
     static func countsSteps(_ sport: Sport) -> Bool {
         switch sport {

@@ -61,13 +61,43 @@ final class WorkoutVoiceCoachAlertTests: XCTestCase {
         XCTAssertEqual(strapDropMessage(wristHeartRateLive: false), "Strap just went quiet — check its fit and battery.")
     }
 
+    /// The line naming the Watch says its heart rate is arriving, which a
+    /// provider that may train on its input is not told; the other line is
+    /// shown to it while the strap and GPS measured everything.
+    func testTheStrapDropLineNamingTheWatchIsNotSharedWithATrainingProvider() {
+        XCTAssertEqual(strapDrop(wristHeartRateLive: true)?.sharedWithoutAppleHealth, false)
+        XCTAssertEqual(strapDrop(wristHeartRateLive: false)?.sharedWithoutAppleHealth, true)
+    }
+
+    /// The coach's recent cues carry the engine's mark.
+    func testTheRecentCuesCarryTheSharingMark() {
+        let rule = WorkoutTriggerEngine.Rule(
+            id: "a1", tier: .silent, cooldown: 60, condition: { _ in true }, message: { _ in "α1 line" }, reads: { _ in [] }
+        )
+        let coach = makeCoach(engine: WorkoutTriggerEngine(rules: [rule]), alertHaptic: { _ in })
+        coach.tick(context: makeContext()) { [] }
+        XCTAssertEqual(coach.recentCoachCues().map(\.sharedWithoutAppleHealth), [true])
+    }
+
     /// The message the strap-drop rule gives when the strap is connected on
     /// one workout second and gone on the next.
     private func strapDropMessage(wristHeartRateLive: Bool) -> String? {
+        strapDrop(wristHeartRateLive: wristHeartRateLive)?.message
+    }
+
+    /// The strap-drop event, marked by what the strap and GPS measured.
+    private func strapDrop(wristHeartRateLive: Bool) -> WorkoutTriggerEngine.Event? {
         let engine = WorkoutTriggerEngine(rules: WorkoutTriggerEngine.equipmentAndProgressRules())
+        let strapAndGPS = LiveReadingSources(
+            heartRate: LiveHeartRateSources(currentFromWatch: false, peakFromWatch: false, averageIncludesWatch: false),
+            distance: LiveDistanceSources(current: .gps, paceFromPedometer: false, rowsIncludePedometer: false), cadenceFromFootPod: false,
+            heartRateProfileFromAppleHealth: false, routeFromAppleHealth: false, pastFiguresFromAppleHealth: false
+        ).withheld
         _ = engine.evaluate(context: makeContext(elapsedSeconds: 600, strapConnected: true, wristHeartRateLive: wristHeartRateLive))
-        let fired = engine.evaluate(context: makeContext(elapsedSeconds: 601, strapConnected: false, wristHeartRateLive: wristHeartRateLive))
-        return fired.first { $0.ruleID == "equipment.strapDown" }?.message
+        let fired = engine.evaluate(
+            context: makeContext(elapsedSeconds: 601, strapConnected: false, wristHeartRateLive: wristHeartRateLive), withheld: { strapAndGPS }
+        )
+        return fired.first { $0.ruleID == "equipment.strapDown" }
     }
 
     // MARK: - Helpers
@@ -80,7 +110,8 @@ final class WorkoutVoiceCoachAlertTests: XCTestCase {
         let settingsManager = services.settingsManager
         return WorkoutVoiceCoach(
             settingsProvider: { settingsManager.settings }, activeRoute: services.activeRouteSession,
-            ambientLocation: services.ambientLocationService, engine: engine, alertHaptic: alertHaptic
+            ambientLocation: services.ambientLocationService, haptics: services.hapticCuePlayer, engine: engine,
+            alertHaptic: alertHaptic
         )
     }
 
@@ -89,7 +120,7 @@ final class WorkoutVoiceCoachAlertTests: XCTestCase {
     }
 
     private func alertRule(_ id: String, _ tier: WorkoutTriggerEngine.Tier) -> WorkoutTriggerEngine.Rule {
-        WorkoutTriggerEngine.Rule(id: id, tier: tier, cooldown: 60, condition: { _ in true }, message: { _ in id })
+        WorkoutTriggerEngine.Rule(id: id, tier: tier, cooldown: 60, condition: { _ in true }, message: { _ in id }, reads: { _ in [] })
     }
 
     /// A context the always-true test rules ignore; the strap-drop test sets

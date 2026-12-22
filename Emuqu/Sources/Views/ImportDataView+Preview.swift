@@ -90,19 +90,19 @@ extension ImportDataView {
         .buttonStyle(.zen(AppTheme.primary))
         // Not while a file is read, analysed or a batch is saved: a new pick
         // would reset the preview under the running work.
-        .disabled(isImporting || isAnalyzing || isSavingBatch)
+        .disabled(viewModel.isImporting || viewModel.isAnalyzing || viewModel.isSavingBatch)
         .accessibilityIdentifier("import.selectFile")
     }
 
     private var importSectionLabel: some View {
         HStack {
-            if isImporting {
+            if viewModel.isImporting {
                 ProgressView()
                     .tint(.white)
             } else {
                 Image(systemName: "folder.badge.plus")
             }
-            Text(isImporting ? String(localized: "Importing...", bundle: LanguageManager.appBundle) : String(localized: "Select File", bundle: LanguageManager.appBundle))
+            Text(viewModel.isImporting ? String(localized: "Importing...", bundle: LanguageManager.appBundle) : String(localized: "Select File", bundle: LanguageManager.appBundle))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
@@ -116,11 +116,11 @@ extension ImportDataView {
             singleFileInfoRows(result)
             recordingDatePicker(result)
             Divider()
-            Button(action: startAnalysis) {
+            Button { viewModel.startAnalysis() } label: {
                 analyzeButtonLabel
             }
             .buttonStyle(.zen(AppTheme.sage))
-            .disabled(isAnalyzing || (result.recordingDate == nil && importRecordingDate == nil))
+            .disabled(viewModel.isAnalyzing || (result.recordingDate == nil && viewModel.importRecordingDate == nil))
         }
         .padding()
         .background(AppTheme.cardBackground)
@@ -165,12 +165,12 @@ extension ImportDataView {
 
     private var analyzeButtonLabel: some View {
         HStack {
-            if isAnalyzing {
+            if viewModel.isAnalyzing {
                 ProgressView().tint(.white)
             } else {
                 Image(systemName: "waveform.path.ecg")
             }
-            Text(isAnalyzing
+            Text(viewModel.isAnalyzing
                 ? String(localized: "Analyzing...", bundle: LanguageManager.appBundle)
                 : String(localized: "Analyze Data", bundle: LanguageManager.appBundle))
         }
@@ -191,7 +191,7 @@ extension ImportDataView {
                 Text(message).font(.caption).foregroundColor(AppTheme.textSecondary)
             }
             Spacer()
-            Button { errorMessage = nil } label: {
+            Button { viewModel.errorMessage = nil } label: {
                 Image(systemName: "xmark.circle.fill").foregroundColor(AppTheme.textTertiary)
             }
             .accessibilityLabel(String(localized: "Close", bundle: LanguageManager.appBundle))
@@ -205,7 +205,7 @@ extension ImportDataView {
 
     func eliteHRVPreviewSection(_ result: RRDataImporter.EliteHRVSummaryResult) -> some View {
         // Sessions the archive doesn't hold yet, worked out once at parse time.
-        let newSessions = eliteNewSessions
+        let newSessions = viewModel.eliteNewSessions
         let alreadyImportedCount = result.sessions.count - newSessions.count
         return VStack(alignment: .leading, spacing: 16) {
             loadedHeader(String(localized: "Elite HRV Summary Loaded", bundle: LanguageManager.appBundle))
@@ -242,12 +242,6 @@ extension ImportDataView {
             }
         }
     }
-
-    private func startFlowImport() { Task { await importAllFlowHRVSessions() } }
-
-    private func startEliteImport() { Task { await importAllEliteHRVSessions() } }
-
-    private func startAnalysis() { Task { await analyzeImportedData() } }
 
     /// The green check + title shown at the top of every loaded-file preview.
     private func loadedHeader(_ title: String) -> some View {
@@ -311,18 +305,18 @@ extension ImportDataView {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         } else {
-            Button(action: startEliteImport) {
+            Button { viewModel.startEliteImport() } label: {
                 eliteImportButtonLabel(newSessions.count)
             }
             .buttonStyle(.zen(AppTheme.sage))
-            .disabled(isSavingBatch)
+            .disabled(viewModel.isSavingBatch)
         }
     }
 
     @ViewBuilder
     private func eliteImportButtonLabel(_ count: Int) -> some View {
         HStack {
-            if isSavingBatch {
+            if viewModel.isSavingBatch {
                 ProgressView().tint(.white)
                 importingProgressText
             } else {
@@ -332,6 +326,14 @@ extension ImportDataView {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
+    }
+
+    func formatDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = LanguageManager.appLocale
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
     }
 
     func formatDateRange(_ start: Date, _ end: Date) -> String {
@@ -347,7 +349,7 @@ extension ImportDataView {
     /// Reads the new-session list worked out at parse time: `body` must not
     /// log or walk the archive, since each would run on every render.
     func flowHRVPreviewSection(_ result: RRDataImporter.FlowHRVMultiSessionResult) -> some View {
-        let newSessions = flowNewSessions
+        let newSessions = viewModel.flowNewSessions
         let alreadyImportedCount = result.sessions.count - newSessions.count
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
@@ -405,16 +407,16 @@ extension ImportDataView {
 
     @ViewBuilder
     private var recordingDateControl: some View {
-        if let chosen = importRecordingDate {
+        if let chosen = viewModel.importRecordingDate {
             DatePicker(
                 String(localized: "Recorded", bundle: LanguageManager.appBundle),
-                selection: Binding(get: { chosen }, set: { importRecordingDate = $0 }),
+                selection: Binding(get: { chosen }, set: { viewModel.importRecordingDate = $0 }),
                 in: ...Date(),
                 displayedComponents: [.date, .hourAndMinute]
             )
         } else {
             Button(String(localized: "Set when it was recorded", bundle: LanguageManager.appBundle)) {
-                importRecordingDate = Date()
+                viewModel.importRecordingDate = Date()
             }
         }
     }
@@ -489,18 +491,18 @@ extension ImportDataView {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         } else {
-            Button(action: startFlowImport) {
+            Button { viewModel.startFlowImport() } label: {
                 flowImportButtonLabel(newSessions.count)
             }
             .buttonStyle(.zen(AppTheme.sage))
-            .disabled(isSavingBatch)
+            .disabled(viewModel.isSavingBatch)
         }
     }
 
     @ViewBuilder
     private func flowImportButtonLabel(_ count: Int) -> some View {
         HStack {
-            if isSavingBatch {
+            if viewModel.isSavingBatch {
                 ProgressView().tint(.white)
                 analyzingProgressText
             } else {
@@ -515,7 +517,7 @@ extension ImportDataView {
     /// "Analyzing 3/40…" — blank until the batch reports its first tick.
     @ViewBuilder
     private var analyzingProgressText: some View {
-        if let progress = batchImportProgress {
+        if let progress = viewModel.batchImportProgress {
             Text(String(localized: "Analyzing \(progress.current)/\(progress.total)...", bundle: LanguageManager.appBundle))
         }
     }
@@ -523,7 +525,7 @@ extension ImportDataView {
     /// "Importing 3/40…" — the Elite path's counterpart.
     @ViewBuilder
     private var importingProgressText: some View {
-        if let progress = batchImportProgress {
+        if let progress = viewModel.batchImportProgress {
             Text(String(localized: "Importing \(progress.current)/\(progress.total)...", bundle: LanguageManager.appBundle))
         }
     }
@@ -533,7 +535,7 @@ extension ImportDataView {
     var importStatusSection: some View {
         HStack {
             importSpinner
-            Text(importStatusMessage.isEmpty ? String(localized: "Processing...", bundle: LanguageManager.appBundle) : importStatusMessage)
+            Text(viewModel.importStatusMessage.isEmpty ? String(localized: "Processing...", bundle: LanguageManager.appBundle) : viewModel.importStatusMessage)
                 .font(.subheadline.bold())
                 .foregroundColor(AppTheme.textPrimary)
             Spacer()
@@ -546,7 +548,7 @@ extension ImportDataView {
 
     @ViewBuilder
     private var importSpinner: some View {
-        if isImporting || isAnalyzing || isSavingBatch {
+        if viewModel.isImporting || viewModel.isAnalyzing || viewModel.isSavingBatch {
             ProgressView()
                 .scaleEffect(0.8)
         }
@@ -555,9 +557,9 @@ extension ImportDataView {
     /// Dismisses the status line once nothing is running.
     @ViewBuilder
     private var clearStatusButton: some View {
-        if !isImporting, !isAnalyzing, !isSavingBatch, !importStatusMessage.isEmpty {
+        if !viewModel.isImporting, !viewModel.isAnalyzing, !viewModel.isSavingBatch, !viewModel.importStatusMessage.isEmpty {
             Button {
-                importStatusMessage = ""
+                viewModel.importStatusMessage = ""
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundColor(AppTheme.textTertiary)
@@ -566,15 +568,4 @@ extension ImportDataView {
         }
     }
 
-    /// Import detail (file sizes, archive ids, duplicate checks) for the
-    /// debug log only — it is English diagnostic text, not screen copy.
-    func log(_ message: String) {
-        debugLog("[Import] \(message)")
-    }
-
-    /// The localized status line on screen, also written to the debug log.
-    func updateStatus(_ message: String) {
-        importStatusMessage = message
-        log(message)
-    }
 }

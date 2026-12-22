@@ -112,7 +112,7 @@ def iter_swift_strings(source: str) -> Iterable[tuple[int, str, int, int]]:
     appear inside prose blocks shift the pairing again. The scanner ends up an
     odd number of quotes out of phase, and what it extracts from that point is
     the CODE BETWEEN the literals instead of the prose inside them — in
-    `HelpScienceCatalog.swift` the "string" such a regex finds at
+    `HelpScienceCatalog+TrainingLoad.swift` the "string" such a regex finds at
     line 217 is `'),\\n   .warning('`. Measured, that leaves 143,581 of the
     155,018 characters inside multi-line literals — 93%, across 31 files —
     never handed to the pattern matcher, including every one of the app's
@@ -561,7 +561,7 @@ def translated_claim_patterns(repo_root: Path) -> list[tuple[re.Pattern[str], st
 
     The list is read from `LEXICON_PATH`, and each concept it names from
     whichever file of the lexicon family (`MedicalTermLexicon*.swift`) defines
-    it: the lexicon is split across files to meet length budgets.
+    it.
     """
     source = (repo_root / LEXICON_PATH).read_text(encoding="utf-8")
     family = "\n".join(

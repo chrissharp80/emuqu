@@ -85,6 +85,13 @@ struct DashboardV2View: View {
     /// `daysCollected` on appear; flips on once and stays flipped.
     private static let day14ShownKey = "dashboard.day14TransitionShown"
     @State var day14BloomActive: Bool = false
+    /// The verdict the day-14 toast names, set when the celebration starts;
+    /// `runDay14Celebration` plays it and clears it.
+    @State var day14Verdict: ScoreVerdict?
+    /// The toast lands just after the bloom starts.
+    private static let day14ToastDelayNanoseconds: UInt64 = 300_000_000
+    /// The bloom ends this long after the toast.
+    private static let day14BloomAfterToastNanoseconds: UInt64 = 500_000_000
     /// The no-Health-data notice stays dismissed. It came back on every
     /// launch, and for a strap user without an Apple Watch it never stops
     /// being true.
@@ -291,6 +298,7 @@ struct DashboardV2View: View {
     private var dashboardTopSentinel: some View {
         Color.clear.frame(height: 0).id("dashboardTopHidden")
             .onAppear { onDashboardAppear() }
+            .task(id: day14Verdict) { await runDay14Celebration() }
             .modifier(ReviewPromptOnReveal(revealedScore: revealedScore, isActive: isActive, baselineNights: baselineNights))
             .onReceive(NotificationCenter.default.publisher(for: .pendingScoreChangeWritten)) {
                 applyPendingScoreChange($0)
@@ -338,16 +346,22 @@ struct DashboardV2View: View {
               let v = verdict else { return }
         UserDefaults.standard.set(true, forKey: Self.day14ShownKey)
         day14BloomActive = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            toast = ToastPayload(
-                glyph: "sparkles",
-                message: String(localized: "Your baseline is set. Today: \(v.localizedWord).", bundle: LanguageManager.appBundle),
-                tint: v.color
-            )
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            day14BloomActive = false
-        }
+        day14Verdict = v
+    }
+
+    /// The day-14 toast, then the bloom's end, on the view's own task: a
+    /// dashboard that goes away cancels the waits, and the bloom still ends.
+    private func runDay14Celebration() async {
+        guard let v = day14Verdict else { return }
+        await sleepQuietly(Self.day14ToastDelayNanoseconds, context: "Dashboard.day14Toast")
+        toast = ToastPayload(
+            glyph: "sparkles",
+            message: String(localized: "Your baseline is set. Today: \(v.localizedWord).", bundle: LanguageManager.appBundle),
+            tint: v.color
+        )
+        await sleepQuietly(Self.day14BloomAfterToastNanoseconds, context: "Dashboard.day14Bloom")
+        day14BloomActive = false
+        day14Verdict = nil
     }
 
     /// Gate the banner spring on Reduce Motion. A notice for a session
@@ -524,7 +538,7 @@ struct DashboardV2View: View {
             recentSessions: sessions,
             temperatureUnit: settingsManager.settings.temperatureUnit,
             typicalSleepHours: settingsManager.settings.typicalSleepHours,
-            userAge: ageFromBirthday(settingsManager.settings.birthday),
+            userAge: RecoveryScoreCalculator.ScoringConfiguration(for: source, settings: settingsManager.settings).userAge,
             onAdjust: { saveSleepBoundaries($0, for: source) }
         )
     }
