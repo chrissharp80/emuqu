@@ -32,14 +32,6 @@ extension PDFReportGenerator {
         return items
     }
 
-    /// A wrist-temperature DEVIATION in the user's unit: °F converts with
-    /// ×9/5 and no +32 offset, because it is a difference, not a reading.
-    func wristTemperatureDeviationLabel(_ celsiusDelta: Double, fractionDigits: Int) -> String {
-        let fahrenheit = settingsProvider().temperatureUnit == .fahrenheit
-        let value = fahrenheit ? celsiusDelta * 9 / 5 : celsiusDelta
-        return String(format: "%+.\(fractionDigits)f\(fahrenheit ? "°F" : "°C")", locale: LanguageManager.appLocale, value)
-    }
-
     private func wristTemperatureBox(_ vitals: VitalsData) -> (String, String, UIColor)? {
         let title = String(localized: "Wrist Temp", bundle: LanguageManager.appBundle)
         if vitals.wristTemperatureLacksBaseline { return (title, "—", .darkGray) }
@@ -49,19 +41,22 @@ extension PDFReportGenerator {
         // Wrist temp is a DELTA from baseline, so convert with ×9/5 and
         // no +32 offset (matches SleepDetailV2View). The color threshold
         // stays on the raw °C delta — it's physiological, not display.
-        let label = wristTemperatureDeviationLabel(temp, fractionDigits: 1)
+        let label = wristTemperatureLabel(temp, unit: settingsProvider().temperatureUnit)
         let color: UIColor = abs(temp) > 0.5 ? UIColor(red: 0.8, green: 0.5, blue: 0.3, alpha: 1) : .darkGray
         return (title, label, color)
     }
 }
 
+// Page 1 prints each value with the digits its deep-dive row prints it with
+// (`reportNumber`), so the two pages never disagree at a band edge.
+//
 // File-scope helpers: each touches no instance state, including the
 // computed properties, and calls nothing on the type, so none needs to be a
 // method.
 
 private func respiratoryRateBox(_ vitals: PDFReportGenerator.VitalsData) -> (String, String, UIColor)? {
     guard let rr = vitals.respiratoryRate else { return nil }
-    var label = reportBreathsPerMinute(rr)
+    var label = reportBreathsPerMinute(rr, keeping: { DeepDiveReportRenderer.respiratoryRateInterpretation(rr: $0, vitals: vitals, bundle: LanguageManager.appBundle) })
     if let baseline = vitals.respiratoryRateBaseline {
         let diff = rr - baseline
         if abs(diff) > 0.5 {
@@ -77,7 +72,7 @@ private func respiratoryRateBox(_ vitals: PDFReportGenerator.VitalsData) -> (Str
 
 private func oxygenSaturationBox(_ vitals: PDFReportGenerator.VitalsData) -> (String, String, UIColor)? {
     guard let spo2 = vitals.oxygenSaturation else { return nil }
-    var label = String(format: "%.0f%%", locale: LanguageManager.appLocale, spo2)
+    var label = "\(reportNumber(spo2, fractionDigits: 0, keeping: { oxygenSaturationReading($0, bundle: LanguageManager.appBundle) }))%"
     if let spo2Min = vitals.oxygenSaturationMin {
         label += String(format: " (min %.0f%%)", locale: LanguageManager.appLocale, spo2Min)
     }
@@ -87,6 +82,6 @@ private func oxygenSaturationBox(_ vitals: PDFReportGenerator.VitalsData) -> (St
 
 private func restingHeartRateBox(_ vitals: PDFReportGenerator.VitalsData) -> (String, String, UIColor)? {
     guard let rhr = vitals.restingHeartRate else { return nil }
-    let label = String(format: "%.0f bpm", locale: LanguageManager.appLocale, rhr)
+    let label = "\(reportNumber(rhr, fractionDigits: 0, keeping: { restingHRRangeText($0, bundle: LanguageManager.appBundle) })) bpm"
     return (String(localized: "Resting HR", bundle: LanguageManager.appBundle), label, .darkGray)
 }

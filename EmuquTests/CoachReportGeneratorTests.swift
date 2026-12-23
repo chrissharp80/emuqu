@@ -59,7 +59,8 @@ final class CoachReportGeneratorTests: XCTestCase {
             units: .metric,
             userMaxHR: 185,
             userRestingHR: 48,
-            hrrBaseline: .stop
+            hrrBaseline: .stop,
+            workoutLoad: 0
         )
 
         XCTAssertFalse(summary.isEmpty)
@@ -79,7 +80,8 @@ final class CoachReportGeneratorTests: XCTestCase {
             units: .metric,
             userMaxHR: 185,
             userRestingHR: 48,
-            hrrBaseline: .stop
+            hrrBaseline: .stop,
+            workoutLoad: 0
         )
 
         XCTAssertTrue(summary.contains("nothing to report on"))
@@ -111,7 +113,8 @@ final class CoachReportGeneratorTests: XCTestCase {
             units: units,
             userMaxHR: 185,
             userRestingHR: 48,
-            hrrBaseline: .stop
+            hrrBaseline: .stop,
+            workoutLoad: 0
         )
     }
 
@@ -167,5 +170,22 @@ final class CoachReportGeneratorTests: XCTestCase {
             alpha1: 0.75,
             mets: 9.5
         )
+    }
+
+    /// The reported walk: −12 saved at Stop, before it counted, and an hrTSS
+    /// of 44. The email's tomorrow reads the balance with the walk in it, the
+    /// one the PDF's "For tomorrow" reads.
+    func testTomorrowReadsTheBalanceWithTheWorkoutCounted() throws {
+        var session = HRVSession(startDate: Date(timeIntervalSince1970: 1_797_960_000), sessionType: .workout)
+        session.trainingSnapshot = TrainingContext(atl: 44, ctl: 32, tsb: -12, yesterdayTrimp: 0, vo2Max: nil, daysSinceHardWorkout: nil, recentWorkouts: nil)
+        let counted = CoachReportGenerator.tomorrowParagraph(session: session, workoutLoad: 44)
+        let after = TrainingLoadSeries.afterWorkout(try XCTUnwrap(session.trainingSnapshot), load: 44)
+        XCTAssertEqual(counted, CoachReportGenerator.tomorrowParagraph(session: withSnapshot(session, after), workoutLoad: 0))
+    }
+
+    private func withSnapshot(_ session: HRVSession, _ point: TrainingLoadSeries.Point) -> HRVSession {
+        var copy = session
+        copy.trainingSnapshot = TrainingContext(atl: point.atl, ctl: point.ctl, tsb: point.tsb, yesterdayTrimp: 0, vo2Max: nil, daysSinceHardWorkout: nil, recentWorkouts: nil)
+        return copy
     }
 }

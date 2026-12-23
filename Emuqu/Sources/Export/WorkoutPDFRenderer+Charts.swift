@@ -67,9 +67,8 @@ extension WorkoutPDFRenderer {
         // sits inside the plot.
         let minY = max(40.0, (points.map(\.1).min() ?? 60) - 10)
         let maxY = max(minY + 20, (points.map(\.1).max() ?? 150) + 10)
-        let minX = 0.0
-        let maxX = points.map(\.0).max() ?? 1.0
-        let plot = rect.insetBy(dx: 30, dy: 10)
+        let (minX, maxX) = (0.0, points.map(\.0).max() ?? 1.0)
+        let plot = rect.inset(by: UIEdgeInsets(top: 10, left: 30, bottom: 22, right: 30))
         func px(_ x: Double) -> CGFloat { plot.minX + CGFloat((x - minX) / max(1, maxX - minX)) * plot.width }
         func py(_ y: Double) -> CGFloat { plot.maxY - CGFloat((y - minY) / max(1, maxY - minY)) * plot.height }
         ctx.saveGState()
@@ -78,6 +77,7 @@ extension WorkoutPDFRenderer {
         drawHRCurve(ctx: ctx, curve: curve, px: px, py: py)
         ctx.restoreGState()
         drawHRYAxisTicks(plot: plot, minY: minY, maxY: maxY, py: py)
+        drawMinuteTicks(plot: plot, maxSeconds: maxX, px: px)
     }
     /// (seconds, bpm) for every sample with a heart rate, bucket-averaged
     /// down to at most about `maxPDFPoints`, in runs (`downsampledRuns`).
@@ -129,11 +129,39 @@ extension WorkoutPDFRenderer {
     }
     func drawHRYAxisTicks(plot: CGRect, minY: Double, maxY: Double, py: (Double) -> CGFloat) {
         // Y axis ticks
-        let ticks = stride(from: Double(Int(minY / 25.0) * 25), through: maxY, by: 25.0)
-        for t in ticks {
+        for t in Self.hrAxisTicks(minY: minY, maxY: maxY) {
             drawText("\(Int(t))", at: CGPoint(x: plot.minX - 22, y: py(t) - 5), font: report.config.captionFont, color: report.config.textTertiary)
         }
     }
+    /// Every 25 bpm inside the plotted range: a tick below `minY` would be
+    /// drawn under the chart, on the heading that follows it.
+    static func hrAxisTicks(minY: Double, maxY: Double) -> [Double] {
+        let step = 25.0
+        let first = (minY / step).rounded(.up) * step
+        guard first <= maxY else { return [] }
+        return Array(stride(from: first, through: maxY, by: step))
+    }
+
+    /// Whole-minute marks along a time axis that starts at 0 s, at the
+    /// smallest of 1, 2, 5, 10, 15, 20, 30 or 60 minutes that gives at most
+    /// `maxMinuteTicks` of them.
+    static func minuteTicks(maxSeconds: Double) -> [Double] {
+        let steps = [1.0, 2, 5, 10, 15, 20, 30, 60]
+        let minutes = max(0, maxSeconds) / 60
+        let step = steps.first { (minutes / $0).rounded(.down) + 1 <= Double(maxMinuteTicks) } ?? 60
+        return Array(stride(from: 0, through: minutes, by: step)).map { $0 * 60 }
+    }
+
+    /// The most minute marks a time axis carries before they crowd.
+    static let maxMinuteTicks = 8
+
+    /// Minute labels under a time axis.
+    func drawMinuteTicks(plot: CGRect, maxSeconds: Double, px: (Double) -> CGFloat) {
+        for seconds in Self.minuteTicks(maxSeconds: maxSeconds) {
+            drawText("\(Int(seconds / 60))", at: CGPoint(x: px(seconds) - 4, y: plot.maxY + 3), font: report.config.captionFont, color: report.config.textTertiary)
+        }
+    }
+
     /// Panel background plus its hairline border — the same frame every chart
     /// on these pages draws before plotting anything.
     func fillChartFrame(_ rect: CGRect) {
@@ -162,7 +190,8 @@ extension WorkoutPDFRenderer {
         drawAlpha1Grid(ctx: ctx, plot: plot, minY: minY, maxY: maxY, py: py)
         drawAlpha1Thresholds(ctx: ctx, plot: plot, py: py)
         strokeAlpha1Curve(ctx: ctx, curve: curve, px: px, py: py)
-        drawText(String(localized: "Seconds from start", bundle: LanguageManager.appBundle), at: CGPoint(x: plot.midX - 40, y: plot.maxY + 6), font: report.config.captionFont, color: report.config.textTertiary)
+        drawMinuteTicks(plot: plot, maxSeconds: points.map(\.0).max() ?? 0, px: px)
+        drawText(String(localized: "Minutes from start", bundle: LanguageManager.appBundle), at: CGPoint(x: plot.midX - 40, y: plot.maxY + 13), font: report.config.captionFont, color: report.config.textTertiary)
     }
     /// α1 series, bucket-averaged down to at most about `maxPDFPoints`, in
     /// runs (`downsampledRuns`): a stretch whose α1 was cleared stays open.

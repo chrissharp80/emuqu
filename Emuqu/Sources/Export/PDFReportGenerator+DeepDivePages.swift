@@ -42,7 +42,7 @@ extension PDFReportGenerator {
         var y = y
         if inputs.sections.contains(.trainingLoad), let training = inputs.trainingContext {
             y = sections.ensureSpace(needed: 100, y: y, pageNumber: &pageNumber, context: context, pageRect: pageRect)
-            y = deepDive.drawDeepTrainingAnalysis(training: training, pageNumber: &pageNumber, yPosition: y, in: context, pageRect: pageRect)
+            y = deepDive.drawDeepTrainingAnalysis(training: training, moment: reportLoadMoment(live: inputs.adviceLiveLoad), pageNumber: &pageNumber, yPosition: y, in: context, pageRect: pageRect)
         }
 
         if inputs.sections.contains(.vitals), let vitalsData = inputs.vitals, vitalsData.hasAnyData {

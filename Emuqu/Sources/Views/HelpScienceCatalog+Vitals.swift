@@ -20,7 +20,7 @@ extension HelpScienceCatalog {
                     .keyValue([
                         (label: "Respiratory Rate", value: "Breaths per minute during sleep. Typical during sleep: 12-18. More than 2 above your 7-day baseline is a notable deviation."),
                         (label: "Blood Oxygen (SpO2)", value: "The average of your readings over the 24 hours before the recording ends. Typical range: 95-100%. Sustained readings below 95% are worth raising with a clinician."),
-                        (label: "Wrist Temperature", value: "Actual temperature with deviation from your 7-day baseline. More than 0.5°C above baseline is a notable deviation."),
+                        (label: "Wrist Temperature", value: "Actual temperature with deviation from your 7-day baseline. More than 0.5°C (0.9°F) above baseline is a notable deviation."),
                         (label: "Resting Heart Rate", value: "Your overnight heart rate from the strap's analysis window, or Apple's resting heart rate when there's no strap recording. Elevated relative to your baseline often accompanies incomplete recovery.")
                     ]),
                     .heading("When Two Signals Move Together"),

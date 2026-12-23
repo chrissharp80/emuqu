@@ -35,8 +35,13 @@ enum WorkoutLoadRestingHR {
     private static let lastAppleValue = OSAllocatedUnfairLock<(value: Double, at: Date)?>(initialState: stored())
 
     static var anchors: TrainingLoadSeries.HeartRateAnchors {
-        let settings = AppDependencies.current.app.settingsManager.settingsSnapshot
-        return .resolve(
+        anchors(for: AppDependencies.current.app.settingsManager.settingsSnapshot)
+    }
+
+    /// The anchors for `settings`, with the latest Apple resting HR kept
+    /// here: what a report captures with the rest of its profile.
+    static func anchors(for settings: UserSettings) -> TrainingLoadSeries.HeartRateAnchors {
+        .resolve(
             appleRestingHR: currentAppleValue(),
             settingRestingHR: settings.effectiveRestingHR,
             settingMaxHR: settings.effectiveMaxHR,

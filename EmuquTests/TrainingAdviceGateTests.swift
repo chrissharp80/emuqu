@@ -201,7 +201,10 @@ final class TrainingAdviceGateTests: XCTestCase {
             night.scoreBreakdown = strongBreakdown(composite: scenario.recovery)
             let report = HolisticDailyReport(
                 workoutSession: workout, summarizedWorkouts: [workout], overnightSession: night,
-                userMaxHR: 190, userRestingHR: 50, userLTHR: 168, userBodyWeightKg: 75, units: .metric, hrrBaseline: .stop,
+                userMaxHR: 190, userRestingHR: 50, userLTHR: 168,
+                anchorSources: HeartRateAnchorSources(maxHR: .entered, restingHR: .entered, lthr: .entered),
+                loadAnchors: TrainingLoadSeries.HeartRateAnchors(restingHR: 50, maxHR: 190, lthr: 168),
+                userBodyWeightKg: 75, units: .metric, hrrBaseline: .stop,
                 sleepSchedule: SleepSchedule(bedtimeHour: 22, bedtimeMinute: 0, sleepHours: 8.0)
             )
             assertNoPush([report.combinedReadinessScore().tier], "Workout report tier, \(scenario.name)")

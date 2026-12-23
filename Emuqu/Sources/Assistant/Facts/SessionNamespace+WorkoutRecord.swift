@@ -60,6 +60,7 @@ extension SessionNamespace {
             "hr_tss": .from(meta?.hrTSS),
             "power_tss": .from(meta?.powerTSS),
             "decoupling_percent": .from(meta?.decouplingPercent),
+            "decoupling_measures_drift": .from(meta.flatMap { $0.decouplingPercent == nil ? nil : $0.decouplingMeasuresDrift }),
             "efficiency_factor": .from(meta?.efficiencyFactor),
             "average_power_w": .from(meta?.averagePowerWatts),
             "normalized_power_w": .from(meta?.normalizedPowerWatts),
@@ -113,9 +114,13 @@ extension SessionNamespace {
                 out["hrr_peak_hr_bpm"] = .integer(peak)
             }
         }
-        if let two = hrr?.bestAtTwoMinutes {
+        if let two = hrr?.recoveryAtTwoMinutes {
             out["hrr_2min_drop_bpm"] = .integer(two.drop)
             if let peak = two.sessionPeakHR { out["hrr_2min_drop_from_peak_bpm"] = .integer(peak - two.hr) }
+        } else if let two = hrr?.bestAtTwoMinutes {
+            // Moving again after the first minute: the rate, not a drop.
+            out["hrr_2min_heart_rate_bpm"] = .integer(two.hr)
+            out["hrr_heart_rate_rose_after_first_minute"] = .boolean(true)
         }
         return out
     }

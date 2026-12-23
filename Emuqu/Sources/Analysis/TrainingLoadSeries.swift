@@ -86,6 +86,23 @@ enum TrainingLoadSeries {
         }
     }
 
+    /// ATL and CTL with `load` added to the day this point already closes.
+    /// The day's step is linear in its load, so a workout counted after the
+    /// step moves ATL by load·(1−e^(−1/7)) and CTL by load·(1−e^(−1/42)),
+    /// exactly as if the step had seen it.
+    static func adding(load: Double, to point: Point) -> Point {
+        let atlDecay = exp(-1.0 / Double(TrainingConstants.EWMA.acuteDays))
+        let ctlDecay = exp(-1.0 / Double(TrainingConstants.EWMA.chronicDays))
+        return Point(atl: point.atl + load * (1 - atlDecay), ctl: point.ctl + load * (1 - ctlDecay))
+    }
+
+    /// The day's close after a workout: the balance saved at its Stop, which
+    /// leaves the workout out (`HRVSession.trainingSnapshot`), with the
+    /// workout's own load added (`adding`). Tomorrow starts from it.
+    static func afterWorkout(_ snapshot: TrainingContext, load: Double) -> Point {
+        adding(load: load, to: Point(atl: snapshot.atl, ctl: snapshot.ctl))
+    }
+
     /// Load per local calendar day from `firstDay` through `lastDay`, every
     /// day present (rest days 0, so the EWMA decays across them), each keyed
     /// by its start of day. A day whose midnight a daylight-saving change

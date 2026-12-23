@@ -86,11 +86,23 @@ final class WorkoutPDFReport: Sendable {
     let userMaxHR: Int
     let userRestingHR: Int
     let userLTHR: Int
+    /// Where the three anchors above came from.
+    let anchorSources: HeartRateAnchorSources
+    /// The heart-rate anchors and FTPs the training-load series scores this
+    /// workout at (`WorkoutLoadRestingHR.anchors(for:)`, `FTPAnchors.current`).
+    let loadAnchors: TrainingLoadSeries.HeartRateAnchors
+    let loadFTP: TrainingLoadPrecedence.FTPAnchors
     /// The body weight the calorie estimate uses.
     let userBodyWeightKg: Double
     let units: UnitsPreference
     /// The reference Settings shows HRR drops from.
     let hrrBaseline: HRRBaseline
+
+    /// This workout's load as the training-load series counts it
+    /// (`WorkoutMetadata.countedTrainingLoad`); 0 when it has none.
+    var workoutLoad: Double {
+        session.workoutMetadata?.countedTrainingLoad(ftp: loadFTP, heartRate: loadAnchors) ?? 0
+    }
 
     /// The workout's HRR readings, shown from `hrrBaseline`.
     var hrrReadings: [HRRSample]? { session.workoutMetadata?.hrrReadings(shownFrom: hrrBaseline) }
@@ -101,6 +113,9 @@ final class WorkoutPDFReport: Sendable {
         userMaxHR: Int,
         userRestingHR: Int,
         userLTHR: Int,
+        anchorSources: HeartRateAnchorSources,
+        loadAnchors: TrainingLoadSeries.HeartRateAnchors,
+        loadFTP: TrainingLoadPrecedence.FTPAnchors,
         userBodyWeightKg: Double,
         units: UnitsPreference,
         hrrBaseline: HRRBaseline,
@@ -111,6 +126,8 @@ final class WorkoutPDFReport: Sendable {
         self.userMaxHR = userMaxHR
         self.userRestingHR = userRestingHR
         self.userLTHR = userLTHR
+        self.anchorSources = anchorSources
+        (self.loadAnchors, self.loadFTP) = (loadAnchors, loadFTP)
         self.userBodyWeightKg = userBodyWeightKg
         self.units = units
         self.hrrBaseline = hrrBaseline
@@ -213,8 +230,9 @@ final class WorkoutPDFReport: Sendable {
         if let meanHR = meta?.meanSampleHeartRate ?? session.meanHR {
             auto.append(String(localized: "Mean HR \(Int(meanHR.rounded())) bpm.", bundle: bundle))
         }
-        if let decoupling = meta?.decouplingPercent {
-            let desc = decoupling <= Self.decouplingDriftPercent ? String(localized: "within normal aerobic-stability limits", bundle: bundle) : String(localized: "suggesting cardiac drift or hydration/fuel demand in the second half", bundle: bundle)
+        if let meta, let decoupling = meta.decouplingPercent {
+            let desc = !meta.decouplingMeasuresDrift ? String(localized: "pace changed between halves — not a drift reading", bundle: bundle)
+                : decoupling <= Self.decouplingDriftPercent ? String(localized: "within normal aerobic-stability limits", bundle: bundle) : String(localized: "suggesting cardiac drift or hydration/fuel demand in the second half", bundle: bundle)
             auto.append(String(localized: "Pa:Hr decoupling \(String(format: "%+.1f %%", locale: LanguageManager.appLocale, decoupling)) (\(desc)).", bundle: bundle))
         }
         if let ef = meta?.efficiencyFactor {
@@ -264,7 +282,7 @@ final class WorkoutPDFReport: Sendable {
         let bundle = LanguageManager.appBundle
         let meta = session.workoutMetadata
         var flags: [String] = []
-        if let decoupling = meta?.decouplingPercent, decoupling > Self.decouplingDriftPercent {
+        if let decoupling = meta?.driftDecouplingPercent, decoupling > Self.decouplingDriftPercent {
             flags.append(String(localized: "Pa:Hr decoupling \(String(format: "%+.1f %%", locale: LanguageManager.appLocale, decoupling)) > 5 % benchmark — review for dehydration, heat stress, or insufficient base fitness for this duration.", bundle: bundle))
         }
         // A zero or negative drop is a capture problem, not a low recovery
@@ -359,9 +377,9 @@ final class WorkoutPDFReport: Sendable {
         // Two-column subject anchors block
         drawing.drawSectionHeading(String(localized: "SUBJECT ANCHORS", bundle: LanguageManager.appBundle), at: &y)
         let anchorRows: [(String, String)] = [
-            (String(localized: "Max HR", bundle: LanguageManager.appBundle), String(localized: "\(userMaxHR) bpm", bundle: LanguageManager.appBundle)),
-            (String(localized: "Resting HR", bundle: LanguageManager.appBundle), String(localized: "\(userRestingHR) bpm", bundle: LanguageManager.appBundle)),
-            (String(localized: "Lactate-threshold HR", bundle: LanguageManager.appBundle), String(localized: "\(userLTHR) bpm", bundle: LanguageManager.appBundle)),
+            (String(localized: "Max HR", bundle: LanguageManager.appBundle), anchorValue(userMaxHR, anchorSources.maxHR, bundle: LanguageManager.appBundle)),
+            (String(localized: "Resting HR", bundle: LanguageManager.appBundle), anchorValue(userRestingHR, anchorSources.restingHR, bundle: LanguageManager.appBundle)),
+            (String(localized: "Lactate-threshold HR", bundle: LanguageManager.appBundle), anchorValue(userLTHR, anchorSources.lthr, bundle: LanguageManager.appBundle)),
             (String(localized: "Units preference", bundle: LanguageManager.appBundle), units.resolved == .imperial ? String(localized: "imperial", bundle: LanguageManager.appBundle) : String(localized: "metric", bundle: LanguageManager.appBundle))
         ]
         drawing.drawTwoColumnRows(anchorRows, startY: &y, contentW: contentW)
@@ -463,7 +481,7 @@ final class WorkoutPDFReport: Sendable {
             ("HRSS", meta?.hrTSS.map { String(format: "%.0f", locale: LanguageManager.appLocale, $0) } ?? "—", String(localized: "1hr@LTHR = 100", bundle: bundle)),
             (String(localized: "Calories", bundle: bundle), drawing.calorieString(), calorieBasis(meta, bundle: bundle)),
             (String(localized: "DFA α1 avg", bundle: bundle), drawing.alphaAvgString(), String(localized: "LT1 proxy", bundle: bundle)),
-            (String(localized: "1-min HRR", bundle: bundle), drawing.oneMinuteHRRString(), String(localized: "vagal reactivation", bundle: bundle)),
+            (String(localized: "1-min HRR", bundle: bundle), drawing.oneMinuteHRRString(), oneMinuteHRRCaption(hrrReadings, bundle: bundle)),
             (String(localized: "Best Split", bundle: bundle), drawing.bestSplitString(), String(localized: "fastest effort", bundle: bundle))
         ]
     }
@@ -512,4 +530,31 @@ private func alphaObservations(meta: WorkoutMetadata?, bundle: Bundle) -> [Strin
     var flags: [String] = []
         flags.append(String(localized: "Mean α1 \(String(format: "%.2f", locale: LanguageManager.appLocale, mean)) unusually high for an exercise window. Possible ectopic-beat contamination despite filtering; consider re-checking strap contact for future sessions.", bundle: bundle))
     return flags
+}
+
+/// "vagal reactivation" under a one-minute drop measured from Stop, the
+/// reference that reading is about; none under one from the peak, which the
+/// report leaves ungraded (register `hrr-from-session-peak`).
+func oneMinuteHRRCaption(_ hrr: [HRRSample]?, bundle: Bundle) -> String? {
+    guard hrr?.gradedAtOneMinute != nil else { return nil }
+    return String(localized: "vagal reactivation", bundle: bundle)
+}
+
+/// "195 bpm · entered in Settings": an anchor with where it came from, so an
+/// estimate is not read as a measurement.
+func anchorValue(_ bpm: Int, _ source: HeartRateAnchorSources.Source, bundle: Bundle) -> String {
+    "\(String(localized: "\(bpm) bpm", bundle: bundle)) · \(anchorSourceText(source, bundle: bundle))"
+}
+
+func anchorSourceText(_ source: HeartRateAnchorSources.Source, bundle: Bundle) -> String {
+    switch source {
+    case .entered: String(localized: "entered in Settings", bundle: bundle)
+    case .ageFormula: String(localized: "age formula (Tanaka)", bundle: bundle)
+    case .noBirthdayDefault: String(localized: "default, no birthday set", bundle: bundle)
+    case .overnightBaseline: String(localized: "your recent nights", bundle: bundle)
+    case .typicalAdultDefault: String(localized: "typical-adult default", bundle: bundle)
+    case .estimateFloor: String(localized: "estimate's lowest value, for a low max HR", bundle: bundle)
+    case .estimatedFromMaxHR:
+        String(localized: "estimated, \(String(format: "%.2f", locale: LanguageManager.appLocale, TrainingLoadSeries.HeartRateAnchors.estimatedLTHRFractionOfMaxHR)) × max HR", bundle: bundle)
+    }
 }

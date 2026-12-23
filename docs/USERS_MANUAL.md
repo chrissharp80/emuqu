@@ -1401,6 +1401,9 @@ Cards shown (each appears only if its underlying data is present):
   ran but the strap was off, and when no heart rate was coming in at Stop
   (nothing from the strap or Watch in the last 10 seconds): recovery is
   then not measured at all, rather than measured from an old reading.
+  When your heart rate rises again between the first and second minute,
+  you were moving again: the 2-minute figure is shown as a heart rate,
+  not a drop, and is left out of grades and averages.
 - **Charts** — HR / Pace / Cadence / Power over time, Elevation profile.
 - **DFA α1 Timeline** — your α1 curve with reference lines at AT1 (0.75,
   aerobic threshold) and AT2 (0.50, anaerobic threshold), plus a
@@ -1416,12 +1419,17 @@ Cards shown (each appears only if its underlying data is present):
   inflate every HRSS.
 - **Threshold Crossings** — timestamp, HR, pace at each AT1/AT2 crossing.
 - **HR Zone Distribution** — stacked bar + per-zone minutes (Z1-Z5 based
-  on YOUR max HR, not session peak).
+  on YOUR max HR, not session peak). Zones are shares of max HR, so they
+  do not locate your thresholds; the α1 timeline estimates your aerobic
+  threshold for the workout.
 - **Derived Metrics** — moving-time %, VAM (vertical ascent m/h),
   grade-adjusted pace, calorie rate (kcal/h), avg stride length,
   power:HR ratio.
-- **Physiology** — Pa:Hr decoupling, Efficiency Factor.
-- **Splits** — per-km (metric) or per-mile (imperial), with pace + HR.
+- **Physiology** — Pa:Hr decoupling, Efficiency Factor. Decoupling is read
+  as cardiac drift only when your pace changed by no more than 5% between
+  the two halves; when you sped up or slowed down, it says so instead.
+- **Splits** — per-km (metric) or per-mile (imperial), with pace + HR. The
+  distance after the last full split gets its own row.
 - **Export** — GPX / CSV / TCX to Strava, Garmin Connect, TrainingPeaks,
   etc. A workout recorded with this version keeps the time of each GPS
   fix, so the GPX and TCX points carry when you were there; for an older

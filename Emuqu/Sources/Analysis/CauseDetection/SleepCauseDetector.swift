@@ -60,6 +60,44 @@ final class SleepCauseDetector: CauseDetectionStrategy {
         return causes
     }
 
+    // MARK: - Shortfalls on a Good Reading
+
+    /// The sleep shortfalls a good reading still came with, on the bands the
+    /// report's sleep section reads: under 6 hours asleep, and under 80%
+    /// efficiency with more than 5 hours in bed. Empty without sleep data.
+    static func goodReadingSleepLimits(_ sleep: AnalysisSleepInput) -> [DetectedCause] {
+        guard sleep.totalSleepMinutes > 0 else { return [] }
+        return shortSleepLimit(sleep) + brokenSleepLimit(sleep)
+    }
+
+    private static func shortSleepLimit(_ sleep: AnalysisSleepInput) -> [DetectedCause] {
+        guard sleep.totalSleepMinutes < HRVThresholds.sleepVeryShortMinutes else { return [] }
+        let hours = Double(sleep.totalSleepMinutes) / 60.0
+        return [DetectedCause(
+            cause: String(localized: "Short Sleep", bundle: NarrativeLanguage.bundle),
+            confidence: .contributingFactor,
+            explanation: String(
+                localized: "Last night's sleep data shows only \(NarrativeLanguage.number(hours, decimals: 1)) hours of sleep. Your reading held up, but nights under 6 hours add up to sleep debt; more time asleep would help most.",
+                bundle: NarrativeLanguage.bundle
+            ),
+            rankingWeight: 0.82
+        )]
+    }
+
+    private static func brokenSleepLimit(_ sleep: AnalysisSleepInput) -> [DetectedCause] {
+        guard let efficiency = sleep.sleepEfficiency, efficiency < HRVThresholds.sleepEfficiencyAcceptable,
+              sleep.inBedMinutes > HRVThresholds.sleepShortMinutes else { return [] }
+        return [DetectedCause(
+            cause: String(localized: "Broken Sleep", bundle: NarrativeLanguage.bundle),
+            confidence: .contributingFactor,
+            explanation: String(
+                localized: "Last night's sleep data shows \(NarrativeLanguage.integer(Int(efficiency.rounded())))% sleep efficiency with \(sleep.awakeMinutes) minutes awake. Your reading held up, but broken sleep that repeats usually costs recovery.",
+                bundle: NarrativeLanguage.bundle
+            ),
+            rankingWeight: 0.65
+        )]
+    }
+
     // MARK: - Negative Sleep Detection
 
     private func detectInsufficientSleep(sleep: AnalysisSleepInput) -> [DetectedCause] {

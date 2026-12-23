@@ -61,6 +61,11 @@ final class HolisticDailyReport: Sendable {
     let userMaxHR: Int
     let userRestingHR: Int
     let userLTHR: Int
+    /// Where the three anchors above came from.
+    let anchorSources: HeartRateAnchorSources
+    /// The anchors and FTPs the training-load series scores a workout at.
+    let loadAnchors: TrainingLoadSeries.HeartRateAnchors
+    let loadFTP: TrainingLoadPrecedence.FTPAnchors
     /// The body weight the workout pages' calorie estimate uses.
     let userBodyWeightKg: Double
     let units: UnitsPreference
@@ -96,6 +101,8 @@ final class HolisticDailyReport: Sendable {
         userMaxHR: Int,
         userRestingHR: Int,
         userLTHR: Int,
+        anchorSources: HeartRateAnchorSources,
+        loadAnchors: TrainingLoadSeries.HeartRateAnchors,
         userBodyWeightKg: Double,
         units: UnitsPreference,
         hrrBaseline: HRRBaseline,
@@ -108,9 +115,9 @@ final class HolisticDailyReport: Sendable {
         self.summarizedWorkouts = summarizedWorkouts
         self.overnightSession = overnightSession
         self.recentOvernightSessions = recentOvernightSessions
-        self.userMaxHR = userMaxHR
-        self.userRestingHR = userRestingHR
-        self.userLTHR = userLTHR
+        (self.userMaxHR, self.userRestingHR) = (userMaxHR, userRestingHR)
+        (self.userLTHR, self.anchorSources) = (userLTHR, anchorSources)
+        (self.loadAnchors, self.loadFTP) = (loadAnchors, loadFTP)
         self.userBodyWeightKg = userBodyWeightKg
         (self.units, self.hrrBaseline) = (units, hrrBaseline)
         self.temperatureUnit = temperatureUnit
@@ -150,6 +157,9 @@ final class HolisticDailyReport: Sendable {
             userMaxHR: userMaxHR,
             userRestingHR: userRestingHR,
             userLTHR: userLTHR,
+            anchorSources: anchorSources,
+            loadAnchors: loadAnchors,
+            loadFTP: loadFTP,
             userBodyWeightKg: userBodyWeightKg,
             units: units,
             hrrBaseline: hrrBaseline

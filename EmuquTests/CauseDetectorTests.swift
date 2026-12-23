@@ -592,4 +592,49 @@ final class CauseDetectorTests: XCTestCase {
         let decline = try XCTUnwrap(MetricBasedCauseDetector().detectCauses(in: context).first { $0.explanation.contains("total drop") })
         XCTAssertTrue(decline.explanation.contains("(75% total drop)"), decline.explanation)
     }
+
+    // MARK: - Sleep Shortfalls on a Good Reading
+
+    /// The reported night: 5 h 25 m asleep at 96% efficiency on a good
+    /// reading. "Excellent Sleep Quality" alone read as the night's story
+    /// while the sleep section said sleep debt was building.
+    func testAShortNightOnAGoodReadingKeepsItsShortfallBesideThePositives() {
+        let context = createContext(rmssd: 60.0, isGoodReading: true, totalSleepMinutes: 325, sleepEfficiency: 96.0)
+        let causes = CauseDetector().detectCauses(in: context, limit: 3).map(\.cause)
+        XCTAssertTrue(causes.contains("Excellent Sleep Quality"), "\(causes)")
+        XCTAssertTrue(causes.contains("Short Sleep"), "\(causes)")
+        XCTAssertLessThanOrEqual(causes.count, 3)
+    }
+
+    func testTheShortfallKeepsItsPlaceWhenThePositivesFillTheLimit() {
+        let context = createContext(rmssd: 60.0, isGoodReading: true, totalSleepMinutes: 325, sleepEfficiency: 96.0)
+        XCTAssertEqual(CauseDetector().detectCauses(in: context, limit: 1).map(\.cause), ["Short Sleep"])
+    }
+
+    func testTheShortfallLeadsTheGoodReadingsCauses() {
+        let context = createContext(rmssd: 60.0, isGoodReading: true, totalSleepMinutes: 325, sleepEfficiency: 96.0)
+        XCTAssertEqual(CauseDetector().detectCauses(in: context).first?.cause, "Short Sleep")
+    }
+
+    func testADetectorWithoutTheSleepStrategyAddsNoShortfall() {
+        let context = createContext(rmssd: 60.0, isGoodReading: true, totalSleepMinutes: 325, sleepEfficiency: 96.0)
+        let causes = CauseDetector(strategies: [PositiveCauseDetector()]).detectCauses(in: context).map(\.cause)
+        XCTAssertFalse(causes.contains("Short Sleep"), "\(causes)")
+    }
+
+    func testAFullNightOnAGoodReadingHasNoShortfall() {
+        let context = createContext(rmssd: 60.0, isGoodReading: true, totalSleepMinutes: 480, sleepEfficiency: 92.0)
+        let causes = CauseDetector().detectCauses(in: context).map(\.cause)
+        XCTAssertFalse(causes.contains("Short Sleep"), "\(causes)")
+        XCTAssertFalse(causes.contains("Broken Sleep"), "\(causes)")
+    }
+
+    func testBrokenSleepIsAShortfallOnTheSleepSectionsEightyPercentLine() {
+        let broken = AnalysisSleepInput(totalSleepMinutes: 380, inBedMinutes: 500, deepSleepMinutes: 60,
+                                        remSleepMinutes: 80, awakeMinutes: 120, sleepEfficiency: 76)
+        XCTAssertEqual(SleepCauseDetector.goodReadingSleepLimits(broken).map(\.cause), ["Broken Sleep"])
+        let fair = AnalysisSleepInput(totalSleepMinutes: 400, inBedMinutes: 500, deepSleepMinutes: 60,
+                                      remSleepMinutes: 80, awakeMinutes: 100, sleepEfficiency: 80)
+        XCTAssertTrue(SleepCauseDetector.goodReadingSleepLimits(fair).isEmpty)
+    }
 }

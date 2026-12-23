@@ -103,6 +103,22 @@ extension [HRRSample] {
         return one
     }
 
+    /// The heart rate rose again between the 1- and 2-minute readings: the
+    /// user was moving again after Stop, so the 2-minute reading is no
+    /// recovery reading. Apple's one-minute value carries a derived rate, so
+    /// it is not compared.
+    var roseAfterFirstMinute: Bool {
+        guard let one = bestAtOneMinute, let two = bestAtTwoMinutes,
+              one.provenance != .healthKitComputed else { return false }
+        return two.hr > one.hr
+    }
+
+    /// The 2-minute reading as a recovery reading: nil when the heart rate
+    /// rose again after the first minute (`roseAfterFirstMinute`).
+    var recoveryAtTwoMinutes: HRRSample? {
+        roseAfterFirstMinute ? nil : bestAtTwoMinutes
+    }
+
     /// Within the tolerance the capture stores readings by.
     private func best(near offset: Int) -> HRRSample? {
         let within = filter { HRRSample.isReading(atOffset: $0.offsetSec, for: offset) }

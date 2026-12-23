@@ -81,6 +81,8 @@ extension AssistantContext {
         let averagePaceSecPerKm: Double?
         let trimp: Double?
         let hrTSS: Double?
+        /// Nil when the pace changed between the halves: the percent is then
+        /// no drift reading (`WorkoutMetadata.driftDecouplingPercent`).
         let decouplingPercent: Double?
         /// Avg METs + calorie estimate if the per-tick sample series was
         /// captured (newer sessions). Old sessions without samples → nil.

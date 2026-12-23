@@ -51,7 +51,7 @@ extension DeepDiveReportRenderer {
         [
             respiratoryRateRow(vitals: vitals, bundle: bundle),
             oxygenSaturationRow(vitals: vitals, bundle: bundle),
-            wristTemperatureRow(vitals: vitals, valueLabel: generator.wristTemperatureDeviationLabel, bundle: bundle),
+            wristTemperatureRow(vitals: vitals, unit: generator.settingsProvider().temperatureUnit, bundle: bundle),
             restingHeartRateRow(vitals: vitals, bundle: bundle)
         ].compactMap { $0 }
     }
@@ -60,7 +60,7 @@ extension DeepDiveReportRenderer {
         guard let rr = vitals.respiratoryRate else { return nil }
         return DeepDiveMetric(
             name: String(localized: "Respiratory Rate", bundle: bundle),
-            value: reportBreathsPerMinute(rr),
+            value: reportBreathsPerMinute(rr, keeping: { Self.respiratoryRateInterpretation(rr: $0, vitals: vitals, bundle: bundle) }),
             explanation: respiratoryRateExplanation(rr: rr, vitals: vitals, bundle: bundle),
             interpretation: Self.respiratoryRateInterpretation(rr: rr, vitals: vitals, bundle: bundle)
         )
@@ -70,7 +70,7 @@ extension DeepDiveReportRenderer {
     /// score penalises); without one, absolute breaths/min read on the score's
     /// population window (`ScoringWeights.Vitals`, 12–18): above it the score
     /// deducts, below it it dings gently.
-    private static func respiratoryRateInterpretation(rr: Double, vitals: PDFReportGenerator.VitalsData, bundle: Bundle) -> String {
+    static func respiratoryRateInterpretation(rr: Double, vitals: PDFReportGenerator.VitalsData, bundle: Bundle) -> String {
         guard let baseline = vitals.respiratoryRateBaseline else {
             if rr < ScoringWeights.Vitals.respiratoryRatePopulationMinBPM { return String(localized: "Low", bundle: bundle) }
             if rr <= 16 { return String(localized: "Normal range", bundle: bundle) }
@@ -101,41 +101,73 @@ private func respiratoryRateExplanation(rr: Double, vitals: PDFReportGenerator.V
 
 private func oxygenSaturationRow(vitals: PDFReportGenerator.VitalsData, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let spo2 = vitals.oxygenSaturation else { return nil }
-    let average = String(format: "%.0f%%", locale: LanguageManager.appLocale, spo2)
+    let average = "\(reportNumber(spo2, fractionDigits: 0, keeping: { oxygenSaturationReading($0, bundle: bundle) }))%"
     let label = vitals.oxygenSaturationMin.map {
         String(localized: "\(average) (min: \(String(format: "%.0f%%", locale: LanguageManager.appLocale, $0)))", bundle: bundle)
     } ?? average
     return DeepDiveReportRenderer.DeepDiveMetric(
         name: String(localized: "Blood Oxygen (SpO₂)", bundle: bundle), value: label,
         explanation: String(localized: "Peripheral oxygen saturation measured by Apple Watch pulse oximetry. Normal range: 95–100%. Values 93–95% may be normal at altitude. Sustained readings below 93% at sea level fall outside the typical range and are worth discussing with a clinician. During sleep, brief dips are common; sustained low readings are worth tracking and bringing up at your next medical appointment. When SpO₂ drops below 95%, the recovery score is penalized by −10 points.", bundle: bundle),
-        interpretation: spo2 < RecoveryVitals.concerningSpO2Below
-            ? String(localized: "Below 95% — flat -10 score penalty applied", bundle: bundle)
-            : String(localized: "Within typical range", bundle: bundle)
+        interpretation: oxygenSaturationReading(spo2, bundle: bundle)
     )
 }
 
-/// `valueLabel` formats the deviation in the user's temperature unit, the
-/// same way page 1 does. A reading with no baseline to set it against shows
-/// no number: the raw value is offset from 36.5 °C, not from the user.
+/// The score's SpO₂ rule: below `RecoveryVitals.concerningSpO2Below` costs
+/// a flat 10 points.
+func oxygenSaturationReading(_ spo2: Double, bundle: Bundle) -> String {
+    spo2 < RecoveryVitals.concerningSpO2Below
+        ? String(localized: "Below 95% — flat -10 score penalty applied", bundle: bundle)
+        : String(localized: "Within typical range", bundle: bundle)
+}
+
+/// The deviation in the user's temperature unit, as page 1 prints it. A
+/// reading with no baseline to set it against shows no number: the raw value
+/// is offset from 36.5 °C, not from the user.
 private func wristTemperatureRow(
-    vitals: PDFReportGenerator.VitalsData, valueLabel: (Double, Int) -> String, bundle: Bundle
+    vitals: PDFReportGenerator.VitalsData, unit: TemperatureUnit, bundle: Bundle
 ) -> DeepDiveReportRenderer.DeepDiveMetric? {
     let temp = vitals.wristTemperature
     guard temp != nil || vitals.wristTemperatureLacksBaseline else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Wrist Temperature Deviation", bundle: bundle), value: temp.map { valueLabel($0, 2) } ?? "—",
-        explanation: String(localized: "Deviation from your personal overnight wrist temperature baseline (Apple Watch Series 8+). Typical fluctuations are ±0.3°C. Increases >0.5°C are common after alcohol, a warm room or hard exercise, around ovulation (menstrual cycle), and sometimes with the start of an illness. Sustained increases >1.0°C are worth flagging, though illness is only one of several explanations. This is a deviation, not absolute temperature — it's calibrated to your personal norm, making it more sensitive than a thermometer reading. In the recovery score it is one of the inputs to the Vitals part (15%): the further it runs more than 0.3°C above your baseline, the lower that part. A cooler reading costs nothing.", bundle: bundle),
+        name: String(localized: "Wrist Temperature Deviation", bundle: bundle), value: temp.map { wristTemperatureLabel($0, unit: unit) } ?? "—",
+        explanation: wristTemperatureExplanation(unit: unit, bundle: bundle),
         interpretation: temp.map { wristTemperatureInterpretation($0, bundle: bundle) }
             ?? String(localized: "No baseline yet", bundle: bundle)
     )
 }
 
+/// A wrist-temperature deviation in `unit`, to one decimal as the app shows
+/// it, or more where one decimal would print it in another band. °F converts
+/// with ×9/5 and no +32 offset, because it is a difference, not a reading.
+func wristTemperatureLabel(_ celsiusDelta: Double, unit: TemperatureUnit) -> String {
+    let shown = unit.convert(celsiusDelta)
+    let digits = reportFractionDigits(shown, from: 1, keeping: {
+        wristTemperatureInterpretation($0 / unit.convert(1), bundle: LanguageManager.appBundle)
+    })
+    return String(format: "%+.\(digits)f\(unit.symbol)", locale: LanguageManager.appLocale, shown)
+}
+
+/// A band edge stated in °C, in `unit`: 0.3 °C reads "0.54°F".
+func wristTemperatureThreshold(_ celsius: Double, unit: TemperatureUnit) -> String {
+    "\(String(format: "%g", locale: LanguageManager.appLocale, unit.convert(celsius)))\(unit.symbol)"
+}
+
+/// The row's explanation, with the score's band edges in the unit the
+/// deviation is printed in.
+func wristTemperatureExplanation(unit: TemperatureUnit, bundle: Bundle) -> String {
+    let typical = wristTemperatureThreshold(ScoringWeights.Vitals.temperatureBandNormalCelsius, unit: unit)
+    let notable = wristTemperatureThreshold(ScoringWeights.Vitals.temperatureBandMildCelsius, unit: unit)
+    let sustained = wristTemperatureThreshold(ScoringWeights.Vitals.temperatureBandModerateCelsius, unit: unit)
+    return String(localized: "Deviation from your personal overnight wrist temperature baseline (Apple Watch Series 8+). Typical fluctuations are ±\(typical). Increases above \(notable) are common after alcohol, a warm room or hard exercise, around ovulation (menstrual cycle), and sometimes with the start of an illness. Sustained increases above \(sustained) are worth flagging, though illness is only one of several explanations. This is a deviation, not absolute temperature — it's calibrated to your personal norm, making it more sensitive than a thermometer reading. In the recovery score it is one of the inputs to the Vitals part (15%): the further it runs more than \(typical) above your baseline, the lower that part. A cooler reading costs nothing.", bundle: bundle)
+}
+
 /// Bands match the score: only warmth above baseline counts against it.
-private func wristTemperatureInterpretation(_ temp: Double, bundle: Bundle) -> String {
-    if temp > 1.0 { return String(localized: "Substantially elevated — lowers the Vitals part of your recovery score; persistent increases worth checking", bundle: bundle) }
-    if temp > 0.5 { return String(localized: "Elevated — lowers the Vitals part of your recovery score; track trend", bundle: bundle) }
-    if temp > 0.3 { return String(localized: "Mildly elevated — slightly lowers the Vitals part of your recovery score; track trend", bundle: bundle) }
-    if temp < -0.3 { return String(localized: "Below baseline — common with cold exposure or low metabolic rate", bundle: bundle) }
+func wristTemperatureInterpretation(_ temp: Double, bundle: Bundle) -> String {
+    let bands = ScoringWeights.Vitals.self
+    if temp > bands.temperatureBandModerateCelsius { return String(localized: "Substantially elevated — lowers the Vitals part of your recovery score; persistent increases worth checking", bundle: bundle) }
+    if temp > bands.temperatureBandMildCelsius { return String(localized: "Elevated — lowers the Vitals part of your recovery score; track trend", bundle: bundle) }
+    if temp > bands.temperatureBandNormalCelsius { return String(localized: "Mildly elevated — slightly lowers the Vitals part of your recovery score; track trend", bundle: bundle) }
+    if temp < -bands.temperatureBandNormalCelsius { return String(localized: "Below baseline — common with cold exposure or low metabolic rate", bundle: bundle) }
     return String(localized: "Within typical fluctuation range", bundle: bundle)
 }
 
@@ -176,7 +208,7 @@ func restingHRSourceText(_ source: PDFReportGenerator.VitalsData.RestingHRSource
 func restingHeartRateRow(vitals: PDFReportGenerator.VitalsData, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric? {
     guard let rhr = vitals.restingHeartRate else { return nil }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Resting Heart Rate", bundle: bundle), value: String(format: "%.0f bpm", locale: LanguageManager.appLocale, rhr),
+        name: String(localized: "Resting Heart Rate", bundle: bundle), value: "\(reportNumber(rhr, fractionDigits: 0, keeping: { restingHRRangeText($0, bundle: bundle) })) bpm",
         explanation: String(localized: "Your resting heart rate for the night: the sleeping heart rate from your strap recording when there is one, otherwise Apple Health's resting heart rate. A personal biomarker — absolute values vary widely (40–80 bpm is normal for adults). What matters is YOUR trend: an increase of >5 bpm from your baseline is common with accumulated fatigue, dehydration, stress or alcohol, and sometimes with an oncoming illness. RHR typically decreases with improved cardiovascular fitness. In the recovery score, only the sleeping heart rate from your strap is compared with your own baseline, and one above it lowers the Vitals part (15%). Apple Health's resting heart rate is shown here but not scored.", bundle: bundle),
         interpretation: "\(restingHRRangeText(rhr, bundle: bundle)) \(restingHRSourceText(vitals.restingHRSource, bundle: bundle))"
     )

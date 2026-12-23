@@ -64,8 +64,9 @@ extension WorkoutPDFRenderer {
             if ensureSplitsPageSpace(16, y: &y, ctx: ctx) {
                 y = drawSplitsHeaderRow(colWs: colWs, y: y, bundle: bundle)
             }
-            y = drawSplitRow(split: split, unit: unit, colWs: colWs, y: y)
+            y = drawSplitRow(split: split, label: "\(unit) \(split.index)", colWs: colWs, y: y)
         }
+        y = drawTailSplitRow(afterFull: splits, colWs: colWs, y: y, ctx: ctx, bundle: bundle)
         y += 14
         return y
     }
@@ -95,14 +96,27 @@ extension WorkoutPDFRenderer {
         return y + 14
     }
 
-    private func drawSplitRow(split: Split, unit: String, colWs: [CGFloat], y: CGFloat) -> CGFloat {
+    /// The partial split after the full ones, labelled with its own
+    /// distance; `y` unchanged when there is none.
+    private func drawTailSplitRow(afterFull splits: [Split], colWs: [CGFloat], y: CGFloat, ctx: UIGraphicsPDFRendererContext, bundle: Bundle) -> CGFloat {
+        guard let tail = tailSplitForPDF(afterFull: splits) else { return y }
+        var y = y
+        if ensureSplitsPageSpace(16, y: &y, ctx: ctx) {
+            y = drawSplitsHeaderRow(colWs: colWs, y: y, bundle: bundle)
+        }
+        return drawSplitRow(split: tail, label: report.units.formatDistance(meters: tail.distanceMeters), colWs: colWs, y: y)
+    }
+
+    /// `label` names the row: "mi 3" for a full split, its own distance
+    /// ("0.94 mi") for the partial one at the end.
+    private func drawSplitRow(split: Split, label: String, colWs: [CGFloat], y: CGFloat) -> CGFloat {
         let paceStr: String = {
             guard let p = split.averagePaceSecPerKm else { return "—" }
             return report.units.formatPace(secondsPerMeter: p / 1_000) ?? "—"
         }()
         let hrStr = split.averageHR.map { String(localized: "\(Int($0.rounded())) bpm", bundle: LanguageManager.appBundle) } ?? "—"
         let elevStr = split.elevationGainMeters.map { report.units.formatElevation(meters: $0) } ?? "—"
-        let values = ["\(unit) \(split.index)", paceStr, hrStr, elevStr]
+        let values = [label, paceStr, hrStr, elevStr]
         var x = report.config.margin
         for (i, v) in values.enumerated() {
             drawText(v, at: CGPoint(x: x, y: y), font: report.config.monoFont, color: report.config.textPrimary)
@@ -120,16 +134,22 @@ extension WorkoutPDFRenderer {
             drawText(String(localized: "No HR signal captured in the 60-120 s post-stop window.", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textSecondary)
             y += 14
         } else {
-            let one = hrr.bestAtOneMinute
-            let two = hrr.bestAtTwoMinutes
-            let oneStr = one.map { String(localized: "\($0.shownDrop) bpm (\($0.hr) bpm at +60s, \(provenanceLabel($0.provenance)))", bundle: bundle) } ?? String(localized: "not captured", bundle: bundle)
-            let twoStr = two.map { String(localized: "\($0.shownDrop) bpm (\($0.hr) bpm at +120s, \(provenanceLabel($0.provenance)))", bundle: bundle) } ?? String(localized: "not captured", bundle: bundle)
+            let oneStr = hrr.bestAtOneMinute.map { String(localized: "\($0.shownDrop) bpm (\($0.hr) bpm at +60s, \(provenanceLabel($0.provenance)))", bundle: bundle) } ?? String(localized: "not captured", bundle: bundle)
             drawText(String(localized: "1 min drop: \(oneStr)", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textPrimary)
-            y += 14
-            drawText(String(localized: "2 min drop: \(twoStr)", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textPrimary)
-            y += 20
+            y = drawTwoMinuteHRR(hrr, y: y + 14, contentW: contentW, bundle: bundle)
         }
         return y
+    }
+
+    /// The 2-minute drop, or why there is none when the heart rate rose again
+    /// after the first minute (`hrrRoseAgainNote`).
+    private func drawTwoMinuteHRR(_ hrr: [HRRSample], y: CGFloat, contentW: CGFloat, bundle: Bundle) -> CGFloat {
+        if let note = hrrRoseAgainNote(hrr, bundle: bundle) {
+            return drawWrappedText(note, at: CGPoint(x: report.config.margin, y: y), width: contentW, font: report.config.bodyFont, color: report.config.textSecondary, lineHeight: 13) + 6
+        }
+        let twoStr = hrr.bestAtTwoMinutes.map { String(localized: "\($0.shownDrop) bpm (\($0.hr) bpm at +120s, \(provenanceLabel($0.provenance)))", bundle: bundle) } ?? String(localized: "not captured", bundle: bundle)
+        drawText(String(localized: "2 min drop: \(twoStr)", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textPrimary)
+        return y + 20
     }
 
     /// The peak a workout's drops are measured from, when they are; `y`
@@ -164,8 +184,9 @@ extension WorkoutPDFRenderer {
         // Physiology
         drawText(String(localized: "Physiology", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.sectionFont, color: report.config.textPrimary)
         y += 18
-        if let d = report.session.workoutMetadata?.decouplingPercent {
-            let desc = d <= WorkoutPDFReport.decouplingDriftPercent ? String(localized: "strong aerobic efficiency", bundle: bundle) : String(localized: "efficiency drifted", bundle: bundle)
+        if let meta = report.session.workoutMetadata, let d = meta.decouplingPercent {
+            let desc = !meta.decouplingMeasuresDrift ? String(localized: "pace changed between halves — not a drift reading", bundle: bundle)
+                : d <= WorkoutPDFReport.decouplingDriftPercent ? String(localized: "strong aerobic efficiency", bundle: bundle) : String(localized: "efficiency drifted", bundle: bundle)
             drawText(String(localized: "Pa:Hr Decoupling: \(String(format: "%+.1f", locale: LanguageManager.appLocale, d))% (\(desc))", bundle: bundle), at: CGPoint(x: report.config.margin, y: y), font: report.config.bodyFont, color: report.config.textPrimary)
             y += 14
         }
@@ -180,6 +201,18 @@ extension WorkoutPDFRenderer {
         // Footer with research citations
         let footer = String(localized: "Methods — TRIMP: Banister 1991 (continuous HRR-based exponential) · HRSS: session TRIMP ÷ 1-hour-at-LTHR TRIMP × 100 · α1 aerobic-threshold proxy: Rogers & Gronwald 2021 (PMC7845545) · LTHR default 0.88 × HRmax (Friel) pending field-test override. All calculations anchored to user max HR / resting HR / LTHR, not session peak — so scores are comparable across sessions.", bundle: bundle)
         drawWrappedText(footer, at: CGPoint(x: report.config.margin, y: report.config.pageSize.height - report.config.margin - 58), width: contentW, font: report.config.captionFont, color: report.config.textTertiary, lineHeight: 11)
+    }
+
+    /// The distance after the last full split, as its own row: a 3.94 mi
+    /// walk ends with 0.94 mi that no full split holds. Nil when the samples
+    /// hold no distance past `afterFull`.
+    func tailSplitForPDF(afterFull splits: [Split]) -> Split? {
+        guard let bucket = splits.first?.distanceMeters, bucket > 0 else { return nil }
+        let bucketMeters = bucket > 1_500 ? UnitConstants.metersPerMile : 1_000.0
+        return Self.tailSplitFromSamples(
+            report.session.workoutMetadata?.samples ?? [], startDate: report.session.startDate,
+            splitDistanceMeters: bucketMeters, index: splits.count + 1
+        )
     }
 
     /// Return the splits array the PDF should render: the stored splits when
@@ -213,18 +246,38 @@ extension WorkoutPDFRenderer {
     nonisolated static func splitsFromSamples(
         _ samples: [WorkoutSample], startDate: Date, splitDistanceMeters: Double
     ) -> [Split] {
+        splitWindows(samples, splitDistanceMeters: splitDistanceMeters).full.enumerated().map { offset, window in
+            sampleSplit(index: offset + 1, window: window, startDate: startDate)
+        }
+    }
+
+    /// The partial split after the full ones (`splitsFromSamples`), numbered
+    /// `index`; nil when nothing was covered after the last full split.
+    nonisolated static func tailSplitFromSamples(
+        _ samples: [WorkoutSample], startDate: Date, splitDistanceMeters: Double, index: Int
+    ) -> Split? {
+        let tail = splitWindows(samples, splitDistanceMeters: splitDistanceMeters).tail
+        guard tail.count > 1, let start = tail.first?.distanceMeters, let end = tail.last?.distanceMeters, end > start else { return nil }
+        return sampleSplit(index: index, window: tail, startDate: startDate)
+    }
+
+    /// The samples cut into windows of `splitDistanceMeters` each, the last
+    /// sample of one the first of the next, and what is left after them.
+    nonisolated private static func splitWindows(
+        _ samples: [WorkoutSample], splitDistanceMeters: Double
+    ) -> (full: [[WorkoutSample]], tail: [WorkoutSample]) {
         let rows = samples.filter { $0.distanceMeters != nil }.sorted { $0.offsetSec < $1.offsetSec }
-        guard var first = rows.first, splitDistanceMeters > 0 else { return [] }
-        var splits: [Split] = []
+        guard var first = rows.first, splitDistanceMeters > 0 else { return ([], []) }
+        var full: [[WorkoutSample]] = []
         var window: [WorkoutSample] = [first]
         for row in rows.dropFirst() {
             window.append(row)
             guard (row.distanceMeters ?? 0) - (first.distanceMeters ?? 0) >= splitDistanceMeters else { continue }
-            splits.append(sampleSplit(index: splits.count + 1, window: window, startDate: startDate))
+            full.append(window)
             first = row
             window = [row]
         }
-        return splits
+        return (full, window)
     }
 
     /// One split over `window`, its first and last samples the split's ends.

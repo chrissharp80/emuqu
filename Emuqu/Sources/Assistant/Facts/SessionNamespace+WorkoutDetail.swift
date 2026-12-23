@@ -17,8 +17,8 @@ extension SessionNamespace {
     nonisolated static let workoutRecordFields: [String] = [
         "id", "date", "sport", "duration_sec", "elapsed_sec", "distance_m", "avg_pace_sec_per_km", "elevation_gain_m", "elevation_loss_m",
         "mean_hr_bpm", "max_hr_bpm", "recognized_route", "workout_feeling", "workout_feeling_note", "tags", "notes", "partial_data_reason",
-        "load", "load_source", "trimp", "hr_tss", "power_tss", "intensity_factor", "variability_index", "decoupling_percent", "efficiency_factor",
-        "average_power_w", "normalized_power_w", "peak_power_w", "power_hr_ratio",
+        "load", "load_source", "trimp", "hr_tss", "power_tss", "intensity_factor", "variability_index", "decoupling_percent", "decoupling_measures_drift",
+        "efficiency_factor", "average_power_w", "normalized_power_w", "peak_power_w", "power_hr_ratio",
         "alpha1_mean", "alpha1_max", "alpha1_min", "seconds_below_at1", "seconds_between_at1_at2", "seconds_above_at2",
         "first_at1_crossing_offset_sec", "first_at1_crossing_hr", "dominant_alpha1_band", "session_effort", "hr_zone_seconds", "dominant_hr_zone", "dominant_hr_zone_percent",
         "relative_effort_label", "fastest_split_index", "fastest_split_pace_sec_per_km", "slowest_split_index", "slowest_split_pace_sec_per_km",
@@ -27,7 +27,8 @@ extension SessionNamespace {
         "weather_temperature_c", "weather_feels_like_c", "weather_humidity_percent", "weather_wind_kmh", "weather_conditions",
         "split_count", "splits", "lap_count", "laps", "stroke_count", "avg_split_sec_per_500m", "drag_factor",
         "start_latitude", "start_longitude", "hrv_rmssd_ms", "hrv_sdnn_ms", "hrv_dfa_alpha1", "hrv_artifact_percent",
-        "hrr_1min_drop_bpm", "hrr_1min_source", "hrr_2min_drop_bpm"
+        "hrr_1min_drop_bpm", "hrr_1min_source", "hrr_2min_drop_bpm", "hrr_peak_hr_bpm", "hrr_1min_drop_from_peak_bpm",
+        "hrr_2min_drop_from_peak_bpm", "hrr_2min_heart_rate_bpm", "hrr_heart_rate_rose_after_first_minute"
     ]
 
     /// What the workout record holds, in words the model can search: the
@@ -37,6 +38,8 @@ extension SessionNamespace {
             + " avg_pace_sec_per_km is active time over distance, as the workout card shows it. hr_zone_seconds lists seconds in heart-rate zones 1 to 5. splits (per kilometre or mile: index, distance_m, duration_sec,"
             + " pace_sec_per_km, mean_hr_bpm, elevation_gain_m, alpha1_mean; the first \(maxRecordSplits), split_count is the total) and laps (index, start_offset_sec, end_offset_sec, distance_m, mean_hr_bpm, max_hr_bpm,"
             + " pace_sec_per_km) answer 'what were my splits', 'my slowest kilometre'. weather_* is the weather at the workout. start_latitude / start_longitude is where it started; never read the numbers out."
+            + " decoupling_measures_drift is false when the pace changed between the halves, so decoupling_percent is then no cardiac-drift reading."
+            + " hrr_heart_rate_rose_after_first_minute is true when heart rate climbed again after the first minute; hrr_2min_heart_rate_bpm is then the 2-minute rate and there is no 2-minute drop."
             + " hrv_* is the HRV measured during the workout. Every pace_sec_per_km comes with a pace_display in the user's units. Fields a workout did not record are left out."
     }
 

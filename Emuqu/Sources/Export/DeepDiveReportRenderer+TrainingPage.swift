@@ -5,8 +5,11 @@ import PDFKit
 import UIKit
 
 extension DeepDiveReportRenderer {
+    /// `moment` says which point in time the numbers are from
+    /// (`reportLoadMoment`).
     func drawDeepTrainingAnalysis(
         training: TrainingContext,
+        moment: String,
         pageNumber: inout Int,
         yPosition: CGFloat,
         in context: UIGraphicsPDFRendererContext,
@@ -15,6 +18,8 @@ extension DeepDiveReportRenderer {
         let bundle = LanguageManager.appBundle
         var y = yPosition
         y = drawDeepDiveSectionTitle(String(localized: "Training Load — Complete Analysis", bundle: bundle), yPosition: y, pageRect: pageRect)
+        let contentWidth = pageRect.width - config.margins.left - config.margins.right
+        y = drawWrappedText(moment, style: .explanation, y: y, contentWidth: contentWidth, pageNumber: &pageNumber, context: context, pageRect: pageRect)
 
         y = drawPMCMetricsSection(training: training, pageNumber: &pageNumber, yPosition: y, in: context, pageRect: pageRect)
         y = drawACWRSection(training: training, pageNumber: &pageNumber, yPosition: y, in: context, pageRect: pageRect)
@@ -55,7 +60,7 @@ extension DeepDiveReportRenderer {
 
     private func ctlRow(training: TrainingContext, bundle: Bundle) -> DeepDiveMetric {
         DeepDiveMetric(
-            name: String(localized: "CTL (Chronic Training Load / Fitness)", bundle: bundle), value: String(format: "%.0f", locale: LanguageManager.appLocale, training.ctl),
+            name: String(localized: "CTL (Chronic Training Load / Fitness)", bundle: bundle), value: reportNumber(training.ctl, fractionDigits: 0, keeping: { interpretCTL($0) }),
             explanation: String(localized: "42-day exponentially weighted moving average (EWMA) of daily training load. Represents your accumulated fitness — the training your body has adapted to. Higher CTL means higher work capacity. CTL rises slowly with consistent training and decays slowly during rest. A 1-point CTL increase requires approximately 1 load point above your daily average, sustained daily.", bundle: bundle),
             interpretation: interpretCTL(training.ctl)
         )
@@ -63,7 +68,7 @@ extension DeepDiveReportRenderer {
 
     private func atlRow(training: TrainingContext, bundle: Bundle) -> DeepDiveMetric {
         DeepDiveMetric(
-            name: String(localized: "ATL (Acute Training Load / Fatigue)", bundle: bundle), value: String(format: "%.0f", locale: LanguageManager.appLocale, training.atl),
+            name: String(localized: "ATL (Acute Training Load / Fatigue)", bundle: bundle), value: reportNumber(training.atl, fractionDigits: 0, keeping: { interpretATL($0, ctl: training.ctl) }),
             explanation: String(localized: "7-day EWMA of daily training load. Represents recent training fatigue — the stress your body hasn't yet adapted to. ATL responds quickly to training changes: it spikes after hard efforts and drops during rest days. When ATL significantly exceeds CTL, recent load is outpacing your fitness base — a descriptive signal that an easier session or recovery day is worth considering. Emuqu does not interpret this ratio as a clinical risk score.", bundle: bundle),
             interpretation: interpretATL(training.atl, ctl: training.ctl)
         )
@@ -71,7 +76,7 @@ extension DeepDiveReportRenderer {
 
     private func tsbRow(training: TrainingContext, bundle: Bundle) -> DeepDiveMetric {
         DeepDiveMetric(
-            name: String(localized: "TSB (Training-Load Balance / Form)", bundle: bundle), value: String(format: "%+.0f", locale: LanguageManager.appLocale, training.tsb),
+            name: String(localized: "TSB (Training-Load Balance / Form)", bundle: bundle), value: reportSignedNumber(training.tsb, fractionDigits: 0, keeping: { interpretTSB($0) }),
             explanation: String(localized: "CTL minus ATL. Positive TSB means fitness exceeds fatigue — you're relatively fresh and ready to perform. Negative TSB means recent training is creating more fatigue than your base can easily absorb. For peak performance, aim for TSB between +5 and +25. For productive training, TSB between -10 and -30 is the adaptive zone. Below -30, you're carrying significant accumulated fatigue — recovery sessions become more important.", bundle: bundle),
             interpretation: interpretTSB(training.tsb)
         )
@@ -94,7 +99,7 @@ extension DeepDiveReportRenderer {
 
             y = drawMetricWithExplanation(
                 DeepDiveMetric(
-                    name: "ACWR", value: String(format: "%.2f", locale: LanguageManager.appLocale, acr),
+                    name: "ACWR", value: reportNumber(acr, fractionDigits: 2, keeping: { interpretACWR($0) }),
                     explanation: String(localized: "ATL divided by CTL — a ratio of recent load to your longer-term fitness base. Originally framed by Gabbett (2016) as having a 0.8–1.3 \"sweet spot,\" but Impellizzeri et al. (2020/2021) demonstrated that the chronic denominator carries little real signal — random numbers in the chronic position produce nearly identical odds ratios for injury. Emuqu shows ACWR for context but does not use it in the Recovery Score and does not present it as an injury predictor. Treat it as one descriptive number among several: ratio above ~1.3 means recent load is above your usual range; above ~1.5 means a sharper increase that's worth easing back from to absorb properly. Context matters more than the number itself.", bundle: bundle),
                     interpretation: interpretACWR(acr)
                 ),
@@ -138,7 +143,7 @@ extension DeepDiveReportRenderer {
         if let vo2 = training.vo2Max {
             y = drawMetricWithExplanation(
                 DeepDiveMetric(
-                    name: String(localized: "Estimated VO₂max", bundle: bundle), value: String(format: "%.1f mL/kg/min", locale: LanguageManager.appLocale, vo2),
+                    name: String(localized: "Estimated VO₂max", bundle: bundle), value: "\(reportNumber(vo2, fractionDigits: 1, keeping: { interpretVO2Max($0) })) mL/kg/min",
                     explanation: String(localized: "Maximum oxygen consumption — a standard measure of aerobic capacity. Higher values indicate greater aerobic capacity. Context: VO₂max declines ~1% per year after age 30 without training. Top endurance athletes exceed 70 mL/kg/min.", bundle: bundle),
                     interpretation: interpretVO2Max(vo2)
                 ),
@@ -156,15 +161,16 @@ extension DeepDiveReportRenderer {
 func yesterdayLoadRow(training: TrainingContext, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
     let load = training.yesterdayLoad
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Yesterday's load", bundle: bundle), value: String(format: "%.0f", locale: LanguageManager.appLocale, load),
+        name: String(localized: "Yesterday's load", bundle: bundle), value: reportNumber(load, fractionDigits: 0, keeping: { yesterdayLoadReading($0, bundle: bundle) }),
         explanation: String(localized: "Training load from your most recent day of training, on the TSS scale that ATL and CTL use (100 = one hour at your threshold). Values <50 are light; 50–150 moderate; 150–300 hard; >300 very hard. Recovery from yesterday's session directly influences today's HRV and readiness.", bundle: bundle),
-        interpretation: load < TrainingLoadBands.moderateFrom ? String(localized: "Light day — minimal recovery demand", bundle: bundle) :
-            (
-                load < TrainingLoadBands.hardFrom ? String(localized: "Moderate load — normal recovery expected within 24h", bundle: bundle) :
-                    (
-                        load < TrainingLoadBands.veryHardFrom ? String(localized: "Heavy load — may take 24–48h for full HRV recovery", bundle: bundle) :
-                            String(localized: "Very heavy load — expect 36–72h for complete parasympathetic rebound", bundle: bundle)
-                    )
-            )
+        interpretation: yesterdayLoadReading(load, bundle: bundle)
     )
+}
+
+/// A day's load against the daily-load bands (`TrainingLoadBands`).
+func yesterdayLoadReading(_ load: Double, bundle: Bundle) -> String {
+    if load < TrainingLoadBands.moderateFrom { return String(localized: "Light day — minimal recovery demand", bundle: bundle) }
+    if load < TrainingLoadBands.hardFrom { return String(localized: "Moderate load — normal recovery expected within 24h", bundle: bundle) }
+    if load < TrainingLoadBands.veryHardFrom { return String(localized: "Heavy load — may take 24–48h for full HRV recovery", bundle: bundle) }
+    return String(localized: "Very heavy load — expect 36–72h for complete parasympathetic rebound", bundle: bundle)
 }

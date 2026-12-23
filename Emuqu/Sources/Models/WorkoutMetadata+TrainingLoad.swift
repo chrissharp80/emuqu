@@ -262,6 +262,14 @@ extension WorkoutMetadata {
     ///
     /// Callers use the source tag to label the displayed number
     /// honestly ("Coggan · power", "METs · partial", etc.).
+    /// The TSS-scale load the training-load series counts for this workout
+    /// (`preferredTrainingLoad`); 0 when it has none.
+    nonisolated func countedTrainingLoad(
+        ftp: TrainingLoadPrecedence.FTPAnchors, heartRate: TrainingLoadSeries.HeartRateAnchors
+    ) -> Double {
+        preferredTrainingLoad(ftp: ftp, heartRate: heartRate)?.value ?? 0
+    }
+
     nonisolated func preferredTrainingLoad(
         ftp: TrainingLoadPrecedence.FTPAnchors, heartRate: TrainingLoadSeries.HeartRateAnchors
     ) -> (value: Double, source: TrainingLoadSource)? {

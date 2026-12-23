@@ -5,11 +5,15 @@ import CoreLocation
 import Foundation
 
 extension CoachReportGenerator {
-    static func tomorrowParagraph(session: HRVSession, meta _: WorkoutMetadata) -> String {
+    /// The load range and freshness are read with this workout counted
+    /// (`TrainingLoadSeries.afterWorkout`): the snapshot saved at Stop
+    /// leaves it out, and tomorrow starts from the day's close.
+    static func tomorrowParagraph(session: HRVSession, workoutLoad: Double) -> String {
         var bits: [String] = []
-        if let ctx = session.trainingSnapshot {
-            if let acwr = ctx.acuteChronicRatio { bits.append(loadRangeAdvice(acwr: acwr)) }
-            if let tsb = freshnessAdvice(tsb: ctx.tsb) { bits.append(tsb) }
+        if let snapshot = session.trainingSnapshot {
+            let after = TrainingLoadSeries.afterWorkout(snapshot, load: workoutLoad)
+            if after.ctl > 0 { bits.append(loadRangeAdvice(acwr: after.atl / after.ctl)) }
+            if let tsb = freshnessAdvice(tsb: after.tsb) { bits.append(tsb) }
         }
         if let drift = (session.workoutMetadata?.samples).flatMap(WorkoutLiveTrends.hrDriftPercent), drift > 5 {
             let value = percent(drift, digits: 0)

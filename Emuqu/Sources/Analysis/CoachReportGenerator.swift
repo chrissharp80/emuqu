@@ -58,7 +58,8 @@ extension CoachReportGenerator {
         units: UnitsPreference,
         userMaxHR: Int,
         userRestingHR _: Int,
-        hrrBaseline: HRRBaseline
+        hrrBaseline: HRRBaseline,
+        workoutLoad: Double
     ) -> String {
         guard let meta = session.workoutMetadata else {
             return String(localized: "Coach Report", bundle: LanguageManager.appBundle) + "\n\n"
@@ -70,7 +71,7 @@ extension CoachReportGenerator {
             physiologyParagraph(meta: meta, userMaxHR: userMaxHR),
             historyComparison(session: session, meta: meta, pastWorkouts: pastWorkouts, units: units, userMaxHR: userMaxHR),
             recoveryParagraph(meta: meta, hrrBaseline: hrrBaseline),
-            tomorrowParagraph(session: session, meta: meta)
+            tomorrowParagraph(session: session, workoutLoad: workoutLoad)
         ]
         return paragraphs.compactMap { $0 }.joined(separator: "\n\n")
     }

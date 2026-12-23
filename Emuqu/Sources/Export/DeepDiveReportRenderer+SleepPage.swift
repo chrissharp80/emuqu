@@ -82,7 +82,7 @@ extension DeepDiveReportRenderer {
         let deepPct = sleep.totalSleepMinutes > 0 ? Double(deep) / Double(sleep.totalSleepMinutes) * 100 : 0
         let deepFormatted = reportHoursMinutes(deep)
         return DeepDiveMetric(
-            name: String(localized: "Deep Sleep (N3/SWS)", bundle: bundle), value: "\(deepFormatted) (\(String(format: "%.0f%%", locale: LanguageManager.appLocale, deepPct)))",
+            name: String(localized: "Deep Sleep (N3/SWS)", bundle: bundle), value: "\(deepFormatted) (\(reportNumber(deepPct, fractionDigits: 0, keeping: { interpretDeepSleep(deepPct: $0, deepMinutes: deep) }))%)",
             explanation: String(localized: "Slow-wave sleep (Stage N3) — the most physically restorative stage. Growth hormone secretion peaks during deep sleep, driving muscle repair, immune function, and tissue regeneration. Adults typically need 60–120 minutes (15–25% of total sleep). Deep sleep is front-loaded — most occurs in the first 3 hours. Alcohol, aging, and heavy sustained training load reduce deep sleep percentage.", bundle: bundle),
             interpretation: interpretDeepSleep(deepPct: deepPct, deepMinutes: deep)
         )
@@ -93,7 +93,7 @@ extension DeepDiveReportRenderer {
         let remPct = sleep.totalSleepMinutes > 0 ? Double(rem) / Double(sleep.totalSleepMinutes) * 100 : 0
         let remFormatted = reportHoursMinutes(rem)
         return DeepDiveMetric(
-            name: String(localized: "REM Sleep", bundle: bundle), value: "\(remFormatted) (\(String(format: "%.0f%%", locale: LanguageManager.appLocale, remPct)))",
+            name: String(localized: "REM Sleep", bundle: bundle), value: "\(remFormatted) (\(reportNumber(remPct, fractionDigits: 0, keeping: { interpretREMSleep(remPct: $0, remMinutes: rem) }))%)",
             explanation: String(localized: "Rapid Eye Movement sleep — critical for memory consolidation, emotional regulation, and motor learning. REM increases across the night, with the longest REM periods in the final 2 hours. Adults need 90–120 minutes (20–25% of total sleep). REM deprivation impairs skill acquisition and emotional resilience. Early wake times disproportionately cut REM.", bundle: bundle),
             interpretation: interpretREMSleep(remPct: remPct, remMinutes: rem)
         )
@@ -153,17 +153,17 @@ private func sleepEfficiencyRow(sleep: PDFReportGenerator.SleepData, bundle: Bun
         )
     }
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Sleep Efficiency", bundle: bundle), value: String(format: "%.0f%%", locale: LanguageManager.appLocale, effPct),
+        name: String(localized: "Sleep Efficiency", bundle: bundle), value: "\(reportNumber(effPct, fractionDigits: 0, keeping: { sleepEfficiencyReading($0, bundle: bundle) }))%",
         explanation: explanation,
-        interpretation: effPct >= 90 ? String(localized: "Excellent efficiency — sleep is well-consolidated", bundle: bundle) :
-            (
-                effPct >= 85 ? String(localized: "Good — sleep is mostly consolidated", bundle: bundle) :
-                    (
-                        effPct >= 80 ? String(localized: "Fair — some fragmentation present", bundle: bundle) :
-                            String(localized: "Below 80% — significant sleep disruption", bundle: bundle)
-                    )
-            )
+        interpretation: sleepEfficiencyReading(effPct, bundle: bundle)
     )
+}
+
+func sleepEfficiencyReading(_ effPct: Double, bundle: Bundle) -> String {
+    if effPct >= 90 { return String(localized: "Excellent efficiency — sleep is well-consolidated", bundle: bundle) }
+    if effPct >= 85 { return String(localized: "Good — sleep is mostly consolidated", bundle: bundle) }
+    if effPct >= 80 { return String(localized: "Fair — some fragmentation present", bundle: bundle) }
+    return String(localized: "Below 80% — significant sleep disruption", bundle: bundle)
 }
 
 private func timeInBedRow(sleep: PDFReportGenerator.SleepData, bundle: Bundle) -> DeepDiveReportRenderer.DeepDiveMetric {
@@ -203,7 +203,7 @@ private func lightSleepRow(sleep: PDFReportGenerator.SleepData, bundle: Bundle) 
     let lightPct = sleep.totalSleepMinutes > 0 ? Double(light) / Double(sleep.totalSleepMinutes) * 100 : 0
     let lightFormatted = reportHoursMinutes(light)
     return DeepDiveReportRenderer.DeepDiveMetric(
-        name: String(localized: "Light Sleep (N1/N2)", bundle: bundle), value: "\(lightFormatted) (\(String(format: "%.0f%%", locale: LanguageManager.appLocale, lightPct)))",
+        name: String(localized: "Light Sleep (N1/N2)", bundle: bundle), value: "\(lightFormatted) (\(reportNumber(lightPct, fractionDigits: 0, keeping: { interpretLightSleep(percent: $0, bundle: bundle) }))%)",
         explanation: String(localized: "Stages N1 (light drowsiness) and N2 (true light sleep with sleep spindles and K-complexes). N2 sleep spindles are essential for memory consolidation and motor learning. Light sleep typically comprises 50–60% of total sleep and serves as the transition between wake, deep, and REM stages. It's not 'wasted' sleep — sleep spindles in N2 actively process and consolidate information.", bundle: bundle),
         interpretation: interpretLightSleep(percent: lightPct, bundle: bundle)
     )

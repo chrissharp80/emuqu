@@ -5,9 +5,12 @@ import PDFKit
 import UIKit
 
 extension PDFReportGenerator {
-    func drawTrainingLoadSection(training: TrainingContext, yPosition: CGFloat, in _: UIGraphicsPDFRendererContext, pageRect: CGRect) -> CGFloat {
+    /// `moment` says which point in time the numbers are from
+    /// (`reportLoadMoment`).
+    func drawTrainingLoadSection(training: TrainingContext, moment: String, yPosition: CGFloat, in _: UIGraphicsPDFRendererContext, pageRect: CGRect) -> CGFloat {
         let contentWidth = pageRect.width - config.margins.left - config.margins.right
-        let y = drawSectionHeading(String(localized: "Training Load", bundle: LanguageManager.appBundle), yPosition: yPosition, pageRect: pageRect)
+        let heading = "\(String(localized: "Training Load", bundle: LanguageManager.appBundle)) · \(moment)"
+        let y = drawSectionHeading(heading, yPosition: yPosition, pageRect: pageRect)
 
         let cardHeight: CGFloat = 56
         let cardRect = CGRect(x: config.margins.left, y: y, width: contentWidth, height: cardHeight)
@@ -28,15 +31,22 @@ extension PDFReportGenerator {
 
         let acwrStr: String = {
             guard let acr = training.acuteChronicRatio else { return reportMissingValue }
-            return String(format: "%.2f", locale: LanguageManager.appLocale, acr)
+            return reportNumber(acr, fractionDigits: 2, keeping: { deepDive.interpretACWR($0) })
         }()
 
         let row: [(String, String, UIColor)] = [
-            (String(localized: "Fitness (CTL)", bundle: LanguageManager.appBundle), String(format: "%.0f", locale: LanguageManager.appLocale, training.ctl), config.primaryColor),
-            (String(localized: "Fatigue (ATL)", bundle: LanguageManager.appBundle), String(format: "%.0f", locale: LanguageManager.appLocale, training.atl), UIColor(red: 0.8, green: 0.5, blue: 0.3, alpha: 1)),
-            (String(localized: "Form (TSB)", bundle: LanguageManager.appBundle), String(format: "%.0f", locale: LanguageManager.appLocale, training.tsb), tsbColor),
+            (String(localized: "Fitness (CTL)", bundle: LanguageManager.appBundle), reportNumber(training.ctl, fractionDigits: 0, keeping: { deepDive.interpretCTL($0) }), config.primaryColor),
+            (String(localized: "Fatigue (ATL)", bundle: LanguageManager.appBundle), reportNumber(training.atl, fractionDigits: 0, keeping: { deepDive.interpretATL($0, ctl: training.ctl) }), UIColor(red: 0.8, green: 0.5, blue: 0.3, alpha: 1)),
+            (String(localized: "Form (TSB)", bundle: LanguageManager.appBundle), reportSignedNumber(training.tsb, fractionDigits: 0, keeping: { deepDive.interpretTSB($0) }), tsbColor),
             ("ACWR", acwrStr, UIColor.darkGray)
         ]
         return row
     }
+}
+
+/// Which moment a report's training load is from: the live load's "Live ·
+/// updated 12:47" when the report shows it (`TrainingLoad.disclosure`), else
+/// the load saved with the reading, which runs through the day before it.
+func reportLoadMoment(live: TrainingLoadRegistry.TrainingLoad?) -> String {
+    live?.disclosure ?? String(localized: "saved with this reading, through the day before", bundle: LanguageManager.appBundle)
 }
