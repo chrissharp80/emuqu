@@ -120,11 +120,7 @@ extension WorkoutFinalizer {
         let s = settings
         guard s.enableTrainingLoadIntegration else { return }
         guard var context = await resolveFinalizeTrainingContext(stopDate: stopDate) else { return }
-        if let override = s.vo2MaxOverride {
-            context.vo2Max = override
-        } else if !s.useHealthKitVO2Max {
-            context.vo2Max = nil
-        }
+        context.vo2Max = EffectiveVO2Max.current(appleHealth: context.vo2Max, useAppleHealth: s.useHealthKitVO2Max)?.vo2Max
         session.trainingSnapshot = context
     }
 

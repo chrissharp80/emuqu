@@ -41,12 +41,17 @@ enum VO2CoordinatorStatus: Equatable, Sendable {
 
 /// Section 18.1: gathers inputs, calls the engine off the main thread and
 /// saves the result. It runs after a workout has been saved, so a failure
-/// here can never lose or delay a workout; nothing else in the app reads its
-/// output except the card and the recording screen's live tile.
+/// here can never lose or delay a workout. Besides the card and the
+/// recording screen's live tile, its settled value is read through
+/// `VO2LatestEstimate` by `EffectiveVO2Max`.
 @Observable
 @MainActor
 final class VO2MaxCoordinator {
-    var status: VO2CoordinatorStatus = .computing
+    /// Each settled estimate is also kept for the places that read a VO2max
+    /// without the card (`EffectiveVO2Max`).
+    var status: VO2CoordinatorStatus = .computing {
+        didSet { VO2LatestEstimate.record(status) }
+    }
 
     let archive: SessionArchive
     let settingsManager: SettingsManager

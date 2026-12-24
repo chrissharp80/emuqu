@@ -89,10 +89,34 @@ extension WorkoutStatsCards {
         return chartShell(title: powerChartTitle) {
             if points.count >= 2 {
                 simpleLineChart(points: points, tint: .yellow, samples: samples, height: 140, label: powerChartTitle)
+                bestPowerRow(BestPowerEfforts(samples: samples))
             } else {
                 emptyChartText(String(localized: "No power data.", bundle: LanguageManager.appBundle))
             }
         }
+    }
+
+    /// The workout's best 1-, 5- and 20-minute mean power, each only when
+    /// the workout had enough power data to fill it.
+    @ViewBuilder
+    func bestPowerRow(_ best: BestPowerEfforts) -> some View {
+        if let line = Self.bestPowerLine(best) {
+            Text(line)
+                .font(.caption)
+                .foregroundStyle(AppTheme.textSecondary)
+        }
+    }
+
+    /// "Best power: 1 min 182 W · 5 min 151 W · 20 min 128 W", nil with none.
+    static func bestPowerLine(_ best: BestPowerEfforts) -> String? {
+        let b = LanguageManager.appBundle
+        let parts = [
+            best.oneMinute.map { String(localized: "1 min \($0) W", bundle: b) },
+            best.fiveMinutes.map { String(localized: "5 min \($0) W", bundle: b) },
+            best.twentyMinutes.map { String(localized: "20 min \($0) W", bundle: b) }
+        ].compactMap { $0 }
+        guard !parts.isEmpty else { return nil }
+        return String(localized: "Best power: \(parts.joined(separator: " · "))", bundle: b)
     }
 
     /// (minutes, watts) for each row with a power reading, 0 W included.

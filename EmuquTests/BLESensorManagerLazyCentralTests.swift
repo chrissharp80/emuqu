@@ -168,6 +168,26 @@ final class BLESensorLinkLifecycleTests: XCTestCase {
         for uuid in chars { erg.linkNotificationChanged(id, characteristic: uuid, isNotifying: true, error: nil) }
     }
 
+    /// The connect a workout's start asks for is asked for again when it
+    /// fails, before any link came up; outside a workout it is not.
+    func testAFailedFirstConnectIsRetriedOnlyWhileAWorkoutHoldsTheSensor() {
+        let pod = FootPodManager(defaults: defaults)
+        pod.holdLinkForWorkout(true)
+        pod.claimLink(deviceA, name: "Pod")
+        XCTAssertTrue(pod.linkFailedToConnect(deviceA, error: nil), "a workout's first pod connect was not retried")
+        pod.holdLinkForWorkout(false)
+        pod.claimLink(deviceA, name: "Pod")
+        XCTAssertFalse(pod.linkFailedToConnect(deviceA, error: nil), "a pod connect outside a workout was retried")
+
+        let erg = Concept2Manager(defaults: defaults)
+        erg.holdLinkForWorkout(true)
+        erg.claimLink(deviceA, name: "PM5")
+        XCTAssertTrue(erg.linkFailedToConnect(deviceA), "a workout's first rower connect was not retried")
+        erg.holdLinkForWorkout(false)
+        erg.claimLink(deviceA, name: "PM5")
+        XCTAssertFalse(erg.linkFailedToConnect(deviceA), "a rower connect outside a workout was retried")
+    }
+
     func testAStaleDisconnectFromTheOldErgLeavesTheNewOneConnected() {
         let erg = Concept2Manager(defaults: defaults)
         linkErg(erg, deviceA)

@@ -69,7 +69,7 @@ extension WorkoutRecorder {
         debugLog("[Recorder.stop] entry — phase flipping to .finalizing")
         let bgTask = BackgroundTaskAssertion(name: "WorkoutRecorder.stop")
         defer { bgTask.end() }
-        lifecycle.phase = .finalizing
+        await enterSavingState()
         tearDownLiveWorkoutServices()
         let stopDate = Self.stopDate(requested: requestedStop, startedAt: lifecycle.sessionStartDate, now: finalizeStartedAt)
         let cut = settleStopTime(stopDate, now: finalizeStartedAt)
@@ -218,6 +218,15 @@ extension WorkoutRecorder {
             startDate: startDate,
             stopDate: stopDate
         )
+    }
+
+    /// Enters `.finalizing` and gives "Saving workout…" one frame to draw.
+    /// The finalize that follows runs on the main thread and holds the screen
+    /// for seconds; without the pause the button showed nothing until the
+    /// summary appeared.
+    private func enterSavingState() async {
+        lifecycle.phase = .finalizing
+        _ = await pauseUnlessCancelled(seconds: 0.05)
     }
 
     /// `hrrSamples` is empty here — it's populated asynchronously after the

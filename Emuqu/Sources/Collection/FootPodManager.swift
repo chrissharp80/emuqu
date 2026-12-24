@@ -428,14 +428,16 @@ final class FootPodManager: NSObject, BLEPeripheralConnecting {
     /// A failed connect is asked for again after the backoff's wait, so one
     /// failure does not end pace, cadence and power for the rest of the
     /// workout, and a sensor that keeps failing is not asked every two
-    /// seconds.
+    /// seconds. The connect a workout's start asks for counts too: the pod
+    /// has not linked yet then, and a first failure left the whole workout
+    /// without it.
     private func retryConnect(_ peripheral: CBPeripheral) {
         let delay = reconnectBackoff.nextDelay()
-        debugLog("[FootPod] Reconnect failed mid-workout — asking again in \(Int(delay)) s", level: .info)
+        debugLog("[FootPod] Connect failed during a workout — asking again in \(Int(delay)) s", level: .info)
         reconnectTask?.cancel()
         reconnectTask = Task { [weak self] in
             guard await pauseUnlessCancelled(seconds: delay) else { return }
-            guard let self, self.expectsLink, self.workoutHoldsLink, self.connectionState == .disconnected else { return }
+            guard let self, self.workoutHoldsLink, self.connectionState == .disconnected else { return }
             self.attach(peripheral: peripheral)
         }
     }
@@ -557,13 +559,15 @@ extension FootPodManager {
         return true
     }
 
-    /// The connection to `id` failed. True when it should be asked for again
-    /// (mid-workout).
+    /// The connection to `id` failed. True when it should be asked for again:
+    /// while a workout holds the pod, including the connect its start asked
+    /// for, before any link came up.
     func linkFailedToConnect(_ id: UUID, error: Error?) -> Bool {
         guard isLinked(id) else { return false }
         lastStatusLine = Self.connectFailedLine(error)
+        debugLog("[FootPod] Connect failed (workout holds the pod: \(workoutHoldsLink))", level: .info)
         cleanupAfterDisconnect()
-        return expectsLink && workoutHoldsLink
+        return workoutHoldsLink
     }
 
     /// The link to `id` dropped. True when it should be asked for again

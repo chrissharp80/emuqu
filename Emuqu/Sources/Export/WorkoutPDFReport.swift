@@ -483,7 +483,7 @@ final class WorkoutPDFReport: Sendable {
             (String(localized: "DFA α1 avg", bundle: bundle), drawing.alphaAvgString(), String(localized: "LT1 proxy", bundle: bundle)),
             (String(localized: "1-min HRR", bundle: bundle), drawing.oneMinuteHRRString(), oneMinuteHRRCaption(hrrReadings, bundle: bundle)),
             (String(localized: "Best Split", bundle: bundle), drawing.bestSplitString(), String(localized: "fastest effort", bundle: bundle))
-        ]
+        ] + bestPowerMetrics(meta?.samples ?? [], bundle: bundle)
     }
 }
 
@@ -491,6 +491,20 @@ final class WorkoutPDFReport: Sendable {
 //
 // Each names no member of `WorkoutPDFReport` and calls nothing on it, so
 // none needs to be inside the type.
+
+/// The best 1-, 5- and 20-minute mean power, one cell each, for a workout
+/// with power data: a full row of the three-column grid, or none.
+private func bestPowerMetrics(_ samples: [WorkoutSample], bundle: Bundle) -> [(String, String, String?)] {
+    let best = BestPowerEfforts(samples: samples)
+    guard !best.isEmpty else { return [] }
+    let watts = { (value: Int?) in value.map { String(localized: "\($0) W", bundle: bundle) } ?? "—" }
+    let caption = String(localized: "best mean power", bundle: bundle)
+    return [
+        (String(localized: "Best 1 min", bundle: bundle), watts(best.oneMinute), caption),
+        (String(localized: "Best 5 min", bundle: bundle), watts(best.fiveMinutes), caption),
+        (String(localized: "Best 20 min", bundle: bundle), watts(best.twentyMinutes), caption)
+    ]
+}
 
 /// How the calorie figure was worked out: with the climb for a workout saved
 /// with its energy (`WorkoutMetadata.activeKilocalories`), from the METs alone

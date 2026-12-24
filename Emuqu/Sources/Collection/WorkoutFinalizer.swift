@@ -80,20 +80,37 @@ extension WorkoutFinalizer {
             debugLog("[WorkoutRecorder.finalize] no current session or start date — nothing to finalize or archive", level: .warning)
             return (HRVSession(sessionType: .workout), .notArchived)
         }
+        var stages = FinalizeStageTimes()
         let analysis = analyzeWorkoutForFinalize(rrPoints: rrPoints, session: session, startDate: startDate)
+        stages.mark("analysis")
         var metadata = makeBaseMetadata(session: session, sport: analysis.sport, computed: analysis.computed)
         await buildFinalizeMetadata(
             &metadata, analysis: analysis, rrPoints: rrPoints,
             startDate: startDate, stopDate: stopDate, hrrSamples: hrrSamples
         )
+        stages.mark("metadata")
+        await attachRecordAndLoad(to: &session, metadata: &metadata, analysis: analysis, rrPoints: rrPoints, startDate: startDate, stopDate: stopDate, stages: &stages)
+        let outcome = sessionLifecycle.archive(session: session)
+        stages.mark("archive")
+        debugLog("[Recorder.finalize] stage times: \(stages.summary)")
+        return (session, outcome)
+    }
+
+    /// Finalize's classification, coach context and training snapshot, each
+    /// timed into `stages`.
+    private func attachRecordAndLoad(
+        to session: inout HRVSession, metadata: inout WorkoutMetadata, analysis: FinalizeAnalysis,
+        rrPoints: [RRPoint], startDate: Date, stopDate: Date, stages: inout FinalizeStageTimes
+    ) async {
         classifySessionAndAttachData(
             session: &session, metadata: &metadata, series: analysis.series,
             rrPoints: rrPoints, stopDate: stopDate,
             activeSeconds: TimeInterval(recording.pauseTimeline.activeSeconds(sessionStart: startDate, now: stopDate))
         )
         attachAIContextSnapshot(to: &session, sport: analysis.sport, stopDate: stopDate)
+        stages.mark("classify+context")
         await attachTrainingSnapshot(to: &session, stopDate: stopDate)
-        return (session, sessionLifecycle.archive(session: session))
+        stages.mark("trainingLoad")
     }
 
     /// Finalize stages 2–11 — every metadata mutation between the base
@@ -219,4 +236,19 @@ private func attachWeatherSnapshot(to metadata: inout WorkoutMetadata, sport: Sp
         observedAt: live.observedAt,
         backfilled: false
     )
+}
+
+/// How long each finalize stage took, logged once per stop, so the debug log
+/// shows which stage holds up the Stop screen.
+struct FinalizeStageTimes {
+    private var last = Date()
+    private var parts: [String] = []
+
+    mutating func mark(_ stage: String) {
+        let now = Date()
+        parts.append("\(stage)=\(String(format: "%.2f", now.timeIntervalSince(last)))s")
+        last = now
+    }
+
+    var summary: String { parts.joined(separator: " ") }
 }

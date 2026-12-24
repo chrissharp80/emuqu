@@ -329,7 +329,7 @@ extension CompactToolRouter {
             ("cycling_ftp", "user.profile.cycling_ftp"),
             ("running_ftp", "user.profile.running_ftp"),
             ("vo2_max", "user.profile.vo2_max"),
-            ("vo2_max_is_override", "user.profile.vo2_max_is_override"),
+            ("vo2_max_source", "user.profile.vo2_max_source"),
             ("uses_healthkit_vo2max", "user.profile.uses_healthkit_vo2max"),
             ("vo2_max_trend", "user.profile.vo2_max_trend")
         ],
