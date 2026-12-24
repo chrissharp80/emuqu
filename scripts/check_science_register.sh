@@ -170,6 +170,22 @@ stale = sorted((claimed | waived) - discovered)
 for name in stale:
     problems.append(f"{name}: claimed or waived but no longer exists in the analysis or collection layer")
 
+# The recovery report's methodology page lists register entries with their
+# status (ReportEvidenceRegister.swift). Each must name a register entry and
+# carry its status, so the page cannot drift from the register.
+REPORT_REGISTER = pathlib.Path("Emuqu/Sources/Export/ReportEvidenceRegister.swift")
+STATUS_CASES = {"validated": "validated", "supportedTransfer": "supported-transfer",
+                "awaitingValidation": "awaiting-validation"}
+by_id = {e.get("id"): e.get("status") for e in entries}
+listed = re.findall(r'ReportEvidenceEntry\(id: "([^"]+)", status: \.(\w+)\)', REPORT_REGISTER.read_text(encoding="utf-8"))
+if not listed:
+    problems.append(f"{REPORT_REGISTER}: no ReportEvidenceEntry(id:status:) lines found")
+for entry_id, case in listed:
+    if entry_id not in by_id:
+        problems.append(f"{REPORT_REGISTER}: {entry_id} is not a register entry")
+    elif STATUS_CASES.get(case) != by_id[entry_id]:
+        problems.append(f"{REPORT_REGISTER}: {entry_id} is .{case} here but {by_id[entry_id]} in the register")
+
 budget = int(pathlib.Path(budget_path).read_text(encoding="utf-8").strip())
 count = len(entries)
 

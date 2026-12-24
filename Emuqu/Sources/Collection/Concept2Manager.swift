@@ -349,11 +349,11 @@ final class Concept2Manager: NSObject, BLEPeripheralConnecting {
     /// that keeps failing is not asked every two seconds.
     private func retryConnect(_ peripheral: CBPeripheral) {
         let delay = reconnectBackoff.nextDelay()
-        debugLog("[Concept2] Reconnect failed mid-workout — asking again in \(Int(delay)) s", level: .info)
+        debugLog("[Concept2] Connect failed during a workout — asking again in \(Int(delay)) s", level: .info)
         reconnectTask?.cancel()
         reconnectTask = Task { [weak self] in
             guard await pauseUnlessCancelled(seconds: delay) else { return }
-            guard let self, self.expectsLink, self.workoutHoldsLink, self.connectionState == .disconnected else { return }
+            guard let self, self.workoutHoldsLink, self.connectionState == .disconnected else { return }
             self.attach(peripheral: peripheral)
         }
     }
@@ -453,14 +453,14 @@ extension Concept2Manager {
         return true
     }
 
-    /// The connection to `id` failed. True when it should be asked for again
-    /// (mid-workout, where the piece totals are kept).
+    /// The connection to `id` failed. True when it should be asked for again:
+    /// while a workout holds the rower, including the connect its start asked
+    /// for, before any link came up. The piece totals are kept only mid-piece.
     func linkFailedToConnect(_ id: UUID) -> Bool {
         guard isLinked(id) else { return false }
-        let midWorkout = expectsLink && workoutHoldsLink
-        cleanupAfterDisconnect(keepingPiece: midWorkout)
+        cleanupAfterDisconnect(keepingPiece: expectsLink && workoutHoldsLink)
         lastStatusLine = String(localized: "Connection failed", bundle: LanguageManager.appBundle)
-        return midWorkout
+        return workoutHoldsLink
     }
 
     /// The link to `id` dropped. True when it should be asked for again

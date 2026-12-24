@@ -97,6 +97,9 @@
 		EF943925001 /* BiometricsSettingsPage+AppleHealthFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2804251000 /* BiometricsSettingsPage+AppleHealthFill.swift */; };
 		UC871643001 /* PDFReportGenerator+FileExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK680901001 /* PDFReportGenerator+FileExport.swift */; };
 		RF554522001 /* PDFReportGenerator+DeepDivePages.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC856054001 /* PDFReportGenerator+DeepDivePages.swift */; };
+		MTHD003B /* ReportMethodologyPageRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = MTHD003R /* ReportMethodologyPageRenderer.swift */; };
+		MTHD002B /* RecoveryReportMethodology.swift in Sources */ = {isa = PBXBuildFile; fileRef = MTHD002R /* RecoveryReportMethodology.swift */; };
+		MTHD001B /* ReportEvidenceRegister.swift in Sources */ = {isa = PBXBuildFile; fileRef = MTHD001R /* ReportEvidenceRegister.swift */; };
 		EF708367001 /* PDFReportGenerator+VisualizationsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF521438001 /* PDFReportGenerator+VisualizationsPage.swift */; };
 		OB118536001 /* PDFReportGenerator+SummaryAndMetricsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK372821001 /* PDFReportGenerator+SummaryAndMetricsPage.swift */; };
 		EF677912000 /* PDFReportGenerator+PageRenderers.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2455078000 /* PDFReportGenerator+PageRenderers.swift */; };
@@ -1072,6 +1075,7 @@
 		A1596836001 /* OvernightPeakHRVTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF989846000 /* OvernightPeakHRVTests.swift */; };
 		OB329126001 /* ArchiveStore+InterruptedRewrites.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK883871000 /* ArchiveStore+InterruptedRewrites.swift */; };
 		P2753058001 /* OvernightPeakHRV.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2101209000 /* OvernightPeakHRV.swift */; };
+		MTHD000B /* OvernightHRVDistribution.swift in Sources */ = {isa = PBXBuildFile; fileRef = MTHD000R /* OvernightHRVDistribution.swift */; };
 		P2298391001 /* SessionOwnershipTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = OB281702000 /* SessionOwnershipTests.swift */; };
 		UC659522001 /* BaselineArchiveSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF868598000 /* BaselineArchiveSync.swift */; };
 		UC118422000 /* SSEEventsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC696560001 /* SSEEventsTests.swift */; };
@@ -1540,6 +1544,7 @@
 		9D430CC61D8CBFBF92010C9B /* RouteBaseline.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F475B942C6EC4169185674 /* RouteBaseline.swift */; };
 		FPM00001001 /* FootPodManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FPM00001000 /* FootPodManager.swift */; };
 		FTPEST001 /* FTPAutoEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FTPEST000 /* FTPAutoEstimator.swift */; };
+		MMPWR000B /* MeanMaximalPower.swift in Sources */ = {isa = PBXBuildFile; fileRef = MMPWR000R /* MeanMaximalPower.swift */; };
 		AAF30001001 /* ArchiveAccessFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAF30001000 /* ArchiveAccessFailure.swift */; };
 		FTV00001001 /* FitnessTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FTV00001000 /* FitnessTabView.swift */; };
 		FTV00002001 /* FitnessRecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FTV00002000 /* FitnessRecordingView.swift */; };
@@ -1766,6 +1771,9 @@
 		PCL00101 /* PolarConnectionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PCL00100 /* PolarConnectionLifecycleTests.swift */; };
 		PCTT00001001 /* ProviderConsentTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PCTT00001000 /* ProviderConsentTrackerTests.swift */; };
 		PDF001002 /* PDFReportGeneratorSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PDF001001 /* PDFReportGeneratorSmokeTests.swift */; };
+		MMPWR001B /* MeanMaximalPowerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MMPWR001R /* MeanMaximalPowerTests.swift */; };
+		VOTWO001B /* EffectiveVO2MaxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = VOTWO001R /* EffectiveVO2MaxTests.swift */; };
+		MTHD004B /* RecoveryReportMethodologyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = MTHD004R /* RecoveryReportMethodologyTests.swift */; };
 		PDF01003001 /* ReportSectionRenderer+Charts.swift in Sources */ = {isa = PBXBuildFile; fileRef = PDF01003000 /* ReportSectionRenderer+Charts.swift */; };
 		PDFSUM0000000000000000BF /* PDFReportGenerator+Summary.swift in Sources */ = {isa = PBXBuildFile; fileRef = PDFSUM0000000000000000RF /* PDFReportGenerator+Summary.swift */; };
 		PDR00100 /* WorkoutPDFRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = PDR00101 /* WorkoutPDFRenderer.swift */; };
@@ -1845,6 +1853,7 @@
 		RF786192000 /* SleepChartSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1167480001 /* SleepChartSnapshotTests.swift */; };
 		RF818807000 /* PolarSDKLogBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC313243001 /* PolarSDKLogBridge.swift */; };
 		RF867863000 /* UserSettings+Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = RF348177001 /* UserSettings+Model.swift */; };
+		VOTWO000B /* EffectiveVO2Max.swift in Sources */ = {isa = PBXBuildFile; fileRef = VOTWO000R /* EffectiveVO2Max.swift */; };
 		RF872759001 /* SessionRecoveryCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = CK217464000 /* SessionRecoveryCoordinator.swift */; };
 		RF900234000 /* SessionDataMigrations+TrimpMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = P2458389001 /* SessionDataMigrations+TrimpMigration.swift */; };
 		RF901753UC1 /* CloudPullCoordinator+UnopenableCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = UC491447UC1 /* CloudPullCoordinator+UnopenableCopies.swift */; };
@@ -2249,6 +2258,9 @@
 		P2804251000 /* BiometricsSettingsPage+AppleHealthFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BiometricsSettingsPage+AppleHealthFill.swift"; sourceTree = "<group>"; };
 		CK680901001 /* PDFReportGenerator+FileExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFReportGenerator+FileExport.swift"; sourceTree = "<group>"; };
 		UC856054001 /* PDFReportGenerator+DeepDivePages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFReportGenerator+DeepDivePages.swift"; sourceTree = "<group>"; };
+		MTHD003R /* ReportMethodologyPageRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportMethodologyPageRenderer.swift; sourceTree = "<group>"; };
+		MTHD002R /* RecoveryReportMethodology.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RecoveryReportMethodology.swift"; sourceTree = "<group>"; };
+		MTHD001R /* ReportEvidenceRegister.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReportEvidenceRegister.swift"; sourceTree = "<group>"; };
 		EF521438001 /* PDFReportGenerator+VisualizationsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFReportGenerator+VisualizationsPage.swift"; sourceTree = "<group>"; };
 		CK372821001 /* PDFReportGenerator+SummaryAndMetricsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFReportGenerator+SummaryAndMetricsPage.swift"; sourceTree = "<group>"; };
 		P2455078000 /* PDFReportGenerator+PageRenderers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFReportGenerator+PageRenderers.swift"; sourceTree = "<group>"; };
@@ -3224,6 +3236,7 @@
 		RF989846000 /* OvernightPeakHRVTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OvernightPeakHRVTests.swift"; sourceTree = "<group>"; };
 		CK883871000 /* ArchiveStore+InterruptedRewrites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ArchiveStore+InterruptedRewrites.swift"; sourceTree = "<group>"; };
 		P2101209000 /* OvernightPeakHRV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OvernightPeakHRV.swift"; sourceTree = "<group>"; };
+		MTHD000R /* OvernightHRVDistribution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OvernightHRVDistribution.swift"; sourceTree = "<group>"; };
 		OB281702000 /* SessionOwnershipTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionOwnershipTests.swift"; sourceTree = "<group>"; };
 		EF868598000 /* BaselineArchiveSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BaselineArchiveSync.swift"; sourceTree = "<group>"; };
 		UC696560001 /* SSEEventsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SSEEventsTests.swift"; sourceTree = "<group>"; };
@@ -3675,6 +3688,7 @@
 		B2F475B942C6EC4169185674 /* RouteBaseline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteBaseline.swift; sourceTree = "<group>"; };
 		FPM00001000 /* FootPodManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FootPodManager.swift; sourceTree = "<group>"; };
 		FTPEST000 /* FTPAutoEstimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FTPAutoEstimator.swift; sourceTree = "<group>"; };
+		MMPWR000R /* MeanMaximalPower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeanMaximalPower.swift; sourceTree = "<group>"; };
 		AAF30001000 /* ArchiveAccessFailure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveAccessFailure.swift; sourceTree = "<group>"; };
 		FTV00001000 /* FitnessTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FitnessTabView.swift; sourceTree = "<group>"; };
 		FTV00002000 /* FitnessRecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FitnessRecordingView.swift; sourceTree = "<group>"; };
@@ -3897,6 +3911,9 @@
 		PCL00100 /* PolarConnectionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolarConnectionLifecycleTests.swift; sourceTree = "<group>"; };
 		PCTT00001000 /* ProviderConsentTrackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderConsentTrackerTests.swift; sourceTree = "<group>"; };
 		PDF001001 /* PDFReportGeneratorSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFReportGeneratorSmokeTests.swift; sourceTree = "<group>"; };
+		MMPWR001R /* MeanMaximalPowerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeanMaximalPowerTests.swift; sourceTree = "<group>"; };
+		VOTWO001R /* EffectiveVO2MaxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectiveVO2MaxTests.swift; sourceTree = "<group>"; };
+		MTHD004R /* RecoveryReportMethodologyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryReportMethodologyTests.swift; sourceTree = "<group>"; };
 		PDF01003000 /* ReportSectionRenderer+Charts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ReportSectionRenderer+Charts.swift"; sourceTree = "<group>"; };
 		PDFSUM0000000000000000RF /* PDFReportGenerator+Summary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PDFReportGenerator+Summary.swift"; sourceTree = "<group>"; };
 		PDR00101 /* WorkoutPDFRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutPDFRenderer.swift; sourceTree = "<group>"; };
@@ -3958,6 +3975,7 @@
 		RF311471001 /* SessionDataMigrations+InsufficientDataMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SessionDataMigrations+InsufficientDataMigration.swift"; sourceTree = "<group>"; };
 		MRVEX000000 /* MorningReanalysisControls+Export.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MorningReanalysisControls+Export.swift"; sourceTree = "<group>"; };
 		RF348177001 /* UserSettings+Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UserSettings+Model.swift"; sourceTree = "<group>"; };
+		VOTWO000R /* EffectiveVO2Max.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EffectiveVO2Max.swift"; sourceTree = "<group>"; };
 		RF364190001 /* ScoringCharacterizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoringCharacterizationTests.swift; sourceTree = "<group>"; };
 		RF393174001 /* ImportSleepWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportSleepWindow.swift; sourceTree = "<group>"; };
 		RF446501000 /* HealthKitWorkoutExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthKitWorkoutExportTests.swift; sourceTree = "<group>"; };
@@ -4939,6 +4957,9 @@ OB140542000 /* WorkoutMovingTimeTests.swift */,
 				WLT001001 /* WorkoutLiveTrendsTests.swift */,
 				WLTTAL00001 /* WorkoutLiveTrendsTallyTests.swift */,
 				PDF001001 /* PDFReportGeneratorSmokeTests.swift */,
+				MMPWR001R /* MeanMaximalPowerTests.swift */,
+				VOTWO001R /* EffectiveVO2MaxTests.swift */,
+				MTHD004R /* RecoveryReportMethodologyTests.swift */,
 				WRS001001 /* WorkoutReportSmokeTests.swift */,
 				TTZ001001 /* TestTimeZone.swift */,
 				TDT001001 /* TestDate.swift */,
@@ -5179,6 +5200,7 @@ UC409478001 /* TolerantDecoding.swift */,
 				OB455982901 /* HRVSession+RecoveryPeriod.swift */,
 				OB455982902 /* SessionArchiveEntry.swift */,
 				RF348177001 /* UserSettings+Model.swift */,
+				VOTWO000R /* EffectiveVO2Max.swift */,
 				US0CODA0771 /* UserSettings+Codable.swift */,
 				P2318015001 /* AnalysisValueTypes.swift */,
 				EF617024001 /* LiveBackupSummary.swift */,
@@ -5331,6 +5353,7 @@ CK806304001 /* BaselineTracker+NightReplacement.swift */,
 				RTEST00000 /* RouteTRIMPEstimator.swift */,
 				WLBK000000 /* WorkoutLoadBackfill.swift */,
 				FTPEST000 /* FTPAutoEstimator.swift */,
+				MMPWR000R /* MeanMaximalPower.swift */,
 				AAF30001000 /* ArchiveAccessFailure.swift */,
 				RF210066001 /* BarometricAltitudeProcessor.swift */,
 				EF164196000 /* WorkoutAnalysisSnapshotBuilder.swift */,
@@ -5740,6 +5763,10 @@ EF273603000 /* RawRRBackup+Reconciliation.swift */,
 			children = (
 																																																																																																																																																																																								CK680901001 /* PDFReportGenerator+FileExport.swift */,
 UC856054001 /* PDFReportGenerator+DeepDivePages.swift */,
+MTHD003R /* ReportMethodologyPageRenderer.swift */,
+MTHD002R /* RecoveryReportMethodology.swift */,
+MTHD001R /* ReportEvidenceRegister.swift */,
+MTHD000R /* OvernightHRVDistribution.swift */,
 EF521438001 /* PDFReportGenerator+VisualizationsPage.swift */,
 CK372821001 /* PDFReportGenerator+SummaryAndMetricsPage.swift */,
 P2455078000 /* PDFReportGenerator+PageRenderers.swift */,
@@ -6949,6 +6976,9 @@ EF181978001 /* BiometricsSettingsPage+VO2Max.swift in Sources */,
 EF943925001 /* BiometricsSettingsPage+AppleHealthFill.swift in Sources */,
 UC871643001 /* PDFReportGenerator+FileExport.swift in Sources */,
 RF554522001 /* PDFReportGenerator+DeepDivePages.swift in Sources */,
+MTHD003B /* ReportMethodologyPageRenderer.swift in Sources */,
+MTHD002B /* RecoveryReportMethodology.swift in Sources */,
+MTHD001B /* ReportEvidenceRegister.swift in Sources */,
 EF708367001 /* PDFReportGenerator+VisualizationsPage.swift in Sources */,
 OB118536001 /* PDFReportGenerator+SummaryAndMetricsPage.swift in Sources */,
 EF677912000 /* PDFReportGenerator+PageRenderers.swift in Sources */,
@@ -7698,6 +7728,7 @@ A1236668000 /* SessionReadWatch.swift in Sources */,
 UC242547001 /* SessionLoad.swift in Sources */,
 OB329126001 /* ArchiveStore+InterruptedRewrites.swift in Sources */,
 P2753058001 /* OvernightPeakHRV.swift in Sources */,
+MTHD000B /* OvernightHRVDistribution.swift in Sources */,
 UC659522001 /* BaselineArchiveSync.swift in Sources */,
 A1284412001 /* ExportFile.swift in Sources */,
 				CK460214000 /* PurgeGate.swift in Sources */,
@@ -7914,6 +7945,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 				A1365904001 /* RecoveredWorkoutControls.swift in Sources */,
 				CK574979001 /* HealthKitFacts.swift in Sources */,
 				RF867863000 /* UserSettings+Model.swift in Sources */,
+				VOTWO000B /* EffectiveVO2Max.swift in Sources */,
 				US0CODA0770 /* UserSettings+Codable.swift in Sources */,
 				OB757628001 /* SleepAndDisplayConstants.swift in Sources */,
 				CK672362001 /* WorkoutSessionLifecycle+Start.swift in Sources */,
@@ -8190,6 +8222,7 @@ A1284412001 /* ExportFile.swift in Sources */,
 				SAFEOBJ001 /* SafeObjC.m in Sources */,
 				CRASHSIG001 /* CrashSignalHandler.c in Sources */,
 				FTPEST001 /* FTPAutoEstimator.swift in Sources */,
+				MMPWR000B /* MeanMaximalPower.swift in Sources */,
 				AAF30001001 /* ArchiveAccessFailure.swift in Sources */,
 				HKW00001001 /* HealthKitWorkoutExport.swift in Sources */,
 				PHI00001001 /* PedometerHistoryImporter.swift in Sources */,
@@ -8825,6 +8858,9 @@ P2496990001 /* WorkoutMovingTimeTests.swift in Sources */,
 				WLT001002 /* WorkoutLiveTrendsTests.swift in Sources */,
 				WLTTAB00001 /* WorkoutLiveTrendsTallyTests.swift in Sources */,
 				PDF001002 /* PDFReportGeneratorSmokeTests.swift in Sources */,
+				MMPWR001B /* MeanMaximalPowerTests.swift in Sources */,
+				VOTWO001B /* EffectiveVO2MaxTests.swift in Sources */,
+				MTHD004B /* RecoveryReportMethodologyTests.swift in Sources */,
 				WRS001002 /* WorkoutReportSmokeTests.swift in Sources */,
 				TTZ001002 /* TestTimeZone.swift in Sources */,
 				TDT001002 /* TestDate.swift in Sources */,

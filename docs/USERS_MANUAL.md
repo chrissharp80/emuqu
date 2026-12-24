@@ -1723,9 +1723,12 @@ Each is its own row in Settings.
 temperature unit, distance &amp; pace units.
 
 **Biometrics** — Max HR (80–230 clamped), Resting HR (30–110), Lactate
-Threshold HR (80–220), Body Weight (25–250 kg), VO2max override (10–100).
-"Use HealthKit VO2max" toggle pulls from Apple Health when no manual override
-is set. **Home Address** (free-text) — used by the AI's "lead me home"
+Threshold HR (80–220), Body Weight (25–250 kg). The **Apple Health VO2max**
+switch lets the app use Apple Health's estimate while its own VO2max estimate
+is still a starting value or learning; once the app's estimate rests on two
+weeks of workouts or a lab or ramp test (added in the VO2max card's History and
+details), that estimate is used. A VO2max typed into the old override field
+is moved into the estimate as a lab test. **Home Address** (free-text) — used by the AI's "lead me home"
 routing when you ask things like "navigate me back home" / "route to my
 house". Apple's geocoder accepts loose phrasings ("123 Main St Springfield",
 "the house on Pine Lane"). Stored on the device, and in iCloud when iCloud

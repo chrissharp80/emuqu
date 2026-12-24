@@ -13,7 +13,19 @@ extension VO2MaxCoordinator {
         Self.dateMaximum(settings.maxHR, in: &estimate, now: now)
         Self.dateTypedWeight(settings.bodyWeightKg, filledFromAppleHealth: settings.bodyWeightIsFromHealth, in: &estimate, now: now)
         if let question = estimate.pendingQuestion, let maxHR = settings.maxHR, question.reading <= maxHR { estimate.pendingQuestion = nil }
+        let movedOverride = Self.movingOverride(settings.vo2MaxOverride, into: &estimate, now: now)
         writeOwn(estimate)
+        if movedOverride { settingsManager.settings.vo2MaxOverride = nil }
+    }
+
+    /// The retired VO2max override field becomes a lab test the estimate is
+    /// anchored by, dated the day it is moved (the field kept no date), so a
+    /// value typed there still counts. True when one was moved.
+    static func movingOverride(_ override: Double?, into estimate: inout VO2MaxEstimateSettings, now: Date) -> Bool {
+        guard let override, override > 0 else { return false }
+        estimate.anchors.append(VO2Anchor(id: "settings-override-\(Int(now.timeIntervalSince1970))", date: now, kind: .labTreadmill(vo2max: override), altitudeMeters: nil))
+        debugLog("[VO2] Moved the Settings VO2max override into the estimate as a lab test")
+        return true
     }
 
     static func dateMaximum(_ maxHR: Int?, in estimate: inout VO2MaxEstimateSettings, now: Date) {

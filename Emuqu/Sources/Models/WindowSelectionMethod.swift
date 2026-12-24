@@ -69,9 +69,12 @@ enum WindowSelectionMethod: String, Codable, CaseIterable {
         }
     }
 
-    /// Methods that appear in the dropdown (excludes custom which has its own UI)
+    /// Methods that appear in the dropdown (excludes custom which has its own
+    /// UI). `.peakTotalPower` searches by SDNN, the same window as
+    /// `.peakSDNN`, so it is not offered; it stays a case so a night analyzed
+    /// with it still reads its method.
     static var automaticMethods: [WindowSelectionMethod] {
-        [.consolidatedRecovery, .peakRMSSD, .peakSDNN, .peakTotalPower]
+        [.consolidatedRecovery, .peakRMSSD, .peakSDNN]
     }
 
     /// Factory default method

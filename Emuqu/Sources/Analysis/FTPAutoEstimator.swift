@@ -65,8 +65,6 @@ enum FTPAutoEstimator {
     static let lookbackDays = 90
     /// The Coggan test window: 20 minutes of moving time.
     static let effortWindowSeconds = 20 * 60
-    /// Share of the window's seconds that must carry a power reading.
-    static let minimumPowerCoverage = 0.9
     /// FTP ≈ 95 % of the best 20-minute mean power (Allen & Coggan).
     static let twentyMinuteToFTPFactor = 0.95
 
@@ -255,57 +253,23 @@ enum FTPAutoEstimator {
         .max { $0.meanPowerWatts < $1.meanPowerWatts }
     }
 
+    /// The best 1-, 5- and 20-minute mean power across the running-family
+    /// workouts of the lookback window, each the highest any one workout
+    /// reached. Reads the archive: call it off the main thread.
+    static func bestPowerEfforts(archive: SessionArchive, now: Date = Date()) -> BestPowerEfforts {
+        let sessions = recentRunningWorkouts(windowWorkouts(archive: archive, now: now), archive: archive).sessions
+        let each = sessions.map { BestPowerEfforts(samples: $0.workoutMetadata?.samples ?? []) }
+        return BestPowerEfforts(
+            oneMinute: each.compactMap(\.oneMinute).max(),
+            fiveMinutes: each.compactMap(\.fiveMinutes).max(),
+            twentyMinutes: each.compactMap(\.twentyMinutes).max()
+        )
+    }
+
     /// Best rolling 20-minute mean power over moving time, or nil when no
-    /// window has enough power readings.
+    /// window has enough power readings (`MeanMaximalPower`).
     static func bestTwentyMinuteMeanPower(_ samples: [WorkoutSample]) -> Double? {
-        let perSecond = perSecondPower(samples)
-        let window = effortWindowSeconds
-        guard perSecond.count >= window else { return nil }
-        let minimumReadings = Int((Double(window) * minimumPowerCoverage).rounded(.up))
-        var rolling = RollingPower()
-        var best: Double?
-        for second in perSecond.indices {
-            rolling.add(perSecond[second])
-            if second >= window { rolling.remove(perSecond[second - window]) }
-            guard second >= window - 1, rolling.readings >= minimumReadings else { continue }
-            best = max(best ?? 0, rolling.mean)
-        }
-        return best
-    }
-
-    /// Power at each second of moving time (the samples' offsets), nil
-    /// where no reading was taken. A 0 W reading (coasting, a stop at a
-    /// crossing) is a reading and counts toward the mean, as in Coggan's
-    /// mean-maximal power: easing off is part of the effort. Only a missing
-    /// reading (nil) is left out.
-    private static func perSecondPower(_ samples: [WorkoutSample]) -> [Int?] {
-        let valid = samples.filter { $0.offsetSec >= 0 && $0.offsetSec < 24 * 3600 }
-        guard let last = valid.map(\.offsetSec).max() else { return [] }
-        var perSecond = [Int?](repeating: nil, count: last + 1)
-        for sample in valid {
-            if let watts = sample.powerWatts { perSecond[sample.offsetSec] = watts }
-        }
-        return perSecond
-    }
-
-    /// Running sum and count of the power readings inside the window.
-    private struct RollingPower {
-        private(set) var readings = 0
-        private var sum = 0.0
-
-        var mean: Double { readings > 0 ? sum / Double(readings) : 0 }
-
-        mutating func add(_ watts: Int?) {
-            guard let watts else { return }
-            sum += Double(watts)
-            readings += 1
-        }
-
-        mutating func remove(_ watts: Int?) {
-            guard let watts else { return }
-            sum -= Double(watts)
-            readings -= 1
-        }
+        MeanMaximalPower.best(samples, windowSeconds: effortWindowSeconds)
     }
 
     /// The archive's workouts that started inside the lookback window.

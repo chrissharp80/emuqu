@@ -27,7 +27,7 @@ extension PDFReportGenerator {
         _ = y
         sections.drawFooter(pageNumber: pageNumber, in: context, pageRect: pageRect)
         pageNumber += 1
-        drawAnalysisSummaryPage(inputs, pageNumber: pageNumber, in: context, pageRect: pageRect)
+        drawAnalysisSummaryPage(inputs, pageNumber: &pageNumber, in: context, pageRect: pageRect)
     }
 
     /// Each deep-dive block honours its own section switch too: turning off
@@ -72,12 +72,12 @@ extension PDFReportGenerator {
 
     func drawAnalysisSummaryPage(
         _ inputs: ReportInputs,
-        pageNumber: Int,
+        pageNumber: inout Int,
         in context: UIGraphicsPDFRendererContext, pageRect: CGRect
     ) {
         PDFReadingDirection.beginPage(context)
-        var page = pageNumber
-        _ = drawAnalysisSummarySection(inputs, yPosition: config.margins.top, pageNumber: &page, in: context, pageRect: pageRect)
-        sections.drawFooter(pageNumber: page, in: context, pageRect: pageRect)
+        _ = drawAnalysisSummarySection(inputs, yPosition: config.margins.top, pageNumber: &pageNumber, in: context, pageRect: pageRect)
+        sections.drawFooter(pageNumber: pageNumber, in: context, pageRect: pageRect)
+        pageNumber += 1
     }
 }

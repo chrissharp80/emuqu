@@ -25,6 +25,9 @@ struct BiometricsSettingsPage: View {
     /// "Fill from Apple Health" button state.
     @State var isFillingFromHealthKit = false
     @State var fillFeedback: String?
+    /// The best 1-, 5- and 20-minute running power of the last 90 days,
+    /// read from the archive when the page opens.
+    @State var recentBestPower: BestPowerEfforts?
 
     var body: some View {
         ZStack {
@@ -63,7 +66,6 @@ struct BiometricsSettingsPage: View {
     // its minimum is cleared, so the formula default applies, which is what
     // the user wants if they stopped partway through typing.
 
-    static let vo2MaxRange = 10.0 ... 100.0
     static let maxHRRange = 80 ... 230
     static let restingHRRange = 30 ... 110
     static let lthrRange = 80 ... 220
@@ -78,7 +80,6 @@ struct BiometricsSettingsPage: View {
     /// baseline, zones and calorie maths.
     func dropValuesBelowMinimum() {
         var s = settingsManager.settings
-        s.vo2MaxOverride = s.vo2MaxOverride.flatMap { $0 >= Self.vo2MaxRange.lowerBound ? $0 : nil }
         s.maxHR = Self.atLeast(Self.maxHRRange.lowerBound, s.maxHR)
         s.userRestingHR = Self.atLeast(Self.restingHRRange.lowerBound, s.userRestingHR)
         s.lactateThresholdHR = Self.atLeast(Self.lthrRange.lowerBound, s.lactateThresholdHR)

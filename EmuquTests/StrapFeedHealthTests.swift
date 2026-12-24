@@ -185,6 +185,47 @@ final class StrapBackgroundReleaseTests: XCTestCase {
         return manager
     }
 
+    override func setUp() {
+        super.setUp()
+        StrapBackgroundRelease.isMarked = false
+    }
+
+    override func tearDown() {
+        StrapBackgroundRelease.isMarked = false
+        StrapPairings().removeKnownDevice(id: deviceId)
+        super.tearDown()
+    }
+
+    /// iOS may end the app in the background and relaunch it before the next
+    /// open. The new process still connects the strap the old one let go.
+    func testAStrapLetGoIsConnectedAgainOnTheFirstOpenAfterARelaunch() {
+        let before = connectedManager(FakeStrapRadio())
+        before.linkState.feedStatus = .settingUp
+        before.holdStrapForBackground(grace: 60)
+        XCTAssertTrue(before.linkRuntime.releasedForBackground)
+
+        let radio = FakeStrapRadio()
+        let relaunched = PolarManager(radio: radio)
+        relaunched.pairings.knownDevices = [PolarManager.KnownDevice(id: deviceId, name: "Polar H10 \(deviceId)", deviceType: .h10)]
+        relaunched.strapReturnedToForeground()
+
+        XCTAssertTrue(radio.calls.contains(.connect(deviceId)), "the strap let go before the relaunch was not connected again")
+        XCTAssertFalse(relaunched.linkRuntime.releasedForBackground)
+    }
+
+    /// A strap the user disconnected is not connected again by the next open.
+    func testAStrapTheUserDisconnectedStaysDisconnectedOnTheNextOpen() {
+        let radio = FakeStrapRadio()
+        let manager = connectedManager(radio)
+        manager.pairings.knownDevices = [PolarManager.KnownDevice(id: deviceId, name: "Polar H10 \(deviceId)", deviceType: .h10)]
+        manager.linkRuntime.releasedForBackground = true
+
+        manager.sensorActions.dropLink()
+        manager.strapReturnedToForeground()
+
+        XCTAssertFalse(radio.calls.contains(.connect(deviceId)), "a strap the user let go was connected again")
+    }
+
     func testIdleStrapIsLetGoInTheBackground() {
         let radio = FakeStrapRadio()
         let manager = connectedManager(radio)

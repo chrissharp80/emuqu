@@ -506,16 +506,17 @@ final class RRCollectorObservableStateTests: XCTestCase {
 
     // MARK: - ANS configuration
 
-    func testCurrentANSConfigUsesOverrideVO2MaxWhenPresent() {
-        collector.settingsManager.settings.vo2MaxOverride = 52.0
-        collector.settingsManager.settings.useHealthKitVO2Max = true  // override must still win
+    func testCurrentANSConfigUsesTheAppsEstablishedVO2Max() {
+        VO2LatestEstimate.save(VO2LatestEstimate.Reading(vo2Max: 52.0, stage: .established))
+        defer { VO2LatestEstimate.save(nil) }
+        collector.settingsManager.settings.useHealthKitVO2Max = true
 
         let config = collector.scoring.currentANSConfig
         XCTAssertEqual(config.vo2Max, 52.0)
     }
 
-    func testCurrentANSConfigReturnsNilVO2MaxWhenNoOverrideAndHealthKitDisabled() {
-        collector.settingsManager.settings.vo2MaxOverride = nil
+    func testCurrentANSConfigReturnsNilVO2MaxWithNoAppEstimateAndAppleHealthOff() {
+        VO2LatestEstimate.save(nil)
         collector.settingsManager.settings.useHealthKitVO2Max = false
         collector.scoring.cachedTrainingLoad = nil
 

@@ -144,6 +144,8 @@ struct StrapLinkControl {
     func noteUserDisconnect() {
         if state.readiness.isLinked { runtime.ownLinkEndedAt = Date() }
         runtime.userDisconnectRequested = true
+        // A strap the user let go stays let go: the next open does not connect it.
+        runtime.releasedForBackground = false
         runtime.reconnectTargetId = nil
         runtime.reconnectDeadlineTask?.cancel()
         runtime.reconnectDeadlineTask = nil

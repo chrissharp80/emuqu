@@ -44,8 +44,10 @@ final class WindowSelectionMethodTests: XCTestCase {
         )
     }
 
-    func testAutomaticMethodsAreEveryCaseExceptCustom() {
-        let expected = WindowSelectionMethod.allCases.filter { $0 != .custom }
+    /// Every case but custom, and peak total power, which searches by SDNN
+    /// and so would repeat the Highest SDNN window.
+    func testAutomaticMethodsAreEveryCaseExceptCustomAndTheSDNNDuplicate() {
+        let expected = WindowSelectionMethod.allCases.filter { $0 != .custom && $0 != .peakTotalPower }
         XCTAssertEqual(Set(WindowSelectionMethod.automaticMethods), Set(expected))
     }
 

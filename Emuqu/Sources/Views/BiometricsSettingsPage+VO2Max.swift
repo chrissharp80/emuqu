@@ -1,4 +1,4 @@
-// The biometrics form's VO2max section: its field, override row and footer.
+// The biometrics form's VO2max section: the Apple Health switch and its footer.
 
 import SwiftUI
 
@@ -20,40 +20,11 @@ extension BiometricsSettingsPage {
             String(localized: "Apple Health VO2max", bundle: LanguageManager.appBundle),
             isOn: settingsBinding.useHealthKitVO2Max
         )
-        .accessibilityHint(Text("Use Apple Health's estimated VO2max when no override is set.", bundle: LanguageManager.appBundle))
-
-        vo2maxOverrideRow
-
-        if settingsManager.settings.vo2MaxOverride != nil {
-            Button(String(localized: "Clear Override", bundle: LanguageManager.appBundle)) {
-                settingsManager.settings.vo2MaxOverride = nil
-            }
-            .foregroundColor(.red)
-        }
-    }
-
-    var vo2maxOverrideRow: some View {
-        HStack {
-            Text("VO2max Override", bundle: LanguageManager.appBundle)
-            Spacer()
-            TextField(
-                "",
-                value: clampedDoubleBinding(\.vo2MaxOverride, range: Self.vo2MaxRange),
-                format: .number
-            )
-            .keyboardType(.decimalPad)
-            .multilineTextAlignment(.trailing)
-            .frame(width: 60)
-            .focused($isNumericFieldFocused)
-            .accessibilityLabel(Text("VO2 max override", bundle: LanguageManager.appBundle))
-            .accessibilityHint(Text("Millilitres per kilogram per minute, between 10 and 100", bundle: LanguageManager.appBundle))
-            Text(String(localized: "ml/kg/min", bundle: LanguageManager.appBundle))
-                .foregroundColor(AppTheme.textSecondary)
-        }
+        .accessibilityHint(Text("Use Apple Health's estimated VO2max while the app's own estimate is still learning.", bundle: LanguageManager.appBundle))
     }
 
     @ViewBuilder
     var vo2maxFooter: some View {
-        Text("VO2max personalizes your age-adjusted HRV ranges. Override if you have a lab-tested value.", bundle: LanguageManager.appBundle)
+        Text("The app estimates your VO2max from your workouts. Until that estimate has two weeks of workouts, this switch lets it use Apple Health's estimate instead. Add a lab or ramp test in the VO2max card's History and details.", bundle: LanguageManager.appBundle)
     }
 }

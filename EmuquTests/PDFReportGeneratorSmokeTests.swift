@@ -530,7 +530,11 @@ final class PDFReportGeneratorSmokeTests: XCTestCase {
         guard let data = makeGenerator().generateReport(for: fullSession(), sections: []),
               let document = PDFDocument(data: data), let page = document.page(at: 0)
         else { return nil }
+        // Matches on page 1 only: the methodology page that ends every report
+        // repeats the brand in its footer, and a match's bounds on a page it
+        // is not on are infinite.
         return document.findString("Emuqu", withOptions: [])
+            .filter { $0.pages.contains(page) }
             .map { $0.bounds(for: page) }
             .max { $0.maxY < $1.maxY }
     }

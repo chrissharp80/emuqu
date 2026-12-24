@@ -344,7 +344,7 @@ struct UserProfileNamespace: FactNamespaceResolver {
     private var userProfileVo2MaxEntries: [FactEntry] {
         [
             userProfileVo2MaxEntry,
-            userProfileVo2MaxIsOverrideEntry,
+            userProfileVo2MaxSourceEntry,
             userProfileUsesHealthkitVo2maxEntry,
             userProfileVo2MaxTrendEntry
         ]
@@ -512,33 +512,34 @@ struct UserProfileNamespace: FactNamespaceResolver {
     }
 
     private var userProfileVo2MaxEntry: FactEntry {
-        .fixed(key: "user.profile.vo2_max", description: "Effective VO2 max: the user's manual override if set, else the latest HealthKit estimate when 'use HealthKit VO2max' is enabled, else nil. ml/kg/min. Mirrors the exact value the recovery/training pipeline uses.", valueType: "Double") {
-            // Match the scoring path (RRCollector / WorkoutRecorder):
-            // override wins; otherwise fall back to the cached HealthKit
-            // estimate when the user opted into it. Returning the override
-            // ONLY leaves a user who relies on HealthKit's VO2max (no manual
-            // entry) getting "I don't know your VO2 max" from the assistant
-            // even though the app has the value cached.
-            // An override of 0 or less is no override (as vo2_max_is_override reads it).
-            if let override = self.settings().vo2MaxOverride, override > 0 {
-                return .from(override)
+        .fixed(key: "user.profile.vo2_max", description: Self.vo2MaxDescription, valueType: "Double") {
+            guard let value = self.effectiveVO2Max() else {
+                return .missing(reason: .notRecorded, detail: "no app VO2max estimate yet and no Apple Health estimate in use")
             }
-            if self.settings().useHealthKitVO2Max,
-               let hk = services.trainingMetrics.metrics?.vo2MaxLatest {
-                return .from(hk)
-            }
-            return .missing(reason: .notRecorded, detail: "no VO2max override and HealthKit estimate unavailable")
+            return .from(value.vo2Max)
         }
     }
 
-    private var userProfileVo2MaxIsOverrideEntry: FactEntry {
-        .fixed(key: "user.profile.vo2_max_is_override", description: "Whether the VO2 max value is a user override vs a HealthKit estimate.", valueType: "Bool") {
-            .boolean((self.settings().vo2MaxOverride ?? 0) > 0)
+    private static let vo2MaxDescription = "Effective VO2 max, ml/kg/min, the value the recovery and training pipeline uses: "
+        + "the app's own estimate once it rests on two weeks of workouts or a lab or ramp test; while it is still starting or learning, "
+        + "Apple Health's estimate when 'Apple Health VO2max' is on, else the app's starting value; "
+        + "nil while VO2max is hidden for a heart-rate-limiting medication. user.profile.vo2_max_source says which."
+
+    private var userProfileVo2MaxSourceEntry: FactEntry {
+        .fixed(key: "user.profile.vo2_max_source", description: "Where user.profile.vo2_max comes from: app_estimate (the app's own estimate, including any lab or ramp test the user entered), apple_health, or app_starting_estimate (the app's equation-based starting value).", valueType: "String") {
+            guard let value = self.effectiveVO2Max() else {
+                return .missing(reason: .notRecorded, detail: "no VO2max in use")
+            }
+            return .string(value.source.rawValue)
         }
+    }
+
+    private func effectiveVO2Max() -> EffectiveVO2Max.Value? {
+        EffectiveVO2Max.current(appleHealth: services.trainingMetrics.metrics?.vo2MaxLatest, useAppleHealth: settings().useHealthKitVO2Max)
     }
 
     private var userProfileUsesHealthkitVo2maxEntry: FactEntry {
-        .fixed(key: "user.profile.uses_healthkit_vo2max", description: "Whether the app falls back to HealthKit's VO2max estimate when no manual override exists.", valueType: "Bool") {
+        .fixed(key: "user.profile.uses_healthkit_vo2max", description: "Whether the app may use Apple Health's VO2max estimate while its own estimate is still starting or learning.", valueType: "Bool") {
             .boolean(self.settings().useHealthKitVO2Max)
         }
     }

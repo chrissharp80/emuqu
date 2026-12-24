@@ -1881,6 +1881,16 @@ check "science_register/computed_property" \
     "Emuqu/Sources/Collection/TrainingLoad.swift" \
     "import pathlib;p=pathlib.Path('Emuqu/Sources/Collection/TrainingLoad.swift');p.write_text(p.read_text()+chr(10)+'extension TrainingLoad { var plantedSleepDebtPenalty: Double { 1.0 } }'+chr(10))"
 
+check "science_register/report_status_drift" \
+    "./scripts/check_science_register.sh" \
+    "Emuqu/Sources/Export/ReportEvidenceRegister.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Export/ReportEvidenceRegister.swift');s=p.read_text();o='id: \"lnrmssd-swc-band\", status: .validated';assert s.count(o)==1;p.write_text(s.replace(o,'id: \"lnrmssd-swc-band\", status: .supportedTransfer'))"
+
+check "science_register/report_unknown_entry" \
+    "./scripts/check_science_register.sh" \
+    "Emuqu/Sources/Export/ReportEvidenceRegister.swift" \
+    "import pathlib;p=pathlib.Path('Emuqu/Sources/Export/ReportEvidenceRegister.swift');s=p.read_text();o='id: \"lnrmssd-swc-band\"';assert s.count(o)==1;p.write_text(s.replace(o,'id: \"planted-unregistered-rule\"'))"
+
 check "coupling_budget/implicit_member_read" \
     "./scripts/check_coupling_budget.sh" \
     "Emuqu/Sources/Collection/HealthObservation.swift" \

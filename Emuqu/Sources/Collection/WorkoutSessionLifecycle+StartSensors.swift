@@ -133,6 +133,7 @@ private func manageFootPod(for sport: Sport, pod: FootPodManager, stillRecording
           pod.connectionState == .disconnected else { return }
     Task { @MainActor in
         guard stillRecording() else { return }
+        debugLog("[FootPod] Connecting the remembered pod for the workout")
         pod.connect(deviceId: device.id)
     }
 }

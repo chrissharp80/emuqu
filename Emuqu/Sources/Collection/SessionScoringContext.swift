@@ -196,14 +196,10 @@ final class SessionScoringContext {
         )
     }
 
-    /// Explicit override wins, then the HealthKit-derived value when the user
-    /// opted into it, else nothing.
+    /// The VO2max `EffectiveVO2Max` chooses, with Apple Health's estimate
+    /// from the cached load when the user allows it.
     private func configuredVO2Max(_ load: HealthKitManager.TrainingLoad?) -> Double? {
-        let settings = settingsManager.settings
-        if let override = settings.vo2MaxOverride {
-            return override
-        }
-        return settings.useHealthKitVO2Max ? load?.vo2Max : nil
+        EffectiveVO2Max.current(appleHealth: load?.vo2Max, useAppleHealth: settingsManager.settings.useHealthKitVO2Max)?.vo2Max
     }
 
     private func configuredTrainingLoadAdjustment(_ load: HealthKitManager.TrainingLoad?) -> Double {

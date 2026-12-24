@@ -81,8 +81,12 @@ final class StrapLinkRuntime {
     /// timer, which does not run while the app is suspended.
     var backgroundReleaseAt: Date?
     /// The strap was let go in the background and is connected again on the
-    /// way back.
-    var releasedForBackground = false
+    /// way back. Kept on disk (`StrapBackgroundRelease`) so a relaunch in
+    /// between does not lose it.
+    var releasedForBackground: Bool {
+        get { StrapBackgroundRelease.isMarked }
+        set { StrapBackgroundRelease.isMarked = newValue }
+    }
 
     var linkedAt: Date?
     /// The linked strap's CoreBluetooth identifier, set with each link.
@@ -155,5 +159,19 @@ final class StrapLinkRuntime {
         lastSampleContact = .notReported
         lastResubscribeAt = nil
         linkWasAlreadyOpen = false
+    }
+}
+
+/// The mark that the strap was let go because the app went to the
+/// background, so the next open connects it again. On disk, not in memory:
+/// iOS ends and relaunches the app in the background between that release
+/// and the next open (a Health delivery, an overnight wake), and a mark held
+/// in memory did not survive it.
+enum StrapBackgroundRelease {
+    private static let key = "PolarManager.releasedForBackground"
+
+    static var isMarked: Bool {
+        get { SharedUserDefaults.appGroup.bool(forKey: key) }
+        set { SharedUserDefaults.appGroup.set(newValue, forKey: key) }
     }
 }

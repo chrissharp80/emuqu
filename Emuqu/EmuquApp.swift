@@ -481,6 +481,7 @@ struct EmuquApp: App {
             startAmbientLocationOnForeground()
         }
         guard newPhase == .active else { return }
+        reconnectStrapOnArrival()
         rescheduleMorningNotification()
         requestHealthAccessWhenVisible(sceneIsActive: true)
         retryAppTransactionOnActive()
@@ -498,11 +499,18 @@ struct EmuquApp: App {
         Task { await storeKitManager.appTransactionSceneBecameActive() }
     }
 
-    /// The first active phase after a background: clears the mark, keeps or
-    /// reconnects the strap, resumes sync and re-checks the entitlement.
+    /// Every arrival, not only a return seen in this process: after iOS
+    /// relaunches the app in the background, the first open is not a return
+    /// this process saw, and the strap let go before it still needs
+    /// connecting (`strapReturnedToForeground` does nothing otherwise).
+    private func reconnectStrapOnArrival() {
+        collector.polarManager.strapReturnedToForeground()
+    }
+
+    /// The first active phase after a background: clears the mark, resumes
+    /// sync and re-checks the entitlement.
     private func resumeAfterBackground() {
         returningFromBackground = false
-        collector.polarManager.strapReturnedToForeground()
         resumeSyncOnForeground()
         recheckEntitlementOnForeground()
     }

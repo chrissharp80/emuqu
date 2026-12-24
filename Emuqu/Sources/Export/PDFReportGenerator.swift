@@ -353,6 +353,7 @@ final class PDFReportGenerator {
         if inputs.style == .comprehensive, inputs.sections.contains(.deepDive) {
             drawDeepDivePages(inputs, pageNumber: &pageNumber, in: context, pageRect: pageRect)
         }
+        ReportMethodologyPageRenderer(generator: self).draw(inputs, pageNumber: &pageNumber, in: context, pageRect: pageRect)
     }
 
     /// Draw a note indicating this is imported data
