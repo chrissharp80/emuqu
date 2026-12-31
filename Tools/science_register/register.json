@@ -1,0 +1,202 @@
+{
+  "about": "Every rule in Emuqu that changes a number you see, with how well it is supported. The rules themselves are kept private.",
+  "statuses": {
+    "validated": "checked against reference data or its published source",
+    "supported-transfer": "published, applied here outside the setting it was tested in",
+    "awaiting-validation": "not yet checked against anything"
+  },
+  "entries": [
+    {
+      "id": "hrv-time-domain-arithmetic",
+      "status": "validated",
+      "evidence": "Checked every build against 6,000 ECG-derived intervals from 20 PhysioNet records vs an independent Task Force (1996) implementation.",
+      "allowed_language": "May be called validated, accurate, correct."
+    },
+    {
+      "id": "lnrmssd-swc-band",
+      "status": "validated",
+      "evidence": "0.5 SD smallest-worthwhile-change on a rolling ln(RMSSD) baseline (Plews 2013, Buchheit 2014) — the method the research uses.",
+      "allowed_language": "May be described as the published method."
+    },
+    {
+      "id": "dfa-a1-exercise-threshold",
+      "status": "supported-transfer",
+      "evidence": "0.75 crossing as an aerobic-threshold (LT1/VT1) proxy under incremental protocols: Rogers 2021 (15 men) HR at HRVT within ~2 bpm of gas-exchange VT1 on average, ICC 0.96, limits of agreement -12 to +8 bpm; Schaffarczyk 2022 (26 women, cycling) ICC 0.87 for HR; Van Hooren 2023 (14 runners) limits +/-11 bpm and no agreement once fatigued; Sempere-Ruiz 2024 (16 untrained) test-retest ICC 0.52 for HR. A validated proxy on average with roughly +/-10 bpm individual error, applied here to arbitrary field sessions. The LT2/0.50 pairing is weaker and is no longer stated as a threshold.",
+      "allowed_language": "Estimate, proxy, directional. Never 'validated LT1'."
+    },
+    {
+      "id": "dfa-artifact-rejection",
+      "status": "validated",
+      "evidence": "Correction bias minimal below 3%, negligible threshold shift at 6% (Gronwald & Rogers 2022). Thresholds set to those figures.",
+      "allowed_language": "May cite the published bias figures."
+    },
+    {
+      "id": "resting-dfa-a1-reference-band",
+      "status": "awaiting-validation",
+      "evidence": "No published resting band exists. An app convention.",
+      "allowed_language": "Reference range, app convention. Never organised recovery, load-bearing, or a verdict."
+    },
+    {
+      "id": "lfhf-window-filter",
+      "status": "awaiting-validation",
+      "evidence": "Not used in production.",
+      "allowed_language": "Window-selection heuristic. Never autonomic balance or dominance."
+    },
+    {
+      "id": "pns-sns-gap-readiness",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Composite of two derived numbers. Never autonomic dominance."
+    },
+    {
+      "id": "hard-workout-readiness-taper",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "An allowance for expected post-workout suppression. Never a statement that the user has or has not recovered."
+    },
+    {
+      "id": "readiness-training-pull",
+      "status": "awaiting-validation",
+      "evidence": "Starting from morning HRV follows HRV-guided training trials. How later training is taken off is ours.",
+      "allowed_language": "Training since this morning's reading, fading over about a day. Never a statement that the user has or has not recovered."
+    },
+    {
+      "id": "composite-weights-60-25-15",
+      "status": "awaiting-validation",
+      "evidence": "Which signals belong is research-informed. How they are combined is ours. No wearable composite score has been independently validated.",
+      "allowed_language": "Research-informed, calibrated. Never evidence-based or validated."
+    },
+    {
+      "id": "sleep-score-six-factor",
+      "status": "awaiting-validation",
+      "evidence": "The inputs are ones sleep research associates with restorative sleep. How they are weighted is ours.",
+      "allowed_language": "Summary, product choice. Never a measurement of sleep quality."
+    },
+    {
+      "id": "hrv-sleep-staging",
+      "status": "awaiting-validation",
+      "evidence": "Estimated from heartbeat intervals alone. Agreement with a sleep laboratory is unmeasured.",
+      "allowed_language": "Estimate. Accuracy must be described as unknown, never approximated from published figures."
+    },
+    {
+      "id": "vitals-illness-pattern",
+      "status": "awaiting-validation",
+      "evidence": "Wearable illness detection is real but weak in practice: prospective PPV 4% (SARS-CoV-2) to 9% (respiratory infections); 80 infection events occurred, 63 preceded by an alert and 17 missed, across 665 alerts. That study used a trained CNN over several signals; these are hand-set thresholds and have never been evaluated.",
+      "allowed_language": "Pattern, worth watching. Never likely illness, strongly suggests, or often precedes."
+    },
+    {
+      "id": "spo2-flat-penalty",
+      "status": "awaiting-validation",
+      "evidence": "A conservative product rule, not a clinical threshold.",
+      "allowed_language": "Conservative product rule. Never clinical safety threshold."
+    },
+    {
+      "id": "hrr-12bpm-band",
+      "status": "supported-transfer",
+      "evidence": "Cole 1999 (NEJM, n=2428): one-minute recovery <=12 bpm carried relative risk of death 4.0 — but after symptom-limited maximal testing, against a mortality endpoint. Applied here to self-paced sessions, and only to recovery measured from the heart rate at Stop, the reference it was set on. Every reading the capture takes is kept: a heart rate above the rate at Stop is stored as a drop below zero, which the workout card grades in its lowest band and the PDF report and coach report leave ungraded, as a failed capture (the coach report and the spoken line say it as a rise), and a later reading under an earlier one is shown as measured, since Cole 1999 defines recovery as the decrease from the peak to one minute after cessation and a filter on how a reading looks would leave out only the poor ones.",
+      "allowed_language": "Conventional threshold, with its original context stated."
+    },
+    {
+      "id": "hrr-from-session-peak",
+      "status": "awaiting-validation",
+      "evidence": "An option in Settings: recovery measured from the workout's highest per-second heart rate instead of the heart rate at Stop. In the maximal tests behind the published cut-offs (Cole 1999, Shetler 2001) the peak and the end of exercise are the same moment; no study sets a cut-off for a session peak reached minutes before Stop, where the easing-off before Stop adds to the drop. Readings from it are shown ungraded and compared only with other readings from the peak.",
+      "allowed_language": "A drop from the workout's peak heart rate. Never graded against the 12 bpm convention or called normal, strong or low."
+    },
+    {
+      "id": "training-load-ladder",
+      "status": "supported-transfer",
+      "evidence": "TSS/TRIMP agreement is demonstrated (iTRIMP and TSS r ~ .75-.81 vs aerobic fitness change) with a known accuracy hierarchy: power > HR > MET. Banister's impulse-response model is long-established, but Hellard and colleagues find fitted parameters unstable and the fit often insufficient to project future performance.",
+      "allowed_language": "Bookkeeping on training history. Never a prediction of performance."
+    },
+    {
+      "id": "tanaka-hrmax",
+      "status": "supported-transfer",
+      "evidence": "Tanaka 2001, fitted on 18,712 subjects aged 20-86: predicts the population mean well, individual spread wide (SD ~7-11 bpm; error commonly quoted as +/-7-12 bpm). The 130-220 clamp is a pragmatic application bound with no evidence behind either number; 130 is reached around age 111 and so does clamp the 112-122 range, where the equation is extrapolating past its fitting range regardless. A user-measured HRmax is preferred.",
+      "allowed_language": "Population estimate. Never a personal maximum."
+    },
+    {
+      "id": "cause-ranking-weights",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Not user-facing. Must never be rendered as a confidence or probability."
+    },
+    {
+      "id": "rmssd-absolute-fallback-bands",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Provisional, until your baseline forms. Never a population norm or a diagnosis."
+    },
+    {
+      "id": "baseline-staleness-penalty",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Baseline is out of date; the score is discounted. Never a claim about physiology."
+    },
+    {
+      "id": "session-effort-from-alpha1",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Names the session's effort and what α1 measured: minutes below AT1 (α1 ≥ 0.75) out of the minutes α1 was read. Never a heart-rate zone such as Z2 (the %HRmax zones are the zone chart's), and never a claim about a measured lactate or ventilatory threshold."
+    },
+    {
+      "id": "workout-calories-climb-term",
+      "status": "supported-transfer",
+      "evidence": "The climbing term of the published ACSM metabolic equations.",
+      "allowed_language": "An estimate of active calories, labeled as estimated. Never a measurement of energy expenditure."
+    },
+    {
+      "id": "vo2max-from-terrain-corrected-heart-rate",
+      "status": "supported-transfer",
+      "evidence": "The oxygen cost equations are published. The combination is ours, tested on simulated people and not against a laboratory.",
+      "allowed_language": "A fitness estimate from your workouts, with a range, labeled as estimated, still learning, a starting estimate or anchored by a test. Never a medical measurement, never lab-equivalent, never a diagnosis."
+    },
+    {
+      "id": "hrr-minimum-stop-rate",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "A capture floor, app convention. Never a clinical threshold."
+    },
+    {
+      "id": "pns-sns-gap-recovery",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Composite of two derived numbers. Never autonomic balance or dominance."
+    },
+    {
+      "id": "legacy-readiness-score",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Legacy summary number. Never readiness to train, never a verdict."
+    },
+    {
+      "id": "perceived-readiness-blend",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Blends your own rating in when the reading was unusable. Never a measurement."
+    },
+    {
+      "id": "comeback-weights-80-20-0",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "A user-chosen mode that leaves vitals out of the score. Never a recovery protocol."
+    },
+    {
+      "id": "tier2-double-penalty-dampening",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Product rule. Never a claim about how sleep affects HRV."
+    },
+    {
+      "id": "vitals-subscore-bands",
+      "status": "awaiting-validation",
+      "evidence": "A product rule set by this project. No study sets it, and it has not been checked against an outcome.",
+      "allowed_language": "Deviation from your own baseline, product bands. Never a fever or illness call."
+    },
+    {
+      "id": "foster-monotony-warning",
+      "status": "awaiting-validation",
+      "evidence": "Monotony and strain are published definitions (Foster 1998). The point at which the app warns is ours.",
+      "allowed_language": "Your week's load was unusually similar day to day. Never an illness prediction."
+    }
+  ]
+}

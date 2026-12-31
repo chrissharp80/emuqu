@@ -1,0 +1,114 @@
+import CryptoKit
+import Foundation
+
+// The on-disk session file codec: encoding and decoding one session file and
+// its integrity hash, depending on nothing else in the archive beyond the
+// shared coders. Encryption is not the codec's own: it uses the app's
+// `EncryptionManager` (the archive's `encryption`)
+// and reports when that could not encrypt.
+
+extension SessionArchive {
+    // MARK: - Session File Codec
+    //
+    // The encode → encrypt-if-available →
+    // SHA256-hex write path is shared by four call sites (`_archive`,
+    // `archiveBatch`, `relinkSameNightSessions`, plus the hash step of
+    // `repairArchive`'s read side). Hand-rolled copies drift: one that hashes
+    // plaintext while writing ciphertext breaks every subsequent read of the
+    // file. One shared path makes that class of drift structurally impossible.
+    enum SessionFileCodec {
+        /// Hex-encoded SHA256 of bytes exactly as they sit on disk. THE
+        /// integrity contract: `_retrieve` hashes bytes-as-stored, so every
+        /// write site hashes bytes-as-written (ciphertext when encryption
+        /// ran, plaintext on fallback) and every index-rebuild site hashes
+        /// the stored file untouched.
+        static func sha256Hex(_ data: Data) -> String {
+            SHA256.hash(data: data).compactMap { String(format: "%02x", $0) }.joined()
+        }
+
+        /// Encode a session for disk: JSON-encode with the CALLER's
+        /// encoder, encrypt when the encryption infrastructure is
+        /// available, and hash the bytes-as-written.
+        ///
+        /// `encoder` is deliberately a parameter, NOT unified: `_archive`
+        /// writes compact `sortedKeys` output while `archiveBatch` and the
+        /// relink migration write `prettyPrinted + sortedKeys`.
+        /// Files from those sites already hash differently on disk;
+        /// unifying the encoder would change the bytes a re-write produces.
+        /// Each call site keeps its own encoder.
+        ///
+        /// How the bytes came out, so the caller can react rather than guess.
+        enum DiskFormat: Equatable {
+            case encrypted
+            /// Encryption was unavailable. Bytes are readable JSON and MUST be
+            /// written with `.completeFileProtectionUnlessOpen`
+            /// (`archiveWriteOptions`) and registered with
+            /// `PendingEncryptionLedger`.
+            case plaintextPendingEncryption
+        }
+
+        static func encodeForDisk(
+            _ session: HRVSession,
+            encoder: JSONEncoder,
+            encryption: EncryptionManager
+        ) throws -> (bytes: Data, hash: String, format: DiskFormat) {
+            // Drain in an autoreleasepool. This is the single
+            // biggest transient in the overnight-stop path: encoding an
+            // HRVSession carrying the full night's rrSeries + artifactFlags
+            // (~30k structs each) builds a large boxed JSONEncoder object-tree,
+            // and encrypt() allocates a second full copy of the plaintext. On a
+            // background Task the enclosing pool may not drain until the task
+            // yields, so this tree lingered and stacked with the raw-backup and
+            // CloudKit encodes → the 229–314 MB spike iOS SIGKILLed. Draining
+            // here frees it immediately. No behavior change — same bytes, same hash.
+            try autoreleasepool {
+                let plaintext = try encoder.encode(session)
+                if let encrypted = encryptOrReportFailure(plaintext, with: encryption) {
+                    return (encrypted, sha256Hex(encrypted), .encrypted)
+                }
+                return (plaintext, sha256Hex(plaintext), .plaintextPendingEncryption)
+            }
+        }
+    }
+
+    /// Mirror two sleep fields from the frozen snapshot into the lightweight
+    /// index so the history list doesn't need to load the full session to
+    /// know (a) when sleep actually ended and (b) whether the sleep was
+    /// split. Reads HealthKit's own values straight through — no gap
+    /// heuristics, no re-derivation, no "effective segments" enhancement.
+    /// When Apple Health has already told us the sleep was one continuous
+    /// block, we report one block.
+    static func deriveSleepIndexFields(from session: HRVSession) -> (sleepEnd: Date?, sleepSegmentCount: Int?) {
+        (session.sleepEndDate, sleepSegmentCount(of: session))
+    }
+
+    private static func sleepSegmentCount(of session: HRVSession) -> Int? {
+        // Prefer HealthKit's raw segments when present. These reflect
+        // what the Watch actually reported; we don't re-segment them.
+        if let snapshot = session.sleepSnapshot, !snapshot.segments.isEmpty {
+            return snapshot.segments.count
+        }
+        // No HK segments — fall back to anything stored on the session
+        // (set at acceptance time when HK data was available).
+        if let stored = session.sleepSegments, !stored.isEmpty {
+            return stored.count
+        }
+        // A snapshot exists but had no segment list — treat as one
+        // block (the sleepStart/sleepEnd define the single envelope).
+        return session.sleepSnapshot != nil ? 1 : nil
+    }
+}
+
+/// The plaintext sealed with the archive's key, or nil when it cannot be.
+/// An unavailable key returns nil quietly (the caller records the session for
+/// re-encryption, which logs it); a seal that throws with the key present is
+/// logged here with its error, so the two causes stay apart in the logs.
+private func encryptOrReportFailure(_ plaintext: Data, with manager: EncryptionManager) -> Data? {
+    guard manager.isAvailable else { return nil }
+    do {
+        return try manager.encrypt(plaintext)
+    } catch {
+        debugLog("[Archive] encrypt failed, falling back pending re-encryption: \(error)", level: .error)
+        return nil
+    }
+}
